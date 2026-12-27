@@ -78,7 +78,7 @@ import { Triggers } from './triggers/triggers.js';
 import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
 import { DraftCards } from './cards/draft-send/cards.js';
-import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { sendWithGmail, sendWithSlack } from './cards/draft-send/connectors.js';
 import { decisionInbox } from './decision-inbox.js';
 import { draftCardRoutes } from './cards/draft-send/routes.js';
 import { draftTool } from './cards/draft-send/tool.js';
@@ -190,8 +190,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
-  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
-  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
   rmSync(chromiumProfile(config.home), { recursive: true, force: true });
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
@@ -224,6 +222,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });

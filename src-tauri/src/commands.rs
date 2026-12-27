@@ -186,6 +186,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_cloud_token,
         save_document,
         save_draft_card,
+        review_draft_card,
         save_home_profile,
         save_library_file,
         save_provider_key,
@@ -507,6 +508,11 @@ async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
 #[tauri::command]
 async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
     shell.client.save_draft_card(&id, &changes).await
+}
+
+#[tauri::command]
+async fn review_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
+    shell.client.review_draft_card(&id, &draft, revision).await
 }
 
 #[tauri::command]

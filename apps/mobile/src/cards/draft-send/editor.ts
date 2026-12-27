@@ -5,8 +5,8 @@ import { isOpen, type Changes, type Draft, type DraftCard } from './schema';
 const SAVE_EVERY_MS = 400;
 const CHANGED = 'This draft changed on another device. Check it, then send again.';
 
-type DraftClient = Pick<DaemonClient, 'draftCard' | 'saveDraftCard' | 'sendDraftCard' | 'discardDraftCard'>;
-type Action = 'save' | 'send' | 'discard';
+type DraftClient = Pick<DaemonClient, 'draftCard' | 'saveDraftCard' | 'reviewDraftCard' | 'sendDraftCard' | 'discardDraftCard'>;
+type Action = 'save' | 'review' | 'send' | 'discard';
 
 class DraftChanged extends Error {}
 const textOf = (error: unknown) => (error instanceof DraftChanged ? CHANGED : problemText(error));
@@ -14,7 +14,7 @@ const textOf = (error: unknown) => (error instanceof DraftChanged ? CHANGED : pr
 export type Shown = {
   card: DraftCard | null;
   unsaved: Changes;
-  busy: 'send' | 'discard' | null;
+  busy: Exclude<Action, 'save'> | null;
   trouble: { from: Action; text: string } | null;
 };
 
@@ -23,6 +23,7 @@ export type DraftEditor = {
   edit(changes: Changes): void;
   flush(): void;
   sync(): void;
+  review(): Promise<void>;
   send(): Promise<void>;
   discard(): Promise<void>;
 };
@@ -31,6 +32,7 @@ export const draftOnScreen = (card: DraftCard, unsaved: Changes): Draft => ({ ..
 
 const differing = (changes: Changes, draft: Draft): Changes => Object.fromEntries(Object.entries(changes).filter(([field, text]) => Reflect.get(draft, field) !== text));
 const isEmpty = (changes: Changes) => Object.keys(changes).length === 0;
+export const reviewedSlack = (card: DraftCard, unsaved: Changes) => isEmpty(unsaved) ? card.slackDelivery : undefined;
 
 export function createDraftEditor(client: DraftClient, id: string): DraftEditor {
   const store = createStore<Shown>({ card: null, unsaved: {}, busy: null, trouble: null });
@@ -98,7 +100,7 @@ export function createDraftEditor(client: DraftClient, id: string): DraftEditor 
     else flush();
   }
 
-  async function settle(action: 'send' | 'discard', ask: (card: DraftCard, seen: Draft) => Promise<DraftCard>) {
+  async function settle(action: Exclude<Action, 'save'>, ask: (card: DraftCard, seen: Draft) => Promise<DraftCard>) {
     const { card: clicked, unsaved, busy } = store.get();
     if (clicked === null || busy !== null) return;
     const seen = draftOnScreen(clicked, unsaved);
@@ -123,12 +125,16 @@ export function createDraftEditor(client: DraftClient, id: string): DraftEditor 
     store,
     edit(changes) {
       const { unsaved, trouble } = store.get();
-      store.set({ unsaved: { ...unsaved, ...changes }, trouble: trouble?.from === 'send' ? null : trouble });
+      store.set({ unsaved: { ...unsaved, ...changes }, trouble: trouble?.from === 'send' || trouble?.from === 'review' ? null : trouble });
       schedule();
     },
     flush,
     sync,
-    send: () => settle('send', (card, seen) => client.sendDraftCard(id, seen, card.revision)),
+    review: () => settle('review', (card, seen) => client.reviewDraftCard(id, seen, card.revision)),
+    send: () => settle('send', (card, seen) => {
+      if (seen.service === 'slack' && (card.unconfirmed || !reviewedSlack(card, differing(seen, card.draft)))) return Promise.resolve(card);
+      return client.sendDraftCard(id, seen, card.revision);
+    }),
     discard: () => settle('discard', () => client.discardDraftCard(id)),
   };
 }

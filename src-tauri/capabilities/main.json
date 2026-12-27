@@ -124,6 +124,7 @@
     "allow-remove-slack-workspace",
     "allow-reset-conversations",
     "allow-restore-vault",
+    "allow-review-draft-card",
     "allow-rotate-hook-secret",
     "allow-run-routine",
     "allow-save-attachment",

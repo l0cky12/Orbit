@@ -122,6 +122,7 @@ const COMMANDS: &[&str] = &[
     "remove_slack_workspace",
     "reset_conversations",
     "restore_vault",
+    "review_draft_card",
     "rotate_hook_secret",
     "run_routine",
     "save_attachment",

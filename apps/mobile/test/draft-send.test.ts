@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { DaemonClient } from '../src/api/client';
 import { createDraftEditor, sharedEditor } from '../src/cards/draft-send/editor';
-import { draftCardOf, type Changes, type Draft, type DraftCard } from '../src/cards/draft-send/schema';
+import { draftCardOf, type Changes, type Draft, type DraftCard, type SlackDraft } from '../src/cards/draft-send/schema';
 import { addEvents, callsOf, emptyTranscript } from '../src/state/transcript';
 import { fakeFetch, json, randomBytes } from './helpers';
 
@@ -48,6 +48,50 @@ async function open({ sendFails = null as string | null, refuses = null as strin
   return { client, connector, change, editor, sync, holdLoads };
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+test('reviews the current Slack revision, sends it once, and restores the receipt', async () => {
+  const workspace = { id: 'T123', name: 'Example Team', host: 'example.slack.com' };
+  const channel = { id: 'C123', name: 'launch' };
+  const url = 'https://example.slack.com/archives/C123';
+  const initial: SlackDraft = { service: 'slack', target: '#launch', threadTs: '', body: 'Initial draft' };
+  let card: DraftCard = { id: ID, draft: initial, state: 'pending', revision: 0, error: null, unconfirmed: false, sentAt: null, slackWorkspaces: [workspace] };
+  const reviews: SlackDraft[] = [];
+  const sends: SlackDraft[] = [];
+  const { fetch } = fakeFetch(({ url: path, method, body }) => {
+    const { changes, draft, revision } = (body ?? {}) as { changes: Changes; draft: SlackDraft; revision: number };
+    if (method === 'PATCH') card = { ...card, draft: { ...card.draft, ...changes } as SlackDraft, revision: card.revision + 1, slackDelivery: undefined };
+    if (path.endsWith('/review')) {
+      if (revision !== card.revision || draft.workspace !== workspace.id) return json({ error: 'Review changed.' }, 409);
+      reviews.push(draft);
+      card = { ...card, draft, revision: card.revision + 1, slackDelivery: { workspace, channel, messageTs: null, url } };
+    }
+    if (path.endsWith('/send')) {
+      if (revision !== card.revision || !card.slackDelivery) return json({ error: 'Review again.' }, 409);
+      sends.push(draft);
+      card = { ...card, state: 'sent', revision: card.revision + 1, sentAt: at, slackDelivery: { workspace, channel, messageTs: '1760000000.000100', url: url + '/p1760000000000100' } };
+    }
+    return json({ card });
+  });
+  const client = new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch, randomBytes });
+  const editor = createDraftEditor(client, ID);
+  editor.sync();
+  await settled();
+  editor.edit({ workspace: workspace.id, body: 'First edit' });
+  await editor.review();
+  expect(editor.store.get().card?.slackDelivery).toEqual({ workspace, channel, messageTs: null, url });
+  editor.edit({ body: 'Confirmed edit' });
+  await editor.send();
+  expect(sends).toEqual([]);
+  await editor.review();
+  await Promise.all([editor.send(), editor.send()]);
+  expect(reviews.map(({ body }) => body)).toEqual(['First edit', 'Confirmed edit']);
+  expect(sends).toEqual([{ ...initial, workspace: workspace.id, body: 'Confirmed edit' }]);
+
+  const reopened = createDraftEditor(client, ID);
+  reopened.sync();
+  await settled();
+  expect(reopened.store.get().card).toMatchObject({ state: 'sent', sentAt: at, slackDelivery: { workspace, channel, url: url + '/p1760000000000100' } });
+});
 
 test('a finished call of the draft tool names its card, and no other call does', () => {
   const output = JSON.stringify({ draftCard: ID, note: 'x' });

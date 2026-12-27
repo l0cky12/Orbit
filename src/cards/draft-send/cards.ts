@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import type { DraftWorkspace, SlackDestination } from '../../connectors/slack/apps.js';
 import type { Db } from '../../db.js';
 import { errorMessage } from '../../logger.js';
 import type { Secrets } from '../../secrets.js';
-import { NotSent, type DraftConnectors } from './connectors.js';
-import { Draft, DraftCardProblem, readyToSend, type Mail, type SlackMessage } from './draft.js';
+import { NotSent, type DraftConnectors, type PreparedSlackDraft } from './connectors.js';
+import { Draft, DraftCardProblem, readyToSend, type SlackMessage } from './draft.js';
 
 const SEND_TIMEOUT_MS = 45_000;
 
@@ -19,13 +20,18 @@ CREATE TABLE IF NOT EXISTS draft_cards (
   error TEXT CHECK ((error IS NOT NULL) = (state = 'failed')),
   unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (unconfirmed = 0 OR state IN ('sending', 'failed', 'discarded')),
   sent_at TEXT CHECK ((sent_at IS NOT NULL) = (state = 'sent')),
+  slack_delivery TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE (session_id, call_id)
 ) STRICT;
 `;
-const COLUMNS = 'id, draft, state, revision, error, unconfirmed, sent_at AS sentAt';
+const COLUMNS = 'id, draft, state, revision, error, unconfirmed, sent_at AS sentAt, slack_delivery AS delivery';
 const OPEN = `state IN ('pending', 'failed')`;
+const CHANGED = 'This draft changed on another device. Check it, then send again.';
+const REVIEW_SLACK = 'Review the Slack destination and message before sending.';
+
+type SlackDelivery = SlackDestination & { messageTs: string | null };
 
 export type DraftCard = {
   id: string;
@@ -37,14 +43,25 @@ export type DraftCard = {
   /** Orbit asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
   unconfirmed: boolean;
   sentAt: string | null;
+  slackWorkspaces?: DraftWorkspace[];
+  slackDelivery?: SlackDelivery & { url: string };
 };
-type Row = Omit<DraftCard, 'draft' | 'unconfirmed'> & { draft: string; unconfirmed: number };
+type Row = Omit<DraftCard, 'draft' | 'unconfirmed'> & { draft: string; unconfirmed: number; delivery: string | null };
 type DraftReference = { id: string; sessionId: string; callId: string; openedAt: string; revision: number };
 type Failure = { error: string; unconfirmed: boolean };
 
-const SENT_PLACE: Record<Draft['service'], string> = { gmail: 'the Sent folder in Gmail', slack: 'the conversation in Slack' };
-const checkFirst = (service: Draft['service']) => `may have been sent. Check ${SENT_PLACE[service]} before you send it again.`;
+const checkFirst = (service: Draft['service']) => service === 'slack'
+  ? 'may have been sent. Open the conversation in Slack to check.'
+  : 'may have been sent. Check the Sent folder in Gmail before you send it again.';
 const mayBeSent = (service: Draft['service'], reason: string): Failure => ({ error: `${reason} The message ${checkFirst(service)}`, unconfirmed: true });
+
+function slackLink({ workspace, channel, messageTs }: SlackDelivery, threadTs: string): string {
+  if (!/^(?:[\w-]+\.)+slack\.com$/.test(workspace.host)) return `https://app.slack.com/client/${workspace.id}/${channel.id}`;
+  const thread = threadTs.trim();
+  const ts = messageTs ?? thread;
+  const link = `https://${workspace.host}/archives/${channel.id}${ts ? `/p${ts.replace('.', '')}` : ''}`;
+  return messageTs && thread ? `${link}?thread_ts=${thread}&cid=${channel.id}` : link;
+}
 
 export class DraftCards {
   readonly #db: Db;
@@ -57,7 +74,12 @@ export class DraftCards {
     this.#db = deps.db;
     this.#secrets = deps.secrets;
     this.#connectors = deps.connectors;
-    this.#db.exec(TABLE);
+    this.#db.transaction(() => {
+      this.#db.exec(TABLE);
+      if (!this.#db.prepare(`SELECT 1 FROM pragma_table_info('draft_cards') WHERE name = 'slack_delivery'`).get()) {
+        this.#db.exec('ALTER TABLE draft_cards ADD COLUMN slack_delivery TEXT');
+      }
+    }).immediate();
     for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Orbit stopped while it was sending.'));
   }
 
@@ -83,9 +105,11 @@ export class DraftCards {
   save(id: string, changes: Record<string, string>): DraftCard {
     return this.#db
       .transaction(() => {
-        const draft = Draft.parse({ ...this.get(id).draft, ...changes });
+        const card = this.get(id);
+        if (card.draft.service === 'slack' && card.unconfirmed) return card;
+        const draft = Draft.parse({ ...card.draft, ...changes });
         this.#refuseSecrets(draft);
-        this.#change(id, `draft = ?`, OPEN, JSON.stringify(draft));
+        this.#change(id, `draft = ?, slack_delivery = NULL`, OPEN, JSON.stringify(draft));
         return this.get(id);
       })
       .immediate();
@@ -96,15 +120,76 @@ export class DraftCards {
     if (this.get(id).draft.service !== draft.service) throw new DraftCardProblem('invalid', 'a draft cannot move to another service');
     this.#refuseSecrets(draft);
     const message = readyToSend(draft);
-    const isLocked = this.#db
-      .transaction(() => this.get(id).revision === revision && this.#change(id, `state = 'sending', draft = ?, error = NULL`, OPEN, JSON.stringify(draft)))
-      .immediate();
+    if (message.service === 'slack') return this.#sendSlack(id, draft, revision, message);
+    const isLocked = this.#changeAtRevision(id, revision, `state = 'sending', draft = ?, error = NULL`, JSON.stringify(draft));
     if (!isLocked) {
       const card = this.get(id);
-      if (card.state === 'pending' || card.state === 'failed') throw new DraftCardProblem('outdated', 'This draft changed on another device. Check it, then send again.');
+      if (card.state === 'pending' || card.state === 'failed') throw new DraftCardProblem('outdated', CHANGED);
       return card;
     }
-    const sending = this.#deliver(message).then((failure) => this.#finish(id, failure));
+    return this.#deliver(id, 'gmail', () => this.#connectors.gmail(message, this.#signal()));
+  }
+
+  async reviewSlack(id: string, draft: Draft, revision: number): Promise<DraftCard> {
+    const card = this.get(id);
+    if (card.draft.service !== 'slack' || draft.service !== 'slack') throw new DraftCardProblem('invalid', 'Only a Slack draft has a Slack destination.');
+    if (card.state !== 'pending' && card.state !== 'failed') return card;
+    if (card.unconfirmed) return card;
+    if (card.revision !== revision) throw new DraftCardProblem('outdated', CHANGED);
+    this.#refuseSecrets(draft);
+    const { destination } = await this.#prepareSlack(readyToSend(draft), this.#signal());
+    if (!this.#changeAtRevision(id, revision, `draft = ?, slack_delivery = ?, state = 'pending', error = NULL`, JSON.stringify(draft), JSON.stringify({ ...destination, messageTs: null }))) {
+      throw new DraftCardProblem('outdated', CHANGED);
+    }
+    return this.get(id);
+  }
+
+  async #sendSlack(id: string, draft: Draft, revision: number, message: SlackMessage): Promise<DraftCard> {
+    const card = this.get(id);
+    if (card.state !== 'pending' && card.state !== 'failed') return card;
+    if (card.unconfirmed) return card;
+    if (card.revision !== revision) throw new DraftCardProblem('outdated', CHANGED);
+    if (!card.slackDelivery || !isDeepStrictEqual(card.draft, draft)) throw new DraftCardProblem('invalid', REVIEW_SLACK);
+    const signal = this.#signal();
+    const clearReview = () => this.#changeAtRevision(id, revision, `slack_delivery = NULL`);
+    const { destination, post } = await this.#prepareSlack(message, signal).catch((error: unknown) => {
+      if (!this.#closing.signal.aborted) clearReview();
+      throw error;
+    });
+    const { workspace, channel } = card.slackDelivery;
+    if (!isDeepStrictEqual({ workspace, channel }, destination)) {
+      clearReview();
+      throw new DraftCardProblem('outdated', 'The Slack destination changed. Review it again before sending.');
+    }
+    signal.throwIfAborted();
+    if (!this.#changeAtRevision(id, revision, `state = 'sending', error = NULL`)) {
+      const latest = this.get(id);
+      if (latest.state === 'pending' || latest.state === 'failed') throw new DraftCardProblem('outdated', CHANGED);
+      return latest;
+    }
+    return this.#deliver(id, 'slack', post);
+  }
+
+  #signal() {
+    return AbortSignal.any([this.#closing.signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]);
+  }
+
+  async #prepareSlack(message: SlackMessage, signal: AbortSignal): Promise<PreparedSlackDraft> {
+    try {
+      return await this.#connectors.slack.prepare(message, signal);
+    } catch (error) {
+      throw new DraftCardProblem('invalid', this.#secrets.redact(errorMessage(error)));
+    }
+  }
+
+  async #deliver(id: string, service: Draft['service'], post: () => Promise<string | void>): Promise<DraftCard> {
+    const sending = post().then(
+      (ts) => this.#finish(id, null, ts),
+      (error: unknown) => {
+        const reason = this.#secrets.redact(errorMessage(error));
+        this.#finish(id, error instanceof NotSent ? { error: reason, unconfirmed: false } : mayBeSent(service, `The send was not confirmed (${reason}).`));
+      },
+    );
     this.#sending.add(sending);
     try {
       await sending;
@@ -124,30 +209,23 @@ export class DraftCards {
     await Promise.allSettled(this.#sending);
   }
 
-  async #deliver(message: Mail | SlackMessage): Promise<Failure | null> {
-    const signal = AbortSignal.any([this.#closing.signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]);
-    try {
-      if (message.service === 'gmail') await this.#connectors.gmail(message, signal);
-      else await this.#connectors.slack(message, signal);
-      return null;
-    } catch (error) {
-      const reason = this.#secrets.redact(errorMessage(error));
-      return error instanceof NotSent ? { error: reason, unconfirmed: false } : mayBeSent(message.service, `The send was not confirmed (${reason}).`);
-    }
-  }
-
-  #finish(id: string, failure: Failure | null): void {
+  #finish(id: string, failure: Failure | null, ts?: string | void): void {
     if (failure === null) {
-      this.#change(id, `state = 'sent', sent_at = ?, unconfirmed = 0`, `state = 'sending'`, new Date().toISOString());
+      this.#change(id, `state = 'sent', sent_at = ?, unconfirmed = 0, slack_delivery = json_set(slack_delivery, '$.messageTs', ?)`, `state = 'sending'`, new Date().toISOString(), ts ?? null);
       return;
     }
     const { unconfirmed, draft } = this.get(id);
     const error = unconfirmed && !failure.unconfirmed ? `${failure.error} An earlier try ${checkFirst(draft.service)}` : failure.error;
-    this.#change(id, `state = 'failed', error = ?, unconfirmed = ?`, `state = 'sending'`, error, Number(unconfirmed || failure.unconfirmed));
+    const unsure = Number(unconfirmed || failure.unconfirmed);
+    this.#change(id, `state = 'failed', error = ?, unconfirmed = ?, slack_delivery = CASE WHEN ? THEN slack_delivery END`, `state = 'sending'`, error, unsure, unsure);
   }
 
-  #change(id: string, set: string, only: string, ...values: (string | number)[]): boolean {
+  #change(id: string, set: string, only: string, ...values: (string | number | null)[]): boolean {
     return this.#db.prepare(`UPDATE draft_cards SET ${set}, revision = revision + 1, updated_at = ? WHERE id = ? AND ${only}`).run(...values, new Date().toISOString(), id).changes === 1;
+  }
+
+  #changeAtRevision(id: string, revision: number, set: string, ...values: (string | number | null)[]): boolean {
+    return this.#db.transaction(() => this.get(id).revision === revision && this.#change(id, set, OPEN, ...values)).immediate();
   }
 
   #refuseSecrets(draft: Draft): void {
@@ -162,6 +240,12 @@ export class DraftCards {
 
   #rows(where: string, ...values: string[]): DraftCard[] {
     const rows = this.#db.prepare<string[], Row>(`SELECT ${COLUMNS} FROM draft_cards WHERE ${where}`).all(...values);
-    return rows.map((row) => ({ ...row, draft: JSON.parse(row.draft) as Draft, unconfirmed: row.unconfirmed === 1 }));
+    return rows.map(({ draft: raw, delivery: info, unconfirmed, ...row }) => {
+      const draft = JSON.parse(raw) as Draft;
+      const card = { ...row, draft, unconfirmed: unconfirmed === 1 };
+      if (draft.service !== 'slack') return card;
+      const delivery = info === null ? null : JSON.parse(info) as SlackDelivery;
+      return { ...card, slackWorkspaces: this.#connectors.slack.workspaces(), ...(delivery && { slackDelivery: { ...delivery, url: slackLink(delivery, draft.threadTs) } }) };
+    });
   }
 }
