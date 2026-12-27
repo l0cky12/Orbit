@@ -80,18 +80,26 @@ it('replays approval notices after another client has decided those calls', asyn
   });
   const { result } = followSend(home, session.id, 'go');
   const response = await until('the CLI stream to open', () => stream);
+  const requests = channel('http.server.request.start');
+  let reads = 0;
+  const countRead = (message: unknown) => {
+    const { request } = message as { request: IncomingMessage };
+    if (request.method === 'GET' && request.url === `/v1/sessions/${session.id}`) reads++;
+  };
   try {
     expect((await session.settled()).status).toBe('waiting_approval');
     expect(await session.decide('second', 'deny')).toEqual({ result: 'decided' });
     expect(await session.decide('first', 'approve')).toEqual({ result: 'decided' });
     expect((await session.settled()).lastTurn?.status).toBe('completed');
+    requests.subscribe(countRead);
   } finally {
     response.uncork();
   }
-  expect(await result).toEqual({
+  expect(await result.finally(() => requests.unsubscribe(countRead))).toEqual({
     code: 0, stderr: '', stdout: waitingOutput(session.id) +
       '[denied] second\n[approved] first\n[ok] wrote 5 bytes to first.txt\n[denied] The user denied this call.\ndone\n[turn completed]\n',
   });
+  expect(reads).toBeLessThanOrEqual(2);
   expect([home.read('first.txt'), home.read('second.txt')]).toEqual(['first', null]);
 });
 
