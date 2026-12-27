@@ -410,13 +410,17 @@ check("a blank section or routine name changes nothing", async (t) => {
   await t.select_bot("quill");
   const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
   const before = await t.evaluate(routines);
+  const tryBlank = async () => {
+    await fill(t, "title", "   ");
+    await t.click(`${OPEN_DIALOG} [type="submit"]`);
+    await t.see(`${OPEN_DIALOG} [role=alert]`, "Enter a routine title.");
+    await cancel(t);
+  };
   await t.act("add-routine");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank new one");
   await t.click(".routine-text");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank edit");
 });
 check("an item removed from the Library stays removed", async (t) => {

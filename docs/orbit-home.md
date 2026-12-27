@@ -123,6 +123,6 @@ Saving a Bot list compares the account revision inside the same transaction that
 |---|---|---|
 | Linux x86-64 | Native desktop with isolated data folders, Rust integration, Chromium UI checks, CLI and Docker | Operator staging with a deployed service and real storage recovery |
 | Headless Linux | CLI login and shared history, service restart, Debian box with both clients closed | Provisioning and recovery on a paid Fly or Hetzner account |
-| iPhone | Client state, sign-in, draft recovery, duplicate-send handling and live daemon tests | Expo build on an iPhone or iOS Simulator, Keychain and background behavior on device |
+| iPhone | Expo iOS bundle export, sign-in, draft recovery, duplicate-send handling and live daemon tests under Node | Run the app on an iPhone or iOS Simulator and check Keychain and background behavior |
 | macOS | No native build run | Port Linux-specific desktop services and sandbox integration, package and test sign-in, sleep and resume |
 | Windows | No native build run | Replace Unix file modes and process controls with Windows equivalents, port desktop services and sandboxing, package and test |

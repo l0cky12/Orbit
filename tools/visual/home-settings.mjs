@@ -91,6 +91,13 @@ check("event routines move paused and offer a timed schedule instead of a discon
   await t.see(".dialog-routine", "Keep paused");
   await t.click('.dialog-routine [value="schedule"]');
   await t.see(".dialog-routine", "Resume");
+  await t.click(".dialog-routine [name=title]");
+  await t.key("a", { ctrl: true });
+  await t.type("   ");
+  await t.click(".dialog-routine [type=submit]");
+  await t.see(".dialog-routine [role=alert]", "Enter a routine title.");
+  assert.ok(await t.evaluate("document.querySelector('.dialog-routine [value=schedule]').checked"));
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'update_routine')"), false);
   await t.key("Escape");
   await t.gone(".dialog-routine");
   await t.act("new-routine");

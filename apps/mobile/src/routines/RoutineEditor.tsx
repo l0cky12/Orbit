@@ -98,7 +98,9 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
       />
       {routine?.schedule.kind === 'event' ? (
         <Label variant="small" color="textSoft">
-          {scheduleText(routine.schedule)}. Change what starts this routine in Orbit on your computer.
+          {scheduleText(routine.schedule)}. {client.account
+            ? 'Choose a schedule on any desktop signed in to Orbit Home.'
+            : 'Change what starts this routine in Orbit on your computer.'}
         </Label>
       ) : (
         <>

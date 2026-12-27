@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
 import type { Routine, Run } from '../../api/schema';
-import { nextRunText, relativeTime, scheduleText } from '../../lib/when';
+import { relativeTime, routineControls, scheduleText } from '../../lib/when';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
@@ -37,7 +37,7 @@ export default function RoutineScreen() {
   }, [client, id]);
   const resource = useResource(load, REFRESH_MS);
   const { data, error, reload, replace } = resource;
-  const localTrigger = client.account && data?.routine.schedule.kind === 'event';
+  const controls = data && routineControls(data.routine, !!client.account);
   const [busy, setBusy] = useState<'run' | 'pause' | 'delete' | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -91,10 +91,10 @@ export default function RoutineScreen() {
               <View style={styles.grow}>
                 <Label variant="strong">{scheduleText(data.routine.schedule)}</Label>
                 <Label variant="small" color="textSoft">
-                  {localTrigger ? 'Paused. Event triggers stay on the original computer. You can still use Run now.' : nextRunText(data.routine)}
+                  {controls?.status}
                 </Label>
               </View>
-              {!localTrigger && <Switch
+              {controls?.canToggle && <Switch
                 accessibilityLabel="Run on schedule"
                 value={!data.routine.paused}
                 disabled={busy !== null}

@@ -53,7 +53,11 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   const save = async (form: HTMLFormElement) => {
     if (saving) return;
     const title = textIn(new FormData(form), "title").trim();
-    if (!title) return form.closest("dialog")?.close();
+    if (!title) {
+      setError("Enter a routine title.");
+      first.current?.focus();
+      return;
+    }
     const { event: _before, ...rest }: Partial<Routine> = routine ?? {};
     let plan: Pick<Routine, "when" | "event"> | Pick<Routine, "when">;
     if (kind === "event") {
