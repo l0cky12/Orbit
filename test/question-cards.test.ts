@@ -1,9 +1,13 @@
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import type { Answer, QuestionCard, Settlement } from '../src/cards/question/card.js';
+import { json } from 'node:stream/consumers';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { cardsIn, type Answer, type QuestionCard, type Settlement } from '../src/cards/question/card.js';
 import { openDatabase } from '../src/db.js';
-import { EventLog } from '../src/events.js';
+import { EventLog, type EventBody } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
+import { listen } from '../src/http.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import type { ToolRuleView } from '../src/policy.js';
 import { Secrets } from '../src/secrets.js';
@@ -207,37 +211,70 @@ it('keeps pending, answered and dismissed cards after agentd restarts', async ()
   expect(await turnsOf(reopened)).toHaveLength(2);
 });
 
-it('replays stored cards and uses the first matching asking turn after live redaction', async () => {
+async function submitWithLostResponse<T>(submit: (body: unknown) => Promise<T>, settlement: Settlement): Promise<T> {
+  const relay = createServer();
+  const url = await listen(relay, 0);
+  try {
+    const forwarded = (async () => {
+      const [request, response] = await once(relay, 'request') as [IncomingMessage, ServerResponse];
+      const reply = await submit(await json(request));
+      response.destroy();
+      return reply;
+    })();
+    const lost = fetch(url, {
+      method: 'POST', body: JSON.stringify(settlement), signal: AbortSignal.timeout(20_000),
+    });
+    const [reply] = await Promise.all([forwarded, expect(lost).rejects.toHaveProperty('cause.code', 'UND_ERR_SOCKET')]);
+    return reply;
+  } finally {
+    relay.closeAllConnections();
+    await new Promise<void>((closed) => relay.close(() => closed()));
+  }
+}
+
+it('lists and settles the same stored cards as full replay across a lost response and restart', async () => {
   const secret = 'synthetic-id-for-card-tests';
   const encoded = Buffer.from(secret).toString('hex');
   const redacted = '[redacted:ID]';
   const stored = makeHome({}, { ID: secret });
-  const db = openDatabase(join(stored.path, 'agentd.sqlite'));
-  const log = new EventLog(db, new Secrets({}));
   const selection = { provider: 'fake', model: 'first-model' };
+  const history = [
+    { kind: 'session_created', title: 'Source', origin: { kind: 'chat' } },
+    { kind: 'turn_started', turnId: redacted, text: 'First', context: '', selection },
+    { kind: 'segment_started', system: 'Help the user', tools: [], summary: null },
+    { kind: 'turn_steered', turnId: redacted, text: 'Check this first' },
+    { kind: 'request_rejected', turnId: redacted },
+    { kind: 'assistant_message', turnId: redacted, content: [{ type: 'text', text: 'Checking' }], stopReason: 'end_turn', model: 'fake', usage: { contextTokens: 100, outputTokens: 2 } },
+    { kind: 'tool_call', turnId: redacted, callId: 'unrelated', tool: 'another_tool', input: { questions: [database] }, access: 'needs_approval' },
+    { kind: 'waiting_approval', turnId: redacted, callId: 'unrelated', reason: 'Confirm' },
+    { kind: 'approval_decided', turnId: redacted, callId: 'unrelated', decision: 'approve', note: '' },
+    { kind: 'tool_started', turnId: redacted, callId: 'unrelated' },
+    { kind: 'tool_result', turnId: redacted, callId: 'unrelated', status: 'ok', output: 'Done' },
+    { kind: 'turn_ended', turnId: redacted, status: 'completed', reason: '' },
+    { kind: 'turn_started', turnId: secret, text: 'Ask', context: '', selection: { provider: 'fake', model: 'asking-model' } },
+    { kind: 'tool_call', turnId: secret, callId: secret, tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
+    { kind: 'tool_call', turnId: secret, callId: encoded, tool: 'ask_question', input: { questions: [{ ...database, prompt: `Choose for ${secret}` }] }, access: 'safe' },
+    { kind: 'tool_call', turnId: secret, callId: 'first-card', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
+    { kind: 'tool_call', turnId: secret, callId: 'invalid', tool: 'ask_question', input: { questions: [database, database] }, access: 'safe' },
+    { kind: 'tool_call', turnId: secret, callId: 'failed', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
+    { kind: 'tool_result', turnId: secret, callId: 'first-card', status: 'ok', output: '' },
+    { kind: 'tool_result', turnId: secret, callId: redacted, status: 'ok', output: '' },
+    { kind: 'tool_result', turnId: secret, callId: encoded.toUpperCase(), status: 'ok', output: '' },
+    { kind: 'tool_result', turnId: secret, callId: 'invalid', status: 'ok', output: '' },
+    { kind: 'tool_result', turnId: secret, callId: 'failed', status: 'error', output: '' },
+    { kind: 'turn_ended', turnId: secret, status: 'completed', reason: '' },
+    { kind: 'turn_started', turnId: 'dismissed', text: 'Dismissed', context: '', card: { callId: 'first-card', state: 'dismissed' } },
+    { kind: 'turn_ended', turnId: 'dismissed', status: 'completed', reason: '' },
+  ] satisfies EventBody[];
+  expectTypeOf<(typeof history)[number]['kind']>().toEqualTypeOf<EventBody['kind']>();
+  const db = openDatabase(join(stored.path, 'agentd.sqlite'));
   try {
-    log.append('source', [
-      { kind: 'session_created', title: 'Source', origin: { kind: 'chat' } },
-      { kind: 'turn_started', turnId: redacted, text: 'First', context: '', selection },
-      { kind: 'turn_ended', turnId: redacted, status: 'completed', reason: '' },
-      { kind: 'turn_started', turnId: secret, text: 'Ask', context: '', selection: { provider: 'fake', model: 'asking-model' } },
-      { kind: 'tool_call', turnId: secret, callId: secret, tool: 'ask_question', input: { questions: [{ ...database, prompt: `Choose for ${secret}` }] }, access: 'safe' },
-      { kind: 'tool_call', turnId: secret, callId: 'first-card', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
-      { kind: 'tool_call', turnId: secret, callId: 'invalid', tool: 'ask_question', input: { questions: [database, database] }, access: 'safe' },
-      { kind: 'tool_call', turnId: secret, callId: 'failed', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
-      { kind: 'tool_result', turnId: secret, callId: 'first-card', status: 'ok', output: '' },
-      { kind: 'tool_result', turnId: secret, callId: redacted, status: 'ok', output: '' },
-      { kind: 'tool_result', turnId: secret, callId: encoded, status: 'ok', output: '' },
-      { kind: 'tool_result', turnId: secret, callId: 'invalid', status: 'ok', output: '' },
-      { kind: 'tool_result', turnId: secret, callId: 'failed', status: 'error', output: '' },
-      { kind: 'turn_ended', turnId: secret, status: 'completed', reason: '' },
-      { kind: 'turn_started', turnId: 'dismissed', text: 'Dismissed', context: '', card: { callId: 'first-card', state: 'dismissed' } },
-      { kind: 'turn_ended', turnId: 'dismissed', status: 'completed', reason: '' },
-    ]);
+    new EventLog(db, new Secrets({})).append('source', history);
   } finally {
     db.close();
   }
-  const { api: client } = await startInProcess(stored);
+
+  const { daemon, api: client } = await startInProcess(stored);
   const session = new Session(client, 'source');
   const question = { ...database, select: 'single', allowCustom: false, options: database.options.map((option) => ({ ...option, style: option.style ?? 'default' })) };
   const pending = {
@@ -248,15 +285,25 @@ it('replays stored cards and uses the first matching asking turn after live reda
     callId: 'first-card', turnId: redacted, state: 'dismissed',
     questions: [question],
   };
-  expect(await cardsOf(session, client)).toEqual([first, pending]);
+  const before = cardsIn(await session.events());
+  expect(before).toEqual([first, pending]);
+  expect(await cardsOf(session, client)).toEqual(before);
   const path = `/v1/sessions/${session.id}/question-cards/${encodeURIComponent(redacted)}`;
-  const card = { ...pending, state: 'answered', answers: [{ questionId: 'database', optionIds: ['sqlite'] }] };
-  const answer = { state: card.state, answers: card.answers };
-  expect(await client.call('POST', path, answer)).toEqual({ result: 'settled', card });
+  const answer = { state: 'answered', answers: [{ questionId: 'database', optionIds: ['sqlite'] }] } satisfies Settlement;
+  const posted = await submitWithLostResponse((body) => client.call('POST', path, body), answer);
   await session.settled();
-  expect(await client.call('POST', path, { state: 'dismissed' })).toEqual({ result: 'already_settled', card });
-  expect(await cardsOf(session, client)).toEqual([first, card]);
-  const turns = await turnsOf(session);
+  const after = cardsIn(await session.events());
+  expect(after).toEqual([first, { ...pending, ...answer }]);
+  expect(posted).toEqual({ result: 'settled', card: after[1] });
+  await daemon.stop();
+
+  const { api: restarted } = await startInProcess(stored);
+  const reopened = new Session(restarted, session.id);
+  expect(await cardsOf(reopened, restarted)).toEqual(after);
+  expect(await restarted.call('POST', path, answer)).toEqual({ result: 'already_settled', card: after[1] });
+  const events = await reopened.events();
+  expect(cardsIn(events)).toEqual(after);
+  const turns = events.filter((event) => event.kind === 'turn_started');
   expect(turns).toHaveLength(4);
   expect(turns.at(-1)).toMatchObject({ selection, card: { ...answer, callId: redacted } });
 });
