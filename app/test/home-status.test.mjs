@@ -44,8 +44,11 @@ test("the words never say a bot change saved before Orbit Home confirmed it", ()
   assert.equal(syncWords(status("conflict")).note, "");
 });
 
-test("only drafts of bots that exist, and have text, count as drafts on this device", () => {
-  assert.equal(draftsOnDevice({ ada: "Hello", bob: "   ", gone: "left behind", jo: "" }, [{ id: "ada" }, { id: "bob" }, { id: "jo" }]), 1);
+test("a device counts nonempty drafts until Home can tell it which bots still exist", () => {
+  const drafts = { ada: "Hello", bob: "   ", gone: "left behind", jo: "" };
+  assert.equal(draftsOnDevice(drafts), 2);
+  assert.equal(draftsOnDevice(drafts, []), 0);
+  assert.equal(draftsOnDevice(drafts, [{ id: "ada" }, { id: "bob" }, { id: "jo" }]), 1);
   assert.equal(draftsOnDevice({}, [{ id: "ada" }]), 0);
 });
 
@@ -123,4 +126,32 @@ test("a device copy from an older revision is a conflict that keeps the copy unt
   await sync.refresh(true);
   assert.deepEqual(sync.status.get(), { state: "saved", error: "", unsaved: false });
   assert.equal(shown[0].name, "Ada elsewhere");
+});
+
+test("reloading saved bots after an offline restart never uploads the discarded device copy", async () => {
+  const remote = profile(9, [{ id: "ada", name: "Ada on the laptop" }]);
+  let offline = true;
+  const writes = [];
+  let shown;
+  const sync = createHomeSync({
+    homeProfile() {
+      if (offline) throw new Error("Offline");
+      return remote;
+    },
+    saveHomeProfile(revision, bots) {
+      writes.push({ revision, bots });
+      return profile(revision + 1, bots);
+    },
+  }, (bots) => { shown = bots; }, () => {}, { revision: 4, bots: [{ ...ada, name: "Discard this" }] });
+  await sync.refresh();
+  await sync.refresh(true);
+  assert.equal(sync.status.get().unsaved, true);
+  assert.equal(shown, undefined);
+  offline = false;
+  await sync.refresh(true);
+  await settled();
+  assert.deepEqual(writes, []);
+  assert.equal(shown[0].name, "Ada on the laptop");
+  assert.equal(sync.draftRevision(), undefined);
+  assert.deepEqual(sync.status.get(), { state: "saved", error: "", unsaved: false });
 });

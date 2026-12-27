@@ -117,9 +117,9 @@ export function syncWords({ state, error, unsaved }: SyncStatus): { label: strin
   }
 }
 
-/** Only drafts for bots that still exist count, because a bot that was removed elsewhere leaves its text behind. */
-export const draftsOnDevice = (drafts: Readonly<Record<string, string>>, bots: readonly { id: string }[]): number =>
-  bots.filter(({ id }) => (drafts[id] ?? "").trim() !== "").length;
+/** Count the device copy until Home can tell us which bots still exist. */
+export const draftsOnDevice = (drafts: Readonly<Record<string, string>>, bots?: readonly { id: string }[]): number =>
+  (bots ? bots.map(({ id }) => drafts[id] ?? "") : Object.values(drafts)).filter((text) => text.trim() !== "").length;
 
 type HomeApi = Pick<Shell, "homeProfile" | "homeRevision" | "saveHomeProfile">;
 function snapshot(bots: readonly Bot[]) {
@@ -187,11 +187,11 @@ export function createHomeSync(
       if (previous !== local) throw new Error("Bots changed on another device.");
       const replaced = remote.filter(({ id }) => current && current.byBot[id] !== profile.byBot[id]).map(({ id }) => id);
       current = profile;
-      const shown = draft?.bots ?? remote;
+      const shown = discard ? remote : draft?.bots ?? remote;
       local = snapshot(shown);
-      baseline = draft ? snapshot(remote).text : local.text;
+      baseline = shown === remote ? local.text : snapshot(remote).text;
       draft = undefined;
-      if (discard || !dirty()) draftBase = undefined;
+      if (!dirty()) draftBase = undefined;
       apply(shown, replaced);
       if (draftBase !== undefined && dirty()) {
         if (draftBase !== current.revision) throw new Error("Bots changed on another device.");

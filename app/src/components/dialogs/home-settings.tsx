@@ -68,7 +68,7 @@ function BotStatus({ sync }: { sync: Sync }) {
 function Drafts() {
   const drafts = useView((v) => v.drafts);
   const bots = useWorld((world) => world.bots);
-  const count = draftsOnDevice(drafts, bots);
+  const count = draftsOnDevice(drafts, home?.loaded() ? bots : undefined);
   return (
     <Row
       label={<span role="status">{count === 0 ? "No message drafts" : count === 1 ? "1 message draft" : `${count} message drafts`}</span>}
