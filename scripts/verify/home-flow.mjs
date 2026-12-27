@@ -28,9 +28,12 @@ async function container(home, url, env, image) {
   const { ApiClient } = await import('../../dist/client.js');
   const name = 'verify-home-' + env.ORBIT_BOX_ID;
   const docker = (...args) => promisify(execFile)('docker', args, { env: { ...process.env, ...env }, timeout: 30_000 });
+  // Mount over the image's private home. A runner with a different UID cannot traverse it to reach a nested mount.
+  const boxHome = '/home/orbit';
   // The control plane and the container use loopback for the signing keys and API.
   await docker('create', '--name', name, '--network', 'host', '--user', process.getuid() + ':' + process.getgid(),
-    '--volume', home + ':/home/orbit/.agentd', ...Object.keys(env).flatMap((key) => ['--env', key]), image);
+    '--volume', home + ':' + boxHome, '--env', 'HOME=' + boxHome, '--env', 'AGENTD_HOME=' + boxHome,
+    ...Object.keys(env).flatMap((key) => ['--env', key]), image);
   const agent = {
     home,
     async boot() {
