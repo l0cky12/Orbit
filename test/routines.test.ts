@@ -117,6 +117,28 @@ describe('the routine clock', () => {
     expect(redact).toHaveBeenCalled();
   });
 
+  it('reads live approval state again when the routine history database is unchanged', async ({ expect }) => {
+    const { routines, engine, db, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, prompt: WRITE });
+    routines.runNow(routine.id);
+    const run = await latest(routine, 'waiting_approval');
+    const view = engine.view(run.sessionId);
+    if (!view) throw new Error('missing routine session');
+    const changes = db.prepare('SELECT total_changes()').pluck();
+    const before = changes.get();
+    const version = db.pragma('data_version', { simple: true });
+    expect(routines.runs(routine.id)).toMatchObject([{ id: run.id, outcome: 'waiting_approval' }]);
+    const liveView = vi.spyOn(engine, 'view').mockReturnValue({ ...view, status: 'running' });
+    try {
+      expect(routines.runs(routine.id)).toMatchObject([{ id: run.id, outcome: 'running' }]);
+      expect(liveView).toHaveBeenCalledWith(run.sessionId);
+      expect(changes.get()).toBe(before);
+      expect(db.pragma('data_version', { simple: true })).toBe(version);
+    } finally {
+      liveView.mockRestore();
+    }
+  });
+
   it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {
     const { routines } = makeClockRig();
     const first = routines.create(brief, at('10:00:00'));
