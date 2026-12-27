@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"unsafe"
 
 	"github.com/l0cky12/grok-bot-clone/sidecar/tailnet/internal/private"
@@ -41,7 +42,26 @@ func publishBackup(path, destination string) error {
 	return windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH)
 }
 
+func repairKeychain(directory string) error {
+	if !filepath.IsAbs(directory) || filepath.Base(directory) != "keychain" {
+		return private.ErrAccess
+	}
+	if err := private.Check(directory, true); err != nil {
+		return err
+	}
+	for _, name := range []string{"key", "secrets.enc"} {
+		path := filepath.Join(directory, name)
+		if err := private.SecureFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 func run() error {
+	if len(os.Args) == 3 && os.Args[1] == "repair-keychain" {
+		return repairKeychain(os.Args[2])
+	}
 	var r request
 	if err := json.NewDecoder(os.Stdin).Decode(&r); err != nil {
 		return err

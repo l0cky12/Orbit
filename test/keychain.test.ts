@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EncryptedFileKeychain, openKeychain, SecretServiceKeychain, secretToolRunner, sharedKeychain, type SecretToolResult, type SecretToolRunner } from '../src/keychain.js';
 import { Secrets, SecretStore } from '../src/secrets.js';
-import { expectPrivateFile, makeHome } from './helpers.js';
+import { allowOtherReaders, expectPrivateFile, makeHome } from './helpers.js';
 
 const VALUE = 'dummy-keychain-value-0123456789';
 const OTHER = 'dummy-other-value-9876543210\nattribute.name = FORGED\n';
@@ -158,18 +158,19 @@ describe('the encrypted file', () => {
     const { path } = makeHome();
     const keychain = new EncryptedFileKeychain(path);
     await keychain.set('A_KEY', VALUE);
-    if (process.platform === 'win32') execFileSync('icacls.exe', [paths(path)[which], '/grant', '*S-1-1-0:R']);
-    else chmodSync(paths(path)[which], which === 'directory' ? 0o755 : 0o644);
+    allowOtherReaders(paths(path)[which], which === 'directory' ? 0o755 : 0o644);
     await expect(keychain.get('A_KEY')).rejects.toThrow('is open to other users');
   });
 
   it.each(['directory', 'key', 'store'] as const)('gives a command that makes the %s private again, whatever the path has in it', async (which) => {
-    const home = join(makeHome().path, "it's $HOME; two words");
+    const home = join(makeHome().path, "it's $HOME; two words [1] \u00e9");
     const keychain = new EncryptedFileKeychain(home);
     await keychain.set('A_KEY', VALUE);
-    chmodSync(paths(home)[which], which === 'directory' ? 0o755 : 0o644);
+    allowOtherReaders(paths(home)[which], which === 'directory' ? 0o755 : 0o644);
     const message = await keychain.get('A_KEY').then(String, (error: Error) => error.message);
-    execFileSync('sh', ['-c', message.split('run: ')[1] ?? 'false']);
+    const command = message.split('run: ')[1] ?? 'false';
+    if (process.platform === 'win32') execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]);
+    else execFileSync('sh', ['-c', command]);
     expect(await keychain.get('A_KEY')).toBe(VALUE);
   });
 });
@@ -211,18 +212,29 @@ describe('secret-tool', () => {
     await expect(dropped.set('A_KEY', VALUE)).rejects.toThrow('password is too long');
   });
 
-  const install = (home: string, script: string) => {
+  const install = (home: string, script: string, windowsScript: string) => {
     const bin = join(home, 'bin');
     mkdirSync(bin);
+    if (process.platform === 'win32') {
+      copyFileSync(process.execPath, join(bin, 'secret-tool.exe'));
+      vi.stubEnv('PATH', bin);
+      return ['-e', windowsScript];
+    }
     writeFileSync(join(bin, 'secret-tool'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
     vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
+    return [];
   };
 
   it('runs the program with the secret on stdin and without the environment of the daemon', async () => {
     const { path } = makeHome();
-    install(path, 'printf "%s|" "$@"; cat; env >&2; exit 3');
+    const args = install(path, 'printf "%s|" "$@"; cat; env >&2; exit 3', `
+      process.stdout.write(process.argv.slice(1).join('|') + '|');
+      process.stdin.pipe(process.stdout);
+      for (const key of Object.keys(process.env)) console.error(key + '=');
+      process.exitCode = 3;
+    `);
     vi.stubEnv('OPENAI_API_KEY', OTHER);
-    const { code, stdout, stderr } = await secretToolRunner(path)(['store', 'two words'], { input: VALUE, timeoutMs: 10_000 });
+    const { code, stdout, stderr } = await secretToolRunner(path)([...args, 'store', 'two words'], { input: VALUE, timeoutMs: 10_000 });
     expect({ code, stdout }).toEqual({ code: 3, stdout: `store|two words|${VALUE}` });
     expect(stderr).toContain('PATH=');
     expect(stderr).not.toContain('OPENAI_API_KEY');
@@ -230,8 +242,8 @@ describe('secret-tool', () => {
 
   it('stops a program that hangs', async () => {
     const { path } = makeHome();
-    install(path, 'sleep 60');
-    await expect(secretToolRunner(path)(['lookup'], { input: '', timeoutMs: 200 })).rejects.toThrow('did not finish in 0.2 seconds');
+    const args = install(path, 'sleep 60', 'setTimeout(() => {}, 60_000)');
+    await expect(secretToolRunner(path)([...args, 'lookup'], { input: '', timeoutMs: 200 })).rejects.toThrow('did not finish in 0.2 seconds');
   });
 });
 
