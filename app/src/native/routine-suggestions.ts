@@ -23,6 +23,7 @@ interface State {
 }
 
 const STALE = "This suggestion is no longer available. Close the editor to return to chat.";
+const READ_LIFETIME = 10 * 60_000;
 
 export const hasTime = ({ expiresAt }: RoutineOffer) => Date.parse(expiresAt) > Date.now();
 
@@ -32,9 +33,11 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   let inChat = false;
   let latest = 0;
   let reading: Promise<void> | undefined;
+  let pending: { read: RoutineRead; expires: number } | undefined;
 
   function invalidate() {
     ++latest;
+    pending = undefined;
     tracking.clear();
     if (store.get().offer) store.set({ offer: null });
   }
@@ -44,15 +47,22 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     return bot === botId && settings?.enabled && !changing;
   }
 
-  async function consider({ botId, sessionId, turnId, timezone, replyId }: RoutineRead) {
-    if (!inChat || !enabledHere(botId) || !chatIsVisible()) return;
+  async function considerPending() {
+    if (!pending || reading || !inChat || !chatIsVisible()) return;
+    const { botId, sessionId, turnId, timezone, replyId } = pending.read;
+    const { expires } = pending;
+    pending = undefined;
+    if (Date.now() >= expires || !enabledHere(botId)) return;
     const mine = ++latest;
     const offer = await shell.suggestRoutine({ botId, sessionId, turnId, timezone }).catch(() => null);
     if (mine !== latest || !offer || !hasTime(offer) || !enabledHere(botId)) return;
     if (store.get().offer?.offer.id !== offer.id) store.set({ offer: { botId, sessionId, replyId, offer } });
   }
 
-  const tracking = trackRoutineReads((read) => void consider(read));
+  const tracking = trackRoutineReads((read) => {
+    pending = { read, expires: Date.now() + READ_LIFETIME };
+    void considerPending();
+  });
 
   function refresh() {
     if (reading) return reading;
@@ -68,7 +78,10 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
         invalidate();
         store.set({ settings: undefined, settingsError });
       },
-    ).finally(() => { reading = undefined; });
+    ).finally(() => {
+      reading = undefined;
+      void considerPending();
+    });
     return reading;
   }
 
@@ -116,10 +129,12 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     changeSettings,
     isCurrent,
     setBot(next: string | null, visible = true) {
+      const uncovered = visible && !inChat;
       inChat = visible;
-      if (bot === next) return;
-      bot = next;
-      invalidate();
+      if (bot !== next) {
+        bot = next;
+        invalidate();
+      } else if (uncovered && pending) void considerPending();
     },
     sent(botId: string, turnId: string) {
       if (inChat && enabledHere(botId) && chatIsVisible()) tracking.sent(botId, turnId);
@@ -128,6 +143,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     update(botId: string, update: FollowUpdate) {
       if (bot === botId && (update.kind === "cleared" || update.kind === "disconnected")) {
         ++latest;
+        pending = undefined;
         if (store.get().offer) store.set({ offer: null });
       }
       tracking.update(botId, update);

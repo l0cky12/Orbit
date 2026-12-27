@@ -5,7 +5,7 @@ import { createStore, useStore } from "../lib/store";
 import { cancelDictation, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
-import { core, currentBot, home, mode, native, onNews, routineSuggestions, view } from "../ui/session";
+import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
 import { decisionReminders } from "./decision-reminders";
@@ -203,7 +203,6 @@ export async function runMainWindow() {
   await shell.onProviderSettingsOpened(showProviderSettings);
   await shell.onMainHidden(() => {
     decisionReminders.setActive(false);
-    routineSuggestions?.setBot(null);
     cancelDictation();
     view.set({ reading: null });
   });

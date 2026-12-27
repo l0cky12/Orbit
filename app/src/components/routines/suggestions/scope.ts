@@ -1,5 +1,6 @@
 import type { Store } from "../../../lib/store";
 import type { DesktopStatus } from "../../../native/bridge";
+import { overlays } from "../../../ui/overlay-state";
 import { core, currentBot, routineSuggestions, view } from "../../../ui/session";
 import { team } from "../../multi-agent/state";
 import { onPageViewerChanged, pageIsOpen } from "../../pages/state";
@@ -11,7 +12,7 @@ export function runRoutineSuggestions(desktop: Pick<Store<{ status: DesktopStatu
   const sync = () => {
     const bot = currentBot();
     const { voiceChat, voiceMuted, recording, drawer } = view.get();
-    const visible = !drawer && !pageIsOpen() && team.get().open === null;
+    const visible = !drawer && !pageIsOpen() && team.get().open === null && overlays.get().dialogs.length === 0;
     const eligible = bot && !bot.hidden && !bot.shared && !voiceChat && !voiceMuted && !recording;
     suggestions.setBot(connected() && eligible ? bot.id : null, visible);
   };
@@ -30,6 +31,7 @@ export function runRoutineSuggestions(desktop: Pick<Store<{ status: DesktopStatu
   core.subscribe(sync);
   view.subscribe(sync);
   team.subscribe(sync);
+  overlays.subscribe(sync);
   onPageViewerChanged(sync);
   window.addEventListener("focus", refresh);
   window.addEventListener("online", refreshOnConnect);

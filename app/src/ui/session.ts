@@ -13,7 +13,7 @@ import { decisionReminders } from "../native/decision-reminders";
 import { isMainWindow, openShellStorage } from "../native/documents";
 import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
-import { announce, overlays, toast } from "./overlay-state";
+import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
@@ -137,7 +137,7 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
 }
 
 export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
-  ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus() && overlays.get().dialogs.length === 0)
+  ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
 export const native = isNative

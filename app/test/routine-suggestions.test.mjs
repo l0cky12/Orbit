@@ -141,6 +141,48 @@ test("today's Calendar read can show a repeat offer", async () => {
   assert.deepEqual(suggestions.store.get().offer?.offer, repeat);
 });
 
+test("a foreground read that finishes while away is considered once on return, after checking consent", async () => {
+  for (const active of [true, false]) {
+    const { suggestions, calls, show, enabled } = setup();
+    await suggestions.refresh();
+    suggestions.sent("bot", "turn");
+    show(false);
+    emit(suggestions, events("turn"));
+    await flush();
+    assert.deepEqual(calls, []);
+    enabled(active);
+    show(true);
+    // Clearing the unread badge can update the Bot before the focus listener runs.
+    suggestions.setBot("bot");
+    const checking = suggestions.refresh();
+    suggestions.setBot("bot");
+    assert.deepEqual(calls, []);
+    await checking;
+    suggestions.setBot("bot");
+    await flush();
+    assert.deepEqual(calls.map(([name]) => name), active ? ["suggest"] : []);
+    assert.equal(suggestions.store.get().offer?.replyId, active ? "t14" : undefined);
+  }
+});
+
+test("a covered chat resumes just the recent reply and drops it after expiry or a session reset", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const state of ["recent", "expired", "cleared", "disconnected", "reset"]) {
+    const { suggestions, calls } = setup();
+    await suggestions.refresh();
+    suggestions.sent("bot", "turn");
+    suggestions.setBot("bot", false);
+    emit(suggestions, events("turn"));
+    assert.deepEqual(calls, []);
+    if (state === "expired") t.mock.timers.tick(600_001);
+    if (state === "reset") suggestions.invalidate();
+    if (state === "cleared" || state === "disconnected") suggestions.update("bot", { kind: state });
+    suggestions.setBot("bot", true);
+    await flush();
+    assert.deepEqual(calls.map(([name]) => name), state === "recent" ? ["suggest"] : [], state);
+  }
+});
+
 test("consent must be enabled before the manual send and is rechecked on refresh", async () => {
   const { suggestions, calls, enabled } = setup({ enabled: false });
   await suggestions.refresh();
