@@ -224,8 +224,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | Shared dictionary | `GET /v1/dictionary`, `POST /v1/dictionary`, `DELETE /v1/dictionary/:word` | `npm run verify:live -- voice` |
 | Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
+| Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
-| Read text aloud with xAI or Gemini | `POST /v1/voice/speech` | `npm run verify:live -- voice`, `npx vitest run test/voice.test.ts -t "reads the samples out of a Gemini reply"` |
+| Read text aloud with xAI, Gemini, ElevenLabs or Deepgram | `POST /v1/voice/speech` | `npm run verify:live -- voice`, `npx vitest run test/voice.test.ts` |
 
 ### Skills
 

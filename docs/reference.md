@@ -378,7 +378,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
-| `POST /v1/sessions/:id/messages` | `{text, turnId?}` | 202 and `{result}`, which is `started` or `duplicate` |
+| `POST /v1/sessions/:id/messages` | `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
@@ -440,8 +440,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/dictionary` | | `{words}` |
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
-| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
-| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai` or `gemini`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
+| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
+| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
