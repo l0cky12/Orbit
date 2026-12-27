@@ -305,7 +305,8 @@ function announceReplies() {
     const now = core.snapshot();
     const bot = currentBot();
     const known = bot && before.conversations[bot.id];
-    if (bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
+    const restoringSample = !native && showsSample && chatChange.get().pending === "reset";
+    if (!restoringSample && bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
       for (const text of newAnnouncements(known.items, itemsIn(now, bot.id))) announce(`${bot.name}: ${text}`);
     }
     before = now;
