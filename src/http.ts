@@ -394,7 +394,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok({ events });
       },
     ],
-    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.read(session(request).id)) })],
+    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.readForQuestionCards(session(request).id)) })],
     [
       'POST',
       '/v1/sessions/:id/question-cards/:callId',

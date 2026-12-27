@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { SettledCard } from './cards/question/card.js';
+import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -147,6 +147,19 @@ export class EventLog {
       yield* this.#load(rows);
       after = last.seq;
     }
+  }
+
+  readForQuestionCards(sessionId: string): AgentEvent[] {
+    // Call IDs can match after live redaction even when their stored values differ.
+    const rows = this.#db.prepare<[string, string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq > 0 AND (
+        (kind = 'tool_call' AND json_extract(body, '$.tool') = ?)
+        OR (kind = 'tool_result' AND json_extract(body, '$.status') = 'ok')
+        OR (kind = 'turn_started' AND json_extract(body, '$.card') IS NOT NULL)
+      )
+      ORDER BY seq`).all(sessionId, ASK_QUESTION);
+    return this.#load(rows);
   }
 
   /** Return the newest events in chronological order, with the same live redaction as read(). */
