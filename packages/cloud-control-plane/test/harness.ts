@@ -10,6 +10,8 @@ export const PASSWORD = 'correct horse battery';
 export class FakeProvider implements BoxProvider {
   readonly boxes = new Map<string, 'on' | 'off'>();
   readonly calls: string[] = [];
+  /** The account that each box was created for as a Home box. Ordinary boxes are not in it. */
+  readonly homes = new Map<string, string>();
   failing = new Set<string>();
   before: (call: string, id: string) => Promise<void> | void = () => {};
 
@@ -19,8 +21,9 @@ export class FakeProvider implements BoxProvider {
     if (this.failing.has(call)) throw new Error(`${call} ${id} failed`);
   }
 
-  async createBox(id: string) {
+  async createBox(id: string, homeAccountId?: string) {
     await this.#do('create', id);
+    if (homeAccountId !== undefined) this.homes.set(id, homeAccountId);
     this.boxes.set(id, 'on');
     return { url: `https://${id}.boxes.test` };
   }
