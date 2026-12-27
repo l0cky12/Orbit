@@ -33,7 +33,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
-- Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
+- The Ctrl K palette opens skills in Connect apps and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
@@ -91,8 +91,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
 - Background workers, which a Bot starts, checks, redirects, and stops while it stays free to answer you. It hears once when a worker ends, also after a restart
 - Triggers: a routine can start on a signed webhook, on pull requests, failed CI, issues, and mentions on GitHub, or on new mail in Gmail, with a filter, a cooldown, an hourly cap, and a log of every event. A run that an event started asks before every write, command, and connector call, whatever your rules say.
-- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
-- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in **Settings, Skills** or with `agentctl skill approve`
+- Edit Markdown skills in Connect apps or with `agentctl skill`. Pick one for a message with Use a skill in the chat.
+- Search private catalogs in Connect apps. Choose the skills to download and the Bots that can use them. Each update waits for your approval.
+- Edit a template’s name, instructions and avatar before you create a Bot.
+- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in Connect apps under Skills or with `agentctl skill approve`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - Grok and OpenCode as model services, through their installed programs

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { brandOf, modelsOf } from "../../core/providers/catalog";
 import type { Selection } from "../../core/providers/types";
-import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type Look, type Routine } from "../../core/types";
+import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type BotDraft, type Routine } from "../../core/types";
 import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { openDialog, toast } from "../../ui/overlay-state";
@@ -10,19 +10,23 @@ import { core, home, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
-import { ask, Field, FormButtons, textIn } from "./form";
+import { AreaField, ask, Field, FormButtons, textIn } from "./form";
 import { DraftFace, LookPicker, useDraftLook, type Face } from "./look-picker";
 
 const findBot = (id: string) => core.snapshot().bots.find((bot) => bot.id === id);
 
-function CreateBot({ first }: { first: Face }) {
+function CreateBot({ first, preset, repository }: { first: Face; preset: Partial<BotDraft>; repository?: string | undefined }) {
   const { look, choices, choose } = useDraftLook(first);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(preset.name ?? "");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   return (
-    <form method="dialog" onSubmit={() => createBot({ ...look, name: name.trim() })}>
+    <form method="dialog" onSubmit={(event) => {
+      const instructions = textIn(new FormData(event.currentTarget), "instructions").trim();
+      createBot({ ...look, name: name.trim(), ...(instructions && { instructions }) });
+    }}>
       <DraftFace id="draft" look={look} choices={choices} />
+      {repository && <p className="template-source">Template from {repository}</p>}
       <Field
         label="Name" name="name" placeholder="Name your Bot" maxLength={BOT_NAME_LIMIT} required ref={input}
         value={name} onChange={(event) => setName(event.target.value)}
@@ -31,15 +35,18 @@ function CreateBot({ first }: { first: Face }) {
         <span>Avatar</span>
         <LookPicker look={look} onChoose={choose} />
       </div>
+      {preset.instructions && (
+        <AreaField name="instructions" label="Instructions" defaultValue={preset.instructions} rows={5} maxLength={INSTRUCTIONS_LIMIT} />
+      )}
       <FormButtons confirm="Create" disabled={!name.trim()} />
     </form>
   );
 }
 
-export function openCreateBot(preset: Partial<Look> = {}) {
+export function openCreateBot(preset: Partial<BotDraft> = {}, repository?: string) {
   const taken = new Set(core.snapshot().bots.map((bot) => bot.shape));
   const { shape = SHAPES.find((free) => !taken.has(free)) ?? "nova", color = "blue" } = preset;
-  openDialog({ className: "dialog-create", title: "Create new Bot", body: <CreateBot first={{ shape, color }} /> });
+  openDialog({ className: "dialog-create", title: "Create new Bot", body: <CreateBot first={{ shape, color }} preset={preset} repository={repository} /> });
 }
 
 function EditAvatar({ bot }: { bot: Bot }) {

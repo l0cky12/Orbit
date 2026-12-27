@@ -142,8 +142,19 @@ impl Client {
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         if !self.sessions.is_home() {
+            let mut missing = Vec::new();
             for routine in &mut routines {
-                routine.bot_id = self.sessions.bot_of(&routine.id);
+                if routine.bot_id.is_none() {
+                    routine.bot_id = self.sessions.bot_of(&routine.id);
+                    if answer["restoreOwners"] == true
+                        && let Some(bot) = &routine.bot_id
+                    {
+                        missing.push(json!({ "routineId": routine.id, "botId": bot }));
+                    }
+                }
+            }
+            for owners in missing.chunks(200) {
+                self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await?;
             }
         }
         Ok((routines, answer["batchHistories"] == true))
@@ -206,9 +217,14 @@ impl Client {
         let mut body = json!(routine);
         if self.sessions.is_home() {
             self.session_of(bot)?;
-            body["botId"] = json!(bot);
         }
-        let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(body)).await?)?;
+        body["botId"] = json!(bot);
+        let created = match self.call(Method::POST, "/v1/routines", Some(body)).await {
+            // A new desktop bot may still be syncing. The next listing will restore its recorded owner.
+            Err(ApiError::Missing(_)) if !self.sessions.is_home() => self.call(Method::POST, "/v1/routines", Some(json!(routine))).await?,
+            other => other?,
+        };
+        let made: Routine = understood(created)?;
         if let Err(error) = self.sessions.set_routine(&made.id, bot) {
             self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
             return Err(error.into());

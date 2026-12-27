@@ -5,8 +5,8 @@ import type { SkillList } from "../../core/skills/types";
 import { focusComposer, writeMessage } from "../../ui/actions";
 import { closeMenus, openMenu } from "../../ui/overlay-state";
 import { view } from "../../ui/session";
-import { skills, useSkills } from "../../ui/skills";
-import { openSettings } from "../dialogs/settings";
+import { skills, useBotSkills } from "../../ui/skills";
+import { openSkills } from "../dialogs/apps";
 import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
 
@@ -29,7 +29,7 @@ function whyEmpty({ skills: usable, broken }: SkillList, query: string) {
 }
 
 function SkillPicker({ botId }: { botId: string }) {
-  const { list, loading, trouble } = useSkills();
+  const { list, loading, trouble } = useBotSkills(botId);
   const [query, setQuery] = useState("");
   const [marked, setMarked] = useState(() => skillIn(draftOf(botId)));
   const input = useRef<HTMLInputElement>(null);
@@ -124,7 +124,7 @@ function SkillPicker({ botId }: { botId: string }) {
         )}
       </div>
       <footer>
-        <button className="pill is-quiet" data-action="manage-skills" onClick={() => openSettings("skills")}>Manage skills</button>
+        <button className="pill is-quiet" data-action="manage-skills" onClick={() => openSkills()}>Manage skills</button>
       </footer>
     </div>
   );

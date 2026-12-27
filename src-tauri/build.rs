@@ -1,6 +1,7 @@
 const COMMANDS: &[&str] = &[
     "act_in_browser",
     "act_on_cloud",
+    "act_on_skill_packs",
     "add_connector",
     "add_dictionary_words",
     "add_memory",

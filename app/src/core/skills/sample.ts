@@ -1,3 +1,5 @@
+import type { MarketService } from "./packs";
+import { createSampleMarket } from "./sample-market";
 import type { PulledSkill, PulledSkillService, Skill, SkillReview, SkillService } from "./types";
 
 const samples: readonly Skill[] = [
@@ -61,7 +63,8 @@ const sampleInstalledLater: SamplePulled = {
 };
 
 /** The browser preview has no agentd, so its skills last until the page is closed. */
-export function createSampleSkills(): SkillService & PulledSkillService {
+export function createSampleSkills(): SkillService & PulledSkillService & MarketService {
+  const market = createSampleMarket();
   const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {
@@ -86,9 +89,14 @@ export function createSampleSkills(): SkillService & PulledSkillService {
     return skill;
   };
   return {
+    ...market,
     listSkills: async () => ({
-      skills: [...skills.values(), ...approved()]
-        .map(({ slug, name, description, provider }) => ({ slug, name, description, ...(provider && { provider }) }))
+      skills: [...skills.values(), ...approved(), ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
+        pack.skills.filter(({ id }) => selected.includes(id) && !skills.has(`${pack.id}-${id}`)).map(({ id, name, description }) => ({
+          slug: `${pack.id}-${id}`, name, description, provider: pack.name, pack: { repository, id: pack.id, bots },
+        })),
+      )]
+        .map(({ slug, name, description, provider, pack }) => ({ slug, name, description, ...(provider && { provider }), ...(pack && { pack }) }))
         .sort((a, b) => a.slug.localeCompare(b.slug)),
       broken: [],
     }),

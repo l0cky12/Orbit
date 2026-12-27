@@ -5,7 +5,7 @@ import type { Attachments } from './attachments.js';
 import type { SettledCard } from './cards/question/card.js';
 import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus, TurnSource } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
-import type { MemoryStore } from './memory.js';
+import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
 import { allowedByRule, approvalReason, deniedByRule } from './policy.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
@@ -46,6 +46,10 @@ export type TurnHooks = {
 type ProviderChoice = { resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
 type Run = { controller: AbortController; done: Promise<void> };
 
+/** A routine uses its owner's packs without acquiring the owner's private memory or persona. */
+const skillScope = (scope: Scope, origin: SessionOrigin) =>
+  scope ?? ((origin.kind === 'cron' || origin.kind === 'trigger') ? origin.botId ?? null : null);
+
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
 const STOPPED_WHILE_RUNNING = 'The user stopped the turn while this was running, so it may have partly taken effect. Check the current state before you retry.';
 const STOPPED_BEFORE_RUNNING = 'Not run: the user stopped the turn first.';
@@ -84,8 +88,8 @@ function withUniqueCallIds(events: AgentEvent[], content: AssistantBlock[]): Ass
   });
 }
 
-function finishCall(turnId: string, call: Call, status: ToolStatus, output: string): EventBody[] {
-  return [{ kind: 'tool_result', turnId, callId: call.callId, status, output }];
+function finishCall(turnId: string, call: Call, status: ToolStatus, output: string, packRevision?: string): EventBody[] {
+  return [{ kind: 'tool_result', turnId, callId: call.callId, status, output, ...(packRevision && { packRevision }) }];
 }
 
 export class Engine {
@@ -309,6 +313,12 @@ export class Engine {
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
           const provider = this.#providers.resolve(turn.selection, voiceCall);
+          // Pack access can change between turns.
+          const segment = events.findLast((event) => event.kind === 'segment_started');
+          const currentPacks = voiceCall === 'offline' ? undefined : this.#skills.packRevision?.(skillScope(turn.scope, turn.origin));
+          if (segment?.packRevision !== currentPacks) {
+            return this.#startSegment(events, turn, null, signal);
+          }
           const conversation = buildConversation(events);
           const offline = voiceCall === 'offline';
           const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
@@ -346,12 +356,16 @@ export class Engine {
     const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection, voiceCall), events, origin, summarizeThrough, signal), through: summarizeThrough };
     if (voiceCall === 'offline') return [{ kind: 'segment_started', system: blankSystemPrompt(origin), tools: [], summary, memory: this.#memory.section(scope), offline: true }];
     const tools = await this.#tools.specs();
-    const skills = await renderCatalog(this.#skills);
-    return [{ kind: 'segment_started', system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, memory: this.#memory.section(scope) }];
+    const reader = skillScope(scope, origin);
+    const packRevision = this.#skills.packRevision?.(reader);
+    const skills = await renderCatalog(this.#skills, reader);
+    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, memory: this.#memory.section(scope) }];
   }
 
   async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<string> {
     const conversation = buildConversation(events, through, { instructions: false });
+    // Summaries can outlive an approval.
+    if (events.findLast((event) => event.kind === 'segment_started')?.packRevision) conversation.system = blankSystemPrompt(origin);
     const summarize = origin.kind === 'trigger' ? SUMMARIZE_EVENT : SUMMARIZE;
     const ask = (messages: Message[], text: string) => {
       const last = messages.at(-1);
@@ -442,8 +456,8 @@ export class Engine {
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       const { input, names, clean } = this.#secrets.fill(call.input);
       if (names.length > 0) this.#secrets.used(names, fold(this.#log.read(sessionId)).title);
-      result = await tool.run(input, { sessionId, callId: call.callId, scope, signal }).then(
-        ({ status, output }) => ({ status, output: clean(output) }),
+      result = await tool.run(input, { sessionId, callId: call.callId, scope, skillScope: skillScope(scope, origin), signal }).then(
+        ({ status, output, packRevision }) => ({ status, output: clean(output), ...(packRevision && { packRevision }) }),
         (error: unknown) => {
           throw new Error(clean(errorMessage(error)));
         },
@@ -451,6 +465,6 @@ export class Engine {
     } catch (error) {
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }
-    return finishCall(turnId, call, result.status, result.output);
+    return finishCall(turnId, call, result.status, result.output, result.packRevision);
   }
 }

@@ -90,6 +90,7 @@ export const RoutineFields = z.strictObject({
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
@@ -569,7 +570,16 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     [
       'GET',
       '/v1/routines',
-      ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true }) }),
+      ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true, restoreOwners: !home }) }),
+    ],
+    [
+      'POST',
+      '/v1/routine-owners',
+      async (request) => {
+        if (home) throw new HttpError(409, 'Orbit Home already manages routine owners.');
+        const owners = await request.body(RoutineOwners);
+        return ok({ restored: routines.restoreOwners(owners.filter(({ botId }) => hasBot(botId))) });
+      },
     ],
     [
       'POST',
@@ -769,7 +779,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
-    ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
+    ['GET', '/v1/skills', async ({ url }) => ok(await availableSkills.list(url.searchParams.get('allBots') === '1' ? ALL_SCOPES : url.searchParams.get('botId')))],
     [
       'POST',
       '/v1/skills',
@@ -778,7 +788,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
-    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'))).skill)],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'), request.url.searchParams.get('botId'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
     ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],

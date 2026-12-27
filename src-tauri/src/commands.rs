@@ -40,7 +40,7 @@ use crate::{
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
-    skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
+    skills::{PackAction, PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
@@ -60,6 +60,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         act_in_browser,
         act_on_cloud,
+        act_on_skill_packs,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -687,6 +688,11 @@ async fn save_provider_key(shell: State<'_, Shell>, provider: String, value: Str
 #[tauri::command]
 async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answer<ApiProvider> {
     shell.client.delete_key(&provider).await
+}
+
+#[tauri::command]
+async fn act_on_skill_packs(shell: State<'_, Shell>, action: PackAction) -> Answer<Value> {
+    shell.client.act_on_skill_packs(action).await
 }
 
 #[tauri::command]

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { matchesCatalog } from "../../core/skills/packs";
 import { pendingIn } from "../../core/skills/pulled";
 import { slugOf, sourceOf } from "../../core/skills/slug";
 import type { Skill, SkillSummary } from "../../core/skills/types";
 import { troubleOf } from "../../native/bridge";
-import { toast } from "../../ui/overlay-state";
+import { openDialog, toast, topDialog } from "../../ui/overlay-state";
 import { pulledSkills, skills, usePulledSkills, useSkills } from "../../ui/skills";
 import { Icon } from "../Icon";
 import { AreaField, ask, Field, textIn } from "./form";
@@ -59,7 +60,7 @@ function Editor({ skill, onClose }: EditorProps) {
   const cancel = () => onClose(skill?.slug);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || busy) return;
-    /* Escape goes back to the list first. Without this, the browser closes all of Settings. */
+    /* Restore focus to the skill being edited. */
     event.preventDefault();
     cancel();
   };
@@ -104,13 +105,13 @@ function Editor({ skill, onClose }: EditorProps) {
   );
 }
 
-function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
+function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: string }) {
   const { list, trouble } = useSkills();
   const pulledBroken = usePulledSkills().list?.broken ?? [];
   const [opening, setOpening] = useState(false);
   if (!list) return trouble ? null : <p role="status">Loading skills</p>;
-  const own = list.skills.filter(({ provider }) => !provider);
-  const broken = [...list.broken, ...pulledBroken];
+  const own = list.skills.filter(({ provider, name, description, slug }) => !provider && matchesCatalog(query, name, description, slug));
+  const broken = [...list.broken, ...pulledBroken].filter(({ folder, problem }) => matchesCatalog(query, folder, problem));
   const open = async (slug: string) => {
     if (opening) return;
     setOpening(true);
@@ -118,6 +119,7 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
       onOpen(await skills.read(slug));
     } catch (error) {
       toast(troubleOf(error));
+    } finally {
       setOpening(false);
     }
   };
@@ -135,11 +137,11 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
           ))}
         </Section>
       )}
-      {list.skills.length === 0 && (
+      {!query && list.skills.length === 0 && (
         <div className="empty">
           <Icon name="page" size={22} />
           <b>No skills yet</b>
-          <p>Write one with New skill, or put a folder with a SKILL.md file in skills/ in the home of agentd.</p>
+          <p>Choose a pack above or write your own with New skill.</p>
         </div>
       )}
       {broken.length > 0 && (
@@ -151,36 +153,45 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   );
 }
 
-type Page = { readonly edit: Skill | null } | { readonly review: Reviewed };
-
-export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
+export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; query: string }) {
   const own = useSkills();
   const pulled = usePulledSkills();
-  const [page, setPage] = useState<Page | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState<{ readonly row: string | null } | null>(skillSlug ? { row: `[data-skill="${skillSlug}"]` } : null);
+  const root = useRef<HTMLElement>(null);
+  const [target, setTarget] = useState<{ row: string | null } | null>(null);
   const loading = own.loading || pulled.loading;
   const trouble = own.trouble ?? pulled.trouble;
-  const hasPulled = pulled.list !== null;
   useEffect(() => {
-    void skills.load();
-    void pulledSkills.load();
-  }, []);
+    if (skillSlug) setTarget({ row: `[data-skill="${skillSlug}"]` });
+  }, [skillSlug]);
   useEffect(() => {
-    if (!target) return;
-    /* Settings focuses its menu after this effect, and nothing takes the focus under the question before a delete, so this waits for both. */
+    if (!target || loading) return;
     const timer = setTimeout(() => {
       const row = target.row && root.current?.querySelector<HTMLElement>(target.row);
       const button = row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
-      button?.focus({ focusVisible: true });
+      (button || root.current)?.focus({ focusVisible: true });
       button?.closest(".setting-row")?.scrollIntoView({ block: "nearest" });
+      setTarget(null);
     });
     return () => clearTimeout(timer);
-  }, [target, hasPulled]);
+  }, [target, loading]);
 
-  const backTo = (row: string | null) => {
-    setPage(null);
-    setTarget({ row });
+  // A late file read should never replace a dialog the user has opened in the meantime.
+  const show = (page: { edit: Skill | null } | { review: Reviewed }) => {
+    const parent = root.current?.closest("dialog");
+    if (!parent || parent !== topDialog()) return;
+    let row = "review" in page ? `[data-pulled="${page.review.pulled.id}"]` : page.edit ? `[data-skill="${page.edit.slug}"]` : null;
+    const close = () => dialog?.close();
+    const onClose = (slug?: string) => {
+      row = slug ? `[data-skill="${slug}"]` : null;
+      close();
+    };
+    openDialog({
+      title: "review" in page ? "Review skill" : page.edit ? "Edit skill" : "New skill",
+      className: "dialog-skill",
+      body: "review" in page ? <PulledReview {...page.review} onClose={close} /> : <Editor skill={page.edit} onClose={onClose} />,
+      onClose: () => setTarget({ row }),
+    });
+    const dialog = topDialog();
   };
   const retry = () => {
     /* The button leaves with the error, so the page takes the focus first. */
@@ -196,31 +207,29 @@ export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
     toast(found === 0 ? "No new skills" : `${found} new ${found === 1 ? "skill" : "skills"} to review`);
   };
 
-  if (page && "review" in page) return <PulledReview {...page.review} onClose={() => backTo(`[data-pulled="${page.review.pulled.id}"]`)} />;
-  if (page) return <Editor skill={page.edit} onClose={(slug) => backTo(slug ? `[data-skill="${slug}"]` : null)} />;
-  /* A skill that arrives late must not replace a page that the user opened while it loaded. */
-  const openLoaded = (loaded: Page) => setPage((current) => current ?? loaded);
-  const onReview = (review: Reviewed) => openLoaded({ review });
+  const onReview = (review: Reviewed) => show({ review });
   return (
-    <div className="skills" aria-busy={loading} tabIndex={-1} ref={root}>
-      <header>
-        <p>A skill is a Markdown playbook. Your Bots see each name and when to use it, and read the rest when a task needs it.</p>
-        <button className="pill is-solid" data-action="new-skill" onClick={() => setPage({ edit: null })}>New skill</button>
-      </header>
-      <header>
-        <p>Skills you installed for Claude Code, Codex, Grok or OpenCode show up here too. Bots can use one after you approve it.</p>
-        <button className="pill is-quiet" data-action="refresh-skills" aria-disabled={loading} onClick={() => void refresh()}>Refresh</button>
-      </header>
+    <section className="skills" aria-label="Personal and provider skills" aria-busy={loading} tabIndex={-1} ref={root}>
+      {!query && (
+        <header>
+          <div>
+            <h3>Manage skills</h3>
+            <p>Write your own skill or approve one from a provider on this computer.</p>
+          </div>
+          <button className="pill is-quiet" data-action="refresh-skills" aria-disabled={loading} onClick={() => void refresh()}>Refresh providers</button>
+          <button className="pill is-solid" data-action="new-skill" onClick={() => show({ edit: null })}>New skill</button>
+        </header>
+      )}
       {trouble && (
         <div className="skill-trouble">
           <p role="alert">{trouble}</p>
           <button className="pill is-quiet" data-action="retry-skills" onClick={retry}>Try again</button>
         </div>
       )}
-      <PulledRows title="Waiting for your approval" state="pending" onReview={onReview} />
-      <SkillRows onOpen={(edit) => openLoaded({ edit })} />
-      <PulledRows title="Approved from your providers" state="approved" onReview={onReview} />
-      <PulledRows title="Rejected" state="rejected" onReview={onReview} />
-    </div>
+      <PulledRows query={query} title="Waiting for your approval" state="pending" onReview={onReview} />
+      <SkillRows query={query} onOpen={(edit) => show({ edit })} />
+      <PulledRows query={query} title="Approved from your providers" state="approved" onReview={onReview} />
+      <PulledRows query={query} title="Rejected" state="rejected" onReview={onReview} />
+    </section>
   );
 }

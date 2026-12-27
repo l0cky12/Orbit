@@ -7,12 +7,12 @@ import type { IconName } from "../../lib/icon-paths";
 import { isNative, shell, type FoundMessages } from "../../native/bridge";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
-import { core, useWorld, view } from "../../ui/session";
-import { skills as skillStore, useSkills } from "../../ui/skills";
+import { core, useCurrentBot, useWorld, view } from "../../ui/session";
+import { skills as skillStore, useBotSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { openRoutines } from "../routines/Routines";
-import { openApps } from "./apps";
+import { openApps, openSkills } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
 import { findMessages, foundInAgentd, jumpToMessage, snippet } from "./palette-jump";
@@ -40,6 +40,7 @@ const command = (label: string, face: IconName, run: () => void, hint = ""): Res
 const COMMANDS: readonly Result[] = [
   command("Create Bot", "plus", () => openCreateBot(), "Ctrl N"),
   { ...command("Connect apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
+  { ...command("Manage skills", "page", () => openSkills()), keywords: "packs download" },
   command("Keyboard shortcuts", "keyboard", openShortcuts, "Ctrl /"),
   command("Toggle sidebar", "columns", toggleSidebar, "Ctrl B"),
   command("Use light theme", "sun", () => view.set({ theme: "light" })),
@@ -52,8 +53,8 @@ const COMMANDS: readonly Result[] = [
 
 const GROUP_LIMIT = 5;
 
-const skillResult = ({ slug, name, description }: SkillSummary): Result => ({
-  key: `skill ${slug}`, group: "Skills", label: name, note: description, face: "page", run: () => openSettings("skills", slug),
+const skillResult = (skill: SkillSummary): Result => ({
+  key: `skill ${skill.slug}`, group: "Skills", label: skill.name, note: skill.description, face: "page", run: () => openSkills(skill),
 });
 
 let stopWaiting = () => {};
@@ -208,7 +209,7 @@ function Palette() {
   const conversations = useWorld((world) => world.conversations);
   const library = useWorld((world) => world.library);
   const [query, setQuery] = useState("");
-  const { list } = useSkills();
+  const { list } = useBotSkills(useCurrentBot()?.id ?? "");
   const [first, setFirst] = useState<string>();
   const [chosen, setChosen] = useState<string>();
   const input = useRef<HTMLInputElement>(null);

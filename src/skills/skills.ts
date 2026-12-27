@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMessage } from '../logger.js';
 import { cut } from '../output.js';
+import type { ALL_SCOPES, Scope } from '../memory.js';
 import type { Secrets } from '../secrets.js';
 import { Workspace } from '../workspace.js';
 import { checkFolderName, composeSkill, MAX_SKILL_BYTES, noSuchSkill, parseSkill, SkillError, SkillSlug, type SkillText } from './skill-file.js';
@@ -11,15 +12,16 @@ const MAX_CATALOG_BYTES = 8_000;
 const MAX_CATALOG_DESCRIPTION_BYTES = 300;
 
 /** `provider` names the program a skill comes from. A skill the user saved in agentd has none. */
-export type SkillSummary = { slug: string; name: string; description: string; provider?: string };
+export type SkillSummary = { slug: string; name: string; description: string; provider?: string; pack?: { repository: string; id: string; bots: string[] | null } };
 export type BrokenSkill = { folder: string; problem: string };
 export type SkillList = { skills: SkillSummary[]; broken: BrokenSkill[] };
 export type Skill = SkillSummary & { instructions: string; files: string[] };
 
 export type SkillSource = {
-  list(): Promise<SkillList>;
-  load(slug: string): Promise<{ skill: Skill; source: string }>;
-  readFile(slug: string, file: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }>;
+  packRevision?(scope: Scope): string | undefined;
+  list(scope?: Scope | typeof ALL_SCOPES): Promise<SkillList>;
+  load(slug: string, scope?: Scope): Promise<{ skill: Skill; source: string }>;
+  readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean }>;
 };
 
 const renderSkill = ({ slug, name, description, provider }: SkillSummary) => `- ${slug} (${name}${provider === undefined ? '' : `, from ${provider}`}): ${description}`;
@@ -31,10 +33,10 @@ export function renderSkills({ skills, broken }: SkillList): string {
 
 export const NO_SKILLS = 'No skills are saved.';
 
-export async function renderCatalog(source: SkillSource): Promise<string> {
+export async function renderCatalog(source: SkillSource, scope: Scope = null): Promise<string> {
   let skills: SkillSummary[];
   try {
-    ({ skills } = await source.list());
+    ({ skills } = await source.list(scope));
   } catch {
     return 'The skills cannot be read right now.';
   }

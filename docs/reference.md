@@ -16,7 +16,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your decisions about [provider skills](#skills-from-your-providers), and [downloaded skill packs](#skill-packs-and-bot-templates). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -43,6 +43,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
+| `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 | `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
 | `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
@@ -260,7 +261,7 @@ While `agentd` cannot read the Vault, for example with a locked keyring, no Bot 
 ## Skills
 
 A skill is a playbook in Markdown that you save once and use in many sessions.
-Each skill is a folder in `skills/` with a `SKILL.md` file:
+Open Connect apps and choose Skills to create, edit or delete one. Each skill you write has a folder in `skills/` with a `SKILL.md` file.
 
 ```markdown
 ---
@@ -281,7 +282,32 @@ The daemon does not follow a symbolic link in `skills/`.
 
 The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
-A session that has already started gets a new catalog only after its next summary.
+Changes to a Bot’s pack access refresh its catalog before its next model request. Other changes usually appear after the next summary.
+
+### Skill packs and bot templates
+
+Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) through your GitHub connection. Your GitHub account needs read access to the repository. If you signed in with the GitHub App, include the catalog in its repository selection under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents. A catalog refresh reads the index, which includes template instructions and skill descriptions.
+
+1. Search for a pack such as `P-Stack` in Connect apps. Choose Skills to narrow the results without clearing your search. Select Download to review a pack.
+2. Choose Preview to read a skill before deciding. Preview fetches that file without saving it or giving any Bot access.
+3. Start with all skills and all Bots selected, or choose a subset of each. All Bots includes future Bots. Picking individual Bots limits access to their IDs, even if another Bot has the same name.
+4. Choose Approve & download. The daemon checks the selected Markdown files against the reviewed index and saves them together in the workspace database. It leaves your own files and provider folders alone. It runs no installer or script.
+
+A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
+
+Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
+
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your personal and provider skills. To change access or remove a download, select Manage on the pack, even offline.
+
+When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
+
+For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
+
+#### Add another catalog
+
+Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#publish-a-change) to add a skill or template. A merge that includes the generated `catalog.json` makes it available on refresh. Set `category` in a pack or template to group related entries.
+
+To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
 
 ### Skills from your providers
 
@@ -296,9 +322,9 @@ The daemon also finds the skills that you installed for the CLI providers, which
 
 If the environment of the daemon sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR`, or `XDG_CONFIG_HOME`, the daemon uses that folder.
 
-A skill that the daemon finds waits for you. To read it, choose **Review** in **Settings, Skills** in Orbit, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
+A skill that the daemon finds waits for you. To read it, open Connect apps, choose Skills and select Review, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
 
-- The daemon looks once when it starts, and again when you choose **Refresh** in Orbit or run `agentctl skill refresh`.
+- The daemon looks once when it starts, and again when you choose Refresh providers in Connect apps or run `agentctl skill refresh`.
 - You approve one version. If `SKILL.md` or a helper file changes, the Bots lose the skill at the next look, and the new version waits for you.
 - A chat keeps the text of a skill that it has already read, also after you reject the skill or it changes. Start a new chat to leave that text out.
 - If two providers have different skills with the same slug, you can approve one of them. A new approval replaces the old one.
@@ -405,8 +431,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
 | `GET /v1/cron/:id/runs` | | `{runs}` |
-| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories: true` indicates support for `/v1/routine-runs`. |
-| `POST /v1/routines` | `{title, prompt, schedule}` | 201 and the routine |
+| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories` and `restoreOwners` indicate support for batch histories and restoring local owners. |
+| `POST /v1/routines` | `{title, prompt, schedule, botId?}` | 201 and the routine |
+| `POST /v1/routine-owners` | An array of 1 to 200 `{routineId, botId}` pairs | Desktop only. Returns `{restored}`. Skips missing routines, unknown Bots and routines that already have an owner. |
 | `GET /v1/routines/:id` | | The routine |
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
 | `DELETE /v1/routines/:id` | | `{removed}` |
@@ -450,11 +477,15 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
 | `DELETE /v1/library?path=` | | `{removed}` |
-| `GET /v1/skills` | | `{skills, broken}`, without the instructions. An approved provider skill has the name of its `provider`. |
+| `GET /v1/skills` | | `{skills, broken}` without instructions. Use `?botId=<id>` to include packs for that Bot. The desktop uses `?allBots=1` to get summaries with access lists. With no filter, only packs shared with every Bot appear. |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
-| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
+| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files`. Use `?botId=<id>` for packs limited to a Bot. |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
+| `GET /v1/skill-packs` | | `{catalogs, downloads, problems}` using local data only |
+| `POST /v1/skill-packs/refresh` | `{}` | The same overview after reading the configured catalog indexes |
+| `POST /v1/skill-packs/preview` | `{repository, packId, version, skillId}` | `{source}` for one reviewed file |
+| `POST /v1/skill-packs/decision` | `{kind, repository, packId, previous}` plus the fields for the action | Updated overview. Send the previous download’s `revision`, or `null` for a first download. Both `download` and `access` take `skills` and `bots` as lists of IDs. Use `bots: null` for all Bots. Only `download` takes the reviewed `version`. Use `remove` to delete the copy. |
 | `GET /v1/pulled-skills` | | `{skills, broken}`. Each skill has an `id`, its `provider` and `folder`, and a `state`: `pending`, `approved` or `rejected`. `isUpdate` is true if it changed after you approved it. |
 | `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |

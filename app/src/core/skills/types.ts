@@ -10,6 +10,7 @@ export interface SkillSummary {
   readonly description: string;
   /** The program that an approved pulled skill comes from. The user's own skills have none. */
   readonly provider?: string;
+  readonly pack?: { readonly repository: string; readonly id: string; readonly bots: readonly string[] | null };
 }
 
 export interface Skill extends SkillSummary, SkillText {
