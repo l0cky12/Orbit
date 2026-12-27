@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { it } from 'vitest';
 import { ApiClient } from '../src/client.js';
-import { loadAccount } from '../src/home/account.js';
+import { loadAccount, sessionPath } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { finished, makeHome, onFileFinished, runCli, startCli, startInProcess, type Home } from './helpers.js';
@@ -62,6 +62,30 @@ it('uses one private Home on two successive CLI devices while status and doctor 
   expect((await runCli(next, 'doctor')).code).toBe(0);
   expect((await runCli(next, 'home', 'logout')).stderr).toContain('Signed out locally');
   expect((await runCli(next, 'sessions')).code).toBe(0);
+});
+
+it('explains Cloud setup on a headless machine without saving an incomplete sign-in', async ({ expect }) => {
+  const home = makeHome();
+  const server = createServer();
+  const url = await listen(server, 0);
+  onFileFinished(async () => server.close());
+  for (const [status, error, message] of [
+    [402, 'no_plan', 'Choose a plan'],
+    [409, 'quota_reached', 'one free box'],
+    [402, 'payment_due', 'payment details'],
+    [402, 'box_suspended', 'kept your files'],
+    [503, 'home_starting', 'starting your workspace'],
+    [503, 'home_failed', 'unavailable'],
+    [503, 'home_unavailable', 'unavailable'],
+    [503, 'other', 'HTTP 503'],
+  ] as const) {
+    server.once('request', (_, response) => response.writeHead(status).end(JSON.stringify({ error, message: 'untrusted answer' })));
+    const result = await withPassword(home, 'login', url, email);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(result.stderr).not.toContain('untrusted answer');
+    expect(existsSync(sessionPath(home.path))).toBe(false);
+  }
 });
 
 it('rejects passwords in arguments, unsafe server origins and redirects before saving a session', async ({ expect }) => {

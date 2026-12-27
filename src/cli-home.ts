@@ -26,12 +26,28 @@ async function password(): Promise<string> {
 const Login = z.object({ account: Account, token: DeviceToken });
 const Identity = z.object({ account: Account });
 const SignedOut = z.object({ ok: z.literal(true) });
+const Failure = z.object({ error: z.string() });
+
+async function loginProblem(response: Response) {
+  const failure = Failure.safeParse(await response.json().catch(() => null));
+  switch (failure.data?.error) {
+    case 'no_plan': return 'Choose a plan in Orbit Cloud before you sign in to Home.';
+    case 'quota_reached': return 'Orbit Home needs one free box. Check your plan in Orbit Cloud.';
+    case 'payment_due': return 'Update your payment details in Orbit Cloud before you set up Home.';
+    case 'box_suspended': return 'Your plan no longer covers this workspace. Orbit Cloud has kept your files.';
+    case 'home_starting': return 'Orbit Cloud is starting your workspace. Try signing in again in a minute.';
+    case 'home_failed':
+    case 'home_unavailable': return 'Your Orbit Cloud workspace is unavailable. Try signing in again in a minute.';
+    default: return `Orbit Home returned HTTP ${response.status}.`;
+  }
+}
 
 async function contact(server: string, path: string, options: RequestInit): Promise<unknown> {
   const response = await fetch(`${server}/v1/home/${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (response.status === 401 && path === 'session') return { ok: true };
   if (response.status === 401) throw new Error(path === 'login' ? 'Incorrect email or password.' : 'Run agentctl home logout, then sign in again.');
   if (response.status === 429) throw new Error('Too many sign-in attempts. Try again later.');
+  if (!response.ok && path === 'login') throw new Error(await loginProblem(response));
   if (!response.ok) throw new Error(`Orbit Home returned HTTP ${response.status}.`);
   return response.json().catch(() => {
     throw new Error('Orbit Home did not return valid JSON.');
