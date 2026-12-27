@@ -83,6 +83,28 @@ describe('offline voice calls', () => {
     expect(JSON.stringify(await session.events())).not.toContain('one or two short sentences');
   });
 
+  it('switches to the short prompt when a call starts in a chat with typed messages', async ({ expect }) => {
+    const local = await startServer(ready, info, ready, info, ready, ready);
+    const { api } = await startInProcess(makeHome({ provider: ollama(local.url) }));
+    const { id } = await api.call<SessionView>('POST', '/v1/sessions', { selection: { provider: 'ollama', model: 'chosen:8b' } });
+    const session = new Session(api, id);
+    await session.send('Typed before the call');
+    for (const text of ['First call message', 'Second call message']) {
+      await api.call('POST', `/v1/sessions/${id}/messages`, { ...offline, text });
+      expect((await session.settled()).lastTurn?.status).toBe('completed');
+    }
+    await session.send('Typed after the call');
+    const [before, firstCall, secondCall, after] = local.received.filter(({ url }) => url === '/v1/chat/completions').map(({ body }) => body);
+    if (!before || !firstCall || !secondCall || !after) throw new Error('missing chat requests');
+    for (const typed of [before, after]) expect(wire(typed)[0]?.content).toContain('skill_load');
+    for (const spoken of [firstCall, secondCall]) {
+      expect(wire(spoken)[0]?.content).toContain('Tools are unavailable');
+      expect(wire(spoken)[0]?.content).not.toContain('skill_load');
+      expect(JSON.stringify(wire(spoken))).toContain('Typed before the call');
+    }
+    expect((await session.events()).filter(({ kind }) => kind === 'segment_started')).toHaveLength(3);
+  });
+
   it.for([
     { config: { kind: 'openai', model: 'm' }, error: 'choose Ollama' },
     { config: { kind: 'claude-cli' }, error: 'choose Ollama' },

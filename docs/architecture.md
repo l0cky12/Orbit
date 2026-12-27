@@ -359,7 +359,7 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 | `kokoro` | Kokoro v1.0, full precision | Five |
 | `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
 
-- **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind.
+- **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what an Orbit that ended early left there.
 - **Speak.** Orbit starts itself again with `--kokoro-worker`, and that process loads the model. All packs share one worker, so only one model is in memory. The page asks for one passage at a time and stops a request by its ID, which ends the worker and starts a new one for the next passage.
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.

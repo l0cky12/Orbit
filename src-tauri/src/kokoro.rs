@@ -89,16 +89,17 @@ impl Kokoro {
     pub fn new(legacy: PathBuf, executable: PathBuf) -> Self {
         // Keep one model in memory, even when a caller auditions every pack.
         let worker = Arc::new(Mutex::new(None));
+        let writing = Arc::new(Mutex::new(()));
         let folder = legacy.with_file_name("kokoro");
         let piper = folder.with_file_name("piper");
         let kitten = folder.with_file_name("kitten-nano");
         Self {
             interruptions: broadcast::channel(16).0,
             packs: [
-                Installation::new(Pack::Kokoro, folder, executable.clone(), worker.clone()),
-                Installation::new(Pack::Piper, piper, executable.clone(), worker.clone()),
-                Installation::new(Pack::Kitten, kitten, executable.clone(), worker.clone()),
-                Installation::new(Pack::Legacy, legacy, executable, worker),
+                Installation::new(Pack::Kokoro, folder, executable.clone(), writing.clone(), worker.clone()),
+                Installation::new(Pack::Piper, piper, executable.clone(), writing.clone(), worker.clone()),
+                Installation::new(Pack::Kitten, kitten, executable.clone(), writing.clone(), worker.clone()),
+                Installation::new(Pack::Legacy, legacy, executable, writing, worker),
             ],
         }
     }
@@ -130,14 +131,15 @@ pub struct Installation {
     pack: Pack,
     folder: PathBuf,
     executable: PathBuf,
-    writing: Mutex<()>,
+    /// Shared by every pack, so one download runs at a time.
+    writing: Arc<Mutex<()>>,
     cancelled: watch::Sender<bool>,
     worker: Arc<Mutex<Option<Worker>>>,
 }
 
 impl Installation {
-    fn new(pack: Pack, folder: PathBuf, executable: PathBuf, worker: Arc<Mutex<Option<Worker>>>) -> Self {
-        Self { pack, folder, executable, writing: Mutex::default(), cancelled: watch::Sender::default(), worker }
+    fn new(pack: Pack, folder: PathBuf, executable: PathBuf, writing: Arc<Mutex<()>>, worker: Arc<Mutex<Option<Worker>>>) -> Self {
+        Self { pack, folder, executable, writing, cancelled: watch::Sender::default(), worker }
     }
 
     pub fn installed(&self) -> bool {
@@ -213,7 +215,7 @@ impl Installation {
     }
 
     fn only_writer(&self) -> Answer<MutexGuard<'_, ()>> {
-        self.writing.try_lock().map_err(|_| format!("{} is already being installed or removed.", self.pack.label()))
+        self.writing.try_lock().map_err(|_| "Another offline voice is being installed or removed. Try again when it is done.".to_owned())
     }
 
     fn delete(&self) -> Answer {

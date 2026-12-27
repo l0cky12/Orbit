@@ -79,7 +79,7 @@ function PackRow({ pack, recommended, installed, arch }: { pack: VoicePack; reco
         <span className="fact" role="progressbar" aria-label={model.name} aria-valuenow={percent}>{percent === 100 ? "Installing…" : percent + "%"}</span>
         <button className="pill is-quiet" aria-label={"Cancel " + model.name} onClick={() => void shell.cancelKokoro(pack).catch((e: unknown) => toast(troubleOf(e)))}>Cancel</button>
       </> : installed ? <>
-        <button className="pill is-quiet" aria-label={"Remove " + model.name} disabled={!!pending || calling || (pack === "legacy" && selected)} onClick={() => void change(pack, true)}>Remove</button>
+        <button className="pill is-quiet" aria-label={"Remove " + model.name} disabled={!!pending || calling} onClick={() => void change(pack, true)}>Remove</button>
         <button className="pill is-quiet" data-use-pack={pack} aria-label={selected ? model.name + " is in use" : "Use " + model.name} aria-pressed={selected} disabled={!!pending} onClick={() => select(pack)}>{selected ? "In use" : "Use"}</button>
       </> :
         <button className={"pill " + (recommended ? "is-solid" : "is-quiet")} data-download-pack={pack} aria-label={"Download " + model.name}

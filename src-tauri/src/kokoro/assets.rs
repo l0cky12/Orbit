@@ -21,6 +21,7 @@ use crate::voice::downloads::Progress;
 use super::{Answer, Pack};
 
 pub const CANCELLED: &str = "The offline voice download was cancelled.";
+const STAGE: &str = ".kokoro-download-";
 pub const C_API: &str = "libsherpa-onnx-c-api.so";
 pub const ONNX_RUNTIME: &str = "libonnxruntime.so";
 
@@ -215,7 +216,13 @@ pub async fn install(
             (required - available).div_ceil(1_000_000),
         ));
     }
-    let stage = tempfile::Builder::new().prefix(".kokoro-download-").tempdir_in(parent).map_err(staging_error)?;
+    // The caller holds the only installation lock, so what is left here comes from an Orbit that ended during a download.
+    for entry in fs::read_dir(parent).map_err(staging_error)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(STAGE) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    let stage = tempfile::Builder::new().prefix(STAGE).tempdir_in(parent).map_err(staging_error)?;
     let http = reqwest::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))

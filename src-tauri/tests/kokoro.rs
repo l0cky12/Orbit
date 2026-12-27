@@ -20,10 +20,14 @@ async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis()
     assert!(kokoro.speak("   ", None, None).await.unwrap_err().contains("valid text"));
     assert!(kokoro.speak("zero\0byte", None, None).await.unwrap_err().contains("valid text"));
 
+    let interrupted = data.path().join(".kokoro-download-old");
+    fs::create_dir(&interrupted).unwrap();
+    fs::write(interrupted.join("model.tar.bz2"), "half a download").unwrap();
     let result = kokoro
         .install(|progress| {
             assert_eq!(progress.done, 0);
             assert!(progress.total > 0);
+            assert!(!interrupted.exists());
             kokoro.cancel();
         })
         .await;
@@ -50,7 +54,7 @@ async fn removing_kokoro_never_follows_a_link_outside_the_installation() {
 }
 
 #[tokio::test]
-#[ignore = "downloads approximately 142 MB of pinned release assets"]
+#[ignore = "downloads approximately 360 MB of pinned release assets"]
 async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     let data = tempfile::tempdir().unwrap();
     let folder = data.path().join("kokoro");

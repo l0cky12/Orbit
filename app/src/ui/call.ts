@@ -68,9 +68,13 @@ export function offerCall(bot: Bot) {
       if (!closed) view.set({ callStatus });
     };
     const call = conversation({
-      send: (turnId, text) => shell.sendMessage({
-        botId: bot.id, botName: bot.name, turnId, text, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }),
-      }),
+      send: (turnId, text) => {
+        // An interruption or a new choice of voice leaves no model loaded. Load it while the Bot thinks.
+        if (speech === "kokoro") void shell.prepareKokoro(localSpeech(view.get().prefs).pack).catch(() => {});
+        return shell.sendMessage({
+          botId: bot.id, botName: bot.name, turnId, text, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }),
+        });
+      },
       stop: (turnId) => shell.stopTurn({ botId: bot.id, turnId }),
       play: (sentences, onEnd) => {
         const local = localSpeech(view.get().prefs);
