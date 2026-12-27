@@ -70,6 +70,8 @@ pub struct Routine {
     pub prompt: String,
     pub schedule: Schedule,
     pub paused: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted_read: bool,
     #[serde(default)]
     pub change_alerts: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

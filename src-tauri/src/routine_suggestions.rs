@@ -40,16 +40,41 @@ enum Approval {
 pub struct Offer {
     id: String,
     kind: Kind,
-    service: Service,
     title: String,
     prompt: String,
     schedule: Schedule,
+    #[serde(flatten)]
+    read: ReadDetails,
+    expires_at: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ReadDetails {
+    service: Service,
     account: String,
+    source: String,
+    limit: u32,
+    timezone: String,
     tool: String,
     provider: String,
     model: String,
     approval: Approval,
-    expires_at: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum Access {
+    Unavailable { reason: String },
+    Current { read: ReadDetails },
+    Changed { read: ReadDetails, review: String },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadAccess {
+    updated_at: String,
+    #[serde(flatten)]
+    access: Access,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +93,17 @@ pub struct SuggestionDraft {
 }
 
 impl Client {
+    pub async fn routine_read_access(&self, id: &str, review: Option<&str>) -> Result<ReadAccess, ApiError> {
+        let path = path_of(&["routines", id, "read-access"]);
+        if let Some(review) = review {
+            let answer = self.call(Method::POST, &path, Some(json!({ "review": review }))).await?;
+            self.routines_changed.notify_one();
+            understood(answer)
+        } else {
+            understood(self.call(Method::GET, &path, None).await?)
+        }
+    }
+
     pub async fn routine_suggestion_settings(&self) -> Result<Option<Settings>, ApiError> {
         match self.call(Method::GET, SETTINGS, None).await {
             Ok(answer) => understood(answer).map(Some),

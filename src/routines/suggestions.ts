@@ -20,7 +20,12 @@ type Cron = Extract<TimedSchedule, { kind: 'cron' }>;
 type ReviewedRead = ReadSource & { connection: Pick<Connection, 'id' | 'generation'>; timezone: string; approval: Approval; route: string };
 export type ReadEvidence = ReadRequest & { connection: Connection; consent: string; at: number };
 type Live = ReadEvidence & { botId: string; callSeq: number; expires: number };
-type Offer = { id: string; kind: Kind; service: ReadService; title: string; prompt: string; schedule: Cron; account: string; tool: string; provider: string; model: string; approval: Approval; expiresAt: string };
+type ReadDetails = ReturnType<typeof showRead>;
+type Offer = ReadDetails & { id: string; kind: Kind; title: string; prompt: string; schedule: Cron; expiresAt: string };
+type ReadAccess =
+  | { state: 'unavailable'; reason: string }
+  | { state: 'current'; read: ReadDetails }
+  | { state: 'changed'; read: ReadDetails; review: string };
 type OfferRow = { id: string; session: string; bot: string; account: string; connection: string; call_seq: number; service: ReadService; kind: Kind; timezone: string; approval: Approval; route: string; dismissal: string; expires: number; state: 'open' | 'dismissed' | 'accepted' };
 type Draft = { botId: string; changeAlerts?: boolean | undefined; title: string; prompt: string; schedule: TimedSchedule };
 
@@ -29,8 +34,8 @@ const HISTORY = 21 * DAY;
 const FRESH = 10 * 60_000;
 const RECENT_LIMIT = 256;
 const STARTER_CRON = { tasks: '0 9 * * 5', calendar: '0 8 * * 1-5' };
-const NOT_CONNECTED = 'The Google account or source approval has changed. Review a new suggestion with the connected account.';
-const ROUTE_CHANGED = 'The scheduled provider or model has changed or is unavailable. Review a new suggestion after checking the daemon’s default model.';
+const NOT_CONNECTED = 'The Google account or source approval has changed. Reconnect the same account in Settings and review access in the routine editor.';
+const ROUTE_CHANGED = 'The scheduled provider or model has changed or is unavailable. Check your model settings and review access in the routine editor.';
 const NO_READ = 'This routine’s Google access is unavailable here. Review a new suggestion on this workspace.';
 const MOVED_READ = 'This routine’s Google access did not move. Remove it before creating a reviewed replacement on this workspace.';
 
@@ -40,15 +45,17 @@ export class RoutineSuggestions {
   readonly #tools: ToolRegistry;
   readonly #providers: Providers;
   readonly #owns: (botId: string, sessionId: string) => boolean;
+  readonly #pause: (id: string) => void;
   readonly #live = new Map<string, Live>();
   #pruneAfter = 0;
 
-  constructor(deps: { db: Db; google: GoogleApps; tools: ToolRegistry; providers: Providers; owns(botId: string, sessionId: string): boolean }) {
+  constructor(deps: { db: Db; google: GoogleApps; tools: ToolRegistry; providers: Providers; owns(botId: string, sessionId: string): boolean; pause(id: string): void }) {
     this.#db = deps.db;
     this.#google = deps.google;
     this.#tools = deps.tools;
     this.#providers = deps.providers;
     this.#owns = deps.owns;
+    this.#pause = deps.pause;
     deps.google.onDisconnected((service, id) => {
       if (service === 'tasks' || service === 'calendar') this.#disconnected(service, id);
     });
@@ -207,7 +214,7 @@ export class RoutineSuggestions {
       const routine = routines.create(draft, new Date(now));
       this.#db.prepare('INSERT INTO routine_read_bindings VALUES (?, ?, ?)').run(routine.id, key, JSON.stringify(binding));
       this.#db.prepare("UPDATE routine_suggestion_offers SET state = 'accepted' WHERE id = ?").run(id);
-      return routine;
+      return { ...routine, restrictedRead: true as const };
     }).immediate();
   }
 
@@ -238,16 +245,54 @@ export class RoutineSuggestions {
     return rule === 'allow' ? 'allow' : 'ask';
   }
 
-  bound(origin: RestrictedOrigin): ReviewedRead {
-    const saved = this.#db.prepare<[string], { binding: string | null }>('SELECT binding FROM routine_read_bindings WHERE routine_id = ?').get(origin.jobId);
-    if (saved?.binding === null) throw new Error(MOVED_READ);
-    if (!saved) throw new Error(NO_READ);
+  #inspect(id: string) {
+    const saved = this.#db.prepare<[string], { binding: string | null }>('SELECT binding FROM routine_read_bindings WHERE routine_id = ?').get(id);
+    if (!saved?.binding) return { reason: saved ? MOVED_READ : NO_READ };
     const read = JSON.parse(saved.binding) as ReviewedRead;
     const current = this.#google.connection(read.service, read.email);
-    if (current?.id !== read.connection.id || current.generation !== read.connection.generation) throw new Error(NOT_CONNECTED);
-    if (this.#providers.routineRoute()?.fingerprint !== read.route) throw new Error(ROUTE_CHANGED);
-    if (!this.#approval(read.service)) throw new Error('This routine’s Google read is denied by your tool rule.');
-    return read;
+    if (current?.id !== read.connection.id) return { reason: NOT_CONNECTED };
+    const reconnected = current.generation !== read.connection.generation;
+    const route = this.#providers.routineRoute();
+    if (!route) return { reason: ROUTE_CHANGED };
+    const rule = this.#approval(read.service);
+    if (!rule) return { reason: reconnected ? NOT_CONNECTED : 'This routine’s Google read is denied by your tool rule.' };
+    const approval = read.approval === 'allow' && rule === 'allow' ? 'allow' : 'ask';
+    const proposed: ReviewedRead = { ...read, connection: { id: current.id, generation: current.generation }, route: route.fingerprint, approval };
+    const reason = reconnected ? NOT_CONNECTED : route.fingerprint !== read.route ? ROUTE_CHANGED : null;
+    return { reason, read, proposed, route };
+  }
+
+  readAccess(routines: Routines, id: string, review?: string): ReadAccess & { updatedAt: string } {
+    const check = (): ReadAccess & { updatedAt: string } => {
+      const routine = routines.get(id);
+      if (!routine?.restrictedRead) throw new HttpError(404, 'There is no such Google read routine.');
+      const { updatedAt } = routine;
+      const status = this.#inspect(id);
+      if (review && routines.isBusy(id)) throw new HttpError(409, 'Wait for the active run to finish or stop it before reviewing access.');
+      if (!status.proposed) {
+        if (review) throw new HttpError(409, status.reason);
+        return { state: 'unavailable', reason: status.reason, updatedAt };
+      }
+      const { proposed, route } = status;
+      const read = showRead(proposed, route, proposed.approval, proposed.timezone);
+      const token = digest(id, updatedAt, JSON.stringify(status.read), JSON.stringify(proposed));
+      if (review) {
+        if (!status.reason || review !== token) throw new HttpError(409, 'The routine or access changed. Reopen the editor to review it again.');
+        this.#db.prepare('UPDATE routine_read_bindings SET binding = ? WHERE routine_id = ?').run(JSON.stringify(proposed), id);
+        const paused = routines.update(id, { paused: true });
+        if (!paused) throw new HttpError(404, 'There is no such Google read routine.');
+        return { state: 'current', read, updatedAt: paused.updatedAt };
+      }
+      return status.reason ? { state: 'changed', read, review: token, updatedAt } : { state: 'current', read, updatedAt };
+    };
+    return review ? this.#db.transaction(check).immediate() : check();
+  }
+
+  bound({ jobId }: Pick<RestrictedOrigin, 'jobId'>): ReviewedRead {
+    const status = this.#inspect(jobId);
+    if (status.read && !status.reason) return status.read;
+    this.#pause(jobId);
+    throw new HttpError(409, status.reason ?? NO_READ);
   }
 
   planned(origin: RestrictedOrigin, now = Date.now()) {
@@ -272,8 +317,11 @@ export class RoutineSuggestions {
 }
 
 const matchKey = ({ service, source }: ReadSource, { id }: Connection) => digest(id, service, source);
+function showRead({ service, email, source, limit }: ReadSource, route: Route, approval: Approval, timezone: string) {
+  return { service, account: email, source, limit, timezone, tool: readToolName(service), provider: route.provider, model: route.model, approval };
+}
 function showOffer(row: OfferRow, read: ReadSource, route: Route, expression: string): Offer {
   const { id, kind, timezone, approval, expires } = row;
-  return { id, kind, service: read.service, ...readDraft(read, kind, timezone), schedule: { kind: 'cron', expression, timezone },
-    account: read.email, tool: readToolName(read.service), provider: route.provider, model: route.model, approval, expiresAt: new Date(expires).toISOString() };
+  return { id, kind, ...showRead(read, route, approval, timezone), ...readDraft(read, kind, timezone),
+    schedule: { kind: 'cron', expression, timezone }, expiresAt: new Date(expires).toISOString() };
 }

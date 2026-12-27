@@ -132,6 +132,7 @@ const COMMANDS: &[&str] = &[
     "restore_vault",
     "review_draft_card",
     "rotate_hook_secret",
+    "routine_read_access",
     "routine_suggestion_settings",
     "run_routine",
     "save_attachment",

@@ -9,10 +9,11 @@ import type { Secrets } from '../secrets.js';
 import { forgetCursor } from '../triggers/cursors.js';
 import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers/event.js';
 import { firstRun, slotsAt, type Schedule, type TimedSchedule } from './schedule.js';
+import type { RoutineSuggestions } from './suggestions.js';
 
 type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
 type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined; changeAlerts?: boolean | undefined };
-export type Routine = RoutineDraft & { id: string; botId?: string; paused: boolean; changeAlerts: boolean; comparisonValue: string | null; nextRunAt: string | null; createdAt: string; updatedAt: string };
+export type Routine = RoutineDraft & { id: string; botId?: string; restrictedRead?: true; paused: boolean; changeAlerts: boolean; comparisonValue: string | null; nextRunAt: string | null; createdAt: string; updatedAt: string };
 export type EventRoutine = Routine & { schedule: EventSchedule };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
@@ -20,11 +21,12 @@ type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual' 
 /** `reply` is the first line of the run's last reply, or empty before it replies. */
 export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string; alertGeneration?: string };
 
-type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId' | 'changeAlerts'> & { schedule: string; paused: number; changeAlerts: number; botId: string | null };
+type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId' | 'changeAlerts' | 'restrictedRead'> & { schedule: string; paused: number; changeAlerts: number; botId: string | null; restrictedRead: number };
 type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null; alertGeneration: string | null };
 
 const ROUTINE_COLUMNS = `id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt,
   (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId,
+  EXISTS (SELECT 1 FROM routine_read_bindings WHERE routine_id = routines.id) AS restrictedRead,
   EXISTS (SELECT 1 FROM routine_alerts WHERE routine_id = routines.id) AS changeAlerts,
   (SELECT value FROM routine_alerts WHERE routine_id = routines.id) AS comparisonValue`;
 const runRows = (reply: string) => `
@@ -42,7 +44,10 @@ const RUN_ROWS_WITH_REPLY = runRows(LAST_REPLY);
 const REPLY_LENGTH = 200;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
-const toRoutine = ({ botId, ...row }: RoutineRow): Routine => ({ ...row, ...(botId && { botId }), schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1, changeAlerts: row.changeAlerts === 1 });
+const toRoutine = ({ botId, restrictedRead, ...row }: RoutineRow): Routine => ({
+  ...row, ...(botId && { botId }), ...(restrictedRead && { restrictedRead: true }), schedule: JSON.parse(row.schedule) as Schedule,
+  paused: row.paused === 1, changeAlerts: row.changeAlerts === 1,
+});
 const startsOnEvents = (routine: Routine): routine is EventRoutine => routine.schedule.kind === 'event';
 /** What a poller reads. Its saved place stays good while only the topics or the filter change. */
 function placeOf(schedule: Schedule): string | null {
@@ -56,13 +61,15 @@ export class Routines {
   readonly #engine: Engine;
   readonly #secrets: Secrets;
   readonly #logger: Logger;
+  readonly #suggestions: RoutineSuggestions | undefined;
   readonly #removing = new Set<string>();
 
-  constructor(deps: { db: Db; engine: Engine; secrets: Secrets; logger: Logger }) {
+  constructor(deps: { db: Db; engine: Engine; secrets: Secrets; logger: Logger; suggestions?: RoutineSuggestions }) {
     this.#db = deps.db;
     this.#engine = deps.engine;
     this.#secrets = deps.secrets;
     this.#logger = deps.logger;
+    this.#suggestions = deps.suggestions;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS routine_owners (
         routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,
@@ -115,9 +122,12 @@ export class Routines {
     const before = this.#stored(id);
     if (!before) return null;
     const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused, changeAlerts = before.changeAlerts } = change;
-    if (schedule.kind === 'event' && this.isRestricted(id)) throw new HttpError(409, 'This Google read routine needs a timed schedule.');
-    if (change.paused === false && this.#db.prepare('SELECT 1 FROM routine_read_bindings WHERE routine_id = ? AND binding IS NULL').get(id)) {
-      throw new HttpError(409, 'This routine’s Google access did not move. Remove it before creating a reviewed replacement on this workspace.');
+    if (before.restrictedRead) {
+      if (schedule.kind === 'event') throw new HttpError(409, 'This Google read routine needs a timed schedule.');
+      if (change.paused === false) {
+        if (!this.#suggestions) throw new HttpError(409, 'This Google read is unavailable.');
+        this.#suggestions.bound({ jobId: id });
+      }
     }
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
@@ -168,11 +178,11 @@ export class Routines {
   /** `event` is what started the run, when that was not the user. The model reads its text after the instructions of the routine. A second call with the same `runId` answers with the first run. */
   runNow(id: string, now = new Date(), event?: { runId: string; text: string; receivedAt: string }): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
-    if (!routine || (event && this.isRestricted(id))) return null;
+    if (!routine || (event && routine.restrictedRead)) return null;
     const known = event && this.run(id, event.runId);
     if (known) return known;
     if (event && routine.paused) return null;
-    if (this.#isBusy(id)) return 'active';
+    if (this.isBusy(id)) return 'active';
     const [asked, start] = event
       ? [{ ...routine, prompt: `${routine.prompt}\n\n${event.text}` }, { id: event.runId, trigger: 'event' as const, scheduledFor: null }]
       : [routine, { id: randomUUID(), trigger: 'manual' as const, scheduledFor: null }];
@@ -212,16 +222,16 @@ export class Routines {
   #fire(routine: Routine, nextRunAt: string, now: Date): void {
     const { due, next } = slotsAt(routine.schedule as TimedSchedule, nextRunAt, now);
     const recorded = this.#db.prepare('SELECT 1 FROM routine_runs WHERE routine_id = ? AND scheduled_for = ?').get(routine.id, due);
-    if (this.#isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
+    if (this.isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
     else if (!recorded) this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
-  #start({ id: routineId, title, prompt, botId }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: Extract<SessionOrigin, { kind: 'trigger' }>): RunStart {
+  #start({ id: routineId, title, prompt, botId, restrictedRead }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: Extract<SessionOrigin, { kind: 'trigger' }>): RunStart {
     const startedAt = now.toISOString();
     const cause = origin ?? {
       kind: 'cron' as const, jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt,
-      ...(this.isRestricted(routineId) && { restrictedRead: true as const }),
+      ...(restrictedRead && { restrictedRead }),
     };
     const sessionId = this.#engine.createSession(`Routine: ${title}`, botId ? { ...cause, botId } : cause);
     const run: RunStart = { routineId, ...start, startedAt, sessionId };
@@ -245,7 +255,7 @@ export class Routines {
     return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown, comparisonValue: preview || null };
   }
 
-  #isBusy(id: string): boolean {
+  isBusy(id: string): boolean {
     return this.#removing.has(id) || this.#activeRuns(id).length > 0;
   }
 

@@ -32,7 +32,7 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
-import type { OfferRef, RoutineOffer, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
+import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -109,6 +109,7 @@ export interface RoutineChange {
 export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
+  readonly restrictedRead?: boolean;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
@@ -341,6 +342,8 @@ export const shell = {
   dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
   createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
     invoke<string>("create_suggested_routine", { ...offer, draft }),
+  routineReadAccess: (routineId: string, review?: string) =>
+    invoke<RoutineReadAccess>("routine_read_access", { routineId, ...(review !== undefined && { review }) }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
   deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),

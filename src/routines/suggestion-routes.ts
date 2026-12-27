@@ -7,6 +7,7 @@ import type { RoutineSuggestions } from './suggestions.js';
 
 const BotId = z.string().min(1).max(200);
 const Settings = z.strictObject({ enabled: z.boolean(), resetDismissals: z.boolean().optional() });
+const Review = z.strictObject({ review: z.string().regex(/^[a-f0-9]{64}$/) });
 const Suggest = z.strictObject({ botId: BotId, turnId: z.string().min(1).max(200), timezone: Timezone });
 const Draft = RoutineFields.extend({
   botId: BotId,
@@ -19,6 +20,11 @@ export function addSuggestionRoutes(server: Server, suggestions: RoutineSuggesti
     ['PUT', '/v1/routines/suggestions/settings', async (request) => {
       const { enabled, resetDismissals } = await request.body(Settings);
       return ok(suggestions.configure(enabled, resetDismissals));
+    }],
+    ['GET', '/v1/routines/:id/read-access', (request) => ok(suggestions.readAccess(routines, param(request, 'id')))],
+    ['POST', '/v1/routines/:id/read-access', async (request) => {
+      const { review } = await request.body(Review);
+      return ok(suggestions.readAccess(routines, param(request, 'id'), review));
     }],
     ['POST', '/v1/sessions/:id/routine-suggestions', async (request) => {
       const { botId, turnId, timezone } = await request.body(Suggest);

@@ -18,6 +18,7 @@ const account = "orbit-fixture@example.test";
 const schedule = { kind: "cron", expression: "0 9 * * 1-5", timezone: "America/Chicago" };
 const offer = {
   id: "offer-1", kind: "starter", service: "tasks", title: "Friday task review",
+  source: "list-0123", limit: 7, timezone: schedule.timezone,
   prompt: "Summarize open Google Tasks and call out overdue tasks.", schedule, account, tool: tasks,
   provider: "fixture-provider", model: "fixture-model", approval: "ask", expiresAt: new Date(Date.now() + 600_000).toISOString(),
 };
@@ -250,12 +251,30 @@ test("the routines listing keeps a full prompt and a title-only edit preserves a
   assert.deepEqual(changeOf(stored, { ...routine, prompt: expectedPrompt + "One more line." }), { prompt: expectedPrompt + "One more line." });
 });
 
+test("a reviewed routine keeps the access marker even when its title and prompt match", () => {
+  const stored = { id: "saved", botId: "bot", title: "Summary", prompt: "Summary", paused: true, restrictedRead: true, schedule };
+  const [routine] = placeListing({ bots: [{ id: "bot" }], conversations: {} }, { routines: [stored], runs: [] }).bots[0].routines;
+  assert.equal(routine.restrictedRead, true);
+  assert.equal(routine.prompt, stored.prompt);
+  assert.deepEqual(changeOf(stored, { ...routine, title: "My summary" }), { title: "My summary" });
+});
+
+test("the access review shows the fixed Google source and item limit independently of the prompt", async () => {
+  openWindow("");
+  const { ReadDetails } = await load("/src/components/routines/suggestions/ReadAccess.tsx");
+  const render = (change) => renderToStaticMarkup(createElement(ReadDetails, { read: { ...offer, ...change } }));
+  const tasks = render({ prompt: "A new prompt" });
+  for (const part of [offer.source, account, "7 open tasks", offer.provider, offer.model, "Ask before"]) assert.ok(tasks.includes(part), part);
+  const agenda = render({ service: "calendar", source: "planning@example.test", approval: "allow", tool: calendar });
+  for (const part of ["planning@example.test", "7 events", "America/Chicago", "without asking"]) assert.ok(agenda.includes(part), part);
+});
+
 test("the Tauri bridge serializes settings, lookup, dismissal and guarded creation", async () => {
   openWindow("");
   const { shell } = await load("/src/native/bridge.ts");
   const requests = [];
   for (const command of [
-    "routine_suggestion_settings", "set_routine_suggestion_settings", "suggest_routine", "dismiss_routine_suggestion", "create_suggested_routine",
+    "routine_suggestion_settings", "set_routine_suggestion_settings", "suggest_routine", "dismiss_routine_suggestion", "create_suggested_routine", "routine_read_access",
   ]) answers[command] = (data) => { requests.push([command, data]); return command === "suggest_routine" ? offer : null; };
   await shell.routineSuggestionSettings();
   await shell.setRoutineSuggestionSettings(false, true);
@@ -264,12 +283,16 @@ test("the Tauri bridge serializes settings, lookup, dismissal and guarded creati
   await shell.dismissRoutineSuggestion(ref);
   const draft = { title: offer.title, prompt: offer.prompt, schedule };
   await shell.createSuggestedRoutine(ref, draft);
+  await shell.routineReadAccess("saved");
+  await shell.routineReadAccess("saved", "reviewed-state");
   assert.deepEqual(requests, [
     ["routine_suggestion_settings", {}],
     ["set_routine_suggestion_settings", { enabled: false, resetDismissals: true }],
     ["suggest_routine", turn],
     ["dismiss_routine_suggestion", ref],
     ["create_suggested_routine", { ...ref, draft }],
+    ["routine_read_access", { routineId: "saved" }],
+    ["routine_read_access", { routineId: "saved", review: "reviewed-state" }],
   ]);
 });
 

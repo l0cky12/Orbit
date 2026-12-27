@@ -30,6 +30,10 @@
 .routine-suggestion-actions .pill { min-height: 30px; }
 .routine-suggestion-actions .pill:first-child { font-weight: var(--weight-medium); }
 
+.routine-read-access,
+.routine-suggestion-details { margin-bottom: 14px; }
+.routine-read-access > button { margin-top: 8px; }
+.routine-read-access > p { color: var(--text-soft); }
 .routine-suggestion-details dl {
   display: grid;
   gap: 6px;

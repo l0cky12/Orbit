@@ -14,6 +14,7 @@ import { TestFilter } from "./events/TestFilter";
 import { draftOf, isSameWhen, writeDraft, type Draft } from "./schedule-draft";
 import { previewOf, previewSchedule } from "./schedule-preview";
 import { ScheduleBuilder, SchedulePreview } from "./ScheduleBuilder";
+import { useReadAccess } from "./suggestions/ReadAccess";
 
 type Kind = "schedule" | "event";
 
@@ -46,6 +47,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   const [changed, setChanged] = useState<Draft>();
   const [editedPrompt, setEditedPrompt] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const access = useReadAccess(routine, saving);
   const [error, setError] = useState("");
   const [eventDraft, setEventDraft] = useState<EventDraft>(() => draftOfEvent(routine?.event));
   const [now, setNow] = useState(Date.now);
@@ -66,7 +68,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   const writtenEvent = shared && routine?.event ? { event: routine.event } : writeEvent(shownEvent);
   const problem = kind === "event" ? "problem" in writtenEvent : "problem" in preview && !kept;
   const save = async (form: HTMLFormElement) => {
-    if (submitted.current || problem) return;
+    if (submitted.current || problem || access?.updating) return;
     const fields = new FormData(form);
     const enteredTitle = textIn(fields, "title");
     const title = enteredTitle === routine?.title ? enteredTitle : enteredTitle.trim();
@@ -97,7 +99,8 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
       const draft = { title, prompt: prompt.trim(), schedule: preview.schedule, changeAlerts };
       submit = () => review.create(draft);
     } else {
-      submit = () => core.saveRoutine({ botId, routine: { on: true, ...rest, title, ...plan, changeAlerts, ...(prompt !== undefined && { prompt }) } });
+      const updated = access?.updatedAt ? { on: false, updatedAt: access.updatedAt } : {};
+      submit = () => core.saveRoutine({ botId, routine: { on: true, ...rest, ...updated, title, ...plan, changeAlerts, ...(prompt !== undefined && { prompt }) } });
     }
     const dialog = form.closest("dialog");
     submitted.current = true;
@@ -115,7 +118,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   };
   return (
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
-      {review?.details ?? (!routine && <p>{build.routines.note}</p>)}
+      {review?.details ?? access?.details ?? (!routine && <p>{build.routines.note}</p>)}
       <Field
         label={initialPrompt === undefined ? "What should happen" : "Routine title"}
         name="title"
@@ -130,7 +133,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
           onChange={(event) => setEditedPrompt(event.target.value)}
         />
       )}
-      {!review && (!shared || routine?.event) && <div className="field">
+      {!review && !routine?.restrictedRead && (!shared || routine?.event) && <div className="field">
         <span id={kindLabel}>Start</span>
         <div className="schedule-repeat" role="radiogroup" aria-labelledby={kindLabel}>
           {KINDS.map(([value, label]) => (
@@ -162,7 +165,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
         Alert only when the result changes
       </label>
       {error && <p role="alert" className="schedule-problem">Not saved. {error}</p>}
-      <FormButtons confirm={saving ? "Saving…" : review ? "Create routine" : routine ? "Save" : "Create"} disabled={problem || saving} />
+      <FormButtons confirm={saving ? "Saving…" : review ? "Create routine" : routine ? "Save" : "Create"} disabled={problem || saving || !!access?.updating} />
     </form>
   );
 }

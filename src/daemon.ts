@@ -214,7 +214,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
-  const suggestions = new RoutineSuggestions({ db, google, tools, providers, owns: (botId, sessionId) => team.roster.get(botId)?.sessionId === sessionId });
+  const suggestions = new RoutineSuggestions({
+    db, google, tools, providers,
+    owns: (botId, sessionId) => team.roster.get(botId)?.sessionId === sessionId,
+    pause: (id) => {
+      if (routines.get(id)?.paused === false) routines.update(id, { paused: true });
+    },
+  });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
   const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
@@ -229,7 +235,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const vaultForms = new VaultForms({ engine, log, vault });
-  const routines = new Routines({ db, engine, secrets, logger });
+  const routines = new Routines({ db, engine, secrets, logger, suggestions });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });

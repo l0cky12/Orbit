@@ -110,7 +110,7 @@ it('offers a timed starter only after consent and a live built-in read, using th
   expect(await api.call('POST', startPath(session), args(live, 'UTC', 'different-bot'))).toEqual({ suggestion: null });
   const starter = await offer(live);
   expect(starter).toMatchObject({
-    kind: 'starter', service: 'tasks', account: ANA.email, tool: TASKS, provider: 'fake', model: 'fake', approval: 'ask',
+    kind: 'starter', service: 'tasks', account: ANA.email, source: SOURCE, limit: 10, tool: TASKS, provider: 'fake', model: 'fake', approval: 'ask',
     title: 'Friday task review', schedule: { kind: 'cron', expression: '0 9 * * 5', timezone: 'UTC' },
   });
   expect(starter?.prompt).toContain(SOURCE);
@@ -360,6 +360,103 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(google.requests).toHaveLength(count + 1);
 });
 
+it('pauses after a lost Google grant and lets the owner review the same source without losing edits or history', async ({ expect }) => {
+  const { api, connect, optIn, read, offer, save, run, google, rule } = await rig();
+  await connect('all');
+  await optIn();
+  const suggestion = (await offer(await read()))!;
+  const routine = await save(suggestion, { title: 'My review', prompt: 'Use three bullets.' });
+  const path = '/v1/routines/' + routine.id;
+  const access = path + '/read-access';
+  const fixed = { service: 'tasks', source: SOURCE, limit: 10, account: ANA.email, tool: TASKS, approval: 'ask', provider: 'fake', model: 'fake' };
+  expect(await api.call('GET', path)).toMatchObject({ restrictedRead: true, prompt: 'Use three bullets.' });
+  expect(await api.call('GET', access)).toMatchObject({ state: 'current', read: fixed });
+  await api.call('DELETE', '/v1/google/tasks/accounts/' + ANA.sub);
+  const blocked = await run(routine);
+  expect((await blocked.settled()).lastTurn?.status).toBe('failed');
+  expect(await api.call('GET', path)).toMatchObject({ paused: true, nextRunAt: null });
+  expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
+  await expect(api.call('PATCH', path, { paused: false })).rejects.toThrow(/account or source approval/);
+  await connect('tasks');
+  await rule(TASKS, 'allow');
+  const proposal = await api.call<{ review: string }>('GET', access);
+  expect(proposal).toMatchObject({ state: 'changed', read: fixed, review: expect.any(String) });
+  for (const field of ['generation', 'route', 'connection', ANA.sub]) expect(JSON.stringify(proposal)).not.toContain(field);
+  await expect(api.call('POST', access, { review: proposal.review, account: BO.email })).rejects.toThrow(/400/);
+  await api.call('PATCH', path, { title: 'Edited elsewhere' });
+  await expect(api.call('POST', access, { review: proposal.review })).rejects.toThrow(/changed/);
+  const { review } = await api.call<{ review: string }>('GET', access);
+  expect(await api.call('POST', access, { review })).toMatchObject({ state: 'current', read: fixed });
+  await expect(api.call('POST', access, { review })).rejects.toThrow(/changed/);
+  expect(google.requests).toHaveLength(1);
+  expect(await api.call('GET', path)).toMatchObject({ title: 'Edited elsewhere', prompt: 'Use three bullets.', paused: true });
+  expect(await api.call('GET', path + '/runs')).toMatchObject({ runs: [{ outcome: 'failed' }] });
+  const fresh = await run(routine);
+  expect((await fresh.settled()).approvals).toMatchObject([{ input: taskInput() }]);
+  expect((await fresh.decideNext('approve')).lastTurn?.status).toBe('completed');
+  expect(google.requests).toHaveLength(2);
+});
+
+it('never substitutes an account with the same address or restores access after a denial', async ({ expect }) => {
+  const { api, connect, optIn, offer, read, save, google, rule } = await rig();
+  await connect('tasks');
+  await optIn();
+  const routine = await save((await offer(await read()))!);
+  const path = '/v1/routines/' + routine.id;
+  const access = path + '/read-access';
+  await api.call('DELETE', '/v1/google/tasks/accounts/' + ANA.sub);
+  google.user = { ...BO, email: ANA.email };
+  await connect('tasks');
+  const unavailable = await api.call('GET', access);
+  expect(unavailable).toMatchObject({ state: 'unavailable' });
+  expect(unavailable).not.toHaveProperty('review');
+  await api.call('DELETE', '/v1/google/tasks/accounts/' + BO.sub);
+  google.user = ANA;
+  await connect('tasks');
+  const { review } = await api.call<{ review: string }>('GET', access);
+  await rule(TASKS, 'deny');
+  await expect(api.call('POST', access, { review })).rejects.toThrow(/409/);
+  expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
+  await rule(TASKS, 'ask');
+  await api.call('PUT', SETTINGS, { enabled: false });
+  const fresh = await api.call<{ review: string }>('GET', access);
+  await api.call('POST', access, { review: fresh.review });
+  expect(await api.call('GET', path)).toMatchObject({ paused: true, nextRunAt: null });
+  expect(await api.call('PATCH', path, { paused: false })).toMatchObject({ paused: false, nextRunAt: expect.any(String) });
+  expect(google.requests).toHaveLength(1);
+});
+
+it('requires a fresh review for an API key change and refuses to rebind a pending approval', async ({ expect }) => {
+  const { api, connect, optIn, read, offer, save, run, google, reader } = await rig({
+    provider: { kind: 'openai-compatible', model: 'scheduled-model', baseURL: 'http://127.0.0.1:1/v1', apiKeyName: 'SCHEDULED_KEY' },
+  });
+  await connect('tasks');
+  await optIn();
+  const key = '/v1/providers/openai-compatible/key';
+  await api.call('PUT', key, { value: 'fixture-api-key-one' });
+  const routine = await save((await offer(await read()))!);
+  const access = '/v1/routines/' + routine.id + '/read-access';
+  const chat = await run(routine);
+  expect((await chat.settled()).status).toBe('waiting_approval');
+  await api.call('PUT', key, { value: 'fixture-api-key-two' });
+  const stale = await api.call<{ review: string }>('GET', access);
+  expect(stale).toMatchObject({ state: 'changed', read: { provider: 'openai-compatible', model: 'scheduled-model', source: SOURCE } });
+  expect(JSON.stringify(stale)).not.toContain('fixture-api-key');
+  await expect(api.call('POST', access, { review: stale.review })).rejects.toThrow(/active/);
+  expect((await chat.decideNext('approve')).lastTurn?.status).toBe('failed');
+  expect(google.requests).toHaveLength(1);
+  expect(reader.restricted).toHaveLength(0);
+  const second = await api.call<{ review: string }>('GET', access);
+  await api.call('PUT', key, { value: 'fixture-api-key-three' });
+  await expect(api.call('POST', access, { review: second.review })).rejects.toThrow(/changed/);
+  const current = await api.call<{ review: string }>('GET', access);
+  await api.call('POST', access, { review: current.review });
+  expect(google.requests).toHaveLength(1);
+  expect((await (await run(routine)).approveAll()).lastTurn?.status).toBe('completed');
+  expect(google.requests).toHaveLength(2);
+  expect(reader.restricted).toHaveLength(1);
+});
+
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
   const { api, google, agent, session, connect, optIn, read, offer, save, rule, run } = await rig();
   await connect('tasks');
@@ -391,6 +488,8 @@ it('keeps moved routines paused and refuses to use a source Home read on the des
   const url = '/v1/routines/' + routine.id;
   expect(await remote.call('GET', SETTINGS)).toEqual({ enabled: false });
   expect(await remote.call('GET', url)).toMatchObject({ paused: true, nextRunAt: null, title: routine.title });
+  expect(await remote.call('GET', url + '/read-access')).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('did not move') });
+  await expect(remote.call('POST', url + '/read-access', { review: '0'.repeat(64) })).rejects.toThrow(/did not move/);
   await expect(remote.call('PATCH', url, { paused: false })).rejects.toThrow(/Google access did not move/);
   const { sessionId } = await remote.call<RoutineRun>('POST', url + '/run', {});
   const chat = new Session(remote, sessionId);

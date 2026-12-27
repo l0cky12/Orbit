@@ -37,7 +37,7 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
-    routine_suggestions::{Offer as RoutineOffer, Settings as SuggestionSettings, SuggestionDraft},
+    routine_suggestions::{Offer as RoutineOffer, ReadAccess, Settings as SuggestionSettings, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
@@ -191,6 +191,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reset_conversations,
         restore_vault,
         rotate_hook_secret,
+        routine_read_access,
         routine_suggestion_settings,
         run_routine,
         save_attachment,
@@ -426,6 +427,7 @@ async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: 
 
 client_commands! {
     create_routine(bot_id: String, routine: RoutineChange) -> Answer<String> => create_routine(&bot_id, &routine);
+    routine_read_access(routine_id: String, review: Option<String>) -> Answer<ReadAccess> => routine_read_access(&routine_id, review.as_deref());
     routine_suggestion_settings() -> Answer<Option<SuggestionSettings>> => routine_suggestion_settings();
     set_routine_suggestion_settings(enabled: bool, reset_dismissals: Option<bool>) -> Answer<SuggestionSettings> =>
         set_routine_suggestion_settings(enabled, reset_dismissals.unwrap_or(false));

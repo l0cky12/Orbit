@@ -21,8 +21,9 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, prompt, schedule, paused, updatedAt, changeAlerts, comparisonValue, nextRunAt }) => ({
-          id, title, ...(prompt !== title && { prompt }), when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }), ...(schedule.kind === "event" && { event: schedule }),
+        .map(({ id, title, prompt, schedule, paused, updatedAt, restrictedRead, changeAlerts, comparisonValue, nextRunAt }) => ({
+          id, title, ...((restrictedRead || prompt !== title) && { prompt }), when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }),
+          ...(restrictedRead && { restrictedRead }), ...(schedule.kind === "event" && { event: schedule }),
           ...(changeAlerts && { changeAlerts }), ...(comparisonValue && { comparisonValue }), ...(nextRunAt && { nextRunAt }),
         })),
     })),

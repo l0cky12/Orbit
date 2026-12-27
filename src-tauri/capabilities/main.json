@@ -134,6 +134,7 @@
     "allow-restore-vault",
     "allow-review-draft-card",
     "allow-rotate-hook-secret",
+    "allow-routine-read-access",
     "allow-routine-suggestion-settings",
     "allow-run-routine",
     "allow-save-attachment",
