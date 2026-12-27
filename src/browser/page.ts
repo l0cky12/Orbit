@@ -5,7 +5,7 @@ import { PageClosed, type CdpEvent } from './cdp.js';
 import type { Chromium } from './chromium.js';
 import { HAS_FOCUS, IS_LOADED, IS_ON_TOP, PUT_TEXT, type Login } from './page-scripts.js';
 import { inOneLine, isControl, labelOf, pageLines, type AxNode, type ControlRef } from './page-text.js';
-import { keyEvent, type PersonAction } from './person.js';
+import { keyEvent, RULES, type PersonAction } from './person.js';
 
 export type PageText = { url: string; site: string; title: string; lines: string[]; dialogs: string[]; isLoading: boolean };
 export type Target = ControlRef & { site: string };
@@ -16,6 +16,7 @@ type Picture = { page: string; image: string; width: number; height: number };
 export type Frame = Location & Picture;
 type Screencast = { data: string; metadata: { deviceWidth: number; deviceHeight: number }; sessionId: number };
 type History = { currentIndex: number; entries: { id: number; url: string; title: string }[] };
+type Navigation = { errorText?: string; loaderId?: string; isDownload?: boolean };
 type Node = { backendNodeId: number };
 
 const POLL_MS = 100;
@@ -38,6 +39,7 @@ export class Page {
   readonly #ready: Promise<unknown>;
   readonly #watchers = new Set<(frame: Frame) => void>();
   #documents = 0;
+  #awaitingDocument = false;
   #picture: Picture | null = null;
   #frame: Frame | null = null;
   #lookingForLocation: NodeJS.Timeout | undefined;
@@ -62,7 +64,10 @@ export class Page {
   }
 
   receive({ method, params }: CdpEvent): void {
-    if (method === 'Page.frameNavigated' && (params.frame as { id: string }).id === this.targetId) this.#documents++;
+    if (method === 'Page.frameNavigated' && (params.frame as { id: string }).id === this.targetId) {
+      this.#documents++;
+      this.#awaitingDocument = false;
+    }
     if (method === 'Page.frameStartedLoading' && params.frameId === this.targetId) this.#isLoading = true;
     if (method === 'Page.frameStoppedLoading' && params.frameId === this.targetId) this.#isLoading = false;
     if (method === 'Page.screencastFrame') this.#receiveFrame(params as Screencast);
@@ -113,9 +118,11 @@ export class Page {
 
   /** It waits for its turn, but while the site is slow the page can be used, or sent to another address. */
   async open(url: string, signal: AbortSignal, isSeen?: () => boolean): Promise<void> {
-    const { loaded } = await this.#alone(signal, async () => ({ loaded: this.#send<{ errorText?: string }>(signal, 'Page.navigate', { url }) }), isSeen);
-    const { errorText } = await loaded;
+    const { before, loaded } = await this.#alone(signal, async () => ({ before: this.id, loaded: this.#send<Navigation>(signal, 'Page.navigate', { url }) }), isSeen);
+    const { errorText, loaderId, isDownload } = await loaded;
     if (errorText) throw new Error(`${errorText}. The site did not answer, or its address is not on the public internet, which is all the browser can reach.`);
+    // Chromium can acknowledge a new document before frameNavigated retires the old page ID.
+    if (loaderId && !isDownload && this.id === before) this.#awaitingDocument = true;
   }
 
   stopLoading(): void {
@@ -193,7 +200,8 @@ export class Page {
   /** `isSeen` tells whether the person still sees what they acted on. */
   perform(action: PersonAction, isSeen: () => boolean, signal: AbortSignal): Promise<void> {
     if (action.kind === 'open') return this.open(action.url, signal, isSeen);
-    return this.#alone(signal, () => this.#performNow(action, signal), isSeen);
+    const canAct = () => isSeen() && !(RULES[action.kind].isInput && this.#awaitingDocument);
+    return this.#alone(signal, () => this.#performNow(action, signal), canAct);
   }
 
   async #performNow(action: Exclude<PersonAction, { kind: 'open' }>, signal: AbortSignal): Promise<void> {
