@@ -29,7 +29,12 @@ test.beforeEach(async ({ page }) => {
         ].map((event, index) => ({ ...event, seq: index + 1, at: "2026-01-01T00:00:00.000Z" })) } });
       },
       forget_bot: ({ botId }: { botId: string }) => checkQueue(botId),
-      reset_conversations: () => checkQueue(),
+      reset_conversations: async () => {
+        if (localStorage.getItem("fixture-hold-reset")) {
+          await new Promise<void>((resolve) => window.addEventListener("finish-reset", () => resolve(), { once: true }));
+        }
+        checkQueue();
+      },
       chat_follow_ups: ({ botId, action }: { botId: string; action: { kind: string; id?: string; text?: string; paused?: boolean } }) => {
         const owner = localStorage.getItem("fixture-owner");
         if (owner && owner !== botId) return null;
@@ -151,3 +156,34 @@ for (const reset of [false, true]) {
     await expect(chief).toHaveAttribute("aria-current", "true");
   });
 }
+
+test("a new Bot keeps its name while Start over checks the queue", async ({ page }) => {
+  await page.goto("/");
+  const add = page.getByRole("button", { name: "Create Bot" });
+  await expect(add).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-hold-reset", "yes");
+    localStorage.setItem("fixture-owner", "chief-of-staff");
+    localStorage.setItem("fixture-queue", JSON.stringify({
+      sessionId: "chat-one", paused: true, messages: [{ id: "saved", text: "Keep this follow-up" }],
+    }));
+  });
+  const settings = await openSettingsPage(page, "account");
+  await settings.getByRole("button", { name: "Reset", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Start over?" });
+  await confirm.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await add.click();
+  const create = page.getByRole("dialog", { name: "Create new Bot" });
+  const name = create.getByLabel("Name", { exact: true });
+  await name.fill("Perry");
+  await name.press("Enter");
+  await expect(create.getByRole("button", { name: "Checking chats…" })).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-reset")));
+  const problem = page.getByRole("dialog", { name: "Chief of Staff has queued messages" });
+  await problem.getByRole("button", { name: "Cancel" }).click();
+  await expect(name).toHaveValue("Perry");
+  await create.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.locator("#sidebar [data-bot]").filter({ hasText: "Perry" })).toHaveAttribute("aria-current", "true");
+});

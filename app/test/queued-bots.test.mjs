@@ -100,15 +100,19 @@ for (const reset of [false, true]) {
   });
 }
 
-test("a Bot cannot be created and immediately lost while Start over is pending", async () => {
+test("a Bot cannot be created and immediately lost while Start over is pending", async (t) => {
   const gate = Promise.withResolvers();
+  const reset = answers.reset_conversations;
+  t.after(() => { answers.reset_conversations = reset; });
   answers.reset_conversations = () => gate.promise;
   const look = { name: "Perry", color: "blue", shape: "crest" };
   const resetting = startOver();
   createBot(look);
+  const warning = overlays.get().toast?.text;
   const during = core.snapshot().bots.map(({ name }) => name);
   gate.resolve();
   await resetting;
+  assert.match(warning, /already checking/i);
   assert.ok(!during.includes(look.name));
   createBot(look);
   assert.equal(core.snapshot().bots.find(({ id }) => id === view.get().selected)?.name, look.name);
