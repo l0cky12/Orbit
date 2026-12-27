@@ -8,9 +8,11 @@ import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
 import { draftStatus } from '../../chat/draft-status';
+import { FollowUpSheet } from '../../chat/FollowUpSheet';
 import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
+import { useFollowUps } from '../../chat/use-follow-ups';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { cardFocus, sourceEntry, type CardFocus } from '../../decisions/source';
 import { providerGroups, selectionText } from '../../lib/models';
@@ -57,7 +59,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
   const theme = useTheme();
   const { chat, state } = useChat(sessionId);
   const { overview, error: overviewError, load: loadOverview } = useOverview();
-  const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
+  const [sheet, setSheet] = useState<'activity' | 'model' | 'follow-ups' | null>(null);
   const [fullChat, setFullChat] = useState(false);
   const focus = fullChat ? undefined : card;
   const key = state.sessionId ?? NEW_CHAT;
@@ -77,6 +79,8 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
 
   const { reach } = useStore(connection.store);
   const isOffline = reach.status === 'offline';
+  const followUps = useFollowUps(focus ? null : state.sessionId, !isOffline);
+  const { queue } = followUps;
   useEffect(() => {
     if (!isOffline) chat.reconnect();
   }, [isOffline, chat]);
@@ -164,6 +168,10 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
           </Pressable>
         )}
         {!focus && <SessionSubagents sessionId={state.sessionId} />}
+        {queue && (queue.paused || queue.messages.length > 0) && (
+          <Button label={`${queue.messages.length} queued${queue.paused ? ' · Paused' : ''}`} kind="soft" onPress={() => setSheet('follow-ups')} style={styles.queue} />
+        )}
+        {!focus && followUps.problem && sheet !== 'follow-ups' && <Label color="danger" accessibilityRole="alert" style={styles.queue}>{followUps.problem}</Label>}
         {!focus && <Composer
           text={text}
           onChangeText={chat.type}
@@ -172,7 +180,9 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
-          canSend={canSend(state)}
+          canSend={canSend(state) && !typed[key]?.followUpId && !followUps.busy}
+          sendingNext={followUps.busy}
+          onSendNext={queue && !isOffline && !outgoing && text.trim() && !typed[key]?.replaces ? () => void followUps.enqueue(selection) : undefined}
           onSend={(message) => {
             isNearEnd.current = true;
             void chat.send(message);
@@ -209,6 +219,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
       {notice !== null && <Toast text={notice} top={listTop} />}
 
       <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
+      {sheet === 'follow-ups' && <FollowUpSheet followUps={followUps} online={!isOffline} onClose={() => setSheet(null)} />}
       <ModelSheet
         overview={overview}
         error={overviewError}
@@ -236,4 +247,5 @@ const styles = StyleSheet.create({
   problem: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginHorizontal: space.m, padding: space.m, borderRadius: 16, borderCurve: 'continuous' },
   problemText: { flex: 1 },
   again: { minHeight: 44 },
+  queue: { alignSelf: 'flex-start', marginHorizontal: space.m },
 });

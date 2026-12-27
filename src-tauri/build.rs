@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "capture_again",
     "captured_picture",
     "captured_region",
+    "chat_follow_ups",
     "check_connector",
     "check_for_update",
     "clean_transcript",

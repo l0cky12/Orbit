@@ -55,6 +55,12 @@ type Call = { method?: string; body?: unknown; timeoutMs?: number };
 const Failure = z.object({ error: z.string() });
 const NO_ENDPOINT = 'there is no such endpoint';
 const seg = encodeURIComponent;
+const FollowUps = z.object({
+  sessionId: z.string(),
+  paused: z.boolean(),
+  messages: z.array(z.object({ id: z.string(), text: z.string() })),
+});
+export type FollowUps = z.infer<typeof FollowUps>;
 
 /** Orbit Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
 async function failureOf(reply: Reply, isCloud = false): Promise<DaemonError> {
@@ -129,6 +135,17 @@ export class DaemonClient {
   createSession = (title: string) => this.#call('/v1/sessions', Session, { method: 'POST', body: { title } });
   post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined }) =>
     this.#call(`/v1/sessions/${seg(id)}/messages`, z.object({ result: z.enum(['started', 'duplicate']) }), { method: 'POST', body: message });
+  followUps = (id: string) => this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps);
+  enqueueFollowUp = (id: string, message: { id: string; text: string; selection?: Selection | undefined }) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps, { method: 'POST', body: message });
+  editFollowUp = (id: string, messageId: string, text: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'PATCH', body: { text } });
+  cancelFollowUp = (id: string, messageId: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'DELETE' });
+  setFollowUpsPaused = (id: string, paused: boolean) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/state`, FollowUps, { method: 'POST', body: { paused } });
+  pauseFollowUps = () =>
+    this.#call('/v1/sessions/follow-ups/pause', z.object({ paused: z.literal(true) }), { method: 'POST', timeoutMs: 4000 });
   stop = (id: string, turnId: string) =>
     this.#call(`/v1/sessions/${seg(id)}/stop`, z.object({ result: z.enum(['stopped', 'not_running']) }), { method: 'POST', body: { turnId } });
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>

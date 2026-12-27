@@ -180,6 +180,7 @@ function content(): Saved {
   const draftRevision = home?.draftRevision();
   return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
+export const saveViewToDisk = async () => Boolean(orbit?.write(content())) && await savedToDisk("orbit");
 orbit?.markCurrent(content());
 let saving = false;
 function save() {

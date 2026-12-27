@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 7;
+const CURRENT = 8;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -88,6 +88,53 @@ describe('a locked database', () => {
 });
 
 describe('an upgrade', () => {
+  it.for([
+    { version: 6, alerts: false, followUps: false },
+    { version: 7, alerts: true, followUps: false },
+    { version: 7, alerts: false, followUps: true },
+  ])('keeps saved data upgrading version $version with alerts $alerts and queues $followUps', ({ version, alerts, followUps }, { expect }) => {
+    const path = makePath();
+    const old = openDatabase(path);
+    old.exec(`
+      INSERT INTO routines VALUES ('routine', 'Check the report', 'Count rows', '{}', 1, NULL, '2026-01-01', '2026-01-01');
+      INSERT INTO routine_runs (id, routine_id, trigger, started_at, session_id)
+        VALUES ('run', 'routine', 'manual', '2026-01-01', 'session');
+    `);
+    if (alerts) {
+      old.exec(`
+        INSERT INTO routine_alerts VALUES ('routine', '17', 'generation');
+        UPDATE routine_runs SET alert_generation = 'generation' WHERE id = 'run';
+      `);
+    } else {
+      old.exec('DROP TABLE routine_alerts; ALTER TABLE routine_runs DROP COLUMN alert_generation;');
+    }
+    if (followUps) {
+      old.exec(`
+        INSERT INTO chat_follow_up_queues VALUES ('local', 'session', 1);
+        INSERT INTO chat_follow_ups (owner, session_id, id, text) VALUES
+          ('local', 'session', 'later', 'Count more rows'),
+          ('local', 'session', 'cancelled', NULL);
+      `);
+    } else {
+      old.exec('DROP TABLE chat_follow_ups; DROP TABLE chat_follow_up_queues;');
+    }
+    old.pragma(`user_version = ${version}`);
+    old.close();
+
+    const db = closeLater(openDatabase(path));
+    expect(versionOf(db)).toBe(CURRENT);
+    expect(db.prepare('SELECT alert_generation FROM routine_runs WHERE id = ?').pluck().get('run')).toBe(alerts ? 'generation' : null);
+    expect(db.prepare('SELECT routine_id, value, generation FROM routine_alerts').all()).toEqual(
+      alerts ? [{ routine_id: 'routine', value: '17', generation: 'generation' }] : [],
+    );
+    expect(db.prepare('SELECT owner, session_id, paused FROM chat_follow_up_queues').all()).toEqual(
+      followUps ? [{ owner: 'local', session_id: 'session', paused: 1 }] : [],
+    );
+    expect(db.prepare('SELECT id, text FROM chat_follow_ups ORDER BY position').all()).toEqual(
+      followUps ? [{ id: 'later', text: 'Count more rows' }, { id: 'cancelled', text: null }] : [],
+    );
+  });
+
   it('adds trigger tables without losing the version 5 dictionary', ({ expect }) => {
     const path = makePath();
     const old = openDatabase(path);
