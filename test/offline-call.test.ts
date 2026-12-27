@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { SessionView } from '../src/engine.js';
@@ -188,7 +188,12 @@ describe('offline voice calls', () => {
     const { id } = await Session.create(first.api);
     await first.api.call('POST', `/v1/sessions/${id}/messages`, { ...offline, text: 'private chat' }).catch(() => {});
     await first.exited;
-    expect(first.child.signalCode).toBe('SIGKILL');
+    if (process.platform === 'win32') {
+      expect(first.child.exitCode).toBe(1);
+      expect(existsSync(join(home.path, `killed-${first.child.pid}`))).toBe(true);
+    } else {
+      expect(first.child.signalCode).toBe('SIGKILL');
+    }
     expect(local.received).toEqual([]);
 
     writeFileSync(join(home.path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'openai', model: 'm', baseURL: cloud.url } }));

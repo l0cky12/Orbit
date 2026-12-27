@@ -37,7 +37,7 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
     el.append(nested);
   });
   await expect(details).not.toHaveCSS("display", "none");
-  await expect(chat).not.toHaveCSS("min-width", "340px");
+  await expect(chat).toBeVisible();
   await page.locator("#messages .page-panel").evaluate((el) => el.remove());
   await chat.evaluate((el) => el.classList.add("room-pane"));
   await expect(details).toHaveCSS("display", "none");
@@ -50,9 +50,17 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   });
   await expect(details).not.toHaveCSS("display", "none");
   await expect(selected).not.toHaveCSS("background-color", transparent);
-  await expect(chat).toHaveCSS("min-width", "340px");
-  await page.locator(".page-panel").evaluate((el) => el.remove());
-  await expect(chat).not.toHaveCSS("min-width", "340px");
+  const panel = page.locator(".app > .page-panel");
+  await expect(panel).toBeVisible();
+  expect(await panel.boundingBox()).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
+  await expect(chat).toHaveCSS("visibility", "hidden");
+  await expect(details).toHaveCSS("visibility", "hidden");
+  await expect(page.locator("#sidebar")).toHaveCSS("visibility", "hidden");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await panel.evaluate((el) => el.remove());
+  await expect(details).toBeVisible();
+  await expect(page.locator("#sidebar")).toBeVisible();
+  await expect(chat).toBeVisible();
 });
 
 test("the composer hides horizontal overflow and remembers word wrap", async ({ page }) => {

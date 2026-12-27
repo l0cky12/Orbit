@@ -61,6 +61,8 @@ for (const width of [390, 1280, 1766, 2048]) {
     const positions = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
     expect(new Set(positions).size).toBe(width < 950 ? 1 : 2);
     if (width === 1766) {
+      const searchWidth = process.platform === "win32" ? 1018 : 1016;
+      const pillWidth = process.platform === "win32" ? 99 : 98;
       await expect.poll(() => dialog.evaluate((el) => {
         const boxes = el.querySelectorAll(".apps-tools label, .apps-group:first-child .app-tile, .apps-group:first-child .pill");
         return [el, ...boxes].map((item) => {
@@ -68,10 +70,10 @@ for (const width of [390, 1280, 1766, 2048]) {
           return [x, y, width, height].map(Math.round);
         });
       })).toEqual([
-        [110, 71, 1352, 938], [159, 223, 1016, 48],
+        [110, 71, 1352, 938], [159, 223, searchWidth, 48],
         ...[442, 541, 640, 739, 838].flatMap((y) => [
-          [159, y, 60, 60], [664, y + 12, 98, 36],
-          [810, y, 60, 60], [1315, y + 12, 98, 36],
+          [159, y, 60, 60], [762 - pillWidth, y + 12, pillWidth, 36],
+          [810, y, 60, 60], [1413 - pillWidth, y + 12, pillWidth, 36],
         ]),
       ]);
     }
