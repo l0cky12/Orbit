@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../api/client';
 import type { Routine } from '../api/schema';
 import { scheduleText } from '../lib/when';
@@ -108,6 +108,10 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
           <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? false} />
         </>
       )}
+      <View style={styles.alerts}>
+        <Label style={styles.alertLabel}>Alert only when the result changes</Label>
+        <Switch accessibilityLabel="Alert only when the result changes" value={draft.changeAlerts} disabled={isSaving} onValueChange={(changeAlerts) => change({ changeAlerts })} />
+      </View>
       {problem && (
         <Label variant="small" color="danger" accessibilityRole="alert">
           {problem}
@@ -119,6 +123,8 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
 }
 
 const styles = StyleSheet.create({
+  alerts: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  alertLabel: { flex: 1 },
   /* A fixed height keeps the cursor above the keyboard in a long text. */
   prompt: { height: 120, textAlignVertical: 'top' },
 });

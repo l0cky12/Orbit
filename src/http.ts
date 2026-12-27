@@ -84,6 +84,7 @@ const cronPattern = {
 const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
 export const RoutineFields = z.strictObject({
+  changeAlerts: z.boolean().optional(),
   title: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1),
   schedule: z.discriminatedUnion('kind', [

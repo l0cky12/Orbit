@@ -52,7 +52,9 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   const problem = kind === "event" ? "problem" in writtenEvent : "problem" in preview && !kept;
   const save = async (form: HTMLFormElement) => {
     if (saving) return;
-    const title = textIn(new FormData(form), "title").trim();
+    const fields = new FormData(form);
+    const title = textIn(fields, "title").trim();
+    const changeAlerts = fields.has("changeAlerts");
     if (!title) {
       setError("Enter a routine title.");
       first.current?.focus();
@@ -70,7 +72,7 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
     setSaving(true);
     setError("");
     try {
-      const id = await core.saveRoutine({ botId, routine: { on: true, ...rest, title, ...plan } });
+      const id = await core.saveRoutine({ botId, routine: { on: true, ...rest, title, ...plan, changeAlerts } });
       onSaved?.(id);
       form.closest("dialog")?.close();
     } catch (failure) {
@@ -109,6 +111,10 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
             : <TestFilter key={JSON.stringify([writtenEvent.event.source, writtenEvent.event.filter])} event={writtenEvent.event} routineId={routine?.id} />}
         </>
       )}
+      <label className="routine-change-alerts">
+        <input type="checkbox" name="changeAlerts" defaultChecked={routine?.changeAlerts} />
+        Alert only when the result changes
+      </label>
       {error && <p role="alert" className="schedule-problem">Not saved. {error}</p>}
       <FormButtons confirm={saving ? "Saving…" : routine ? "Save" : "Create"} disabled={problem || saving} />
     </form>

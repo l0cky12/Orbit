@@ -126,6 +126,14 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   decideOnSkills,
   addDictionary,
   recordTriggerEvents,
+  (db) => db.exec(`
+    CREATE TABLE routine_alerts (
+      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,
+      value TEXT,
+      generation TEXT
+    ) STRICT;
+    ALTER TABLE routine_runs ADD COLUMN alert_generation TEXT;
+  `),
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));
