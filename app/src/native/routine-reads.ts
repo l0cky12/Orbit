@@ -52,7 +52,9 @@ function toolOf(event: Extract<AgentEvent, { kind: "tool_call" }>, timezone: str
 /** Tracks only a turn the main window sent while the owning daemon had consent. */
 export function trackRoutineReads(receive: (read: RoutineRead) => void) {
   let pending: Pending | undefined;
-  const clear = () => { pending = undefined; };
+  const clear = (botId?: string) => {
+    if (botId === undefined || pending?.botId === botId) pending = undefined;
+  };
   return {
     clear,
     sent(botId: string, turnId: string) {

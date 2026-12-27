@@ -31,15 +31,37 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   const store = createStore<State>({ settings: undefined, settingsError: null, changing: false, offer: null, working: false });
   let bot: string | null = null;
   let inChat = false;
-  let latest = 0;
   let reading: Promise<void> | undefined;
   let pending: { read: RoutineRead; expires: number } | undefined;
+  let lookup: RoutineRead | undefined;
+  let available: ShownOffer | null = null;
 
-  function invalidate() {
-    ++latest;
-    pending = undefined;
-    tracking.clear();
-    if (store.get().offer) store.set({ offer: null });
+  // A successful lookup uses the day's slot. Keep it for the original chat only.
+  function showCurrent() {
+    if (available && !hasTime(available.offer)) available = null;
+    const offer = available?.botId === bot ? available : null;
+    if (store.get().offer !== offer) store.set({ offer });
+  }
+
+  function expire(shown: ShownOffer) {
+    if (available !== shown) return;
+    available = null;
+    showCurrent();
+  }
+
+  function forget(botId?: string) {
+    if (botId === undefined || pending?.read.botId === botId) pending = undefined;
+    if (botId === undefined || available?.botId === botId) available = null;
+    showCurrent();
+    if (lookup && (botId === undefined || lookup.botId === botId)) {
+      lookup = undefined;
+      void considerPending();
+    }
+  }
+
+  function invalidate(botId?: string) {
+    tracking.clear(botId);
+    forget(botId);
   }
 
   function enabledHere(botId: string) {
@@ -48,15 +70,20 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   }
 
   async function considerPending() {
-    if (!pending || reading || !inChat || !chatIsVisible()) return;
-    const { botId, sessionId, turnId, timezone, replyId } = pending.read;
-    const { expires } = pending;
+    if (!pending || pending.read.botId !== bot || reading || lookup || !inChat || !chatIsVisible()) return;
+    const { read, expires } = pending;
+    const { botId, sessionId, turnId, timezone, replyId } = read;
     pending = undefined;
     if (Date.now() >= expires || !enabledHere(botId)) return;
-    const mine = ++latest;
+    lookup = read;
     const offer = await shell.suggestRoutine({ botId, sessionId, turnId, timezone }).catch(() => null);
-    if (mine !== latest || !offer || !hasTime(offer) || !enabledHere(botId)) return;
-    if (store.get().offer?.offer.id !== offer.id) store.set({ offer: { botId, sessionId, replyId, offer } });
+    if (lookup !== read) return;
+    lookup = undefined;
+    if (offer && hasTime(offer)) {
+      available = { botId, sessionId, replyId, offer };
+      showCurrent();
+    }
+    void considerPending();
   }
 
   const tracking = trackRoutineReads((read) => {
@@ -109,11 +136,10 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   async function useOffer<T>(shown: ShownOffer, action: () => Promise<T>): Promise<T> {
     if (!isCurrent(shown)) throw new Error(STALE);
     if (store.get().working) throw new Error("Orbit is already saving this response.");
-    ++latest;
     store.set({ working: true });
     try {
       const result = await action();
-      if (store.get().offer === shown) invalidate();
+      expire(shown);
       return result;
     } finally {
       store.set({ working: false });
@@ -129,28 +155,23 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     changeSettings,
     isCurrent,
     setBot(next: string | null, visible = true) {
-      const uncovered = visible && !inChat;
+      const changed = bot !== next;
+      const uncovered = visible && (!inChat || changed);
       inChat = visible;
-      if (bot !== next) {
-        bot = next;
-        invalidate();
-      } else if (uncovered && pending) void considerPending();
+      bot = next;
+      if (changed && !bot) return invalidate();
+      if (changed) showCurrent();
+      if (uncovered && pending) void considerPending();
     },
     sent(botId: string, turnId: string) {
       if (inChat && enabledHere(botId) && chatIsVisible()) tracking.sent(botId, turnId);
     },
     refused: tracking.refused,
     update(botId: string, update: FollowUpdate) {
-      if (bot === botId && (update.kind === "cleared" || update.kind === "disconnected")) {
-        ++latest;
-        pending = undefined;
-        if (store.get().offer) store.set({ offer: null });
-      }
+      if (update.kind === "cleared" || update.kind === "disconnected") forget(botId);
       tracking.update(botId, update);
     },
-    expire(shown: ShownOffer) {
-      if (store.get().offer === shown) invalidate();
-    },
+    expire,
     dismiss: (shown: ShownOffer) => useOffer(shown, () => shell.dismissRoutineSuggestion(refOf(shown))),
     create: (shown: ShownOffer, draft: SuggestionDraft) => useOffer(shown, () => shell.createSuggestedRoutine(refOf(shown), draft)),
   };

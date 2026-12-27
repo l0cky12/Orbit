@@ -252,10 +252,15 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
     start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
   }
 
+  function unfollow(id: string) {
+    routineSuggestions?.invalidate(id);
+    links.delete(id);
+  }
+
   function followAll() {
     const { bots, runs } = mock.inspect();
     const known = new Set([...bots, ...runs].map(({ id }) => id));
-    for (const id of links.keys()) if (!known.has(id)) links.delete(id);
+    for (const id of links.keys()) if (!known.has(id)) unfollow(id);
     for (const { id } of bots) if (!hasSession || hasSession(id)) follow(id, shell.follow);
     for (const run of runs) if (isActive(run)) follow(run.id, shell.followRun);
     publish();
@@ -401,8 +406,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
     },
     deleteBot(botId) {
       const remove = () => {
-        if (viewing === botId) routineSuggestions?.invalidate();
-        links.delete(botId);
+        unfollow(botId);
         deleted.add(botId);
         mock.deleteBot(botId);
         showListing();
@@ -420,8 +424,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
       publish();
     },
     adopt({ bots, apps }, replaced = []) {
-      if (replaced.includes(viewing)) routineSuggestions?.invalidate();
-      for (const id of replaced) links.delete(id);
+      for (const id of replaced) unfollow(id);
       for (const { id } of bots) deleted.delete(id);
       const { conversations, bots: known } = mock.inspect();
       const previews = new Map(known.filter(({ id }) => !replaced.includes(id)).map(({ id, preview }) => [id, preview]));

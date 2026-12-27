@@ -98,6 +98,11 @@ test("a visible desktop send reaches the offer route only after a live reply and
   await flush();
   assert.deepEqual(calls, [["suggest", { botId, sessionId: live.sessionId, turnId: sent.turnId, timezone: "America/Chicago" }]]);
   assert.deepEqual(suggestions.store.get().offer, { botId, sessionId: live.sessionId, replyId: "t14", offer });
+  suggestions.setBot("another");
+  core.open("another");
+  core.adopt(core.snapshot(), [botId]);
+  suggestions.setBot(botId);
+  assert.equal(suggestions.store.get().offer, null, "Home replaced the original conversation while another Bot was open");
 });
 
 test("history, reconnect, other sends, voice and mixed or failed turns make no offer request", async () => {
@@ -220,26 +225,85 @@ test("leaving the window or covering the chat keeps the current review without t
   await suggestions.dismiss(shown);
 });
 
-test("switching Bots or replacing a conversation drops a late offer and stale controls", async () => {
+test("a late offer waits for its own Bot and never follows the user into another chat", async () => {
   const delayed = Promise.withResolvers();
   const { suggestions, calls } = setup({ suggest: () => delayed.promise });
   await suggestions.refresh();
   suggestions.sent("bot", "turn");
   emit(suggestions, events("turn"));
   suggestions.setBot("another");
-  suggestions.setBot("bot");
   delayed.resolve(offer);
   await flush();
   assert.equal(suggestions.store.get().offer, null);
-  suggestions.sent("bot", "new");
-  emit(suggestions, events("new"));
-  await flush();
+  suggestions.update("another", { kind: "disconnected" });
+  suggestions.setBot("bot");
   const shown = suggestions.store.get().offer;
-  assert.ok(shown);
+  assert.deepEqual(shown, { botId: "bot", sessionId: "session", replyId: "t14", offer });
+  suggestions.setBot("another");
+  assert.equal(suggestions.store.get().offer, null);
+  await assert.rejects(suggestions.dismiss(shown), /no longer available/);
+  suggestions.setBot("bot");
+  assert.equal(suggestions.isCurrent(shown), true);
   suggestions.update("bot", { kind: "cleared" });
   await assert.rejects(suggestions.dismiss(shown), /no longer available/);
   await assert.rejects(suggestions.create(shown, { title: offer.title, prompt: offer.prompt, schedule }), /no longer available/);
-  assert.deepEqual(calls.map(([name]) => name), ["suggest", "suggest"]);
+  assert.deepEqual(calls.map(([name]) => name), ["suggest"]);
+});
+
+test("clearing an old chat releases a queued lookup for the new Bot", async () => {
+  const delayed = Promise.withResolvers();
+  let first = true;
+  const { suggestions, calls } = setup({ suggest() {
+    if (!first) return { ...offer, id: "other" };
+    first = false;
+    return delayed.promise;
+  } });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn"));
+  suggestions.setBot("another");
+  suggestions.sent("another", "second");
+  suggestions.update("another", { kind: "events", events: events("second"), live: { ...live, sessionId: "new" } });
+  assert.equal(calls.length, 1);
+  suggestions.update("bot", { kind: "cleared" });
+  await flush();
+  assert.deepEqual(calls.map(([, turn]) => turn.sessionId), ["session", "new"]);
+  delayed.resolve(offer);
+  await flush();
+  assert.equal(suggestions.store.get().offer?.offer.id, "other");
+  suggestions.setBot("bot");
+  assert.equal(suggestions.store.get().offer, null);
+});
+
+test("a parked or in-flight suggestion cannot outlive its session, connection or consent", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const phase of ["pending", "received"]) {
+    for (const reason of ["cleared", "disconnected", "replaced", "offline", "settings", "expired"]) {
+      const delayed = Promise.withResolvers();
+      const { suggestions } = setup({ suggest: () => delayed.promise });
+      const draft = { ...offer, expiresAt: new Date(Date.now() + 600_000).toISOString() };
+      await suggestions.refresh();
+      suggestions.sent("bot", "turn");
+      emit(suggestions, events("turn"));
+      suggestions.setBot("another");
+      if (phase === "received") {
+        delayed.resolve(draft);
+        await flush();
+      }
+      if (reason === "cleared" || reason === "disconnected") suggestions.update("bot", { kind: reason });
+      if (reason === "replaced") suggestions.invalidate("bot");
+      if (reason === "offline") suggestions.setBot(null);
+      if (reason === "settings") {
+        await suggestions.changeSettings(false);
+        await suggestions.changeSettings(true);
+      }
+      if (reason === "expired") t.mock.timers.tick(600_001);
+      suggestions.setBot("bot");
+      delayed.resolve(draft);
+      await flush();
+      assert.equal(suggestions.store.get().offer, null, phase + " " + reason);
+    }
+  }
 });
 
 test("dismissal is sent to the owning session and reset allows another offer", async () => {
