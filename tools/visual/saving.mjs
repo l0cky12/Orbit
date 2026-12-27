@@ -181,6 +181,27 @@ check("typing saves changes to a Bot that the inspector already handed out", asy
   await t.see(".hero-name", "Inspecting Bot");
   equal(await composer(t), "Draft!!", "draft after reload");
 });
+for (const [field, record] of [
+  ["bots", "bots[0]"],
+  ["library", "library.test[0]"],
+]) {
+  check(`typing saves an in-place edit to ${field} supplied to the inspector`, async (t) => {
+    await t.click('.msg[data-kind="text"]', "right");
+    await t.click(".menu-reactions [data-emoji]");
+    await t.evaluate(`
+      window.supplied = JSON.parse(localStorage.getItem("orbit")).value.world;
+      supplied.library = { test: [{ name: "Before", type: "Text", group: "Today", filter: "files" }] };
+      Orbit.data.${field} = supplied.${field};
+    `);
+    await t.click("#composer-input");
+    await t.type("Draft");
+    await t.evaluate(`supplied.${record}.name = "Edited"`);
+    await t.type("!");
+    equal(await t.evaluate(`JSON.parse(localStorage.getItem("orbit")).value.world.${record}.name`), "Edited", "saved name");
+    await reload(t);
+    equal(await composer(t), "Draft!", "draft after reload");
+  });
+}
 check("a reaction survives a reload, and so does taking it back", async (t) => {
   await t.select_bot("juno");
   await t.click('.msg[data-kind="text"]', "right");
@@ -2065,6 +2086,7 @@ async function openUsedDesktop(t, ...parts) {
   await t.open(installed);
   await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
 }
+
 /** Runs after usedOrbit. The Bots have no messages and no files on this computer. */
 function withoutHistory() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;

@@ -35,7 +35,7 @@ interface Saved {
 let encodedWorld: { world: SavedWorld; text: string } | undefined;
 let worldExposed = false;
 
-/** The inspector hands out live data that callers can keep and mutate. */
+/** Inspector callers can keep and mutate records they read or supply. */
 export function exposeWorldData<T>(value: T): T {
   worldExposed = true;
   encodedWorld = undefined;

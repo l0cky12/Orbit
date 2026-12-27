@@ -31,7 +31,10 @@ function desktop(options) {
       return { ...profile(bots.map(({ profile: _, ...bot }) => ({ ...bot, profile: null }))), revision: base + 1 };
     },
     home_login: () => { if (options.loginError) throw options.loginError; },
-    save_document: ({ key, text }) => sessionStorage.setItem("doc:" + key, text),
+    save_document: ({ key, text }) => {
+      if (key === "orbit" && sessionStorage.getItem("disk-offline")) throw "The disk is unavailable.";
+      sessionStorage.setItem("doc:" + key, text);
+    },
     load_documents: documents,
     cloud_view: () => options.cloud ?? { state: "signed_out" },
     act_on_cloud: () => options.cloud ?? { state: "signed_out" },
@@ -283,7 +286,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   assert.equal(await t.evaluate("sessionStorage.getItem('revision')"), "9");
 }, { query: "theme=dark" });
 
-check("bot changes and drafts stay visible while pending, offline and after a restart", async (t) => {
+check("bot changes and drafts survive an offline restart and a refused device save", async (t) => {
   await launch(t, true, { saves: true });
   await t.click("#composer-input");
   await t.type("words only this device has");
@@ -305,11 +308,15 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.click('.dialog-small[open] [data-action="close-dialog"]');
 
   // The app closes while Orbit Home cannot be reached.
+  const device = "sessionStorage.getItem('doc:orbit')";
+  const cached = await t.evaluate(device);
+  assert.equal(JSON.parse(cached).value.draftRevision, 4);
   await t.open(t.url);
   await t.see(".home-empty", "Orbit could not load your bots.");
   await t.see(".home-empty", "Bot changes from your last session are kept on this device");
   await t.see(".home-empty", "Message drafts are kept on this device too.");
   assert.equal(await t.evaluate("document.querySelector('#sidebar')"), null);
+  assert.equal(await t.evaluate(device), cached);
 
   // Orbit Home comes back. The copy on this device is shown, and Orbit does not claim it saved.
   await t.evaluate("sessionStorage.removeItem('fail')");
@@ -319,12 +326,27 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.see(".home-notice", "Save now");
   assert.equal(await t.evaluate("document.querySelector('#composer-input').value"), "words only this device has");
   assert.equal(await t.evaluate("calls.some((c) => c.command === 'save_home_profile')"), false);
+  const beforeRefusal = await t.evaluate(`(sessionStorage.setItem('disk-offline', '1'), ${device})`);
+  await t.click("#composer-input");
+  await t.key("End");
+  await t.type(" edited");
+  await t.see(".toast", "Changes are not being saved in this window");
+  assert.equal(await t.evaluate(device), beforeRefusal);
+
+  await t.evaluate("sessionStorage.removeItem('disk-offline')");
   await t.mark("[...document.querySelectorAll('.home-notice button')].find((el) => el.innerText === 'Save now')");
   await t.gone(".home-notice");
-  assert.deepEqual(await t.evaluate("calls.filter((c) => c.command === 'save_home_profile').map((c) => c.args.revision)"), [4]);
+  const writes = await t.evaluate("calls.filter((c) => c.command === 'save_home_profile').map((c) => c.args)");
+  assert.deepEqual(writes.map(({ revision }) => revision), [4]);
+  assert.equal(writes[0].bots[0].profile.pinned, true);
+  assert.doesNotMatch(JSON.stringify(writes), /words only this device has/);
+  await t.until(`JSON.parse(${device}).value.draftRevision === undefined`);
+  assert.equal(JSON.parse(await t.evaluate(device)).value.view.drafts.ada, "words only this device has edited");
   await openSettings(t, "home");
   await t.see(".home-settings", "Bots saved to Orbit Home");
   await t.see(".home-settings", "1 message draft");
+  await t.open(t.url);
+  await t.see("#sidebar", "Draft on this device: words only this device has edited");
 }, { query: "theme=dark" });
 
 await run(process.argv.slice(2));
