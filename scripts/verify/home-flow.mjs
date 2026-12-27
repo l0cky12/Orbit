@@ -151,6 +151,27 @@ async function privateBox(box) {
   assert.equal(response.resume().statusCode, 401);
 }
 
+async function joinFromPhone(server, email, chat, plan, desktop) {
+  const { tsImport } = await import('tsx/esm/api');
+  const { createConnection } = await tsImport('../../apps/mobile/src/state/connection.ts', import.meta.url);
+  const { memoryVault, randomBytes } = await tsImport('../../apps/mobile/test/helpers.ts', import.meta.url);
+  const phone = createConnection({ vault: memoryVault(), fetch, randomBytes });
+  await phone.signIn(server, email, password);
+  const { current } = phone.store.get();
+  assert.equal(current.status, 'connected');
+  const { client } = current;
+  assert.deepEqual(await client.agents(), [{ id: bot.id, name: bot.name, sessionId: chat }]);
+  assert.equal((await client.memories())[0].text, 'Friday workshop');
+  assert.equal((await client.runs(plan.id)).length, 1);
+  assert.ok((await client.events(chat, 0)).some((event) => event.text === 'Laptopnotes'));
+  const message = { text: 'Phonenotes', turnId: 'phone-retry' };
+  assert.equal((await client.post(chat, message)).result, 'started');
+  await until('the reply on the phone', async () => (await client.session(chat)).status === 'idle');
+  assert.equal((await client.post(chat, message)).result, 'duplicate');
+  assert.equal(await phone.forget(), true);
+  assert.equal((await desktop.call('GET', '/v1/search?query=Phonenotes')).total, 1);
+}
+
 async function roundTrip(context, cloud) {
   const { ApiClient } = await import('../../dist/client.js');
   const { createPrivate, sessionPath } = await import('../../dist/home/account.js');
@@ -269,6 +290,23 @@ async function roundTrip(context, cloud) {
     await second.call('DELETE', '/v1/home/session');
     await assert.rejects(second.call('GET', profile), /401/);
     assert.equal((await back.call('GET', profile)).bots[0].name, bot.name);
+  });
+  if (process.env.ORBIT_HOME_TEST_MOBILE === '1') {
+    await step('the iPhone client opens the laptop chat and a retried message reaches the desktop once', () =>
+      joinFromPhone(cloud.server, email, chat, plan, first));
+  }
+  await step('a headless client signs in without a local daemon and sees the same chat and memory', async () => {
+    const terminal = new Agent(context);
+    const login = promisify(execFile)(process.execPath, ['dist/cli.js', 'home', 'login', cloud.server, email], {
+      cwd: root, env: { HOME: terminal.home, AGENTD_HOME: terminal.home, PATH: process.env.PATH }, timeout: 30_000,
+    });
+    login.child.stdin.end(password + '\n');
+    assert.ok((await login).stdout.includes(email));
+    assert.ok((await terminal.cli('home', 'status')).includes(email));
+    assert.ok((await terminal.cli('sessions')).includes(chat));
+    assert.match(await terminal.cli('memory', 'search', 'workshop'), /Friday workshop/);
+    await terminal.cli('home', 'logout');
+    assert.equal((await first.call('GET', profile)).byBot.pip, chat);
   });
   await step('another account sees no chat, bots, memory or routines', async () => {
     const { api } = await device(new Agent(context), other);

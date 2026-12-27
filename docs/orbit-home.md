@@ -25,7 +25,7 @@ agentctl approvals
 agentctl home logout
 ```
 
-The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works without a local daemon. `agentctl home init` creates a separate, single-account loopback host for development. Skip it when using managed Orbit Cloud.
+The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works without a local daemon. If Cloud says the workspace is starting, retry the login in a minute. `agentctl home init` creates a separate, single-account loopback host for development. Skip it when using managed Orbit Cloud.
 
 ## What moves
 
@@ -71,14 +71,15 @@ npm run verify:live -- home
 npx vitest run test/home-continuity.test.ts test/home-profile.test.ts test/home-gateway.test.ts test/cli-home.test.ts
 ```
 
-For the packaged path, build the same image that runs on the host. This test uses Docker host networking on Linux. It starts and removes two temporary containers.
+For the packaged path, build the same image that runs on the host. This test uses Docker host networking on Linux. It starts and removes two temporary containers. The mobile flag signs in with the iPhone client code under Node. The test keeps the device session in memory.
 
 ```sh
+npm --prefix apps/mobile ci
 docker build --tag orbit-box:home-test --file docker/orbit-box-debian13/Dockerfile .
-ORBIT_HOME_TEST_IMAGE=orbit-box:home-test npm run verify:live -- home
+ORBIT_HOME_TEST_IMAGE=orbit-box:home-test ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
 ```
 
-Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
+Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. With the mobile flag, the phone reads the laptop's reply and retries a message. The desktop sees one copy. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
 
 For the client checks, build the daemon first. The desktop tests need Chromium and the [Linux desktop build dependencies](install.md). The mobile tests run the iPhone client code under Node.
 
