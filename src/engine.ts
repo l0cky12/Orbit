@@ -121,13 +121,19 @@ export class Engine {
   }
 
   resume(): void {
-    this.closeDeniedApprovals();
-    for (const sessionId of this.#log.sessionsWithOpenTurn()) this.#kick(sessionId);
+    const sessions = this.#log.sessionsWithOpenTurn();
+    // Closing approvals adds tool results. Turns advance after resume returns.
+    this.#closeDeniedApprovals(this.#pendingApprovals(sessions));
+    for (const sessionId of sessions) this.#kick(sessionId);
   }
 
   /** Ends each call that waits for a card when a rule now denies its tool, so the card closes and the turn goes on. */
   closeDeniedApprovals(): void {
-    for (const { sessionId, callId, tool } of this.pendingApprovals()) {
+    this.#closeDeniedApprovals(this.pendingApprovals());
+  }
+
+  #closeDeniedApprovals(approvals: PendingApproval[]): void {
+    for (const { sessionId, callId, tool } of approvals) {
       if (this.#tools.ruleFor(tool) !== 'deny') continue;
       const closed = this.#log.transaction(() => {
         const { turn } = fold(this.#log.read(sessionId));
@@ -239,7 +245,11 @@ export class Engine {
   }
 
   pendingApprovals(): PendingApproval[] {
-    return this.#log.sessionsWithOpenTurn().flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
+    return this.#pendingApprovals(this.#log.sessionsWithOpenTurn());
+  }
+
+  #pendingApprovals(sessions: string[]): PendingApproval[] {
+    return sessions.flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
   }
 
   #nextStep(sessionId: string, state: SessionState): Step {
