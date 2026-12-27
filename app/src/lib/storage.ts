@@ -9,16 +9,17 @@ export interface SavedDocument<T> {
 
 export type DocumentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export const nowhere: SavedDocument<never> = { read: () => null, write: () => true };
+export const nowhere = { read: () => null, write: (_value: unknown) => true };
 
-export function openDocument<T>({ storage, key, version, parse, onTrouble }: {
+export function openDocument<T>({ storage, key, version, parse, onTrouble, serialize = (value, version) => JSON.stringify({ version, value }) }: {
   /** A function, because a browser that blocks storage throws on the first mention of `localStorage`. */
   storage: () => DocumentStorage;
   key: string;
   version: number;
   parse: Parse<T>;
   onTrouble: (trouble: StorageTrouble) => void;
-}): SavedDocument<T> {
+  serialize?: (value: T, version: number) => string;
+}) {
   const envelope = object<{ version: number; value: unknown }>({ version: number, value: (input) => input }, {});
 
   const store = (name: string, content: string): boolean => {
@@ -38,6 +39,16 @@ export function openDocument<T>({ storage, key, version, parse, onTrouble }: {
   };
 
   let originalKept = false;
+  let lastSaved: string | undefined;
+
+  function write(value: T, force: boolean) {
+    if (originalKept) return false;
+    const text = serialize(value, version);
+    if (!force && text === lastSaved) return true;
+    if (!store(key, text)) return false;
+    if (!force || lastSaved !== undefined) lastSaved = text;
+    return true;
+  }
 
   return {
     read() {
@@ -63,6 +74,10 @@ export function openDocument<T>({ storage, key, version, parse, onTrouble }: {
         return null;
       }
     },
-    write: (value) => !originalKept && store(key, JSON.stringify({ version, value })),
+    write: (value: T) => write(value, true),
+    writeIfChanged: (value: T) => write(value, false),
+    markCurrent(value: T) {
+      lastSaved = serialize(value, version);
+    },
   };
 }

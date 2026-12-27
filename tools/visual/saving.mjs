@@ -132,6 +132,55 @@ check("every Bot keeps its own unsent message", async (t) => {
   await t.select_bot("pip");
   equal(await composer(t), "For Pip", "message to Pip");
 });
+check("canceling a reply skips an unchanged draft and retries a failed save", async (t) => {
+  await t.evaluate(`{
+    window.orbitWrites = 0;
+    window.refuseOrbitWrite = false;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "orbit") {
+        window.orbitWrites++;
+        if (window.refuseOrbitWrite) throw new DOMException("full", "QuotaExceededError");
+      }
+      setItem.call(this, key, value);
+    };
+  }`);
+  const reply = async () => {
+    await t.click('.msg[data-kind="text"]', "right");
+    await t.pick("Reply");
+  };
+  await reply();
+  await t.act("reply-cancel");
+  equal(await t.evaluate("orbitWrites"), 0, "writes with an unchanged draft");
+
+  await reply();
+  const before = await stored(t, "orbit");
+  await t.evaluate("refuseOrbitWrite = true");
+  await t.click("#composer-input");
+  await t.type("Keep this draft");
+  await seesToast(t, UNSAVED);
+  equal(await t.evaluate("orbitWrites"), 1, "failed writes");
+  equal(await stored(t, "orbit"), before, "saved data after the failed write");
+
+  await t.evaluate("refuseOrbitWrite = false");
+  await t.act("reply-cancel");
+  equal(await t.evaluate("orbitWrites"), 2, "writes after the retry");
+  await reload(t);
+  equal(await composer(t), "Keep this draft", "draft after reload");
+});
+check("typing saves changes to a Bot that the inspector already handed out", async (t) => {
+  await t.click('.msg[data-kind="text"]', "right");
+  await t.click(".menu-reactions [data-emoji]");
+  await t.click("#composer-input");
+  await t.type("Draft");
+  await t.evaluate(`window.botForInspection = Orbit.current();`);
+  await t.type("!");
+  await t.evaluate(`botForInspection.name = "Inspecting Bot";`);
+  await t.type("!");
+  await reload(t);
+  await t.see(".hero-name", "Inspecting Bot");
+  equal(await composer(t), "Draft!!", "draft after reload");
+});
 check("a reaction survives a reload, and so does taking it back", async (t) => {
   await t.select_bot("juno");
   await t.click('.msg[data-kind="text"]', "right");

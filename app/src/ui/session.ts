@@ -5,7 +5,7 @@ import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { newAnnouncements } from "../core/text";
 import { object } from "../lib/parse";
-import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
+import { openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
@@ -30,6 +30,26 @@ interface Saved {
   view: SavedView;
 }
 
+let encodedWorld: { world: SavedWorld; text: string } | undefined;
+let worldExposed = false;
+
+/** The inspector hands out live data that callers can keep and mutate. */
+export function exposeWorldData<T>(value: T): T {
+  worldExposed = true;
+  encodedWorld = undefined;
+  return value;
+}
+
+function serializeBrowserOrbit(value: Saved, version: number) {
+  if (worldExposed) return JSON.stringify({ version, value });
+  const { world, view } = value;
+  if (world !== encodedWorld?.world) {
+    encodedWorld = world && { world, text: JSON.stringify(world) };
+  }
+  const worldField = encodedWorld ? `"world":${encodedWorld.text},` : "";
+  return `{"version":${version},"value":{${worldField}"view":${JSON.stringify(view)}}}`;
+}
+
 const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
 
 export const uiStorage = () => shellStorage ?? localStorage;
@@ -37,15 +57,16 @@ export const uiStorage = () => shellStorage ?? localStorage;
 export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
 const orbit = params.frozen
-  ? nowhere
+  ? null
   : openDocument<Saved>({
       storage: uiStorage,
       key: "orbit",
       version: 1,
       parse: object<Saved>({ view: parseView }, { world: parseWorld }),
       onTrouble,
+      ...(!isNative && { serialize: serializeBrowserOrbit }),
     });
-const saved = orbit.read();
+const saved = orbit?.read() ?? null;
 export const hadSavedData = saved !== null;
 
 let world = saved?.world ?? (showsSample ? undefined : freshWorld());
@@ -115,25 +136,21 @@ export const view = createStore<View>({
 });
 
 const content = (): Saved => ({ ...(world && { world }), view: savedPart(view.get()) });
-let lastSaved = JSON.stringify(content());
+orbit?.markCurrent(content());
 let saving = false;
 function save() {
-  if (saving) return;
+  if (!orbit || saving) return;
   saving = true;
   queueMicrotask(() => {
     saving = false;
-    const next = content();
-    const text = JSON.stringify(next);
-    if (text !== lastSaved && orbit.write(next)) lastSaved = text;
+    orbit.writeIfChanged(content());
   });
 }
 view.subscribe(save);
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
-  const next = content();
-  if (!orbit.write(next)) return false;
-  lastSaved = JSON.stringify(next);
+  if (orbit && !orbit.write(content())) return false;
   return savedToDisk("orbit");
 }
 
@@ -142,7 +159,7 @@ if (selector) view.set({ prefs: { ...view.get().prefs, selector } });
 
 export async function refreshSaved() {
   await shellStorage?.refresh();
-  const next = orbit.read();
+  const next = orbit?.read();
   if (!next) return;
   if (next.world) {
     world = next.world;
@@ -250,6 +267,6 @@ export async function start() {
   const bot = currentBot();
   if (!bot) return;
   view.set({ selected: bot.id });
-  lastSaved = JSON.stringify(content());
+  orbit?.markCurrent(content());
   core.open(bot.id);
 }
