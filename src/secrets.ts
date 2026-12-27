@@ -72,6 +72,10 @@ const headOf = ({ text, wraps }: Form) => {
 const clueOf = ({ text }: Form) => text.slice(1, 1 + CLUE_LENGTH);
 
 function hasClue(text: string, clues: ReadonlySet<string>): boolean {
+  if (clues.size <= 8 && text.length >= 24) {
+    for (const clue of clues) if (text.includes(clue, 1)) return true;
+    return false;
+  }
   for (let at = 1; at + CLUE_LENGTH <= text.length; at++) if (clues.has(text.slice(at, at + CLUE_LENGTH))) return true;
   return false;
 }
@@ -242,7 +246,6 @@ export class Secrets {
     return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
   }
 
-  /** Most text holds no secret. This finds that out in one pass, however many secrets there are. */
   #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues) || hasClue(text.replace(BREAKS, ''), this.#clues);
 
   #spansIn(text: string): Span[] {

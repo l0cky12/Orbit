@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
@@ -249,6 +249,28 @@ it('redacts each line of a secret that has several lines', ({ expect }) => {
   const secrets = new Secrets({ KEY: 'first-line-of-key\n  second-line-of-key\nend' });
   expect(secrets.redact('server says second-line-of-key')).toBe('server says [redacted:KEY]');
   expect(secrets.redact('the end')).toBe('the end');
+});
+
+it.each([0, 64])('preserves exact redaction with %i other secrets', (count) => {
+  const literal = 'abcdéXY🦔';
+  const values = Object.fromEntries(Array.from({ length: count }, (_, index) => [`S${index}`, `x${(index + 50).toString(36)}-fixture-secret/`]));
+  const secrets = new Secrets({ KEY: literal, ...values });
+  const encoded = Buffer.from(literal).toString('hex');
+  const wrapped = encoded.replace(/.{4}(?=.)/g, '$&\\r\\n\n');
+  const prefix = 'ordinary text before the value: ';
+  expect(secrets.redactDeep({
+    first: literal + prefix,
+    last: prefix + literal,
+    escaped: prefix + encodeURIComponent(literal),
+    wrapped: prefix + wrapped,
+    truncated: prefix + literal.slice(1),
+  })).toEqual({
+    first: '[redacted:KEY]' + prefix,
+    last: prefix + '[redacted:KEY]',
+    escaped: prefix + '[redacted:KEY]',
+    wrapped: prefix + '[redacted:KEY]',
+    truncated: prefix + literal.slice(1),
+  });
 });
 
 it('redacts every one of many secrets, including one that contains another', ({ expect }) => {
