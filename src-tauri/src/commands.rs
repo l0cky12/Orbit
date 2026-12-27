@@ -40,7 +40,7 @@ use crate::{
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
-    skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
+    skills::{PackAction, PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
@@ -60,6 +60,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         act_in_browser,
         act_on_cloud,
+        act_on_skill_packs,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -548,6 +549,7 @@ client_commands! {
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
+    act_on_skill_packs(action: PackAction) -> Answer<Value> => act_on_skill_packs(action);
     set_obsidian_skills(installed: bool) -> Answer => set_obsidian_skills(installed);
     list_skills() -> Answer<SkillList> => skills();
     load_skill(slug: String) -> Answer<Skill> => skill(&slug);

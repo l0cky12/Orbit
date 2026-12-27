@@ -8,8 +8,8 @@ import type { VoiceCall } from './voice/call-mode.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
-  | { kind: 'cron'; jobId: string; scheduledFor: string }
-  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string }
+  | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string }
+  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'subagent'; parentSessionId: string };
 /** Who wrote the text of a turn, when it was not the user. */
@@ -21,7 +21,7 @@ export type Persona = { id: string; instructions: string };
 
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
+  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
@@ -29,7 +29,7 @@ export type EventBody =
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
   | { kind: 'request_rejected'; turnId: string }
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string };
 

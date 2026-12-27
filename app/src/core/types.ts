@@ -99,6 +99,8 @@ export interface Bot extends Look {
   readonly hidden?: boolean;
 }
 
+export type BotDraft = Look & Pick<Bot, "instructions">;
+
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
 >;
@@ -320,7 +322,7 @@ export interface Core {
   react(reaction: ItemRef & { emoji: string | null }): void;
   endVoiceChat(botId: string): void;
 
-  createBot(look: Look): string;
+  createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
   deleteBot(botId: string): void;

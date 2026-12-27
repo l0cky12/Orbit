@@ -196,7 +196,11 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
     if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${withoutLegacyFacts(event.context)}\n</context>\n\n${event.text}` });
     if (event.kind === 'turn_steered') pushUser({ type: 'text', text: event.text });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
-    if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
+    if (event.kind === 'tool_result') {
+      const withheld = event.packRevision !== undefined && (!withInstructions || event.packRevision !== segment.packRevision);
+      const content = withheld ? 'Previous skill result omitted. Use skill_list to check current access.' : event.output;
+      pushUser({ type: 'tool_result', tool_use_id: event.callId, content, is_error: withheld || event.status !== 'ok' });
+    }
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });
   }
   const system = [

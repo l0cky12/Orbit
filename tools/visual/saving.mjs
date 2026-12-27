@@ -639,6 +639,7 @@ check("Connect apps lists Google and the connectors, and Settings does not", asy
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Theme");
   equal(await has(t, '[data-page="connectors"]'), false, "Connectors page in Settings");
+  equal(await has(t, '[data-page="skills"]'), false, "Skills page in Settings");
 });
 check("the search in Connect apps filters Google and the connectors", async (t) => {
   await t.act("open-apps");
@@ -1450,7 +1451,8 @@ async function openProviders(t) {
 
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
 async function openSkills(t) {
-  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.act("open-apps");
+  await press(t, '[data-category="Skills"]');
   await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
 }
 async function fillSkill(t, fields) {
@@ -1461,7 +1463,7 @@ async function fillSkill(t, fields) {
 }
 const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
 
-check("Settings creates, edits and deletes a skill", async (t) => {
+check("Connect apps creates, edits and deletes a skill", async (t) => {
   await openSkills(t);
   await t.act("new-skill");
   await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
@@ -1553,7 +1555,7 @@ check("the skill picker says when nothing matches, keeps Tab inside and closes w
   await t.until(`document.activeElement.matches('[data-action="composer-menu"]')`);
   await openSkillPicker(t);
   await t.act("manage-skills");
-  await t.see(".dialog-settings .skills", "Weekly report");
+  await t.see(".dialog-apps .skills", "Weekly report");
 });
 
 const skillPickerFits = (t, menu = ".skill-menu") => t.evaluate(`(() => {
@@ -1566,7 +1568,7 @@ check("the skill picker fits a narrow window", async (t) => {
   equal(await skillPickerFits(t), true, "the picker above the composer");
 }, { width: 380, height: 420 });
 
-check("Settings shows where a skill comes from, and Escape goes back to it", async (t) => {
+check("Connect apps shows where a skill comes from, and Escape goes back to it", async (t) => {
   await openSkills(t);
   await t.see(".skills .setting-row", "skills/weekly-report/SKILL.md");
   await press(t, '[data-skill="weekly-report"]');
@@ -1594,7 +1596,7 @@ const decideOn = (id, decision) => `[data-pulled="${id}"] ~ [data-decision="${de
 
 check("a provider skill waits for approval, and the Bots get it only after that", async (t) => {
   await openSkills(t);
-  await t.see('.settings-nav [data-page="skills"]', "2");
+  await t.see('.apps-categories [data-category="Skills"] .pending-count', "2");
   equal(await inSection(t, "Waiting for your approval"), ["codex-meeting-notes", "claude-release-notes"], "skills that wait");
   equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots before the approval");
 
@@ -1647,13 +1649,15 @@ check("Refresh finds the skills installed since the start", async (t) => {
   await t.act("refresh-skills");
   await t.see(".toast", "1 new skill to review");
   equal(await inSection(t, "Waiting for your approval"), ["grok-bug-report", "codex-meeting-notes", "claude-release-notes"], "skills that wait");
-  await t.see('.settings-nav [data-page="skills"]', "3");
+  await t.see('.apps-categories [data-category="Skills"] .pending-count', "3");
   await t.act("refresh-skills");
   await t.see(".toast", "No new skills");
 });
 
 check("the approval buttons fit a narrow window", async (t) => {
+  await t.act("open-drawer");
   await openSkills(t);
+  await t.see(".skill-actions", "Review");
   equal(await t.evaluate(`[...document.querySelectorAll(".skill-actions button")].every((button) => {
     const box = button.getBoundingClientRect();
     return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
@@ -1666,11 +1670,11 @@ async function openPalette(t, text) {
   await t.type(text);
 }
 
-check("the palette finds a skill and shows it in Settings", async (t) => {
+check("the palette finds a skill and shows it in Connect apps", async (t) => {
   await openPalette(t, "weekly rep");
   await t.see(".palette-row[aria-selected=true]", "Weekly report");
   await t.key("Enter");
-  await t.until(`document.querySelector('.dialog-settings [data-page="skills"]')?.getAttribute("aria-current") === "page"`);
+  await t.until(`document.querySelector('.dialog-apps [data-category="Skills"][aria-pressed="true"]')`);
   await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
 });
 
@@ -1983,6 +1987,8 @@ function standInShell() {
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
     list_dictionary: () => [],
+    list_pulled_skills: () => ({ skills: [], broken: [] }),
+    act_on_skill_packs: () => ({ catalogs: [], downloads: [], problems: [] }),
     "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
@@ -2079,10 +2085,10 @@ async function answerSkills(t, how, value) {
 const NO_ANSWER = { message: "agentd did not answer" };
 const BROKEN = { folder: "Bad Name", problem: "the folder has no SKILL.md" };
 
-check("Settings says when skills load, cannot be read or are missing", async (t) => {
+check("Connect apps says when skills load, cannot be read or are missing", async (t) => {
   await openHeldSkills(t);
-  await t.key(",", { ctrl: true });
-  await press(t, '[data-page="skills"]');
+  await t.key("M", { ctrl: true, shift: true });
+  await press(t, '[data-category="Skills"]');
   await t.see('.skills [role="status"]', "Loading skills");
   await answerSkills(t, "reject", NO_ANSWER);
   await t.see('.skills [role="alert"]', "agentd did not answer");

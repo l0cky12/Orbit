@@ -93,6 +93,12 @@ export class Routines {
     return rows.map((row) => this.#clean(toRoutine(row)));
   }
 
+  /** Older desktops recorded these owners locally. A stale client cannot reassign a routine. */
+  restoreOwners(owners: { routineId: string; botId: string }[]): number {
+    const insert = this.#db.prepare('INSERT OR IGNORE INTO routine_owners (routine_id, bot_id) SELECT id, ? FROM routines WHERE id = ?');
+    return this.#db.transaction(() => owners.reduce((count, { routineId, botId }) => count + insert.run(botId, routineId).changes, 0))();
+  }
+
   get(id: string): Routine | null {
     if (this.#removing.has(id)) return null;
     const routine = this.#stored(id);
@@ -202,9 +208,10 @@ export class Routines {
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
-  #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: SessionOrigin): RunStart {
+  #start({ id: routineId, title, prompt, botId }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: Extract<SessionOrigin, { kind: 'trigger' }>): RunStart {
     const startedAt = now.toISOString();
-    const sessionId = this.#engine.createSession(`Routine: ${title}`, origin ?? { kind: 'cron', jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt });
+    const cause = origin ?? { kind: 'cron' as const, jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt };
+    const sessionId = this.#engine.createSession(`Routine: ${title}`, botId ? { ...cause, botId } : cause);
     const run: RunStart = { routineId, ...start, startedAt, sessionId };
     this.#db
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
