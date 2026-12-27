@@ -402,6 +402,66 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_failed_local_save_does_not_close_the_queue_of_a_bot_that_stays_visible() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    shell.client.open_session("pip", "Pip").await.unwrap();
+    let session = shell.client.sessions.get("pip").unwrap();
+    let file = home.path().join("sessions.json");
+    let saved = fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(matches!(shell.client.forget_all().await, Err(ApiError::Storage(_))));
+    assert_eq!(shell.client.sessions.get("pip").as_deref(), Some(session.as_str()));
+    fs::remove_dir(&file).unwrap();
+    fs::write(file, saved).unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    let queued = json!({"id": "after-failed-save", "text": "Can still queue"});
+    let response = reqwest::Client::new().post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
+    assert_eq!(response.status(), 202);
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_removal_reopens_only_the_saved_chats_after_restart() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    shell.client.open_session("pip", "Pip").await.unwrap();
+    let session = shell.client.sessions.get("pip").unwrap();
+    let file = home.path().join("sessions.json");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let operation = "6a896c0f-2018-4b62-97d4-e97650942066";
+    saved["pendingRetirement"] = json!(operation);
+    fs::write(&file, saved.to_string()).unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let api = reqwest::Client::new();
+    let body = json!({"sessionIds": [session], "operationId": operation});
+    let response = api.post(format!("{url}/v1/desktop/retire-queues")).bearer_auth(token.trim()).json(&body).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    shell.quit().await;
+
+    // The host committed, but Orbit never got the answer and still has Pip on disk.
+    let mut again = Shell::start(home.path(), Some(daemon()));
+    let url = again.connected().await;
+    let mut changes = again.client.sessions.watch();
+    timeout(SOON, async {
+        while fs::read_to_string(&file).unwrap().contains(operation) {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(again.client.sessions.get("pip").as_ref(), Some(&session));
+    let queued = json!({"id": "after-restart", "text": "Can still queue"});
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    assert_eq!(api.post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap().status(), 202);
+    again.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn forgetting_a_bot_clears_its_conversation() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));

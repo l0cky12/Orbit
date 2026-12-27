@@ -71,6 +71,8 @@ struct Held {
     bot_by_routine: BTreeMap<String, String>,
     #[serde(default)]
     forgotten_routines: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_retirement: Option<String>,
     #[serde(skip)]
     home_revision: Option<u64>,
 }
@@ -106,7 +108,9 @@ impl Sessions {
     }
 
     pub(crate) fn move_snapshot(&self) -> serde_json::Value {
-        serde_json::json!(*self.held.lock().unwrap())
+        let mut snapshot = self.held.lock().unwrap().clone();
+        snapshot.pending_retirement = None;
+        serde_json::json!(snapshot)
     }
 
     pub(crate) fn revision(&self) -> Option<u64> {
@@ -127,6 +131,14 @@ impl Sessions {
 
     pub(crate) fn by_bot(&self) -> BTreeMap<String, String> {
         self.held.lock().unwrap().by_bot.clone()
+    }
+
+    pub(crate) fn pending_retirement(&self) -> Option<String> {
+        self.held.lock().unwrap().pending_retirement.clone()
+    }
+
+    pub(crate) fn set_pending_retirement(&self, id: Option<String>) -> io::Result<()> {
+        self.update(|held| held.pending_retirement = id)
     }
 
     pub fn forgotten(&self) -> BTreeSet<String> {
@@ -157,6 +169,7 @@ impl Sessions {
 
     pub fn forget(&self, bot: &str) -> io::Result<()> {
         self.update(|held| {
+            held.pending_retirement = None;
             held.forgotten.extend(held.by_bot.remove(bot));
             let routines = held.bot_by_routine.extract_if(.., |_, owner| owner == bot);
             held.forgotten_routines.extend(routines.map(|(routine, _)| routine));
@@ -165,6 +178,7 @@ impl Sessions {
 
     pub fn forget_all(&self) -> io::Result<()> {
         self.update(|held| {
+            held.pending_retirement = None;
             held.forgotten.extend(mem::take(&mut held.by_bot).into_values());
             held.forgotten_routines.extend(mem::take(&mut held.bot_by_routine).into_keys());
         })

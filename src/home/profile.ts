@@ -106,6 +106,8 @@ export class HomeProfile {
       try {
         team.syncRoster(roster);
       } catch (error) {
+        // The desktop reserves 409 on profile writes for a stale revision.
+        if (error instanceof Refused && error.kind === 'queued') throw new HttpError(422, error.message);
         if (error instanceof Refused) throw new HttpError(error.kind === 'conflict' ? 409 : 400, error.message);
         throw error;
       }

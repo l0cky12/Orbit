@@ -80,7 +80,7 @@ CREATE INDEX IF NOT EXISTS messages_by_room ON room_messages (room_id, seq);
 export const createTables = (db: Db) => void db.exec(TABLES);
 
 export class Refused extends Error {
-  readonly kind: 'missing' | 'invalid' | 'conflict';
+  readonly kind: 'missing' | 'invalid' | 'conflict' | 'queued';
   constructor(kind: Refused['kind'], message: string) {
     super(message);
     this.kind = kind;

@@ -59,6 +59,7 @@ for (const reset of [false, true]) {
     if (reset) void deleteBot(target);
     else void startOver();
     await settled();
+    assert.match(overlays.get().toast.text, /already checking/i);
     const waiting = state();
     gate.reject({ kind: "queued", message: target });
     await changing;

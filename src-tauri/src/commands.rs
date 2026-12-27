@@ -647,6 +647,9 @@ async fn chat_follow_ups(
         FollowUpAction::Read => None,
         _ => Some(shell.client.opening.lock().await),
     };
+    if matches!(action, FollowUpAction::Enqueue { .. }) {
+        shell.client.restore_queues().await?;
+    }
     let Some(session) = shell.client.sessions.get(&bot_id) else {
         return if matches!(action, FollowUpAction::Read) {
             Ok(None)

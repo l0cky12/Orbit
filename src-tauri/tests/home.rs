@@ -173,7 +173,10 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     retry.client.sessions.routine_deleted("r1").unwrap();
     retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
     assert_eq!(local.asked().len(), 2);
-    assert_eq!(local.asked()[0], ("POST /v1/desktop/retire-queues".into(), json!({"sessionIds":["retired"]})));
+    let (route, retirement) = &local.asked()[0];
+    assert_eq!(route, "POST /v1/desktop/retire-queues");
+    assert_eq!(retirement["sessionIds"], json!(["retired"]));
+    assert!(retirement["operationId"].is_string());
     assert_eq!(frozen.asked().len(), 1);
     let mut pip = bot("pip");
     pip["sessionId"] = json!("s0");

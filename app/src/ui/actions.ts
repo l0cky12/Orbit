@@ -45,7 +45,7 @@ export async function toggleRoutine(botId: string, routine: Routine) {
 function explainRefusal(error: unknown) {
   if (!error || typeof error !== "object" || !("kind" in error) || error.kind !== "queued") return toast(troubleOf(error));
   const bot = core.snapshot().bots.find(({ id }) => id === troubleOf(error));
-  if (!bot) return toast("Resume or cancel the queued messages in your chats, then try again.");
+  if (!bot) return toast("Check queued messages in your chats. For missing chats, review queued messages in Orbit Home settings.");
   ask({
     title: `${bot.name} has queued messages`,
     text: 'Expand the queued messages above the message box. Choose "Cancel message" for each one, or wait for them to send. If paused, choose "Resume queue". Then try again.',
@@ -59,7 +59,7 @@ function explainRefusal(error: unknown) {
 
 let changingChats = false;
 async function changeChats(change: () => void | Promise<void>, onSuccess: () => void) {
-  if (changingChats) return;
+  if (changingChats) return toast("Orbit is already checking your chats. Wait for it to finish, then try again.");
   changingChats = true;
   try {
     const result = change();
@@ -76,7 +76,8 @@ export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
-  return changeChats(() => core.deleteBot(botId), () => {
+  const remove = () => core.deleteBot(botId);
+  return changeChats(() => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
     const next = core.snapshot().bots[0];
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;

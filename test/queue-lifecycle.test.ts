@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it } from 'vitest';
 import { call, makeHome, Session, startInProcess } from './helpers.js';
 
 const retire = '/v1/desktop/retire-queues';
+const restore = '/v1/desktop/restore-queues';
 const path = (chat: Session) => `/v1/sessions/${chat.id}/follow-ups`;
 const queued = { id: 'next', text: 'Count the remaining seats.' };
 const write = call('write_file', { path: 'never.txt', content: 'synthetic' });
@@ -41,7 +43,7 @@ describe('removing a Bot or starting over', () => {
     }
     await first.daemon.stop();
     const { api } = await startInProcess(home);
-    const reset = () => api.call('POST', retire, { sessionIds });
+    const reset = () => api.call('POST', retire, { sessionIds, operationId: randomUUID() });
     expect(await reset()).toEqual({ status: 'blocked', sessionId: busy.id });
     expect(await api.call('GET', path(busy))).toMatchObject({ paused: true, messages: [queued] });
     expect((await new Session(api, busy.id).view()).status).toBe('waiting_approval');
@@ -58,13 +60,46 @@ describe('removing a Bot or starting over', () => {
     expect(home.read('never.txt')).toBeNull();
   });
 
+  it('undoes only the interrupted desktop removal, including after a host restart', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    const kept = await Session.create(first.api);
+    const removed = await Session.create(first.api);
+    for (const chat of [kept, removed]) await chat.send(write);
+    const operationId = randomUUID();
+    for (const chat of [kept, removed]) {
+      await first.api.call('POST', retire, { sessionIds: [chat.id], operationId: chat === kept ? operationId : randomUUID() });
+    }
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    await api.call('POST', restore, { operationId: randomUUID() });
+    await expect(api.call('POST', path(kept), queued)).rejects.toThrow(/409/);
+    for (let i = 0; i < 2; ++i) await api.call('POST', restore, { operationId });
+    await api.call('POST', path(kept), queued);
+    expect(await api.call('GET', path(kept))).toMatchObject({ messages: [queued] });
+    await expect(api.call('POST', path(removed), queued)).rejects.toThrow(/409/);
+    expect(home.read('never.txt')).toBeNull();
+  });
+
+  it('does not reopen a chat that the roster has since removed', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const chat = await Session.create(api);
+    const bot = { id: 'pip', name: 'Pip', instructions: '', sessionId: chat.id };
+    await api.call('PUT', '/v1/agents', { agents: [bot] });
+    const operationId = randomUUID();
+    await api.call('POST', retire, { sessionIds: [chat.id], operationId });
+    await api.call('PUT', '/v1/agents', { agents: [] });
+    await api.call('POST', restore, { operationId });
+    await expect(api.call('POST', path(chat), queued)).rejects.toThrow(/409/);
+  });
+
   it('either accepts the concurrent enqueue and blocks removal, or rejects the enqueue', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const chat = await Session.create(api);
     await chat.send(write);
     const [enqueue, remove] = await Promise.allSettled([
       api.call('POST', path(chat), queued),
-      api.call('POST', retire, { sessionIds: [chat.id] }),
+      api.call('POST', retire, { sessionIds: [chat.id], operationId: randomUUID() }),
     ]);
     if (enqueue.status === 'fulfilled') {
       expect(remove).toMatchObject({ status: 'fulfilled', value: { status: 'blocked', sessionId: chat.id } });

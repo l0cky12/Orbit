@@ -47,7 +47,7 @@ export class ChatFollowUps {
 
   // A second client may still have the old session ID after the desktop drops its mapping.
   // Close all the requested queues together, or leave every chat usable.
-  retire(sessionIds: string[]): string | null {
+  retire(sessionIds: string[], operationId: string | null = null): string | null {
     if (!sessionIds.length) return null;
     return this.db.transaction(() => {
       const ids = JSON.stringify(sessionIds);
@@ -57,9 +57,18 @@ export class ChatFollowUps {
         ORDER BY position LIMIT 1
       `).get(this.owner, ids);
       if (pending) return pending.session_id;
-      this.db.prepare('INSERT OR IGNORE INTO retired_chat_queues SELECT ?, value FROM json_each(?)').run(this.owner, ids);
+      // Roster removal is final. A delayed desktop rollback must not undo it.
+      this.db.prepare(`
+        INSERT INTO retired_chat_queues (owner, session_id, operation_id)
+        SELECT ?, value, ? FROM json_each(?) WHERE true
+        ON CONFLICT (owner, session_id) DO UPDATE SET operation_id = NULL WHERE excluded.operation_id IS NULL
+      `).run(this.owner, operationId, ids);
       return null;
     }).immediate();
+  }
+
+  restore(operationId: string): void {
+    this.db.prepare('DELETE FROM retired_chat_queues WHERE owner = ? AND operation_id = ?').run(this.owner, operationId);
   }
 
   enqueue(sessionId: string, { id, text, selection }: Message): boolean {

@@ -82,7 +82,7 @@ export class Orchestrator {
       if (agents.some(({ id, sessionId }) => (ownerOf(sessionId) ?? id) !== id)) throw new Refused('conflict', 'this conversation belongs to another Bot');
       const removed = before.filter(({ sessionId }) => !agents.some((agent) => agent.sessionId === sessionId));
       if (this.#deps.followUps.retire(removed.map(({ sessionId }) => sessionId))) {
-        throw new Refused('conflict', 'Resume or cancel queued messages in the original chat before removing its Bot.');
+        throw new Refused('queued', 'Resume or cancel queued messages in the original chat before removing its Bot.');
       }
       this.roster.replace(agents);
       for (const { sessionId } of removed) this.#dropSession(sessionId);

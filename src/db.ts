@@ -149,6 +149,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
       CREATE TABLE IF NOT EXISTS retired_chat_queues (
         owner TEXT NOT NULL,
         session_id TEXT NOT NULL,
+        operation_id TEXT,
         PRIMARY KEY (owner, session_id)
       ) STRICT;
     `);

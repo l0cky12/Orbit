@@ -121,7 +121,7 @@ export function syncWords({ state, error, unsaved }: SyncStatus): { label: strin
 export const draftsOnDevice = (drafts: Readonly<Record<string, string>>, bots?: readonly { id: string }[]): number =>
   (bots ? bots.map(({ id }) => drafts[id] ?? "") : Object.values(drafts)).filter((text) => text.trim() !== "").length;
 
-type HomeApi = Pick<Shell, "homeProfile" | "homeRevision" | "saveHomeProfile">;
+type HomeApi = Pick<Shell, "homeProfile" | "homeRevision" | "saveHomeProfile" | "chatFollowUps">;
 function snapshot(bots: readonly Bot[]) {
   const profiles = bots.map(profileOf);
   return { profiles, text: JSON.stringify(profiles) };
@@ -213,6 +213,33 @@ export function createHomeSync(
     loaded: () => current !== undefined,
     empty: () => current?.revision === 0 && current.bots.length === 0,
     knows: (id: string) => !!current && Object.hasOwn(current.byBot, id),
+    // A rejected profile write must leave the chat reachable. Send the removal
+    // first, then apply it locally without overwriting edits made while waiting.
+    async removeBot(id: string, remove: () => void) {
+      if (!current || busy || dirty()) throw new Error("Save or reload your Bot changes before removing this Bot.");
+      const remaining = local.profiles.filter((bot) => bot.id !== id);
+      busy = true;
+      show({ state: "pending", error: "" });
+      try {
+        current = await api.saveHomeProfile(current.revision, remaining);
+        baseline = JSON.stringify(remaining);
+        remove();
+        saved();
+        show({ state: "saved" });
+      } catch (error) {
+        // Home may refuse the active turn first, even if its queue is also full.
+        const queue = await api.chatFollowUps(id, { kind: "read" }).catch(() => null);
+        if (queue?.messages.length) {
+          show({ state: "saved" });
+          throw Object.assign(new Error(id), { kind: "queued" });
+        }
+        failed(error);
+        throw error;
+      } finally {
+        busy = false;
+        if (dirty() && status.get().state === "saved") void write();
+      }
+    },
     draftRevision: () => dirty() ? draftBase ?? current?.revision : undefined,
     edit(bots: readonly Bot[]) {
       if (!current) return;

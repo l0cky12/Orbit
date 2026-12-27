@@ -17,13 +17,19 @@ const unsafe = [];
 let cached;
 let listing;
 let blockWrite;
+let queued = false;
 Object.assign(answers, {
   home_status: () => ({ kind: "home", server: "https://orbit.test", account: { id: "me", email: "me@example.com" } }),
   home_profile: () => remote,
   home_revision: () => remote.revision,
+  chat_follow_ups: ({ botId, action }) => {
+    assert.equal(action.kind, "read");
+    return { sessionId: "session-" + botId, paused: true, messages: queued ? [{ id: "next", text: "Count seats" }] : [] };
+  },
   save_home_profile: async ({ revision, bots }) => {
     writes.push({ revision, bots });
     await blockWrite;
+    if (queued) throw "Bots changed on another device.";
     if (revision !== remote.revision) throw "Bots changed on another device.";
     return remote = profile(revision + 1, bots);
   },
@@ -84,13 +90,31 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.doesNotMatch(JSON.stringify(writes), /private|Calendar|Wake up|unread|chief-of-staff/);
   assert.equal(cached.draftRevision, undefined);
 
-  deleteBot(id);
+  queued = true;
+  await deleteBot(id);
+  await settled();
+  assert.deepEqual(core.snapshot().bots.map(({ name }) => name), ["Ada", "Josephine"]);
+  assert.equal(home.status.get().state, "saved");
+  assert.equal(cached.draftRevision, undefined);
+  const { overlays } = await load("/src/ui/overlay-state.ts");
+  assert.equal(overlays.get().dialogs.at(-1).title, "Josephine has queued messages");
+  overlays.set({ dialogs: [] });
+  queued = false;
+  const removing = Promise.withResolvers();
+  blockWrite = removing.promise;
+  const pendingDelete = deleteBot(id);
+  assert.equal(core.snapshot().bots.some((bot) => bot.id === id), true);
+  core.updateBot({ botId: "ada", patch: { name: "Ada while waiting" } });
+  removing.resolve();
+  await pendingDelete;
   core.reset();
   await settled();
   assert.deepEqual(remote.bots.map(({ id }) => id), ["ada"]);
+  assert.equal(remote.bots[0].name, "Ada while waiting");
   assert.deepEqual(unsafe, []);
 
-  remote = profile(11, [{ ...legacy, name: "Ada on laptop" }]);
+  assert.equal(remote.revision, 11);
+  remote = profile(12, [{ ...legacy, name: "Ada on laptop" }]);
   core.updateBot({ botId: "ada", patch: { name: "Ada on desktop" } });
   await settled();
   assert.equal(home.status.get().state, "conflict");
@@ -101,23 +125,23 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(remote.bots[0].name, "Ada on laptop");
   assert.equal(core.snapshot().bots[0].name, "Ada on desktop");
   assert.equal(cached.world.bots[0].name, "Ada on desktop");
-  assert.equal(cached.draftRevision, 10);
+  assert.equal(cached.draftRevision, 11);
   const restored = createHomeSync({ homeProfile: () => remote }, () => {}, () => {}, {
     revision: cached.draftRevision, bots: cached.world.bots,
   });
   await restored.refresh();
   assert.equal(restored.status.get().state, "conflict");
-  assert.equal(restored.draftRevision(), 10);
+  assert.equal(restored.draftRevision(), 11);
   await home.refresh(true);
   await settled();
   assert.equal(core.snapshot().bots[0].name, "Ada on laptop");
   assert.equal(core.snapshot().bots[0].routines[0].id, "wake");
   assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(cached.draftRevision, undefined);
-  remote = profile(12, [{ ...legacy, name: "Updated" }]);
+  remote = profile(13, [{ ...legacy, name: "Updated" }]);
   await focus(true);
   assert.equal(core.snapshot().bots[0].name, "Updated");
-  remote = profile(13, [{ ...legacy, name: "Updated without refocusing" }]);
+  remote = profile(14, [{ ...legacy, name: "Updated without refocusing" }]);
   document.hidden = true;
   t.mock.timers.tick(15_000);
   await settled();
