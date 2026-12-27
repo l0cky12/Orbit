@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { OfflineRouteRefused } from './voice/call-mode.js';
+import { sendLocal } from './voice/local-api.js';
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 export type ToolUseBlock = { type: 'tool_use'; id: string; name: string; input: unknown; signature?: string };
@@ -25,7 +27,7 @@ export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
 export type ApiKey = { name: string; value: string };
-type ApiRequest = { url: string; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
+type ApiRequest = { url: string; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal; direct?: true };
 type JsonPost = ApiRequest & { body: unknown };
 
 const Failure = z.object({
@@ -83,10 +85,14 @@ const lostIn =
     throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
   };
 
-async function send(request: ApiRequest, init: RequestInit, requestFetch: typeof fetch = fetch): Promise<Response> {
-  const { url, key, authorize, signal } = request;
+async function send(request: ApiRequest, init: { method: string; body?: string }, requestFetch: typeof fetch = fetch): Promise<Response> {
+  const { url, key, authorize, signal, direct } = request;
   const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
-  const response = await requestFetch(url, { ...init, redirect: 'manual', headers, signal }).catch(lostIn(request, 'cannot reach'));
+  const options = { ...init, headers, signal };
+  const response = await (direct ? sendLocal(url, options) : requestFetch(url, { ...options, redirect: 'manual' })).catch((error: unknown) => {
+    if (error instanceof OfflineRouteRefused) throw error;
+    return lostIn(request, 'cannot reach')(error);
+  });
   if (response.ok) return response;
   const text = await response.text().catch(lostIn(request, 'lost the connection to'));
   throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
@@ -105,7 +111,7 @@ const post = ({ body, ...request }: JsonPost, requestFetch?: typeof fetch) => se
 
 export type Reply = { type: string; bytes: Buffer };
 
-export async function postJson(request: JsonPost, maxBytes: number, requestFetch: typeof fetch): Promise<Reply> {
+export async function postJson(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<Reply> {
   const { body, headers } = await post(request, requestFetch);
   const chunks: Uint8Array[] = [];
   let size = 0;
