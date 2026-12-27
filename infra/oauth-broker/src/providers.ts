@@ -23,8 +23,7 @@ export const PROVIDERS = {
   github: {
     authorizeUrl: 'https://github.com/login/oauth/authorize',
     tokenUrl: 'https://github.com/login/oauth/access_token',
-    // offline_access asks for tokens that expire and can be refreshed.
-    scopes: ['repo', 'read:org', 'read:user', 'offline_access'],
+    scopes: [],
     scopeSeparator: ' ',
     // Without a prompt, GitHub approves a repeated request with no click, so any local program could collect a token silently.
     authorizeParams: { prompt: 'select_account' },
