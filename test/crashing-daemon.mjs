@@ -7,6 +7,17 @@ const when = process.env.CRASH_WHEN;
 const { append } = EventLog.prototype;
 let count = 0;
 
+if (process.env.CRASH_BEFORE_RESUME_YIELDS === '1') {
+  const { sessionsWithOpenTurn } = EventLog.prototype;
+  EventLog.prototype.sessionsWithOpenTurn = function () {
+    const sessions = sessionsWithOpenTurn.call(this);
+    queueMicrotask(() => {
+      throw new Error('the startup sweep yielded before the crash point');
+    });
+    return sessions;
+  };
+}
+
 const crash = (bodies) => {
   writeFileSync(join(process.env.AGENTD_HOME, 'crash.json'), JSON.stringify(bodies));
   process.kill(process.pid, 'SIGKILL');
