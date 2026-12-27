@@ -71,11 +71,18 @@ async function mintToken(app: GitHubApp): Promise<string | null> {
 export async function findIssue(report: Report): Promise<number | undefined> {
   const query = `repo:${REPOSITORY.owner}/${REPOSITORY.name} is:issue in:body "${report.id}"`;
   const reply = await github('GET', `/search/issues?q=${encodeURIComponent(query)}&per_page=5`);
-  if (reply?.status !== 200) return;
+  if (reply?.status !== 200) {
+    console.error({ event: 'github_search_failed', status: reply?.status ?? 0 });
+    return;
+  }
   const schema = z.object({ items: z.array(IssueReply.extend({ body: z.string().nullable() })) });
   const result = schema.safeParse(await reply.json().catch(() => null));
+  if (!result.success) {
+    console.error({ event: 'github_search_invalid' });
+    return;
+  }
   const expected = renderIssue(report).body;
-  return result.data?.items.find((item) => item.body?.replaceAll('\r\n', '\n') === expected)?.number;
+  return result.data.items.find((item) => item.body?.replaceAll('\r\n', '\n') === expected)?.number;
 }
 
 export async function createIssue(app: GitHubApp, report: Report, ctx: ExecutionContext): Promise<Outcome> {

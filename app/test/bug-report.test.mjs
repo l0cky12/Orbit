@@ -37,12 +37,14 @@ test("unexpected text in approved fields, missing logs and collection failures s
 });
 
 test("warn before sending common pasted credentials without blocking a description of a sign-in problem", () => {
-  for (const text of ["ghp_1234567890abcdef", "Bearer example", "api_key=example", '"password": "example"', "-----BEGIN RSA PRIVATE KEY-----",
+  for (const text of ["ghp_1234567890abcdef", "Bearer example123", "Authorization: Bearer example", "a".repeat(64), "api_key=example", '"password": "example"', "-----BEGIN RSA PRIVATE KEY-----",
     "Basic dXNlcjpwYXNz", "Cookie: sid=abc123", "token: ab12CDE", "npm_0123456789abcdefghijklmnopqrstuvwxyz"]) {
     assert.equal(looksPrivate(text), true, text);
   }
   for (const text of ["My password reset keeps timing out after sign-in.", "Basic functionality is broken", "The basic settings screen crashes",
-    "Cookie: banner never closes", "token: expired after restart", "The secret: nothing happens", "Setting npm_config_registry_override breaks install"]) {
+    "Cookie: banner never closes", "token: expired after restart", "The secret: nothing happens", "Setting npm_config_registry_override breaks install",
+    "Basic Settings page crashes", "After update: token: expired.", "Error says password: incorrect",
+    "credentials: missing after restart", "Authorization: denied when opening Gmail", "Login fails with Bearer tokens disabled"]) {
     assert.equal(looksPrivate(text), false, text);
   }
 });

@@ -69,10 +69,12 @@ async function submit(request: Request, env: Env, ctx: ExecutionContext): Promis
     return Response.json({ number });
   }
 
-  const budget = await env.REPORT_BUDGET.getByName('global').take(globalLimit, HOUR_MS, Date.now());
-  if (!budget.ok) {
+  try {
+    const budget = await env.REPORT_BUDGET.getByName('global').take(globalLimit, HOUR_MS, Date.now());
+    if (!budget.ok) throw new RequestError(429, 'rate_limited', { 'retry-after': String(budget.retryAfter) });
+  } catch (error) {
     await record.releaseIfUnfiled();
-    throw new RequestError(429, 'rate_limited', { 'retry-after': String(budget.retryAfter) });
+    throw error;
   }
   const outcome = await createIssue(app, report, ctx);
   if (outcome === 'notCreated') {

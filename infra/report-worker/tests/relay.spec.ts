@@ -248,6 +248,17 @@ describe('when GitHub does not answer cleanly', () => {
 });
 
 describe('limits', () => {
+  it('allows a retry if the budget check failed before GitHub was contacted', async () => {
+    const github = fakeGitHub();
+    const body = newReport();
+    const unavailable = { getByName: () => ({ take: async () => { throw new Error('budget unavailable'); } }) };
+    const failed = await send(body, {}, { REPORT_BUDGET: unavailable as never });
+    expect(failed.status).toBe(503);
+    expect(github.sent).toEqual([]);
+    expect((await send(body)).status).toBe(201);
+    expect(github.issues).toHaveLength(1);
+  });
+
   it('answers 429 when one address sends too many reports', async () => {
     fakeGitHub();
     const headers = { 'cf-connecting-ip': '203.0.113.9' };

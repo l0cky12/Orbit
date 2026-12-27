@@ -39,15 +39,28 @@ const PRIVATE_TEXT = [
   /\bAIza[\w-]{30,}/,
   /\bya29\.[\w-]{10,}/,
   /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/i,
-  /\bBasic\s+(?=[A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{6,}={0,2}/,
+  /\b[0-9a-f]{64}\b/i,
   /:\/\/[^\s/@:]+:[^\s/@]+@/,
-  /\bauthorization\s*:\s*\S+/i,
+  /\bauthorization\s*:\s*(?:basic|bearer|token)\s+\S+/i,
   /\b(?:cookie|set-cookie)\s*:\s*[^;\s=]+=/i,
-  /\b[\w.-]*(?:password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*["']?\s*[:=]\s*["']?[^\s"',;]{6,}/i,
-  /\b[\w.-]*(?:secret|token)[\w.-]*["']?\s*=\s*["']?[^\s"',;]{6,}/i,
-  /\b[\w.-]*(?:secret|token)[\w.-]*["']?\s*:\s*(?:["'][^\s"',;]{6,}|[^\s"',;]{12,}|(?=[a-z]*[0-9_+./=-])[^\s"',;]{6,})/i,
+  /\b[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*["']?\s*(?:=|:\s*["'])\s*["']?[^\s"',;]{6,}/i,
 ];
+
+function hasCredentialValue(text: string): boolean {
+  const values = /\b(?:bearer\s+|[\w.-]*(?:authorization|password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*\s*:\s*)([^\s"',;]{6,})/gi;
+  for (const [, raw] of text.matchAll(values)) {
+    const value = raw!.replace(/[.!?]+$/, "");
+    if (value.length >= 16 || /[^a-z]/i.test(value) || /[a-z][A-Z]/.test(value)) return true;
+  }
+  for (const [, encoded] of text.matchAll(/\bbasic\s+([a-z0-9+/]{6,}={0,2})/gi)) {
+    try {
+      if (atob(encoded!).includes(":")) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
 
 function isOpaqueToken(word: string): boolean {
   const token = word.replace(/^["'`([{<]+|["'`)\]}>.,;:]+$/g, "");
@@ -62,7 +75,7 @@ function isOpaqueToken(word: string): boolean {
   );
 }
 
-export const looksPrivate = (text: string): boolean => PRIVATE_TEXT.some((pattern) => pattern.test(text)) || text.split(/\s+/).some(isOpaqueToken);
+export const looksPrivate = (text: string): boolean => PRIVATE_TEXT.some((pattern) => pattern.test(text)) || hasCredentialValue(text) || text.split(/\s+/).some(isOpaqueToken);
 
 export function describeDetails(details: ReportDetails) {
   return [
