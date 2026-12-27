@@ -301,6 +301,7 @@ it('lists and settles the same stored cards as full replay across a lost respons
   const reopened = new Session(restarted, session.id);
   expect(await cardsOf(reopened, restarted)).toEqual(after);
   expect(await restarted.call('POST', path, answer)).toEqual({ result: 'already_settled', card: after[1] });
+  expect(await restarted.call('POST', path, { state: 'dismissed' })).toEqual({ result: 'already_settled', card: after[1] });
   const events = await reopened.events();
   expect(cardsIn(events)).toEqual(after);
   const turns = events.filter((event) => event.kind === 'turn_started');

@@ -178,6 +178,36 @@ class PausedModel extends FakeProvider {
   }
 }
 
+it('reports a dropped stream and lets a fresh connection replay the turn without resending', async ({ expect }) => {
+  const home = makeHome();
+  const model = new PausedModel();
+  const { api } = await startInProcess(home, model);
+  const session = await Session.create(api);
+  let stream: ServerResponse | undefined;
+  streamOf(session.id, (response) => { stream = response; });
+  const { result, output } = followSend(home, session.id, 'hello');
+  try {
+    await until('the CLI to print the prompt', () => output().startsWith('> hello\n'));
+    const socket = await until('the CLI stream socket', () => stream?.socket);
+    socket.resetAndDestroy();
+    expect(await result).toEqual({ code: 1, stdout: '> hello\n', stderr: expect.stringMatching(/^agentctl: .*\n$/) });
+  } finally {
+    model.release();
+  }
+  const persisted = await session.settled();
+  expect(persisted.lastTurn?.status).toBe('completed');
+  const events = await session.events();
+  const started = events.find((event) => event.kind === 'turn_started');
+  expect(started?.text).toBe('hello');
+  const replay: AgentEvent[] = [];
+  for await (const event of api.events(session.id, started?.seq, AbortSignal.timeout(5000))) {
+    replay.push(event);
+    if (event.kind === 'turn_ended') break;
+  }
+  expect(replay).toEqual(events.filter(({ seq }) => seq > (started?.seq ?? 0)));
+  expect(events.filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);
+});
+
 it('recovers a dropped approval replay from the last printed notice without resending', async ({ expect }) => {
   const { home, session } = await mixedSession();
   const { id } = session;
