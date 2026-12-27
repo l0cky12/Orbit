@@ -6,9 +6,9 @@ import { Label } from '../ui/Label';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
 import type { Member } from './schema';
 
-type Props = { text: string; onChangeText: (text: string) => void; onMention: (name: string) => void; onSend: () => void; isSending: boolean; members: readonly Member[] };
+type Props = { text: string; onChangeText: (text: string) => void; onMention: (name: string) => void; onSend: () => void; isSending: boolean; members: readonly Member[]; saved: string | null; isSaveFailing: boolean };
 
-export function RoomComposer({ text, onChangeText, onMention, onSend, isSending, members }: Props) {
+export function RoomComposer({ text, onChangeText, onMention, onSend, isSending, members, saved, isSaveFailing }: Props) {
   const theme = useTheme();
   const isReady = text.trim() !== '' && !isSending;
   return (
@@ -62,6 +62,11 @@ export function RoomComposer({ text, onChangeText, onMention, onSend, isSending,
             <Icon name="arrow.up" size={18} color={isReady ? theme.solidText : theme.textFaint} weight="semibold" />
           </Pressable>
         </View>
+        {saved !== null && (
+          <Label variant="small" color={isSaveFailing ? 'danger' : 'textFaint'} accessibilityRole={isSaveFailing ? 'alert' : undefined} testID="draft-status" style={styles.saved}>
+            {saved}
+          </Label>
+        )}
       </Glass>
     </View>
   );
@@ -70,6 +75,7 @@ export function RoomComposer({ text, onChangeText, onMention, onSend, isSending,
 const styles = StyleSheet.create({
   dock: { paddingHorizontal: space.m, paddingTop: space.s },
   box: { padding: space.s, gap: space.xs },
+  saved: { paddingHorizontal: space.s, paddingBottom: space.xs },
   chips: { gap: space.s, paddingHorizontal: space.xs, paddingVertical: 4 },
   chip: { minHeight: 36, maxWidth: 200, justifyContent: 'center', paddingHorizontal: space.m, borderRadius: radius.round },
   chipText: { fontWeight: '600' },

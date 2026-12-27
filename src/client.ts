@@ -1,16 +1,18 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Agent, request, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { Socket } from 'node:net';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { readEndpoint } from './config.js';
 import type { StopResult } from './engine.js';
 import type { AgentEvent } from './events.js';
+import { readSession } from './home/account.js';
 
 const IDENTITY_TIMEOUT_MS = 10_000;
 
-type Outgoing = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal };
+type Outgoing = { method?: string; headers?: Record<string, string>; body?: string | IncomingMessage; signal?: AbortSignal };
 
 /*
  * The identity check. endpoint.json outlives agentd, so any program of any user can be listening on the port it names.
@@ -52,13 +54,17 @@ class SingleConnection extends Agent {
   }
 }
 
-function send(agent: Agent, url: URL, { body, ...options }: Outgoing): Promise<IncomingMessage> {
+function send(agent: Agent | false, url: URL, { body, ...options }: Outgoing): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
-    request(url, { ...options, agent })
+    const connect = url.protocol === 'https:' ? httpsRequest : request;
+    const outgoing = connect(url, { ...options, agent })
       .on('response', resolve)
       .on('error', reject)
-      .on('close', () => reject(new Error('it closed the connection without an answer')))
-      .end(body);
+      .on('close', () => reject(new Error('it closed the connection without an answer')));
+    if (body && typeof body !== 'string') {
+      body.once('error', () => outgoing.destroy());
+      body.pipe(outgoing);
+    } else outgoing.end(body);
   });
 }
 
@@ -71,6 +77,7 @@ class UnprovenDaemon extends Error {
 export class ApiClient {
   readonly #url: string;
   readonly #token: string;
+  #remote = false;
 
   constructor(url: string, token: string) {
     this.#url = url;
@@ -78,6 +85,14 @@ export class ApiClient {
   }
 
   static fromHome(home: string): ApiClient {
+    const session = readSession(home);
+    if (!session) return ApiClient.local(home);
+    const client = new ApiClient(session.server, session.token);
+    client.#remote = true;
+    return client;
+  }
+
+  static local(home: string): ApiClient {
     if (!existsSync(join(home, 'endpoint.json'))) throw new Error(`no daemon has run with home ${home}; start one with agentd`);
     return new ApiClient(readEndpoint(home), readFileSync(join(home, 'token'), 'utf8').trim());
   }
@@ -107,18 +122,24 @@ export class ApiClient {
     }
   }
 
-  async #request(path: string, outgoing: Outgoing): Promise<IncomingMessage> {
+  async request(path: string, outgoing: Outgoing): Promise<IncomingMessage> {
+    if (!path.startsWith('/')) throw new Error('Expected an absolute API path.');
+    const headers = { ...outgoing.headers, authorization: `Bearer ${this.#token}`, connection: 'close' };
+    const url = new URL(`${this.#url}${path}`);
+    if (this.#remote) return send(false, url, { ...outgoing, headers: { 'content-type': 'application/json', ...headers } });
     const connection = new SingleConnection();
-    let response: IncomingMessage;
     try {
       await this.#checkIdentity(connection, outgoing.signal);
-      const headers = { ...outgoing.headers, authorization: `Bearer ${this.#token}`, connection: 'close' };
-      response = await send(connection, new URL(`${this.#url}${path}`), { ...outgoing, headers });
+      return await send(connection, url, { ...outgoing, headers });
     } catch (error) {
       connection.destroy();
       if (error instanceof UnprovenDaemon) throw error;
       throw new Error(`cannot reach the daemon at ${this.#url}: ${String(error)}`);
     }
+  }
+
+  async #request(path: string, outgoing: Outgoing): Promise<IncomingMessage> {
+    const response = await this.request(path, outgoing);
     const status = response.statusCode ?? 0;
     if (status < 200 || status > 299) {
       const { error } = (await json(response).catch(() => ({}))) as { error?: string };

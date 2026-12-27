@@ -109,16 +109,54 @@ describe.concurrent('tool rules', () => {
     expect(await history(api)).toMatchObject([{ tool: 'write_file', decision: 'deny', decidedBy: 'rule' }]);
   });
 
-  it('deny set while the daemon was off closes the card when it starts again', async ({ expect }) => {
+  it('recovers unfinished turns and applies changed approval rules when the daemon starts again', async ({ expect }) => {
     const home = makeHome();
     const first = await startInProcess(home);
-    const { id } = await Session.create(first.api);
-    expect((await new Session(first.api, id).send(call('write_file', { path: 'b.txt', content: 'x' }))).status).toBe('waiting_approval');
+    await setRule(first.api, 'read_file', 'ask');
+    writeFileSync(home.file('a.txt'), 'hello');
+    const denied = await Session.create(first.api);
+    const pending = await Session.create(first.api);
+    const unfinished = await Session.create(first.api);
+    const beforeDenial = await denied.send(call('write_file', { path: 'b.txt', content: 'x' }));
+    const beforeApproval = await pending.send(call('read_file', { path: 'a.txt' }));
+    expect(beforeDenial.status).toBe('waiting_approval');
+    expect(beforeApproval.status).toBe('waiting_approval');
+    let cursor = 0;
+    for await (const event of first.api.events(denied.id, 0, AbortSignal.timeout(5000))) {
+      if (event.kind !== 'waiting_approval') continue;
+      cursor = event.seq;
+      break;
+    }
+    expect(cursor).toBe(beforeDenial.lastSeq);
     await first.daemon.stop();
-    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { write_file: 'deny' } }));
-    const session = new Session((await startInProcess(home)).api, id);
-    expect(await session.settled()).toMatchObject({ status: 'idle', approvals: [] });
-    expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringContaining('never runs write_file') }]);
+
+    const db = openDatabase(join(home.path, 'agentd.sqlite'));
+    new EventLog(db, new Secrets({})).append(unfinished.id, [
+      { kind: 'turn_started', turnId: 'unfinished', text: 'hello', context: '' },
+    ]);
+    db.close();
+    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { write_file: 'deny', read_file: 'allow' } }));
+    const { api } = await startInProcess(home);
+    const resumed = new Session(api, unfinished.id);
+    expect(await resumed.settled()).toMatchObject({ lastTurn: { turnId: 'unfinished', status: 'completed' } });
+    expect(await resumed.reply()).toBe('ok');
+
+    const replay = [];
+    for await (const event of api.events(denied.id, cursor, AbortSignal.timeout(5000))) {
+      replay.push(event);
+      if (event.kind === 'turn_ended') break;
+    }
+    expect(replay.map(({ kind }) => kind)).toEqual(['tool_result', 'assistant_message', 'turn_ended']);
+    const deniedAfter = new Session(api, denied.id);
+    expect(replay).toEqual((await deniedAfter.events()).filter(({ seq }) => seq > cursor));
+    expect(await deniedAfter.results()).toEqual([{ status: 'denied', output: expect.stringContaining('never runs write_file') }]);
+    expect(home.read('b.txt')).toBeNull();
+
+    expect(await api.call('GET', '/v1/approvals')).toEqual({ approvals: beforeApproval.approvals });
+    const pendingAfter = new Session(api, pending.id);
+    expect(await pendingAfter.decideNext('approve')).toMatchObject({ lastTurn: { status: 'completed' } });
+    expect(await pendingAfter.results()).toEqual([{ status: 'ok', output: 'hello' }]);
+    expect(await api.call('GET', '/v1/approvals')).toEqual({ approvals: [] });
   });
 
   it('does not run a call that a rule allowed once the rule is gone before it runs', async ({ expect }) => {

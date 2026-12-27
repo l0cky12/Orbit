@@ -10,7 +10,10 @@ fn signed_in() -> Value {
         "account": {
             "email": "ada@example.com", "plan": "pro", "standing": "good", "quota": 3, "endsAt": null,
             "plans": [{ "id": "pro", "name": "Pro", "boxes": 3 }],
-            "boxes": [{ "id": "b1", "name": "Box 1", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z" }],
+            "boxes": [
+                { "id": "b1", "name": "Box 1", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z" },
+                { "id": "b2", "name": "Orbit Home", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z", "isHome": true }
+            ],
         },
     })
 }

@@ -84,6 +84,7 @@ function instrument({ seed, native, profile, delay }) {
       unregisterCallback() {},
       async invoke(command, args) {
         switch (command) {
+          case "home_status": return { kind: "local" };
           case "load_documents": return { orbit: localStorage.getItem(storageKey), onboarding_completed: '{"version":1,"value":true}' };
           case "save_document": {
             if (args.key !== "orbit") return;

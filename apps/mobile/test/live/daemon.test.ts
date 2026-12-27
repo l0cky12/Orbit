@@ -246,8 +246,9 @@ test('the Vault saves, edits, imports, backs up and restores without showing a s
 test('a routine is created, edited and deleted', async () => {
   const made = await client.createRoutine({ title: 'Report', prompt: 'write it', schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
   expect(made).toMatchObject({ title: 'Report', paused: false, schedule: { expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
-  const renamed = await client.updateRoutine(made.id, { title: 'Weekly report' });
-  expect(renamed).toEqual({ ...made, title: 'Weekly report' });
+  const renamed = await client.updateRoutine(made.id, { title: 'Weekly report', baseUpdatedAt: made.updatedAt });
+  expect(renamed).toEqual({ ...made, title: 'Weekly report', updatedAt: expect.any(String) });
+  expect(Date.parse(renamed.updatedAt ?? '')).toBeGreaterThan(Date.parse(made.updatedAt ?? ''));
   expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
   await client.removeRoutine(made.id);
   expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);

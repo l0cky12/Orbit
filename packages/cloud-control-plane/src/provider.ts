@@ -7,7 +7,8 @@ export interface Deletion {
 }
 
 export interface BoxProvider {
-  createBox(id: string): Promise<{ url: string }>;
+  /** `homeAccountId` is given only for the private Home box of that account, and never for an ordinary box. */
+  createBox(id: string, homeAccountId?: string): Promise<{ url: string }>;
   startBox(id: string): Promise<void>;
   stopBox(id: string): Promise<void>;
   destroyBox(id: string, deletion: Deletion): Promise<void>;
@@ -21,9 +22,18 @@ export interface BoxImage {
   readonly issuer: string;
 }
 
-export const newBoxEnv = (id: string, { issuer, port }: BoxImage) => ({
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The value ends up in an env file with one line for each variable, so it must be a plain UUID and nothing else. */
+export function homeAccountOf(homeAccountId: string): string {
+  if (!ACCOUNT_ID.test(homeAccountId)) throw new Error('the Home account of a box must be a lowercase UUID');
+  return homeAccountId;
+}
+
+export const newBoxEnv = (id: string, { issuer, port }: BoxImage, homeAccountId?: string) => ({
   ORBIT_BOX_ID: id,
   ORBIT_BOX_PORT: String(port),
   ORBIT_BOX_TOKEN: randomBytes(32).toString('hex'),
   ORBIT_CLOUD_ISSUER: issuer,
+  ...(homeAccountId !== undefined && { ORBIT_HOME_ACCOUNT_ID: homeAccountOf(homeAccountId) }),
 });

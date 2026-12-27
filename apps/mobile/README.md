@@ -1,10 +1,32 @@
 # Orbit for iPhone
 
-This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, read, search, and edit its skills, open the files it wrote, and back up your chats. The work still happens on your computer.
+Connect to Orbit Cloud or to Orbit on your computer. You can chat, approve or stop work, manage routines and memory, edit skills, open files, and back up chats.
 
 You do not need a Mac or a paid Apple Developer account.
 
-## Before you start: let the phone reach your computer
+## Sign in to Orbit Cloud
+
+Orbit Cloud keeps your chats, Bots, memory and scheduled work running on its own box, so you can pick them up on the iPhone, the laptop or the desktop while your other devices are off. You need an Orbit Cloud account with a plan. You choose the plan in Orbit on your computer, under Settings, then Orbit Cloud. You can skip the relay setup below.
+
+1. On the connection screen, choose Orbit Cloud. If the phone already uses a relay, open Settings and tap Disconnect first.
+2. Enter your email and password. Tap Sign in.
+3. In Chats, tap a bot to continue its desktop conversation. Open Memory or Routines to see the same data. When you create a routine, pick the bot that should run it.
+
+The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
+
+**The address of Orbit Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_ORBIT_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_ORBIT_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows an Orbit Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
+
+The app saves the address, account details, and a device token in the iPhone keychain. It never saves your password. The app never shows the text that Orbit Cloud sends with an error, only its own words for the problem. Each Orbit Cloud address and account has its own unsent messages, drafts, model choice, and imported copies.
+
+### Drafts and messages that did not send
+
+What you type in a chat or a room is kept in the iPhone keychain, a moment after you stop typing, for that account only. A line under the message box says "Saving draft", "Draft kept on this iPhone", or "Not saved yet" when the phone cannot write, for example while it is locked. Closing the chat, closing the app and restarting the phone keep the draft. A draft goes to Orbit only when you tap Send.
+
+When a message cannot reach Orbit, it stays in the chat as "Not sent". Send again uses the same id, so a message that did arrive is dropped by Orbit instead of sent twice. Edit moves the text back to the message box. Before the changed text goes out, the app looks in the chat for the earlier version. If it is already there, the app does not send the change and tells you, so you decide. If the app cannot look, it waits and keeps your text.
+
+If Orbit Cloud ends your session, the app signs you out and keeps the drafts and unsent messages of that account. Sign in again with the same account to get them back. Sign out in Settings is different: it deletes the session, the drafts and the unsent messages from this iPhone, after telling you how many there are. Your chats stay in Orbit Cloud. Imported copies stay on this phone for the same account. If Orbit Cloud cannot confirm that it ended the session, the app warns you that the session may still be valid on the server.
+
+## Connect to your computer with the relay
 
 Orbit accepts connections only from the computer it runs on. A small program in this folder, the **relay**, passes requests from your phone on to it over [Tailscale](https://tailscale.com). `tailscale serve` alone does not work, because Orbit refuses requests that carry another computer's name.
 
@@ -54,7 +76,7 @@ This is the fastest way to see the app. It runs only while your computer serves 
 	```
 
 3. Scan the QR code with the iPhone camera. The phone and the computer must be on the same Wi-Fi. If they are not, run `REACT_NATIVE_PACKAGER_HOSTNAME=<Tailscale address of the computer> npx expo start`.
-4. Type the relay address, paste the token, and tap **Connect**.
+4. Choose Orbit Cloud and sign in, or keep Relay selected and enter your relay address and token. For the relay, tap Connect.
 
 ## 2. Install the real app without a Mac
 
@@ -103,6 +125,9 @@ npx eas-cli@latest submit --platform ios --latest
 
 | The app says | What to do |
 |---|---|
+| Cannot reach Orbit Cloud | Check your internet connection, and the HTTPS address if your build asks for one. The app refuses redirects. |
+| Your Orbit Cloud box is starting | A new box can take a few minutes. Wait, then tap Sign in again. |
+| No plan, or no room for another box | Choose a plan or delete a box in Orbit on your computer, under Settings, then Orbit Cloud. |
 | Cannot reach Orbit | Check that Tailscale is on in both places, and that the relay is running. |
 | Orbit is not running on the computer | The relay works, but Orbit does not. Start Orbit. |
 | The token does not match | Check that Tailscale is on, then copy the token again. It is one line of 64 characters. |
@@ -121,7 +146,7 @@ npx eas-cli@latest submit --platform ios --latest
 - Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
 - Group rooms and background workers need an Orbit that has them. The **Rooms** card on the **Chats** tab has a **New room** row once Orbit knows two Bots. A room shows what each Bot says, and asks you before a Bot changes a file. A pill above the message field shows each background worker that runs, or ended in the last 5 minutes. Tap it to see its result, to approve a call, or to stop it. If your Orbit is too old, the card and the pills stay hidden.
-- The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
+- For the relay, the address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
 
 ## Notifications
 
@@ -204,8 +229,9 @@ The desktop app also has items that no chat on the phone makes, such as question
 ## Network security
 
 - The relay listens on the Tailscale address only, and refuses to use any other network. It passes on `/v1/` requests that carry a token, and nothing else, except the one Page behind a share link that you made.
-- Before each request over plain `http://`, the app asks the other side to prove that it knows the token, and sends nothing if it cannot. This protects the token on a Wi-Fi network that claims the address of your computer while Tailscale is off.
-- Tailscale encrypts the connection, so the app allows plain `http://` for Tailscale addresses, names without a dot, and the phone itself. Everything else must use `https://`. The rules are in `src/api/address.ts`, and in `NSAppTransportSecurity` in `app.json`. Since iOS 17, an IP address needs its own entry there, which is why the Tailscale range `100.64.0.0/10` is listed.
+- Before each relay request over plain `http://`, the app asks the other side to prove that it knows the token, and sends nothing if it cannot. This protects the token on a Wi-Fi network that claims the address of your computer while Tailscale is off.
+- Home sign-in requires HTTPS. Tests can also use `http://127.0.0.1:<port>` on the same device.
+- Tailscale encrypts the connection, so the relay allows plain `http://` for Tailscale addresses, names without a dot, and the phone itself. Everything else must use `https://`. The rules are in `src/api/address.ts`, and in `NSAppTransportSecurity` in `app.json`. Since iOS 17, an IP address needs its own entry there, which is why the Tailscale range `100.64.0.0/10` is listed.
 - A program of another user on the same computer could pretend to be Orbit while Orbit is not running, and receive the token. `SECURITY.md` describes this open problem. The relay does not change it.
 
 ## Work on the app

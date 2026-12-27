@@ -43,7 +43,7 @@ export const alerts = createAlerts({
     remove: (key) => SecureStore.deleteItemAsync(key, options),
   },
   phone,
-  api: ({ url, token }) => notificationsApi(new DaemonClient({ url, token, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes })),
+  api: ({ url, token, account }) => notificationsApi(new DaemonClient({ url, token, account, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes })),
   newId: randomUUID,
 });
 

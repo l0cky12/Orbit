@@ -1,13 +1,14 @@
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { ConnectForm } from '../connect/ConnectForm';
-import { rememberChoice, useClient } from '../state/app';
+import { connection, useClient } from '../state/app';
 import { IconButton } from '../ui/Button';
 import { Label } from '../ui/Label';
 import { Screen } from '../ui/Screen';
 
 export default function ChangeConnection() {
   const router = useRouter();
-  const { url } = useClient();
+  const { url, account } = useClient();
+  if (account) return <Redirect href="/settings" />;
   return (
     <Screen title="Connection" action={<IconButton icon="xmark" label="Close" onPress={() => router.back()} />}>
       <Label color="textSoft">The app keeps using the current connection until the new one works.</Label>
@@ -15,7 +16,7 @@ export default function ChangeConnection() {
         address={url}
         submit="Save"
         onConnected={() => {
-          rememberChoice(null);
+          connection.rememberChoice(null);
           router.back();
         }}
       />

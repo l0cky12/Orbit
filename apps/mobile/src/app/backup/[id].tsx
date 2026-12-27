@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { Alert } from 'react-native';
 import { CopyTranscript } from '../../backup/CopyTranscript';
-import { copies } from '../../backup/device';
+import { useCopies } from '../../backup/device';
 import { useResource } from '../../state/use-resource';
 import { BackButton, useLeave } from '../../ui/BackButton';
 import { IconButton } from '../../ui/Button';
@@ -15,6 +15,7 @@ const MAX_TITLE = 100;
 const dayOf = (date: string) => new Date(date).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 export default function ImportedCopyScreen() {
+  const copies = useCopies();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, error } = useResource(copies.list);
   const copy = data?.copies.find((entry) => entry.id === id);

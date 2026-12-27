@@ -4,6 +4,8 @@ import { problemText } from '../api/client';
 import type { Routine } from '../api/schema';
 import { scheduleText } from '../lib/when';
 import { useClient } from '../state/app';
+import { useResource } from '../state/use-resource';
+import { Choices } from '../ui/Choices';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { haptics } from '../ui/haptics';
@@ -13,6 +15,20 @@ import { draftOf, isChanged, isComplete, isScheduleChanged, saveDraft, type Draf
 import { ScheduleBuilder, SchedulePreview } from './ScheduleBuilder';
 import { writeSchedule } from './schedule-draft';
 import { previewOf } from './schedule-preview';
+
+function BotPicker({ picked, disabled, choose }: { picked?: string; disabled: boolean; choose: (id: string) => void }) {
+  const client = useClient();
+  const { data, error, reload } = useResource(client.agents);
+  if (error) return <Button label="Load bots again" kind="soft" onPress={() => void reload()} />;
+  if (!data) return <Label color="textSoft">Loading bots</Label>;
+  if (!data.length) return <Label color="textSoft">Add a bot on the desktop before creating a routine.</Label>;
+  return (
+    <>
+      <Label color="textSoft" variant="small">Which bot should run this routine?</Label>
+      <Choices options={data.map(({ id, name }) => ({ value: id, label: name }))} chosen={picked ? [picked] : []} disabled={disabled} onPick={choose} />
+    </>
+  );
+}
 
 const TICK_MS = 10_000;
 
@@ -41,7 +57,8 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
   const isKept = routine !== null && !isScheduleChanged(draft.when, routine);
   const planned = isKept ? latest?.nextRunAt : null;
   const preview = useMemo(() => previewOf(writeSchedule(draft.when), now, planned ? new Date(planned) : null), [draft.when, now, planned]);
-  const canSave = hasChanges && isComplete(draft) && (isKept || !('problem' in preview));
+  const needsBot = client.account && !routine;
+  const canSave = (!needsBot || !!draft.botId) && hasChanges && isComplete(draft) && (isKept || !('problem' in preview));
 
   const save = async () => {
     setSaving(true);
@@ -67,6 +84,7 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
 
   return (
     <Sheet title={routine ? 'Edit routine' : 'New routine'} isOpen onClose={close} canSwipeAway={!hasChanges && !isSaving}>
+      {needsBot && <BotPicker picked={draft.botId} disabled={isSaving} choose={(botId) => change({ botId })} />}
       <Field testID="routine-title" label="Title" placeholder="Plan the day" value={draft.title} onChangeText={(title) => change({ title })} editable={!isSaving} maxLength={200} />
       <Field
         testID="routine-prompt"
@@ -80,7 +98,9 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
       />
       {routine?.schedule.kind === 'event' ? (
         <Label variant="small" color="textSoft">
-          {scheduleText(routine.schedule)}. Change what starts this routine in Orbit on your computer.
+          {scheduleText(routine.schedule)}. {client.account
+            ? 'Choose a schedule on any desktop signed in to Orbit Home.'
+            : 'Change what starts this routine in Orbit on your computer.'}
         </Label>
       ) : (
         <>

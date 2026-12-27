@@ -1,0 +1,605 @@
+mod stand_in;
+
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use orbit_desktop::{
+    agentd::{ApiError, ForkPoint, Link, Message},
+    home::{Connection, ProfileBot},
+    multi_agent::Action,
+};
+use serde_json::{Value, json};
+use stand_in::{Daemon, TOKEN};
+use tokio::{sync::watch, time::timeout};
+
+const EMAIL: &str = "me@example.test";
+const PASSWORD: &str = "only for login";
+const DEVICE: &str = "test-device-token";
+
+fn auth(line: &str, id: &str) -> (u16, Value) {
+    let account = json!({"id": id, "email": EMAIL});
+    match line {
+        "POST /v1/home/login" => (200, json!({"account":account, "token":DEVICE})),
+        "GET /v1/home/account" => (200, json!({"account":account})),
+        "DELETE /v1/home/session" => (200, json!({"ok":true})),
+        _ => (404, json!({"error":"Unknown route"})),
+    }
+}
+
+fn address(daemon: &Daemon) -> String {
+    let Link::Connected(endpoint) = daemon.client.link().borrow().clone() else { panic!("the stand-in is offline") };
+    endpoint.url
+}
+
+fn open(root: &Path) -> Arc<Connection> {
+    Arc::new(Connection::open(root.to_owned(), root.join("agentd")).unwrap())
+}
+
+fn run(connection: &Arc<Connection>) -> watch::Sender<bool> {
+    let (quit, quitting) = watch::channel(false);
+    tokio::spawn(connection.clone().supervise(None, quitting));
+    quit
+}
+
+async fn connected(connection: &Connection) {
+    timeout(Duration::from_secs(5), connection.client.link().wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+}
+
+fn local_endpoint(root: &Path, local: &Daemon) {
+    let folder = root.join("agentd");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("endpoint.json"), json!({"url":address(local)}).to_string()).unwrap();
+    fs::write(folder.join("token"), TOKEN).unwrap();
+}
+
+fn bot(id: &str) -> Value {
+    json!({"id":id,"name":id,"instructions":"Be brief.", "selection":null,"profile":null})
+}
+
+fn bots(names: &[&str]) -> Vec<ProfileBot> {
+    names.iter().map(|id| serde_json::from_value(bot(id)).unwrap()).collect()
+}
+
+fn profile(revision: u64, pairs: &[(&str, &str)]) -> Value {
+    let bots: Vec<_> = pairs.iter().map(|(id, _)| bot(id)).collect();
+    let mut by_bot = json!({});
+    for (id, session) in pairs {
+        by_bot[id] = json!(session);
+    }
+    json!({"revision":revision, "bots":bots,"byBot":by_bot,"botByRoutine":{}})
+}
+
+#[tokio::test]
+async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_local_data() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let account = Arc::new(AtomicUsize::new(1));
+    let active = account.clone();
+    let gateway = Daemon::answering(move |line| auth(line, &format!("../../{}", active.load(Ordering::SeqCst)))).await;
+    let server = address(&gateway);
+    let local = open(root);
+    local.documents.save("orbit", "offline").unwrap();
+    local.client.sessions.set("pip", "local-pip").unwrap();
+    local.login(&format!("{server}/"), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    assert_eq!(json!(local.status()), json!({"kind":"local"}));
+    assert!(local.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    let file = root.join("home.json");
+    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!fs::read_to_string(&file).unwrap().contains(PASSWORD));
+    let home = open(root);
+    assert_eq!(json!(home.status()), json!({"kind":"home","server":server,"account":{"id":"../../1","email":EMAIL}}));
+    assert!(home.local_daemon.is_none());
+    assert_eq!(home.data.parent(), Some(root.join("homes").as_path()));
+    assert!(home.documents.load().unwrap().is_empty());
+    assert_eq!(home.client.sessions.get("pip"), None);
+    home.documents.save("orbit", "first").unwrap();
+    assert!(home.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    home.logout().await.unwrap();
+    assert!(!fs::read_to_string(&file).unwrap().contains(DEVICE));
+    let local = open(root);
+    assert_eq!(local.documents.load().unwrap()["orbit"], "offline");
+    assert_eq!(local.client.sessions.get("pip").as_deref(), Some("local-pip"));
+
+    account.store(2, Ordering::SeqCst);
+    local.login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let second = open(root);
+    assert!(second.documents.load().unwrap().is_empty());
+    second.logout().await.unwrap();
+    account.store(1, Ordering::SeqCst);
+    open(root).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    assert_eq!(open(root).documents.load().unwrap()["orbit"], "first");
+    open(root).logout().await.unwrap();
+
+    let other = Daemon::answering(|line| auth(line, "../../1")).await;
+    open(root).login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    assert!(open(root).documents.load().unwrap().is_empty());
+    for request in gateway.requests.lock().unwrap().iter() {
+        match request.line.as_str() {
+            "POST /v1/home/login" => {
+                assert_eq!(request.authorization, "");
+                assert_eq!(request.body, json!({"email":EMAIL,"password":PASSWORD}));
+            }
+            "DELETE /v1/home/session" => assert_eq!(request.authorization, format!("Bearer {DEVICE}")),
+            line => panic!("unexpected request {line}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires_the_original() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let local = Daemon::answering(|line| match line {
+        "POST /v1/home/move" => (200, json!({"ok":false})),
+        _ => (404, json!({})),
+    })
+    .await;
+    let gateway = Daemon::answering(|line| auth(line, "a1")).await;
+    let server = address(&gateway);
+    local_endpoint(root, &local);
+    let old = open(root);
+    let quit = run(&old);
+    connected(&old).await;
+    old.documents.save("orbit", "original").unwrap();
+    old.client.sessions.set("pip", "s0").unwrap();
+    old.client.sessions.set_routine("r0", "pip").unwrap();
+    old.client.sessions.set("former", "retired").unwrap();
+    old.client.sessions.set_routine("r1", "former").unwrap();
+    old.client.forget("former").await.unwrap();
+    let error = old.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap_err();
+    assert!(error.contains("Sign in again"));
+    assert_eq!(json!(open(root).status()), json!({"kind":"local"}));
+    assert!(gateway.asked().iter().any(|(line, _)| line == "DELETE /v1/home/session"));
+    drop(quit);
+    drop(old);
+    let frozen = Daemon::answering(|line| match line {
+        "POST /v1/home/move" => (200, json!({"ok":true})),
+        _ => (409, json!({"error":"Already moved"})),
+    })
+    .await;
+    local_endpoint(root, &frozen);
+    let retry = open(root);
+    let _quit = run(&retry);
+    retry.client.sessions.stopped("retired").unwrap();
+    retry.client.sessions.routine_deleted("r1").unwrap();
+    retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
+    assert_eq!(local.asked().len(), 1);
+    assert_eq!(frozen.asked().len(), 1);
+    let mut pip = bot("pip");
+    pip["sessionId"] = json!("s0");
+    for (daemon, forgotten, routines) in [(&local, json!(["retired"]), json!(["r1"])), (&frozen, json!([]), json!([]))] {
+        let request = &daemon.requests.lock().unwrap()[0];
+        assert_eq!(request.line, "POST /v1/home/move");
+        assert_eq!(request.authorization, format!("Bearer {TOKEN}"));
+        assert_eq!(
+            request.body,
+            json!({
+                "server":server,"accountId":"a1","token":DEVICE,"bots":[pip],
+                "byBot":{"pip":"s0"},"botByRoutine":{"r0":"pip"},
+                "forgotten":forgotten, "forgottenRoutines":routines
+            })
+        );
+    }
+    open(root).logout().await.unwrap();
+    let fresh = open(root);
+    assert!(fresh.documents.load().unwrap().is_empty());
+    assert_eq!(fresh.client.sessions.get("pip"), None);
+    let daemon = fresh.local_daemon.as_ref().unwrap();
+    assert_ne!(daemon, &root.join("agentd"));
+    assert_eq!(fs::read_to_string(daemon.join("config.json")).unwrap(), r#"{"port":0}"#);
+    fs::rename(root.join("home.json"), root.join("home.bak")).unwrap();
+    let restored = open(root);
+    assert_eq!(restored.documents.load().unwrap()["orbit"], "original");
+    assert_eq!(restored.client.sessions.get("pip").as_deref(), Some("s0"));
+}
+
+#[tokio::test]
+async fn stale_or_revoked_credentials_never_contact_local_agentd_or_publish_cached_bots() {
+    let local = Daemon::answering(|_| (200, json!({}))).await;
+    for status in [200, 401] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let gateway = Daemon::answering(move |line| match line {
+            "GET /v1/home/account" => (status, auth(line, "another").1),
+            "DELETE /v1/home/session" => (401, json!({})),
+            _ => auth(line, "mine"),
+        })
+        .await;
+        local_endpoint(root, &local);
+        open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+        let home = open(root);
+        let _quit = run(&home);
+        assert!(home.client.home_profile().await.is_err());
+        assert!(home.client.save_home_profile(0, bots(&["pip"])).await.is_err());
+        assert!(home.client.open_session("pip", "Pip").await.is_err());
+        assert_eq!(gateway.asked().len(), 2);
+        home.logout().await.unwrap();
+        assert_eq!(json!(open(root).status()), json!({"kind":"local"}));
+    }
+    assert!(local.asked().is_empty());
+}
+
+#[tokio::test]
+async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let reads = AtomicUsize::new(0);
+    let writes = AtomicUsize::new(0);
+    let gateway = Daemon::answering(move |line| match line {
+        "GET /v1/home/revision" => (200, json!({"revision": 2})),
+        "GET /v1/home/profile" => match reads.fetch_add(1, Ordering::SeqCst) {
+            0 => (200, profile(1, &[("pip", "s1")])),
+            1 => (200, profile(2, &[("pip", "s2"), ("other", "s2")])),
+            _ => (200, profile(2, &[("pip", "s2")])),
+        },
+        "PUT /v1/home/profile" => match writes.fetch_add(1, Ordering::SeqCst) {
+            0 => (409, json!({"error":"conflict"})),
+            1 => (200, profile(3, &[("pip", "s2")])),
+            _ => (200, profile(4, &[("pip", "s2"), ("fork", "copy"), ("new", "s3")])),
+        },
+        "POST /v1/sessions/s1/messages" => (404, json!({"error":"gone"})),
+        "POST /v1/sessions/s2/fork" => (201, json!({"id":"copy"})),
+        "POST /v1/sessions/s3/messages" => (200, json!({})),
+        _ => auth(line, "a1"),
+    })
+    .await;
+    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let home = open(root);
+    let _quit = run(&home);
+    let client = &home.client;
+    assert!(client.save_home_profile(0, vec![]).await.is_err());
+    assert_eq!(json!(client.home_profile().await.unwrap()), profile(1, &[("pip", "s1")]));
+    assert_eq!(client.home_revision().await.unwrap(), 2);
+    assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
+    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "" };
+    assert!(client.open_session("new", "New").await.is_err());
+    assert!(client.send("new", "New", &message).await.is_err());
+    assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
+    assert!(client.forget_all().await.is_err());
+    assert!(client.forget("pip").await.is_err());
+    assert!(client.multi_agent(Action::SyncAgents { bots: vec![] }).await.is_err());
+    let error = client.save_home_profile(1, bots(&["pip"])).await.err().unwrap();
+    assert!(error.contains("changed on another device"));
+    assert!(client.home_profile().await.is_err());
+    assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
+    client.home_profile().await.unwrap();
+    assert_eq!(client.sessions.get("pip").as_deref(), Some("s2"));
+    assert!(client.fork("pip", "pip", "Fork", &ForkPoint::Text { seq: 1 }).await.is_err());
+    client.fork("pip", "fork", "Fork", &ForkPoint::Text { seq: 1 }).await.unwrap();
+    client.save_home_profile(2, bots(&["pip"])).await.unwrap();
+    let mut forged = bot("new");
+    forged["sessionId"] = json!("s2");
+    let draft = serde_json::from_value(json!([bot("pip"), bot("fork"), forged])).unwrap();
+    client.save_home_profile(3, draft).await.unwrap();
+    client.send("new", "New", &message).await.unwrap();
+    let requests = gateway.requests.lock().unwrap();
+    assert!(requests.iter().skip(1).all(|r| r.authorization == format!("Bearer {DEVICE}")));
+    assert!(!requests.iter().any(|r| r.line == "POST /v1/sessions" || r.line == "PUT /v1/agents"));
+    let saves: Vec<_> = requests.iter().filter(|r| r.line == "PUT /v1/home/profile").collect();
+    assert_eq!(saves.len(), 3);
+    assert_eq!(saves[2].body["bots"][0]["sessionId"], "s2");
+    assert_eq!(saves[2].body["bots"][1]["sessionId"], "copy");
+    assert!(saves[2].body["bots"][2].get("sessionId").is_none());
+    assert_eq!(requests.last().unwrap().line, "POST /v1/sessions/s3/messages");
+}
+
+#[tokio::test]
+async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let routine = json!({"id":"r1","title":"News","prompt":"Headlines","schedule":{"kind":"interval","everySeconds":300},"paused":false,"botId":"other"});
+    let gateway = Daemon::answering(move |line| match line {
+        "GET /v1/home/profile" => (200, profile(1, &[("pip", "s1"), ("other", "s2")])),
+        "POST /v1/routines" => (201, routine.clone()),
+        "GET /v1/routines?capabilities=1" => (200, json!({"routines":[routine]})),
+        "GET /v1/routines/r1/runs" => (200, json!({"runs":[]})),
+        _ => auth(line, "a1"),
+    })
+    .await;
+    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let home = open(root);
+    let _quit = run(&home);
+    home.client.home_profile().await.unwrap();
+    let change =
+        serde_json::from_value(json!({"title":"News","prompt":"Headlines","schedule":{"kind":"interval","everySeconds":300}})).unwrap();
+    assert!(home.client.create_routine("missing", &change).await.is_err());
+    home.client.create_routine("pip", &change).await.unwrap();
+    assert_eq!(home.client.routines().await.unwrap().routines[0].bot_id.as_deref(), Some("other"));
+    let asked = gateway.asked();
+    assert_eq!(asked.iter().find(|(line, _)| line == "POST /v1/routines").unwrap().1["botId"], "pip");
+}
+
+async fn one_reply(reply: String) -> String {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        drop(listener);
+        let mut bytes = [0; 1024];
+        assert_ne!(socket.read(&mut bytes).await.unwrap(), 0);
+        socket.write_all(reply.as_bytes()).await.unwrap();
+    });
+    server
+}
+
+#[tokio::test]
+async fn an_offline_home_can_sign_out_without_starting_a_local_daemon_in_its_place() {
+    let root = tempfile::tempdir().unwrap();
+    let local = Daemon::answering(|_| (200, json!({}))).await;
+    local_endpoint(root.path(), &local);
+    let body = auth("POST /v1/home/login", "a1").1.to_string();
+    let server = one_reply(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())).await;
+    open(root.path()).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let home = open(root.path());
+    let _quit = run(&home);
+    assert!(home.client.home_profile().await.is_err());
+    assert_eq!(json!(home.status())["kind"], "home");
+    home.logout().await.unwrap();
+    assert!(local.asked().is_empty());
+    assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
+}
+
+#[tokio::test]
+async fn login_rejects_unsafe_origins_and_redirects_without_switching_modes() {
+    let root = tempfile::tempdir().unwrap();
+    let local = open(root.path());
+    let gateway = Daemon::answering(|line| auth(line, "a1")).await;
+    let server = address(&gateway);
+    for address in [
+        "http://example.test:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1",
+        "file:///home/me",
+        &server.replace("://", "://alice:secret@"),
+        &format!("{server}/app"),
+        &format!("{server}/../"),
+        &format!("{server}?account=one"),
+        &format!("{server}#account"),
+    ] {
+        let error = local.login(address, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+        assert!(error.contains("HTTPS"), "{address}: {error}");
+    }
+
+    let redirect =
+        one_reply(format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {server}/v1/home/login\r\nContent-Length: 0\r\n\r\n")).await;
+    assert!(local.login(&redirect, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(gateway.asked().is_empty());
+    assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
+}
+
+#[tokio::test]
+async fn damaged_or_public_device_settings_never_select_the_local_daemon() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let gateway = Daemon::answering(|line| auth(line, "a1")).await;
+    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let file = root.join("home.json");
+    let try_open = || Connection::open(root.to_owned(), root.join("agentd"));
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(try_open().is_err());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let contents = fs::read_to_string(&file).unwrap().replace(&address(&gateway), "http://example.test");
+    fs::write(&file, contents).unwrap();
+    assert!(try_open().is_err());
+    fs::write(&file, "{").unwrap();
+    assert!(try_open().is_err());
+}
+
+#[tokio::test]
+async fn a_second_install_reads_the_first_conversation_and_follows_its_events() {
+    use orbit_desktop::follow::{Update, follow};
+    let revision = AtomicUsize::new(0);
+    let gateway = Daemon::answering(move |line| match line {
+        "GET /v1/home/profile" if revision.load(Ordering::SeqCst) == 0 => (200, profile(0, &[])),
+        "PUT /v1/home/profile" => {
+            revision.store(1, Ordering::SeqCst);
+            (200, profile(1, &[("pip", "shared")]))
+        }
+        "GET /v1/home/profile" => (200, profile(1, &[("pip", "shared")])),
+        "GET /v1/sessions/shared" => (200, json!({"lastSeq":1})),
+        "GET /v1/sessions/shared/stream?after=0" => (200, json!("data: {\"seq\":1,\"text\":\"first message\"}\n\n")),
+        _ => auth(line, "a1"),
+    })
+    .await;
+    let desktop = tempfile::tempdir().unwrap();
+    let laptop = tempfile::tempdir().unwrap();
+    for root in [desktop.path(), laptop.path()] {
+        open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    }
+    let first = open(desktop.path());
+    let stop = run(&first);
+    assert_eq!(json!(first.client.home_profile().await.unwrap()), profile(0, &[]));
+    first.client.save_home_profile(0, bots(&["pip"])).await.unwrap();
+    drop(stop);
+    drop(first);
+    let second = open(laptop.path());
+    let _quit = run(&second);
+    second.client.home_profile().await.unwrap();
+    second.client.open_session("pip", "Pip").await.unwrap();
+    let (events, mut read) = tokio::sync::mpsc::unbounded_channel();
+    let client = second.client.clone();
+    let stream = tokio::spawn(async move {
+        follow(&client, "pip", |update| {
+            let _ = events.send(update);
+        })
+        .await
+    });
+    let updates = timeout(Duration::from_secs(5), async { [read.recv().await, read.recv().await] }).await.unwrap();
+    assert_eq!(
+        updates,
+        [Some(Update::Opening { last_seq: 1 }), Some(Update::Events { events: vec![json!({"seq":1,"text":"first message"})] })]
+    );
+    stream.abort();
+    let requests = gateway.requests.lock().unwrap();
+    assert!(!requests.iter().any(|r| r.line == "POST /v1/sessions"));
+    assert!(requests.iter().filter(|r| !r.line.ends_with("/login")).all(|r| r.authorization == format!("Bearer {DEVICE}")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
+    use orbit_desktop::{
+        agentd::Launch,
+        follow::follow_run,
+        memories::{Category, NewMemory},
+        routines::{RoutineChange, Schedule},
+    };
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    fn prepare(root: &Path) {
+        let dir = root.join("agentd");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    }
+
+    async fn start(connection: &Arc<Connection>) -> watch::Sender<bool> {
+        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+        assert!(main.is_file(), "build agentd first with npm run build");
+        let (quit, quitting) = watch::channel(false);
+        tokio::spawn(connection.clone().supervise(Some(Launch::at(main)), quitting));
+        timeout(Duration::from_secs(20), connection.client.link().wait_for(|link| matches!(link, Link::Connected(_))))
+            .await
+            .unwrap()
+            .unwrap();
+        quit
+    }
+
+    async fn shut_down(quit: watch::Sender<bool>) {
+        quit.send_replace(true);
+        timeout(Duration::from_secs(10), quit.closed()).await.unwrap();
+    }
+
+    let host = tempfile::tempdir().unwrap();
+    let desktop = tempfile::tempdir().unwrap();
+    let laptop = tempfile::tempdir().unwrap();
+    prepare(host.path());
+    prepare(desktop.path());
+    let mut init = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/cli.js"))
+        .args(["home", "init", EMAIL, "0"])
+        .env("AGENTD_HOME", host.path().join("agentd"))
+        .env("HOME", host.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(init.stdin.take().unwrap(), "{PASSWORD}").unwrap();
+    assert!(init.wait().unwrap().success());
+    let host_quit = start(&open(host.path())).await;
+    let server = fs::read_to_string(host.path().join("agentd.log"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|entry| entry["homeUrl"].as_str().map(String::from))
+        .unwrap();
+
+    let original = open(desktop.path());
+    let quit = start(&original).await;
+    original.documents.save("local", "private settings").unwrap();
+    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief." };
+    original.client.send("pip", "Pip", &message("first", "Desknotes")).await.unwrap();
+    let session = original.client.sessions.get("pip").unwrap();
+    timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();
+    let memory = NewMemory { text: "Meeting on Tuesday".to_owned(), category: Category::World, subject: None };
+    original.client.add_memory(&memory).await.unwrap();
+    let plan = RoutineChange {
+        base_updated_at: None,
+        title: Some("Summary".into()),
+        prompt: Some("Summarize".into()),
+        schedule: Some(Schedule::Interval { every_seconds: 86400 }),
+        paused: None,
+    };
+    let routine = original.client.create_routine("pip", &plan).await.unwrap();
+    original.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
+    shut_down(quit).await;
+    drop(original);
+
+    open(laptop.path()).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let second = open(laptop.path());
+    let quit = start(&second).await;
+    let received = json!(second.client.home_profile().await.unwrap());
+    assert_eq!(received["byBot"]["pip"], session);
+    assert_eq!(received["botByRoutine"][&routine], "pip");
+    let listing = second.client.routines().await.unwrap();
+    let opened = &listing.routines[0];
+    assert_eq!(opened.bot_id.as_deref(), Some("pip"));
+    let base = opened.updated_at.as_ref().unwrap();
+    let change: RoutineChange = serde_json::from_value(json!({"baseUpdatedAt": base, "paused":true})).unwrap();
+    second.client.update_routine(&routine, &change).await.unwrap();
+    assert!(matches!(second.client.update_routine(&routine, &change).await, Err(ApiError::Busy(_))));
+    assert!(matches!(second.client.delete_routine(&routine, Some(base)).await, Err(ApiError::Busy(_))));
+    assert!(second.client.routines().await.unwrap().routines[0].paused);
+    assert_eq!(second.client.memories("").await.unwrap()[0].text, memory.text);
+    assert_eq!(second.client.search_messages("Desknotes", &["pip".into()]).await.unwrap().total, 1);
+    assert!(second.documents.load().unwrap().is_empty());
+    second.client.send("pip", "Pip", &message("second", "Laptopnotes")).await.unwrap();
+    second.client.save_home_profile(1, bots(&["pip", "fern"])).await.unwrap();
+    shut_down(quit).await;
+    drop(second);
+
+    let back = open(desktop.path());
+    let quit = start(&back).await;
+    let latest = json!(back.client.home_profile().await.unwrap());
+    assert_eq!(latest["revision"], 2);
+    assert_eq!(latest["byBot"]["pip"], session);
+    assert!(latest["byBot"]["fern"].is_string());
+    assert_eq!(back.client.search_messages("Laptopnotes", &["pip".into()]).await.unwrap().total, 1);
+    assert!(!back.documents.load().unwrap().contains_key("local"));
+    back.logout().await.unwrap();
+    shut_down(quit).await;
+    let fresh = open(desktop.path());
+    assert_ne!(fresh.local_daemon, Some(desktop.path().join("agentd")));
+    assert!(fresh.documents.load().unwrap().is_empty());
+    shut_down(host_quit).await;
+}
+
+#[tokio::test]
+async fn configured_cloud_offers_only_its_origin_and_explains_provisioning_and_quota() {
+    let root = tempfile::tempdir().unwrap();
+    let agentd = root.path().join("agentd");
+    fs::create_dir(&agentd).unwrap();
+    let gateway = Daemon::answering(|_| (503, json!({"error":"home_starting", "message":"untrusted"}))).await;
+    let server = address(&gateway);
+    fs::write(agentd.join("config.json"), json!({"cloudUrl":format!("{server}/"), "other":"private"}).to_string()).unwrap();
+    let local = open(root.path());
+    assert_eq!(json!(local.status()), json!({"kind":"local","cloudUrl":server}));
+    let other = Daemon::answering(|_| (409, json!({"error":"quota_reached"}))).await;
+    assert!(local.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(other.asked().is_empty());
+    let error = local.login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    assert!(error.contains("starting") && !error.contains("untrusted"), "{error}");
+    fs::write(agentd.join("config.json"), r#"{"cloudUrl":"https://name:password@example.org/cloud"}"#).unwrap();
+    let unconfigured = open(root.path());
+    assert_eq!(json!(unconfigured.status()), json!({"kind":"local"}));
+    let error = unconfigured.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    assert!(error.contains("box"), "{error}");
+}
+
+#[tokio::test]
+async fn a_refused_move_explains_which_local_work_to_finish() {
+    let root = tempfile::tempdir().unwrap();
+    let local = Daemon::answering(|_| (409, json!({"error":"Finish pending approvals before moving."}))).await;
+    local_endpoint(root.path(), &local);
+    let gateway = Daemon::answering(|line| auth(line, "a1")).await;
+    let connection = open(root.path());
+    let _quit = run(&connection);
+    connected(&connection).await;
+    let error = connection.login(&address(&gateway), EMAIL, PASSWORD, true, vec![]).await.unwrap_err();
+    assert!(error.contains("approvals"), "{error}");
+    assert!(gateway.asked().iter().any(|(line, _)| line == "DELETE /v1/home/session"));
+    assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
+}

@@ -84,8 +84,10 @@ export class CronScheduler {
   #fire(job: CronJob, now: Date): void {
     const scheduledFor = latestDue(job, now) ?? job.nextRunAt;
     if (scheduledFor === null) return;
-    const sessionId = this.#wake(job, scheduledFor);
-    this.#db.prepare('INSERT INTO cron_runs (job_id, scheduled_for, fired_at, session_id) VALUES (?, ?, ?, ?)').run(job.id, scheduledFor, now.toISOString(), sessionId);
+    if (!this.#db.prepare('SELECT 1 FROM cron_runs WHERE job_id = ? AND scheduled_for = ?').get(job.id, scheduledFor)) {
+      const sessionId = this.#wake(job, scheduledFor);
+      this.#db.prepare('INSERT INTO cron_runs (job_id, scheduled_for, fired_at, session_id) VALUES (?, ?, ?, ?)').run(job.id, scheduledFor, now.toISOString(), sessionId);
+    }
     this.#db.prepare('UPDATE cron_jobs SET next_run_at = ? WHERE id = ?').run(nextAfter(job, now), job.id);
   }
 }

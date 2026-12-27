@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { SettledCard } from './cards/question/card.js';
+import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -36,6 +36,8 @@ export type EventBody =
 export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string };
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
+
+const FORK_PREFIX_LIMIT = 128;
 
 const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
 
@@ -90,12 +92,33 @@ export class EventLog {
   readForView(sessionId: string): AgentEvent[] {
     // Creation sets metadata and the last end clears active calls. Only the
     // suffix can affect approvals and status. Never use this for execution.
+    return this.#readView(sessionId) ?? this.read(sessionId);
+  }
+
+  readForkPrefix(sessionId: string, through: number): { events: AgentEvent[]; view: AgentEvent[] } | null {
+    const rows = this.#db.prepare<[string, number], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq > 0 AND seq <= ? ORDER BY seq LIMIT ${FORK_PREFIX_LIMIT + 1}
+    `).all(sessionId, through);
+    if (rows.length > FORK_PREFIX_LIMIT) return null;
+
+    const events = this.#load(rows);
+    // A kept call can need outcomes from the tail. Live redaction anywhere in
+    // the source can remove signed thinking from the prefix.
+    if (events.some((event) => event.kind === 'tool_call'
+      || (event.kind === 'assistant_message' && event.content.some((block) => block.type !== 'text')))) return null;
+
+    const view = this.#readView(sessionId);
+    return view && { events, view };
+  }
+
+  #readView(sessionId: string): AgentEvent[] | null {
     const rows = this.#viewRows.all({ id: sessionId });
     if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
       if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
-    return this.read(sessionId);
+    return null;
   }
 
   readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
@@ -147,6 +170,19 @@ export class EventLog {
       yield* this.#load(rows);
       after = last.seq;
     }
+  }
+
+  readForQuestionCards(sessionId: string): AgentEvent[] {
+    // Call IDs can match after live redaction even when their stored values differ.
+    const rows = this.#db.prepare<[string, string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq > 0 AND (
+        (kind = 'tool_call' AND json_extract(body, '$.tool') = ?)
+        OR (kind = 'tool_result' AND json_extract(body, '$.status') = 'ok')
+        OR (kind = 'turn_started' AND json_extract(body, '$.card') IS NOT NULL)
+      )
+      ORDER BY seq`).all(sessionId, ASK_QUESTION);
+    return this.#load(rows);
   }
 
   /** Return the newest events in chronological order, with the same live redaction as read(). */

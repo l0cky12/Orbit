@@ -11,6 +11,7 @@ function deletion(): Deletion {
   return { get server() { return server; }, remember: (id) => void (server = id) };
 }
 
+const account = '3f1c2b9e-7a4d-4c1e-9b0a-5d6e7f8a9b0c';
 const box = { image: 'registry.example/orbit-box:debian13', port: 8080, issuer: 'https://cloud.orbit.test' };
 
 async function fly() {
@@ -36,6 +37,21 @@ describe('Fly.io', () => {
         },
       },
     ]);
+  });
+
+  it('tells only a Home box which account it serves, and an ordinary box nothing', async () => {
+    const { host, provider } = await fly();
+    await provider.createBox('b1');
+    await provider.createBox('h1', account);
+    const env = (name: string) => (host.apps.get(`orbit-box-${name}`)?.machines[0]?.config as { env: object } | undefined)?.env;
+    expect(env('b1')).not.toHaveProperty('ORBIT_HOME_ACCOUNT_ID');
+    expect(env('h1')).toMatchObject({ ORBIT_BOX_ID: 'h1', ORBIT_HOME_ACCOUNT_ID: account });
+  });
+
+  it.each(['abc', `${account}\nORBIT_BOX_TOKEN=x`, account.toUpperCase(), ''])('refuses the Home account %j before it makes anything', async (bad) => {
+    const { host, provider } = await fly();
+    await expect(provider.createBox('h1', bad)).rejects.toThrow('lowercase UUID');
+    expect(host.apps.size).toBe(0);
   });
 
   it.each(['POST /v1/apps', '/ip_assignments', 'POST /v1/apps/orbit-box-b1/volumes', 'POST /v1/apps/orbit-box-b1/machines'])('finishes a box when the answer to %s got lost, and makes nothing twice', async (match) => {
@@ -126,6 +142,23 @@ describe('Hetzner', () => {
     expect(servers[0]?.user_data).toContain('ORBIT_BOX_ID=b1');
   });
 
+  it('puts the Home account in the server of a Home box and nowhere else', async () => {
+    const { provider, servers } = await hetzner();
+    await provider.createBox('b1');
+    await provider.createBox('h1', account);
+    const [plain, home] = servers.map(({ user_data }) => user_data as string);
+    expect(plain).not.toContain('ORBIT_HOME_ACCOUNT_ID');
+    expect(home).toContain(`ORBIT_HOME_ACCOUNT_ID=${account}\\n`);
+  });
+
+  it('refuses a Home account that could add lines to the env file, before it makes a server', async () => {
+    const { provider, servers, calls } = await hetzner();
+    await expect(provider.createBox('h1', `${account}\nORBIT_BOX_TOKEN=x`)).rejects.toThrow('lowercase UUID');
+    expect(servers).toEqual([]);
+    expect(calls.filter((line) => line.startsWith('POST'))).toEqual([]);
+    expect(() => cloudInit('h1', 'h1.boxes.orbit.test', box, 'x\ny')).toThrow('lowercase UUID');
+  });
+
   it('asks the system to shut down, and cuts the power only when it does not', async () => {
     const polite = await hetzner();
     await polite.provider.createBox('b1');
@@ -182,5 +215,7 @@ describe('Hetzner', () => {
     expect(env).toMatch(/^ORBIT_BOX_ID=b1\nORBIT_BOX_PORT=8080\nORBIT_BOX_TOKEN=[0-9a-f]{64}\nORBIT_CLOUD_ISSUER=https:\/\/cloud\.orbit\.test\n$/);
     expect(service).toContain('--publish 127.0.0.1:8080:8080 --volume orbit-home:/home/orbit --volume orbit-workspace:/workspace');
     expect(files[1].permissions).toBe('0600');
+    const home = JSON.parse(cloudInit('h1', 'h1.boxes.orbit.test', box, account).replace('#cloud-config\n', '')).write_files[1].content as string;
+    expect(home.split('\n')).toContain(`ORBIT_HOME_ACCOUNT_ID=${account}`);
   });
 });

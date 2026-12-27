@@ -12,8 +12,8 @@ const Account = z
 export type Account = z.infer<typeof Account>;
 
 const Box = z
-  .object({ id: z.string(), account_id: z.string(), name: z.string(), status: BoxStatus, url: z.string().nullable(), server: z.string().nullable(), created_at: z.number() })
-  .transform((row) => ({ id: row.id, accountId: row.account_id, name: row.name, status: row.status, url: row.url, server: row.server, createdAt: row.created_at }));
+  .object({ id: z.string(), account_id: z.string(), name: z.string(), status: BoxStatus, url: z.string().nullable(), server: z.string().nullable(), created_at: z.number(), home: z.union([z.literal(0), z.literal(1)]) })
+  .transform((row) => ({ id: row.id, accountId: row.account_id, name: row.name, status: row.status, url: row.url, server: row.server, createdAt: row.created_at, home: row.home === 1 }));
 export type Box = z.infer<typeof Box>;
 
 const SubscriptionRow = z
@@ -55,6 +55,13 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS boxes_by_account ON boxes(account_id);
 `;
 
+/**
+ * Added after the first release, so a database that is already there gets it too.
+ * The index is what makes a second Home box of the same account impossible, whatever the code does.
+ */
+const HOME_COLUMN = 'ALTER TABLE boxes ADD COLUMN home INTEGER NOT NULL DEFAULT 0 CHECK (home IN (0, 1))';
+const HOME_INDEX = 'CREATE UNIQUE INDEX IF NOT EXISTS boxes_one_home ON boxes(account_id) WHERE home = 1';
+
 export class Store {
   readonly #db: DatabaseSync;
   readonly #host: string;
@@ -64,6 +71,11 @@ export class Store {
     this.#db = new DatabaseSync(path);
     this.#db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     this.#db.exec(SCHEMA);
+    this.#atOnce(() => {
+      if (!this.#all('PRAGMA table_info(sessions)').some(({ name }) => name === 'renew_until')) this.#db.exec('ALTER TABLE sessions ADD COLUMN renew_until INTEGER');
+      if (!this.#all('PRAGMA table_info(boxes)').some(({ name }) => name === 'home')) this.#db.exec(HOME_COLUMN);
+      this.#db.exec(HOME_INDEX);
+    });
     const other = this.#get('SELECT host FROM boxes WHERE host <> ? LIMIT 1', host);
     if (!other) return;
     this.#db.close();
@@ -125,14 +137,23 @@ export class Store {
     this.#run('UPDATE accounts SET stripe_customer_id = ? WHERE id = ?', customerId, accountId);
   }
 
-  addSession(tokenHash: string, accountId: string, expiresAt: number): void {
+  addSession(tokenHash: string, accountId: string, expiresAt: number, renewUntil: number | null = null): void {
     this.#run('DELETE FROM sessions WHERE expires_at <= ?', Date.now());
-    this.#run('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)', tokenHash, accountId, expiresAt);
+    this.#run('INSERT INTO sessions (token_hash, account_id, expires_at, renew_until) VALUES (?, ?, ?, ?)', tokenHash, accountId, expiresAt, renewUntil);
   }
 
-  accountBySession(tokenHash: string): Account | null {
-    const row = this.#get('SELECT accounts.* FROM sessions JOIN accounts ON accounts.id = account_id WHERE token_hash = ? AND expires_at > ?', tokenHash, Date.now());
-    return Account.nullable().parse(row ?? null);
+  accountBySession(tokenHash: string, idleMs?: number): Account | null {
+    const now = Date.now();
+    const row = this.#get('SELECT accounts.*, expires_at, renew_until FROM sessions JOIN accounts ON accounts.id = account_id WHERE token_hash = ? AND expires_at > ?', tokenHash, now);
+    if (!row) return null;
+    // A device may check for changes every 15 seconds. Extend at most once an hour, never past the original deadline.
+    if (idleMs && typeof row.renew_until === 'number') {
+      const next = Math.min(now + idleMs, row.renew_until);
+      if (next - Number(row.expires_at) >= 3_600_000) {
+        this.#run('UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND expires_at < ?', next, tokenHash, now, next);
+      }
+    }
+    return Account.parse(row);
   }
 
   removeSession(tokenHash: string): void {
@@ -153,12 +174,19 @@ export class Store {
   }
 
   addBoxWithin(quota: number, accountId: string, name: string): Box | null {
-    return this.#atOnce(() => {
-      if (this.boxes(accountId).length >= quota) return null;
-      const box: Box = { id: randomUUID().replaceAll('-', '').slice(0, 20), accountId, name, status: 'provisioning', url: null, server: null, createdAt: Date.now() };
-      this.#run('INSERT INTO boxes (id, account_id, host, name, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', box.id, accountId, this.#host, name, box.status, box.createdAt);
-      return box;
-    });
+    return this.#atOnce(() => this.#addWithin(quota, accountId, name, false));
+  }
+
+  /** The one Home box of an account, made at most once. An account without room for it gets null, and no other box is taken. */
+  addHomeWithin(quota: number, accountId: string, name: string): Box | null {
+    return this.#atOnce(() => this.boxes(accountId).find(({ home }) => home) ?? this.#addWithin(quota, accountId, name, true));
+  }
+
+  #addWithin(quota: number, accountId: string, name: string, home: boolean): Box | null {
+    if (this.boxes(accountId).length >= quota) return null;
+    const box: Box = { id: randomUUID().replaceAll('-', '').slice(0, 20), accountId, name, status: 'provisioning', url: null, server: null, createdAt: Date.now(), home };
+    this.#run('INSERT INTO boxes (id, account_id, host, name, status, created_at, home) VALUES (?, ?, ?, ?, ?, ?, ?)', box.id, accountId, this.#host, name, box.status, box.createdAt, home ? 1 : 0);
+    return box;
   }
 
   boxes(accountId: string): Box[] {
