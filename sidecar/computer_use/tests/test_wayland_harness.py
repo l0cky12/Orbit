@@ -14,6 +14,7 @@ import atexit
 import ctypes
 import ctypes.util
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -28,9 +29,6 @@ if str(SIDECAR) not in sys.path:
     sys.path.insert(0, str(SIDECAR))
 
 from computer_use.wl_wire import Connection, ShmBuffer  # noqa: E402
-
-DEFAULT_SWAY = "/tmp/wlscratch/root/usr/bin/sway"
-DEFAULT_LIBS = "/tmp/wlscratch/root/usr/lib/x86_64-linux-gnu"
 
 OUT0 = (0, 0, 1280, 720)
 OUT1 = (1280, 0, 800, 600)  # leaves a 800x120 gap below it in the 2080x720 bounding box
@@ -50,10 +48,10 @@ for_window [app_id="probe1"] fullscreen enable
 
 
 def find_sway() -> tuple[str, str | None] | None:
-    exe = os.environ.get("WL_TEST_SWAY") or (DEFAULT_SWAY if os.path.exists(DEFAULT_SWAY) else shutil.which("sway"))
+    exe = os.environ.get("WL_TEST_SWAY") or shutil.which("sway")
     if not exe:
         return None
-    libs = os.environ.get("WL_TEST_SWAY_LIBS") or (DEFAULT_LIBS if os.path.isdir(DEFAULT_LIBS) else None)
+    libs = os.environ.get("WL_TEST_SWAY_LIBS")
     return exe, libs
 
 
@@ -156,7 +154,8 @@ class Probe(threading.Thread):
         self.mods = 0
         self.mapped = threading.Event()
         self.error: BaseException | None = None
-        self._stop = False
+        self._closing = False
+        self.sync_requests: queue.SimpleQueue[threading.Event] = queue.SimpleQueue()
         self._state = None
         self._ctx = None
         self._pointer = self._keyboard = None
@@ -199,8 +198,12 @@ class Probe(threading.Thread):
         xs.on("configure", lambda serial: self._configure(xs, surface, serial))
         surface.commit()
         try:
-            while not self._stop:
-                c.dispatch(0.05)
+            while not self._closing:
+                c.dispatch(0.01)
+                if not self.sync_requests.empty():
+                    ready = self.sync_requests.get()
+                    c.roundtrip()
+                    ready.set()
         finally:
             c.close()
 
@@ -271,7 +274,7 @@ class Probe(threading.Thread):
         self.note("key", sym_name(sym), buf.value.decode(), state, self.mods)
 
     def close(self) -> None:
-        self._stop = True
+        self._closing = True
         self.join(2)
 
 
@@ -288,6 +291,7 @@ def _shared() -> tuple[Sway, list[Probe]]:
             sway = Sway(*found)
         except RuntimeError as e:
             raise unittest.SkipTest(f"sway could not start headless: {e}") from e
+        xkb()  # Resolve the shared library once before either probe handles a keymap.
         probes = [Probe(sway, 0, (255, 0, 0)), Probe(sway, 1, (0, 0, 255))]
         _SHARED.update(sway=sway, probes=probes)
         atexit.register(_shutdown)
@@ -329,6 +333,13 @@ class SwayCase(unittest.TestCase):
 
     def pointer_global(self) -> tuple[float, float]:
         """Where the compositor currently has the pointer, in desktop pixels."""
+        # The injector's roundtrip does not drain the two independent probe connections.
+        ready = [threading.Event() for _ in self.probes]
+        for probe, event in zip(self.probes, ready):
+            probe.sync_requests.put(event)
+        for probe, event in zip(self.probes, ready):
+            if not event.wait(0.8):
+                raise RuntimeError(f"probe {probe.index} failed to sync: {probe.error!r}")
         lasts = [p.last for p in self.probes if p.last]
         _, x, y = max(lasts)
         return x, y

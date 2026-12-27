@@ -155,7 +155,7 @@ class Wayland:
             img = self._capturer.capture()
         except (WaylandDisconnected, WaylandProtocolError) as e:
             self._lost(e)
-        self._pump()
+        self._check()
         return img
 
     def perform(self, action: dict) -> None:
@@ -164,6 +164,12 @@ class Wayland:
         self._ready()
         try:
             layout = self._capturer.layout()
+            self._typing = plan[0] in ("type", "key")
+            if self._typing and self._ipc:
+                # Refuse a protected window before even changing the seat's keymap.
+                # _tick rechecks focus before each press.
+                self._ipc.guard_input()
+                self._pointer.pos = self._cursor()
             self._acting, self._first_move = True, True
             try:
                 self._run(plan, layout)
@@ -236,7 +242,14 @@ class Wayland:
         if self._stop:
             raise WaylandInterrupted("stop", "emergency stop")
 
-    _tick = _check
+        if self._pause:
+            raise WaylandInterrupted("pause", self._pause_reason)
+
+    def _tick(self):
+        self._check()
+        self._before_press()
+        if self._typing and self._ipc:
+            self._ipc.guard_input()
 
     def _sleep(self, seconds: float) -> None:
         deadline = time.monotonic() + seconds
@@ -331,7 +344,10 @@ class Wayland:
         pos = self._pointer.pos
         if self._ipc is None or pos is None:
             return
+        self._check()
         x, y = self._cursor()
+        if not self._typing:
+            self._ipc.guard_input(x, y)
         if abs(x - pos[0]) > DRIFT_TOLERANCE or abs(y - pos[1]) > DRIFT_TOLERANCE:
             self._latch_pause(f"mouse moved by someone else (cursor at {x:.0f},{y:.0f}, expected {pos[0]},{pos[1]})")
             raise WaylandInterrupted("pause", self._pause_reason)
@@ -390,6 +406,10 @@ class Wayland:
 
     def _run(self, plan: tuple, layout: Layout) -> None:
         kind = plan[0]
+        if self._ipc and not self._typing:
+            self._ipc.guard_input(*layout.locate(*plan[1]))
+            if kind == "drag":
+                self._ipc.guard_input(*layout.locate(*plan[2]))
         if kind in ("move", "click", "doubleClick", "rightClick"):
             gx, gy = layout.locate(*plan[1])
             self._pointer.move(layout, gx, gy)

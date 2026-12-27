@@ -458,6 +458,8 @@ class X11:
         self._errors: list[Any] = []
         self._stop = self._pause = False
         self._expected: Counter = Counter()
+        self._button_windows = {}
+        self._key_windows = {}
         self._held_buttons: list[int] = []
         self._held_keys: list[int] = []
         self._down_keys: set[int] = set()
@@ -878,6 +880,18 @@ class X11:
 
     # ------------------------------------------------------------------ guards
 
+    def require_visible(self, xid: int) -> None:
+        """Do not keep working behind a fullscreen client or on another workspace."""
+        win = self.d.create_resource_object("window", xid)
+        top = self._top_of(win)
+        if not _viewable(win):
+            raise X11Error("Computer Use controls are hidden. Leave fullscreen and try again.")
+        size = win.get_geometry()
+        pos = self.root.translate_coords(win, size.width // 2, size.height // 2)
+        child = self.root.translate_coords(self.root, pos.x, pos.y).child
+        if not child or child.id != top.id:
+            raise X11Error("Computer Use controls are covered. Leave fullscreen and try again.")
+
     def _guard_point(self, x: int, y: int) -> None:
         """Refuse a pointer action whose target is a protected window."""
         if self._target is not None:
@@ -1092,6 +1106,8 @@ class X11:
                 self._key(kc, False)
             except Exception:
                 pass
+        self._key_windows.clear()
+        self._button_windows.clear()
         self._held_buttons.clear()
         self._held_keys.clear()
         if self._open:
@@ -1101,12 +1117,9 @@ class X11:
                 pass
             self._expected.clear()
 
-    def _origin(self) -> tuple[int, int]:
-        pos = self.root.translate_coords(self._target, 0, 0)
-        return pos.x, pos.y
-
     def _event_fields(self, win, x: int, y: int, state: int) -> dict:
-        ox, oy = self._origin()
+        origin = self.root.translate_coords(win, 0, 0)
+        ox, oy = origin.x, origin.y
         return dict(time=X.CurrentTime, root=self.root, window=win, same_screen=1, child=X.NONE,
                     root_x=ox + x, root_y=oy + y, event_x=x, event_y=y, state=state)
 
@@ -1156,7 +1169,13 @@ class X11:
 
     def _send_button(self, button: int, down: bool) -> None:
         x, y = self._last_xy or (0, 0)
-        win, wx, wy = self._pointer_destination(x, y, X.ButtonPressMask | X.ButtonReleaseMask)
+        if down:
+            win, wx, wy = self._pointer_destination(x, y, X.ButtonPressMask | X.ButtonReleaseMask)
+            self._button_windows[button] = win
+        else:
+            win = self._button_windows[button]
+            pos = win.translate_coords(self._target, x, y)
+            wx, wy = pos.x, pos.y
         cls = protocol.event.ButtonPress if down else protocol.event.ButtonRelease
         held = X.Button1Mask if button == 1 else X.Button3Mask if button == 3 else 0
         state = 0 if down else held
@@ -1175,6 +1194,10 @@ class X11:
                     win = focus.focus
                     break
                 cur = _parent(cur)
+        if down:
+            self._key_windows[keycode] = win
+        else:
+            win = self._key_windows[keycode]
         cls = protocol.event.KeyPress if down else protocol.event.KeyRelease
         self._send(win, cls(detail=keycode, **self._event_fields(win, 1, 1, state)))
         self._sync()

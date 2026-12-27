@@ -19,7 +19,7 @@ from typing import Any, Callable
 from .wl_protocols import INTERFACES
 
 
-class WaylandError(Exception):
+class WaylandError(RuntimeError):
     """Base class for every error this backend raises."""
 
 

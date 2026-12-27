@@ -214,6 +214,18 @@ class InvalidActionTests(WaylandCase):
 
 
 class EmergencyStopTests(WaylandCase):
+    def test_stop_during_capture_discards_image(self):
+        capture = self.w._capturer.capture
+
+        def stop_after_frame():
+            image = capture()
+            self.stop.triggered = True
+            return image
+
+        self.w._capturer.capture = stop_after_frame
+        with self.assertRaises(WaylandInterrupted):
+            self.w.capture()
+
     def test_stop_before_action_blocks_it(self):
         self.stop.triggered = True
         self.assertEqual(self.w.interrupted(), "stop")

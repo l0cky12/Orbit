@@ -21,12 +21,9 @@ import sys
 import time
 from pathlib import Path
 
-DEPS = "/tmp/orbit-x11-deps"
 HERE = Path(__file__).resolve().parent
 PARENT = HERE.parent
-for p in (DEPS, str(PARENT)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+sys.path.insert(0, str(PARENT))
 
 RED, GREEN, BLUE, YELLOW = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)
 
@@ -47,7 +44,9 @@ class Server:
         self.dir.mkdir(parents=True)
         self.display = self._start_xvfb(screen, composite)
         self.env = {**os.environ, "DISPLAY": self.display}
-        self.env.pop("XAUTHORITY", None)
+        for name in ("WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_HOME"):
+            self.env.pop(name, None)
+        self.env.update(GDK_BACKEND="x11", HOME=str(self.dir), DBUS_SESSION_BUS_ADDRESS="disabled:", NO_AT_BRIDGE="1")
         if wm:
             self.procs.append(subprocess.Popen(["openbox"], env=self.env, stdout=subprocess.DEVNULL,
                                                stderr=subprocess.DEVNULL))
@@ -142,9 +141,9 @@ class Probe:
         self.log = server.dir / f"{abs(hash((title, time.monotonic_ns())))}.log"
         self.log.write_text("")
         self.proc = subprocess.Popen(
-            [sys.executable, "-I", str(Path(__file__).resolve()), str(self.log), title,
+            [sys.executable, str(Path(__file__).resolve()), str(self.log), title,
              str(x), str(y), str(w), str(h), "--class", cls, *(["--pid", str(pid)] if pid else [])],
-            env={**server.env, "PYTHONPATH": DEPS}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env=server.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         Server._wait(lambda: any(e["t"] == "ready" for e in self.events()))
         self.id = int(next(e for e in self.events() if e["t"] == "ready")["id"])
         Server._wait(lambda: self.mapped_geometry() is not None)

@@ -569,6 +569,31 @@ check("arrow keys move through the accent swatches", async (t) => {
   await t.key("ArrowLeft");
   equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
 });
+check("Computer Use reviews the draft locally without posting a message", async (t) => {
+  await openDesktop(t, function computerUse() {
+    const { invoke } = globalThis.__TAURI_INTERNALS__;
+    globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command !== "start_computer_use") return invoke(command, args);
+      globalThis.review = args;
+      return "Computer Use stopped.";
+    };
+  });
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.click("#composer-input");
+  await t.type("Open the editor");
+  await t.act("composer-menu");
+  await t.pick("Computer Use");
+  await seesToast(t, "Computer Use stopped.");
+  equal(await t.evaluate("review.draft"), "Open the editor", "reviewed task");
+  equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
+  equal(await t.evaluate("sent"), [], "messages");
+  equal(await composer(t), "Open the editor", "unsent draft");
+  await t.key(",", { ctrl: true });
+  await t.see("dialog", "Open Computer Use");
+});
+
 check("the desktop app keeps density and accent after a restart", async (t) => {
   await desktopApp(t);
   await chooseCompactTeal(t);

@@ -1,4 +1,6 @@
 import { describe, it, vi } from 'vitest';
+import { OpenAICompatibleProvider } from '../src/openai-compat.js';
+import { delta, sse, startServer } from './model-server.js';
 import { FakeProvider } from '../src/fake.js';
 import { makeHome, startInProcess } from './helpers.js';
 
@@ -14,7 +16,7 @@ describe('Computer Use proposals', () => {
     const { api } = await startInProcess(makeHome(), provider);
     const decision = { kind: 'click', x: 0.2, y: 0.6 };
     const complete = vi.spyOn(provider, 'complete').mockResolvedValue({
-      content: [{ type: 'text', text: JSON.stringify(decision) }], stopReason: 'end_turn', stopDetail: '',
+      content: [{ type: 'text', text: JSON.stringify({ kind: decision.kind, x: 200, y: 600 }) }], stopReason: 'end_turn', stopDetail: '',
       usage: { contextTokens: 82, outputTokens: 12 }, model: 'vision',
     });
     expect(await api.call('POST', route, frame)).toEqual({ action: decision, usage: { contextTokens: 82, outputTokens: 12 } });
@@ -27,11 +29,23 @@ describe('Computer Use proposals', () => {
     await expect(api.call('POST', route, { ...frame, scope: 'other' })).rejects.toThrow('scope');
   });
 
+  it('asks Ollama for structured output and validates it before returning a normalized pointer', async ({ expect }) => {
+    const { received, url } = await startServer(sse(delta({ content: '{"kind":"click","x":500,"y":375}' }, 'stop')));
+    const provider = new OpenAICompatibleProvider({ kind: 'ollama', model: 'local-vision', baseURL: url }, undefined);
+    const { api } = await startInProcess(makeHome(), provider);
+    expect(await api.call('POST', route, frame)).toMatchObject({ action: { kind: 'click', x: 0.5, y: 0.375 } });
+    expect(received[0]?.body).toMatchObject({
+      response_format: { type: 'json_schema', json_schema: { schema: {
+        properties: { kind: { enum: expect.arrayContaining(['click', 'wait', 'stop', 'done']) } },
+      } } },
+    });
+  });
+
   it('refuses malformed, unbounded and compound replies', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);
     for (const action of [
-      { kind: 'click', x: 1.01, y: 0 }, { kind: 'key', keys: [] }, { kind: 'type', text: 'line\nreturn' },
+      { kind: 'click', x: 1001, y: 0 }, { kind: 'key', keys: [] }, { kind: 'type', text: 'line\nreturn' },
       { kind: 'scroll', x: 0, y: 0, dy: 10000 }, { kind: 'done', message: 'ok', click: true },
       [{ kind: 'wait' }], { kind: 'exec', command: 'echo' },
     ]) {

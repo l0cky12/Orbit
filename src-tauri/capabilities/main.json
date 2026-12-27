@@ -149,6 +149,7 @@
     "allow-speech-providers",
     "allow-start-box",
     "allow-start-cloud-box",
+    "allow-start-computer-use",
     "allow-start-connector-login",
     "allow-start-dictation",
     "allow-start-google-login",

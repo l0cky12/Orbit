@@ -72,6 +72,24 @@ class HyprIPC:
         except ValueError as e:
             raise WaylandError(f"Hyprland IPC {what}: unparseable reply {text[:80]!r}") from e
 
+    def guard_input(self, x=None, y=None):
+        def protected(client):
+            return client.get("pid") in (os.getpid(), os.getppid()) or any(
+                "orbit" in client.get(field, "").lower() for field in ("class", "title")
+            )
+
+        if x is None:
+            if protected(self.json("activewindow")):
+                raise WaylandError("Orbit cannot type into its own windows.")
+            return
+        for window in self.json("clients"):
+            if not protected(window) or not window.get("mapped") or window.get("hidden"):
+                continue
+            left, top = window["at"]
+            width, height = window["size"]
+            if left <= x < left + width and top <= y < top + height:
+                raise WaylandError("Orbit cannot send input to its own windows.")
+
     def cursor_pos(self) -> tuple[float, float]:
         d = self.json("cursorpos")
         return float(d["x"]), float(d["y"])

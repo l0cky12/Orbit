@@ -1,0 +1,170 @@
+import base64
+import io
+import json
+import os
+import socket
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from controller import Stopped, changed, picture, run
+from tab import Tab, TabInterrupted
+
+
+class Surface:
+    def __init__(self):
+        self.frame = Image.new("RGB", (500, 400), "white")
+        self.actions = []
+        self.closed = False
+
+    def capture(self):
+        return self.frame.copy()
+
+    def perform(self, action):
+        self.actions.append(action)
+        self.frame.paste("green", (50, 50, 150, 150))
+
+    def close(self):
+        self.closed = True
+
+
+class Supervisor:
+    def __init__(self):
+        self.review = []
+
+    def checkpoint(self):
+        return False
+
+    def approve(self, action, frame):
+        self.review.append(action)
+
+    def wait(self, seconds):
+        pass
+
+
+class ControllerTest(unittest.TestCase):
+    def setUp(self):
+        self.surface = Surface()
+        self.ui = Supervisor()
+        self.click = dict(kind="click", x=0.2, y=0.25)
+        self.done = dict(kind="done", message="Green")
+        self.requests = []
+
+    def play(self, *actions):
+        def plan(observation):
+            self.requests.append(observation)
+            return {"action": actions[len(self.requests)-1]}
+        return run(self.surface, self.ui, "Make green", "window", plan, lambda _: [])
+
+    def test_new_frame_after_action(self):
+        self.assertIn("Green", self.play(self.click, self.done))
+        self.assertEqual(self.ui.review, [self.click])
+        self.assertEqual(self.surface.actions, [self.click])
+        self.assertTrue(self.surface.closed)
+        data = self.requests[-1]["image"]["data"]
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(data))).getpixel((100, 100))[1], 128)
+        self.assertEqual(json.loads(self.requests[-1]["history"][0]), self.click)
+
+    def test_target_moves_during_approval(self):
+        self.ui.approve = lambda *_: self.surface.frame.putpixel((100, 100), (0, 0, 0))
+        self.play(self.click, self.done)
+        self.assertFalse(self.surface.actions)
+        self.assertIn("Nothing was sent", self.requests[-1]["history"][0])
+
+    def test_stale_display_and_drag_target(self):
+        before = self.surface.capture()
+        self.assertTrue(changed(before, before.resize((601, 400)), self.click))
+        self.surface.frame.putpixel((300, 200), (0, 0, 0))
+        self.assertTrue(changed(before, self.surface.frame, dict(self.click, toX=0.6, toY=0.5)))
+
+    def test_stop_during_review(self):
+        def deny(*_):
+            raise Stopped()
+        self.ui.approve = deny
+        with self.assertRaises(Stopped):
+            self.play(self.click)
+        self.assertFalse(self.surface.actions)
+        self.assertTrue(self.surface.closed)
+
+    def test_human_input_invalidates_pending_action(self):
+        checks = iter([False, False, True, False, False, False, False])
+        self.ui.checkpoint = lambda: next(checks)
+        self.play(self.click, self.done)
+        self.assertFalse(self.surface.actions)
+        self.assertFalse(self.ui.review)
+
+    def test_stop_before_upload(self):
+        def check():
+            if self.surface.taken:
+                raise Stopped()
+        self.surface.taken = False
+        self.ui.checkpoint = check
+        def capture():
+            self.surface.taken = True
+            return self.surface.frame
+        self.surface.capture = capture
+        with self.assertRaises(Stopped):
+            self.play(self.click)
+        self.assertFalse(self.requests)
+
+    def test_wayland_takeover_discards_input_and_replans(self):
+        from computer_use.wayland import WaylandInterrupted
+        def interrupted(_):
+            raise WaylandInterrupted("pause")
+        self.surface.perform = interrupted
+        self.assertIn("Green", self.play(self.click, self.done))
+        self.assertIn("Interrupted", self.requests[-1]["history"][0])
+
+    def test_unrelated_animation_does_not_block_pointer(self):
+        before = self.surface.capture()
+        self.surface.frame.paste("blue", (320, 200, 420, 300))
+        self.assertFalse(changed(before, self.surface.frame, self.click))
+        self.assertTrue(changed(before, self.surface.frame, dict(kind="type", text="test")))
+
+    def test_loop_limit(self):
+        self.assertIn("32 step", self.play(*[dict(kind="wait")]*32))
+        self.assertFalse(self.surface.actions)
+
+    def test_repeated_action(self):
+        self.assertIn("identical", self.play(self.click, self.click, self.click))
+        self.assertEqual(len(self.surface.actions), 2)
+
+    def test_tab_pause_requires_new_frame(self):
+        tab = Tab.__new__(Tab)
+        tab.has_frame = True
+        with patch.object(tab, "_request", return_value={"valid": False}):
+            with self.assertRaises(TabInterrupted):
+                tab.capture()
+        self.assertFalse(tab.has_frame)
+
+    def test_chrome_bridge(self):
+        with tempfile.TemporaryDirectory() as runtime, patch.dict(os.environ, XDG_RUNTIME_DIR=runtime):
+            with socket.socket(socket.AF_UNIX) as listener:
+                path = Path(runtime) / "orbital-chrome.sock"
+                listener.bind(str(path))
+                path.chmod(0o600)
+                listener.listen()
+                requests = []
+
+                def serve():
+                    conn, _ = listener.accept()
+                    with conn, conn.makefile("rb") as lines:
+                        for line in lines:
+                            requests.append(json.loads(line))
+                            reply = dict(ok=True, image=picture(self.surface.capture())["data"])
+                            conn.sendall(json.dumps(reply).encode() + b"\n")
+                thread = threading.Thread(target=serve, daemon=True)
+                thread.start()
+                tab = Tab()
+                self.assertEqual(tab.capture().size, (500, 400))
+                tab.perform(self.click)
+                tab.close()
+                thread.join(2)
+                self.assertEqual(requests, [{"op": "capture"}, {"op": "action", "action": self.click}])
+                path.chmod(0o666)
+                with self.assertRaisesRegex(RuntimeError, "private"):
+                    Tab()

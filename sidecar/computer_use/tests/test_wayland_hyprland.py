@@ -26,7 +26,8 @@ class FakeHypr:
     """Answers the handful of Hyprland IPC requests the backend makes."""
 
     def __init__(self, pointer=lambda: (0.0, 0.0)):
-        self.dir = tempfile.mkdtemp(prefix="fakehypr-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="fakehypr-")
+        self.dir = self.tmp.name
         self.path = os.path.join(self.dir, ".socket.sock")
         self.calls: list[str] = []
         self.pointer = pointer
@@ -60,6 +61,10 @@ class FakeHypr:
             answer = json.dumps({"x": x + self.offset[0], "y": y + self.offset[1]})
             self.on_cursor_call(self._cursor_calls)  # takes effect from the next call
             return answer
+        if cmd == "j/clients":
+            return json.dumps(getattr(self, "clients", []))
+        if cmd == "j/activewindow":
+            return json.dumps(getattr(self, "active", {}))
         if cmd == "j/binds":
             return json.dumps(self.binds)
         if cmd.startswith("dispatch global "):
@@ -74,6 +79,7 @@ class FakeHypr:
     def close(self) -> None:
         self.alive = False
         self.srv.close()
+        self.tmp.cleanup()
 
     def moves(self) -> list[str]:
         return [c for c in self.calls if c.startswith("dispatch movecursor")]
@@ -214,6 +220,17 @@ class CursorVerificationTests(SwayCase):
             stop_channel=self.stop, ipc=HyprIPC(self.hypr.path), socket_path=self.sway.socket))
         self.addCleanup(w.close)
         return w
+
+    def test_orbit_windows_are_protected(self):
+        w = self.make()
+        self.hypr.active = {"title": "Orbit Computer Use", "mapped": True, "at": [0, 0], "size": [800, 600]}
+        self.hypr.clients = [self.hypr.active]
+        for action in ({"kind": "type", "text": "x"}, {"kind": "click", "x": 0.3, "y": 0.4}):
+            with self.assertRaisesRegex(WaylandError, "own windows"):
+                w.perform(action)
+        self.assertNotIn("j/cursorpos", self.hypr.calls)
+        self.assertEqual(self.events(0, "key"), [])
+        self.assertEqual(self.events(0, "button"), [])
 
     def test_consistent_cursor_needs_no_correction(self):
         w = self.make()

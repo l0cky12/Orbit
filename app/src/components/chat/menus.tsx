@@ -2,6 +2,7 @@ import type { ApprovalItem, Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { build } from "../../ui/build";
+import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
@@ -129,6 +130,7 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
+    { label: "Computer Use", icon: "pointer", run: () => void openComputerUse(botId) },
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });

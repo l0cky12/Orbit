@@ -73,8 +73,7 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 ### How interruptions are detected
 
 - **Emergency stop** (`"stop"`): the global shortcut above. It is checked between every step of an
-  action, including between characters of `type` and between steps of a `drag`, so a long action ends
-  within milliseconds, with all input released.
+  action, including between characters of `type` and between steps of a `drag`, and releases held input on interruption. A blocking IPC call can delay the stop.
 - **Physical intervention** (`"pause"`), via three independent signals:
   1. `ext-idle-notify`: the compositor reports when *any* input device becomes active after being idle
      for 100 ms. Activity that was not caused by an action in flight latches a pause. After every action
@@ -84,7 +83,7 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
      cursor with where it put it. On the first move of an action a mismatch is corrected once with
      `movecursor`; if it is still off, the action fails with `WaylandError` and nothing is clicked. On
      later moves, and just before a button press, a mismatch means the user moved the mouse: pause.
-  3. During `type`, every 40 characters the backend listens for activity before continuing.
+  3. During `type`, every 8 characters the backend listens for activity before continuing.
 
 ## Limitations (read these)
 
@@ -95,8 +94,7 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
   controlled only as ordinary pixels and input events on the Wayland desktop.
 - **Keyboard intervention is only detected at quiet points.** The compositor reports "something was
   typed" the same way for the user and for the backend, so the backend only listens in the gaps
-  (preflight, every 40 typed characters, after the action). A user typing *during* a short key chord is
-  not seen until the action ends. Use the emergency stop for anything urgent.
+  (preflight, every 8 typed characters, after the action). A keystroke during a short chord can go undetected. Use the emergency stop for anything urgent.
 - **Idle protocol v1 caveat.** Compositors that only offer `ext-idle-notify` v1 stay "not idle" while an
   idle-inhibitor (e.g. a video player) is active; then every action pauses itself and the desktop never
   looks quiet. Hyprland offers v2 (input-only), which does not have this problem.
@@ -121,7 +119,7 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 Everything below was checked in a disposable, headless nested **sway 1.10 (wlroots 0.18)**; no real
 user desktop was touched. Hyprland itself was **not available**.
 
-Verified with automated tests (`tests/`, 62 tests, ~25 s):
+The 64 Wayland tests cover the following behavior.
 
 - Capture of two monitors of different sizes at different positions, with black gaps; click into a gap
   refused; window argument rejected.
