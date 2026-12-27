@@ -26,6 +26,7 @@ pub mod policies;
 pub mod providers;
 mod question_card;
 mod quick_chat;
+pub mod reports;
 pub mod routines;
 pub mod search;
 pub mod settings_vault;
