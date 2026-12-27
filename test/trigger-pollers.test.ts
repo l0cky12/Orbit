@@ -1,6 +1,7 @@
 import { describe, it } from 'vitest';
 import { GoogleRequestFailed } from '../src/google/apps.js';
 import type { Google } from '../src/google/tools.js';
+import { withHeader } from '../src/mcp/fetch.js';
 import type { Source } from '../src/triggers/event.js';
 import { GitHubApi } from '../src/triggers/github.js';
 import { Pollers } from '../src/triggers/pollers.js';
@@ -12,7 +13,7 @@ const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const time = (minutes: number) => at(minutes).toISOString();
 const NO_GOOGLE = { requestsFor: (): Google => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
 
-async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, cooldownSeconds = 0, ready = async (): Promise<void> => {} } = {}) {
+async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, current = (): boolean => true, cooldownSeconds = 0, ready = async (): Promise<void> => {} } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
   const github = await MockGitHub.start();
@@ -20,7 +21,10 @@ async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKE
   const logger = { info: () => {}, error: () => {} };
   let clock = at(0);
   const wait = (minutes: number) => void (clock = new Date(clock.getTime() + minutes * 60_000));
-  const open = () => new Pollers({ db, routines, triggers, google, github: new GitHubApi({ url: github.url, token: async () => token }), secrets, logger, ready, clock: () => clock });
+  const open = () => {
+    const api = new GitHubApi({ url: github.url, current, send: (url, init) => fetch(url, withHeader(init, 'Authorization', 'Bearer ' + token)) });
+    return new Pollers({ db, routines, triggers, google, github: () => api, secrets, logger, ready, clock: () => clock });
+  };
   const pollers = open();
   const { id } = routines.create({ title: 'Watch', prompt: 'say it', schedule: { kind: 'event', source, filter: [], cooldownSeconds, maxRunsPerHour: 60 } }, at(0));
   const poll = async (minutes: number, by = pollers) => {
@@ -38,6 +42,19 @@ const issue = (number: number, change: Record<string, unknown> = {}) => ({ numbe
 const watch = (...topics: Extract<Source, { kind: 'github' }>['topics']): Source => ({ kind: 'github', repository: 'ana/site', topics });
 
 describe('the GitHub poller', () => {
+  it('does not publish events or move the cursor after a GitHub account switch', async ({ expect }) => {
+    let connected = true;
+    const { github, poll, events, db } = await makeRig(watch('issue'), { current: () => connected });
+    github.set('/issues', [issue(1)]);
+    connected = false;
+    await poll(2);
+    expect(events()).toEqual([]);
+    expect(db.prepare('SELECT * FROM trigger_polls').all()).toEqual([]);
+    connected = true;
+    await poll(3);
+    expect(typesOf(events())).toEqual(['issue.opened']);
+  });
+
   it('leaves the cursor and events untouched until Vault redaction is ready', async ({ expect }) => {
     let locked = true;
     const ready = async () => {

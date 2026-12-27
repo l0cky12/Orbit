@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SlackRefusal, type AskSlack } from './api.js';
-import { ChannelId, type Channel } from './workspaces.js';
+import { ChannelId, UserId, type Channel } from './workspaces.js';
 
 export type ChannelKind = 'channel' | 'dm';
 /** `kind` is null when Slack does not tell. */
@@ -47,6 +47,30 @@ export async function findChannel(ask: AskSlack, wanted: string): Promise<Channe
   const found = (await everyChannel(ask)).find((channel) => channel.name === name);
   if (!found) throw new Error(`Slack shows no channel named #${name} to the app. Invite the app to it if it is private.`);
   return { id: found.id, name };
+}
+
+const Person = z.object({ id: UserId, name: z.string(), deleted: z.boolean().optional() });
+
+export async function findDraftChannel(ask: AskSlack, target: string): Promise<Channel> {
+  if (!target.startsWith('@') && !/^[UW][A-Z0-9]{2,20}$/.test(target)) return findChannel(ask, target);
+  const person = /^[UW][A-Z0-9]{2,20}$/.test(target)
+    ? (await ask('users.info', { user: target }, z.object({ user: Person }))).user
+    : await findPerson(ask, plainName(target));
+  if (person.deleted) throw new Error(`Slack user @${person.name} is inactive.`);
+  const { channel } = await ask('conversations.open', { users: person.id }, z.object({ channel: z.object({ id: ChannelId }) }));
+  return { id: channel.id, name: `@${person.name}` };
+}
+
+async function findPerson(ask: AskSlack, handle: string): Promise<z.infer<typeof Person>> {
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { members, response_metadata } = await ask('users.list', { limit: PAGE, cursor }, z.object({ members: z.array(Person), response_metadata: Cursor }));
+    const person = members.find(({ name, deleted }) => name === handle && !deleted);
+    if (person) return person;
+    cursor = response_metadata?.next_cursor;
+    if (!cursor) break;
+  }
+  throw new Error(`Slack shows no active user named @${handle} to the app.`);
 }
 
 function whenRefused<T>(unnamed: T): (error: unknown) => T {

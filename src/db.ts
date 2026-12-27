@@ -1,6 +1,7 @@
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { addFollowUpTables } from './chat-follow-ups.js';
 import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
@@ -115,6 +116,17 @@ function addDictionary(db: Db) {
   db.exec('CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID');
 }
 
+function addRoutineAlerts(db: Db): void {
+  db.exec(`
+    CREATE TABLE routine_alerts (
+      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,
+      value TEXT,
+      generation TEXT
+    ) STRICT;
+    ALTER TABLE routine_runs ADD COLUMN alert_generation TEXT;
+  `);
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -126,6 +138,12 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   decideOnSkills,
   addDictionary,
   recordTriggerEvents,
+  addRoutineAlerts,
+  (db) => {
+    // Earlier follow-up builds used version 7 for the queue tables.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'routine_alerts' AND type = 'table'").get()) addRoutineAlerts(db);
+    addFollowUpTables(db);
+  },
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

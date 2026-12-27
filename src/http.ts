@@ -26,7 +26,6 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
-import { forkSession } from './fork.js';
 import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
@@ -66,10 +65,6 @@ const KEEP_ALIVE_MS = 60_000;
 const VOICE_PREFLIGHT_MS = 15_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
-const ForkSession = z.strictObject({
-  title: z.string().max(200),
-  at: z.union([z.strictObject({ seq: z.number().int().positive() }), z.strictObject({ callId: z.string().min(1).max(200), started: z.boolean() })]),
-});
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
@@ -84,6 +79,7 @@ const cronPattern = {
 const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
 export const RoutineFields = z.strictObject({
+  changeAlerts: z.boolean().optional(),
   title: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1),
   schedule: z.discriminatedUnion('kind', [
@@ -137,6 +133,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
+  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -247,7 +244,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -364,20 +361,6 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ],
     [
       'POST',
-      '/v1/sessions/:id/fork',
-      async (request) => {
-        const { title, at } = await request.body(ForkSession);
-        await request.canStoreText();
-        const result = forkSession(log, param(request, 'id'), at, title);
-        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
-        if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
-        if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
-        if (result === 'started_by_event') throw new HttpError(409, 'a run that an event started cannot be forked');
-        return ok(engine.view(result.sessionId), 201);
-      },
-    ],
-    [
-      'POST',
       '/v1/sessions/:id/stop',
       async (request) => {
         const { turnId } = await request.body(StopTurn);
@@ -406,6 +389,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
@@ -985,7 +969,7 @@ type SignInAnswer = { status: number; text: string; location?: string };
 
 async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
   const { status, text, location } = await finished.then(
-    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Google needs one more answer.', location: next }),
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Continue in your browser.', location: next }),
     (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
   );
   response.writeHead(status, {
@@ -1033,7 +1017,7 @@ export function createApi(deps: ApiDeps): Server {
       const reply = await receiveHook(hook.id ?? '', incoming);
       return send(response, reply);
     }
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
     const hooked = await slackHook(deps, incoming, response, url.pathname);
     if (hooked) return send(response, hooked);

@@ -161,7 +161,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
       return { body: await homes.login(email, password) };
     }
     if (operation === 'GET /v1/home/account') return { body: { account: homes.account(token) } };
-    if (operation === 'DELETE /v1/home/session') return { body: homes.logout(token) };
+    if (operation === 'DELETE /v1/home/session') return { body: await homes.logout(token) };
     if (token.startsWith('oh_') || request.url?.startsWith('/v1/home/')) {
       await homes.forward(request, response, token);
       return null;

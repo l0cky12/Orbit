@@ -25,11 +25,13 @@ type Props = {
   saved: string | null;
   isSaveFailing: boolean;
   onSend: (text: string) => void;
+  onSendNext?: (() => void) | undefined;
+  sendingNext: boolean;
   onStop: () => void;
   onPickModel: () => void;
 };
 
-export function Composer({ text, onChangeText, model, status, isStopping, canSend, saved, isSaveFailing, onSend, onStop, onPickModel }: Props) {
+export function Composer({ text, onChangeText, model, status, isStopping, canSend, saved, isSaveFailing, onSend, onSendNext, sendingNext, onStop, onPickModel }: Props) {
   const theme = useTheme();
   const isReady = canSend && text.trim() !== '';
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -100,6 +102,7 @@ export function Composer({ text, onChangeText, model, status, isStopping, canSen
               <Icon name="chevron.down" size={10} color={theme.textFaint} />
             </Pressable>
             <View style={styles.actions}>
+              {onSendNext && <Button label="Send next" kind="soft" isBusy={sendingNext} onPress={onSendNext} />}
               {dictation && (
                 <Pressable
                   accessibilityRole="button"

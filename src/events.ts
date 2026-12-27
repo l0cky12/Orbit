@@ -37,7 +37,7 @@ export type AgentEvent = EventBody & { seq: number; sessionId: string; at: strin
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
 
-const FORK_PREFIX_LIMIT = 128;
+const QUESTION_CALL = `kind = 'tool_call' AND json_extract(body, '$.tool') = '${ASK_QUESTION}'`;
 
 const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
 
@@ -64,6 +64,7 @@ export class EventLog {
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
+    db.exec(`CREATE INDEX IF NOT EXISTS question_calls_by_session ON events (session_id) WHERE seq > 0 AND ${QUESTION_CALL}`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -92,33 +93,12 @@ export class EventLog {
   readForView(sessionId: string): AgentEvent[] {
     // Creation sets metadata and the last end clears active calls. Only the
     // suffix can affect approvals and status. Never use this for execution.
-    return this.#readView(sessionId) ?? this.read(sessionId);
-  }
-
-  readForkPrefix(sessionId: string, through: number): { events: AgentEvent[]; view: AgentEvent[] } | null {
-    const rows = this.#db.prepare<[string, number], Row>(`
-      SELECT seq, session_id, body, created_at FROM events
-      WHERE session_id = ? AND seq > 0 AND seq <= ? ORDER BY seq LIMIT ${FORK_PREFIX_LIMIT + 1}
-    `).all(sessionId, through);
-    if (rows.length > FORK_PREFIX_LIMIT) return null;
-
-    const events = this.#load(rows);
-    // A kept call can need outcomes from the tail. Live redaction anywhere in
-    // the source can remove signed thinking from the prefix.
-    if (events.some((event) => event.kind === 'tool_call'
-      || (event.kind === 'assistant_message' && event.content.some((block) => block.type !== 'text')))) return null;
-
-    const view = this.#readView(sessionId);
-    return view && { events, view };
-  }
-
-  #readView(sessionId: string): AgentEvent[] | null {
     const rows = this.#viewRows.all({ id: sessionId });
     if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
       if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
-    return null;
+    return this.read(sessionId);
   }
 
   readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
@@ -174,15 +154,21 @@ export class EventLog {
 
   readForQuestionCards(sessionId: string): AgentEvent[] {
     // Call IDs can match after live redaction even when their stored values differ.
-    const rows = this.#db.prepare<[string, string], Row>(`
+    const rows = this.#db.prepare<[string], Row>(`
       SELECT seq, session_id, body, created_at FROM events
       WHERE session_id = ? AND seq > 0 AND (
-        (kind = 'tool_call' AND json_extract(body, '$.tool') = ?)
+        (${QUESTION_CALL})
         OR (kind = 'tool_result' AND json_extract(body, '$.status') = 'ok')
         OR (kind = 'turn_started' AND json_extract(body, '$.card') IS NOT NULL)
       )
-      ORDER BY seq`).all(sessionId, ASK_QUESTION);
+      ORDER BY seq`).all(sessionId);
     return this.#load(rows);
+  }
+
+  questionSessionIds(): string[] {
+    return this.#db.prepare<[], { session_id: string }>(`
+      SELECT DISTINCT session_id FROM events WHERE seq > 0 AND ${QUESTION_CALL}
+    `).all().map(({ session_id }) => session_id);
   }
 
   /** Return the newest events in chronological order, with the same live redaction as read(). */

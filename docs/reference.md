@@ -144,10 +144,12 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in when the daemon has `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
 | `tailscale` | | | The daemon, with one device in each tailnet |
+
+The GitHub App preset has `githubApp: true`. During login, `login.phase` is `authorize` for the browser sign-in or `install` for repository selection. After approval, `server.auth.installations` lists the installation ID, owner, organization flag, and repository selection mode for each accessible installation. GitHub enforces the grant on each request. GitHub triggers use the Marketplace preset. A custom MCP server at the same address cannot supply credentials to triggers.
 
 For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
 For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.
@@ -432,6 +434,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/draft-cards/:id` | | `{card}` |
 | `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
 | `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
@@ -572,9 +575,10 @@ A card has a `draft`, a `state`, a `revision` that grows with every change, an `
 | `discarded` | The user discarded it | |
 
 A send names the `draft` and the `revision` that the user saw. The daemon moves the card to `sending` only if that revision is still the newest. A second click or a repeated request therefore sends nothing, and the reply is the card as it is now, or the status 409 if the card is still open but has changed.
-A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. The daemon does not repeat it by itself. The user can check the Sent folder and then choose to send again.
+A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. For Gmail, the user can check the Sent folder and choose to send again. For Slack, the card links to the conversation for the user to check and prevents a second send from that card.
 A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
-Gmail uses the accounts from **Connect apps**. Draft cards cannot use the connected Slack workspaces yet, so a Slack card fails with that reason. A Bot posts to Slack with `mcp__orbit-slack__post_message`, which waits for your approval.
+Gmail and Slack use connections from Connect apps. Slack cards list connected workspaces in `slackWorkspaces`. Review resolves the workspace and channel and saves them in `slackDelivery` alongside the exact draft. For a reply, the Slack app must be able to read the thread's first message in that channel. Edits clear the review. Send requires the reviewed revision and checks the destination and thread again. A successful Slack send records the message timestamp and link in `slackDelivery`.
+Reviewing a Slack draft addressed to a person requires the bot's `im:write` scope so Orbit can resolve the direct conversation before sending.
 
 ### Point & Chat
 

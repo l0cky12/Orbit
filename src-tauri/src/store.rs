@@ -73,8 +73,6 @@ struct Held {
     forgotten_routines: BTreeSet<String>,
     #[serde(skip)]
     home_revision: Option<u64>,
-    #[serde(skip)]
-    pending_forks: BTreeMap<String, String>,
 }
 
 /// What agentd keeps for each Bot, because agentd does not know Bots.
@@ -111,19 +109,12 @@ impl Sessions {
         serde_json::json!(*self.held.lock().unwrap())
     }
 
-    pub(crate) fn has_session(&self, session: &str) -> bool {
-        let held = self.held.lock().unwrap();
-        held.by_bot.values().chain(held.pending_forks.values()).any(|id| id == session)
-    }
-
     pub(crate) fn revision(&self) -> Option<u64> {
         self.held.lock().unwrap().home_revision
     }
 
     pub(crate) fn install(&self, revision: u64, by_bot: BTreeMap<String, String>, bot_by_routine: BTreeMap<String, String>) {
         let mut held = self.held.lock().unwrap();
-        // An earlier save may have been queued before the UI added a newly created fork to the roster.
-        held.pending_forks.retain(|bot, session| !by_bot.contains_key(bot) && !by_bot.values().any(|id| id == session));
         held.by_bot = by_bot;
         held.bot_by_routine = bot_by_routine;
         held.home_revision = Some(revision);
@@ -131,8 +122,7 @@ impl Sessions {
     }
 
     pub fn get(&self, bot: &str) -> Option<String> {
-        let held = self.held.lock().unwrap();
-        held.by_bot.get(bot).or_else(|| held.pending_forks.get(bot)).cloned()
+        self.held.lock().unwrap().by_bot.get(bot).cloned()
     }
 
     pub fn forgotten(&self) -> BTreeSet<String> {
@@ -157,8 +147,7 @@ impl Sessions {
 
     pub fn set(&self, bot: &str, session: &str) -> io::Result<()> {
         self.update(|held| {
-            let map = if self.is_home() { &mut held.pending_forks } else { &mut held.by_bot };
-            map.insert(bot.to_owned(), session.to_owned());
+            held.by_bot.insert(bot.to_owned(), session.to_owned());
         })
     }
 

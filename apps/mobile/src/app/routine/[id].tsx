@@ -38,6 +38,7 @@ export default function RoutineScreen() {
   const resource = useResource(load, REFRESH_MS);
   const { data, error, reload, replace } = resource;
   const controls = data && routineControls(data.routine, !!client.account);
+  const last = data?.runs[0];
   const [busy, setBusy] = useState<'run' | 'pause' | 'delete' | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -95,13 +96,19 @@ export default function RoutineScreen() {
                 </Label>
               </View>
               {controls?.canToggle && <Switch
-                accessibilityLabel="Run on schedule"
+                accessibilityLabel="Run automatic checks"
                 value={!data.routine.paused}
                 disabled={busy !== null}
                 trackColor={{ true: theme.accentFill }}
                 onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn, data.routine.updatedAt))}
               />}
             </View>
+            <Label variant="small" color="textSoft">{last ? `Last check ${relativeTime(Date.parse(last.startedAt))}` : 'No checks yet'}</Label>
+            {data.routine.changeAlerts && <View>
+              <Label variant="small" color="textSoft">Comparison value</Label>
+              <Label selectable>{data.routine.comparisonValue ?? 'Waiting for a successful reply'}</Label>
+            </View>}
+            {controls?.canToggle && <Label variant="small" color="textSoft">Pausing stops scheduled and event-triggered checks. Run now and pending decisions stay available.</Label>}
             <Label color="textSoft" selectable>
               {data.routine.prompt}
             </Label>

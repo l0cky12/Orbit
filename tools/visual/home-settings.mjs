@@ -38,7 +38,10 @@ function desktop(options) {
     desktop_status: () => ({ agentd: { state: "connected", url: "https://orbit.test" }, shortcut: { state: "off" } }),
     follow: ({ updates }) => callbacks[updates.id]({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     follow_routines: ({ updates }) => {
-      if (options.routine) callbacks[updates.id]({ index: 0, message: { routines: [options.routine], runs: [] } });
+      if (!options.routine) return;
+      let index = 0;
+      globalThis.publishRoutineRuns = (runs) => callbacks[updates.id]({ index: index++, message: { routines: [options.routine], runs } });
+      globalThis.publishRoutineRuns([]);
     },
     update_routine: () => { throw "This routine changed on another device. Reopen it to see the latest version."; },
     provider_overview: () => options.overview ?? { configured: { provider: "fake" }, cli: [] },
@@ -118,6 +121,24 @@ check("a refused edit stays in the routine form with an explanation", async (t) 
   await t.see(".dialog-routine [role=alert]", "Not saved. This routine changed on another device");
   assert.equal(await t.evaluate("document.querySelector('.dialog-routine [name=title]').value"), "My local edit");
   assert.equal(await t.evaluate("calls.find(c => c.command === 'update_routine').args.change.baseUpdatedAt"), updatedAt);
+}, { query: "theme=dark" });
+
+check("desktop change-only alerts keep the first result, approval, failure and recovery", async (t) => {
+  const routine = { id: "brief", botId: "ada", title: "Weekly", prompt: "Weekly", changeAlerts: true, paused: false, schedule: { kind: "interval", everySeconds: 3600 } };
+  await launch(t, true, { routine });
+  await t.until("typeof publishRoutineRuns === 'function'");
+  const runs = [
+    ["first", "completed", "first"], ["repeat", "completed", "first"], ["decision", "waiting_approval"],
+    ["failed", "failed"], ["recovered", "completed", "recovered"], ["repeated-recovery", "completed", "recovered"],
+  ].map(([sessionId, outcome, alertGeneration], index) => ({
+    id: sessionId, sessionId, outcome, alertGeneration, routineId: routine.id, trigger: "schedule", reply: "", reason: "",
+    startedAt: new Date(Date.UTC(2026, 11, 1, index)).toISOString(),
+  })).reverse();
+  await t.evaluate(`publishRoutineRuns(${JSON.stringify(runs)})`);
+  await t.until("calls.filter(c => c.command === 'notify').length >= 4");
+  assert.deepEqual(await t.evaluate("calls.filter(c => c.command === 'notify').map(c => c.args.notice.threadId)"), ["first", "decision", "failed", "recovered"]);
+  await t.act("open-routines");
+  assert.equal(await t.evaluate("document.querySelectorAll('.dialog-routines [data-run]').length"), runs.length);
 }, { query: "theme=dark" });
 
 for (const move of [false, true]) {

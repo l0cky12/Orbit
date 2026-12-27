@@ -6,7 +6,10 @@
 .draft-send-lines { margin-top: 10px; }
 .draft-send-line { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 34px; border-bottom: 1px solid var(--card-border); }
 .draft-send-line > span { flex: none; width: 52px; color: var(--text-soft); font-size: var(--label-size); }
-.draft-send-line > input { flex: 1; min-width: 0; height: 34px; text-overflow: ellipsis; }
+.draft-send-line > :is(input, select) { flex: 1; min-width: 0; height: 34px; text-overflow: ellipsis; }
+.draft-send-line > select { color: var(--text); background: var(--card); }
+.draft-send-line:has(select) > span { width: auto; }
+.draft-send-destination { margin-top: 10px; overflow-wrap: anywhere; }
 .draft-send-line > input::placeholder { color: var(--text-faint); }
 .draft-send-line:focus-within { border-color: var(--accent); }
 .draft-send-line > input:focus-visible { outline: none; }

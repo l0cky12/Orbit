@@ -82,7 +82,7 @@ test("the link that creates the app asks for the events and permissions that Orb
   const manifest = JSON.parse(new URL(NEW_APP_URL).searchParams.get("manifest_json"));
   assert.equal(manifest.settings.socket_mode_enabled, true);
   for (const event of ["app_mention", "message.im", "message.channels", "reaction_added"]) assert.ok(manifest.settings.event_subscriptions.bot_events.includes(event));
-  for (const scope of ["chat:write", "channels:history", "users:read"]) assert.ok(manifest.oauth_config.scopes.bot.includes(scope));
+  for (const scope of ["chat:write", "channels:history", "im:write", "users:read"]) assert.ok(manifest.oauth_config.scopes.bot.includes(scope));
 });
 
 test("the trigger form starts from the trigger it edits", () => {

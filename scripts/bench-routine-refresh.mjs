@@ -39,7 +39,7 @@ async function daemon(root, home) {
 function seed(openDatabase, home, fixture) {
   const db = openDatabase(join(home, 'agentd.sqlite'));
   const routine = db.prepare('INSERT INTO routines VALUES (?, ?, ?, ?, 1, NULL, ?, ?)');
-  const run = db.prepare('INSERT INTO routine_runs VALUES (?, ?, ?, ?, ?, ?)');
+  const run = db.prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, ?, ?, ?, ?)');
   const event = db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
   const expected = Object.fromEntries(ids.map((id) => [id, []]));
   const counts = fixture === 'ordinary' ? [25, 25, 25, 25] : [5000, 125, 125, 125];

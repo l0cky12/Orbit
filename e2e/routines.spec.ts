@@ -55,6 +55,23 @@ test.describe("Orbit routines", () => {
     await expect(runs.first().locator(".run-items")).toContainText('Save the notes from "Morning brief"?');
   });
 
+  test("edits change-only alerts and keeps a pending decision when paused", async ({ page }) => {
+    const dialog = await openRoutines(page, "pip");
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit routine" });
+    const changeAlerts = editor.getByRole("checkbox", { name: "Alert only when the result changes" });
+    await expect(changeAlerts).not.toBeChecked();
+    await changeAlerts.check();
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByText("Comparison value", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Run now" }).click();
+    const outcome = dialog.locator('[data-run] [role="status"]');
+    await expect(outcome).toHaveText("Waiting for your approval");
+    await dialog.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(outcome).toHaveText("Waiting for your approval");
+  });
+
   test("shows the empty state once every routine is deleted", async ({ page }) => {
     const dialog = await openRoutines(page, "pip");
     for (const title of ["Morning brief", "Friday wrap-up"]) {

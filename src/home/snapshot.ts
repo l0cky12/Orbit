@@ -48,7 +48,7 @@ export const localLinks = (profile: HomeProfile) => z.strictObject({
 });
 type Local = z.infer<ReturnType<typeof localLinks>>;
 const snapshot = (profile: HomeProfile) => Transfer.extend({
-  version: z.literal(1), bots: profile.bots, botByRoutine: Links, rows: Rows,
+  version: z.literal(1), bots: profile.bots, botByRoutine: Links, rows: Rows, changeAlerts: z.array(Id).optional(),
 });
 type Snapshot = z.infer<ReturnType<typeof snapshot>>;
 
@@ -86,7 +86,7 @@ function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
   return secrets.redactDeep(row);
 }
 
-export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>): string {
+export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, includeChangeAlerts: boolean): string {
   const { db, secrets, profile } = storage;
   assertIdle(storage);
   if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Orbit to finish removing old Bots and routines, then try again.');
@@ -116,7 +116,8 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     }
   }
   const botByRoutine = { ...current.botByRoutine, ...local.botByRoutine };
-  const payload: Snapshot = { version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows };
+  const changeAlerts = includeChangeAlerts ? db.prepare<[], { routine_id: string }>('SELECT routine_id FROM routine_alerts').all().map(({ routine_id }) => routine_id) : [];
+  const payload: Snapshot = { version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length && { changeAlerts }) };
   const text = JSON.stringify(payload);
   if (Buffer.byteLength(text) > MAX_BYTES) throw tooLarge();
   return text;
@@ -167,6 +168,8 @@ function install(storage: Storage, incoming: Snapshot) {
     for (const row of incoming.rows[table]) insert.run(...cleanRow(secrets, table, row));
   }
   checkHistory(storage);
+  const enableAlerts = db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)');
+  for (const id of new Set(incoming.changeAlerts)) enableAlerts.run(id);
   // Event history travels, but the source device keeps the connectors and webhook secrets.
   db.prepare("UPDATE routines SET paused = 1 WHERE json_extract(schedule, '$.kind') = 'event'").run();
   const ids = new Set(incoming.bots.map(({ id }) => id));
@@ -201,6 +204,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
     return { receipt: { operationId, state }, imported: !!incoming };
   });
   addRoutes(server, [
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();

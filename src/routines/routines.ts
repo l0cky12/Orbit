@@ -10,25 +10,27 @@ import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers
 import { firstRun, slotsAt, type Schedule, type TimedSchedule } from './schedule.js';
 
 type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
-type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined };
-export type Routine = RoutineDraft & { id: string; botId?: string; paused: boolean; nextRunAt: string | null; createdAt: string; updatedAt: string };
+type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined; changeAlerts?: boolean | undefined };
+export type Routine = RoutineDraft & { id: string; botId?: string; paused: boolean; changeAlerts: boolean; comparisonValue: string | null; nextRunAt: string | null; createdAt: string; updatedAt: string };
 export type EventRoutine = Routine & { schedule: EventSchedule };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
 type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual' | 'event'; scheduledFor: string | null; startedAt: string; sessionId: string };
 /** `reply` is the first line of the run's last reply, or empty before it replies. */
-export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string };
+export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string; alertGeneration?: string };
 
-type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId'> & { schedule: string; paused: number; botId: string | null };
-type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null };
+type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId' | 'changeAlerts'> & { schedule: string; paused: number; changeAlerts: number; botId: string | null };
+type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null; alertGeneration: string | null };
 type DatabaseVersion = { local: bigint; external: bigint };
 type HistoryCache = DatabaseVersion & { histories: Map<string, string> };
 
 const ROUTINE_COLUMNS = `id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt,
-  (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId`;
+  (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId,
+  EXISTS (SELECT 1 FROM routine_alerts WHERE routine_id = routines.id) AS changeAlerts,
+  (SELECT value FROM routine_alerts WHERE routine_id = routines.id) AS comparisonValue`;
 const runRows = (reply: string) => `
   SELECT run.id, run.routine_id AS routineId, run.trigger, run.scheduled_for AS scheduledFor, run.started_at AS startedAt, run.session_id AS sessionId,
-    json_extract(ended.body, '$.status') AS status, json_extract(ended.body, '$.reason') AS reason, ${reply} AS reply
+    json_extract(ended.body, '$.status') AS status, json_extract(ended.body, '$.reason') AS reason, ${reply} AS reply, run.alert_generation AS alertGeneration
   FROM routine_runs AS run
   LEFT JOIN events AS ended ON ended.session_id = run.session_id AND ended.kind = 'turn_ended' AND json_extract(ended.body, '$.turnId') = run.id
   WHERE run.routine_id = ?`;
@@ -43,7 +45,7 @@ const CACHED_HISTORIES = 16;
 const CACHED_HISTORY_LENGTH = 64 * 1024;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
-const toRoutine = ({ botId, ...row }: RoutineRow): Routine => ({ ...row, ...(botId && { botId }), schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1 });
+const toRoutine = ({ botId, ...row }: RoutineRow): Routine => ({ ...row, ...(botId && { botId }), schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1, changeAlerts: row.changeAlerts === 1 });
 const startsOnEvents = (routine: Routine): routine is EventRoutine => routine.schedule.kind === 'event';
 /** What a poller reads. Its saved place stays good while only the topics or the filter change. */
 function placeOf(schedule: Schedule): string | null {
@@ -75,10 +77,10 @@ export class Routines {
     `);
   }
 
-  create({ title, prompt, schedule, botId }: RoutineDraft & { botId?: string | undefined }, now = new Date()): Routine {
+  create({ title, prompt, schedule, botId, changeAlerts = false }: RoutineDraft & { botId?: string | undefined; changeAlerts?: boolean | undefined }, now = new Date()): Routine {
     const createdAt = now.toISOString();
     const nextRunAt = firstRun(schedule, this.#secrets, now);
-    const created = this.#clean({ id: randomUUID(), ...(botId && { botId }), title, prompt, schedule, paused: false, nextRunAt, createdAt, updatedAt: createdAt });
+    const created = this.#clean({ id: randomUUID(), ...(botId && { botId }), title, prompt, schedule, paused: false, changeAlerts, comparisonValue: null, nextRunAt, createdAt, updatedAt: createdAt });
     this.#db.transaction(() => {
       this.#db
         .prepare(
@@ -87,6 +89,7 @@ export class Routines {
         )
         .run(toRow(created));
       if (botId) this.#db.prepare('INSERT INTO routine_owners (routine_id, bot_id) VALUES (?, ?)').run(created.id, botId);
+      if (changeAlerts) this.#db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)').run(created.id);
     })();
     return created;
   }
@@ -106,12 +109,12 @@ export class Routines {
     if (this.#removing.has(id)) return null;
     const before = this.#stored(id);
     if (!before) return null;
-    const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused } = change;
+    const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused, changeAlerts = before.changeAlerts } = change;
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
     // An editor uses this timestamp as its version, even if the clock goes backwards.
     const updatedAt = new Date(Math.max(now.getTime(), Date.parse(before.updatedAt) + 1)).toISOString();
-    const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, nextRunAt: paused ? null : planned, updatedAt };
+    const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, changeAlerts, nextRunAt: paused ? null : planned, updatedAt };
     const startsAnew = before.paused !== paused || placeOf(schedule) !== placeOf(before.schedule);
     this.#db.transaction(() => {
       this.#db
@@ -121,6 +124,11 @@ export class Routines {
         )
         .run(toRow(after));
       if (startsAnew) forgetCursor(this.#db, id);
+      if (changeAlerts !== before.changeAlerts) {
+        if (changeAlerts) this.#db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)').run(id);
+        else this.#db.prepare('DELETE FROM routine_alerts WHERE routine_id = ?').run(id);
+        after.comparisonValue = null;
+      }
     })();
     return this.#clean(after);
   }
@@ -179,6 +187,7 @@ export class Routines {
     if (!routine) return null;
     const known = event && this.run(id, event.runId);
     if (known) return known;
+    if (event && routine.paused) return null;
     if (this.#isBusy(id)) return 'active';
     const [asked, start] = event
       ? [{ ...routine, prompt: `${routine.prompt}\n\n${event.text}` }, { id: event.runId, trigger: 'event' as const, scheduledFor: null }]
@@ -240,10 +249,12 @@ export class Routines {
     return row ? toRoutine(row) : null;
   }
 
-  #clean({ title, prompt, schedule, ...rest }: Routine): Routine {
+  #clean({ title, prompt, schedule, comparisonValue, ...rest }: Routine): Routine {
     const { redact } = this.#secrets;
     const shown = schedule.kind === 'interval' ? schedule : this.#secrets.redactDeep(schedule);
-    return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown };
+    const value = comparisonValue === null ? [] : [...redact(comparisonValue)];
+    const preview = value.length > 240 ? `${value.slice(0, 239).join('')}…` : value.join('');
+    return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown, comparisonValue: preview || null };
   }
 
   #isBusy(id: string): boolean {
@@ -254,9 +265,9 @@ export class Routines {
     return this.#db.prepare<[string], RunRow>(`${RUN_ROWS} AND ended.seq IS NULL`).all(id);
   }
 
-  #toRun({ status, reason, reply, ...row }: RunRow): RoutineRun {
+  #toRun({ status, reason, reply, alertGeneration, ...row }: RunRow): RoutineRun {
     const line = this.#secrets.redact(reply ?? '').trim().split('\n')[0]?.trim() ?? '';
-    const run = { ...row, reply: [...line].slice(0, REPLY_LENGTH).join('') };
+    const run = { ...row, reply: [...line].slice(0, REPLY_LENGTH).join(''), ...(alertGeneration && { alertGeneration }) };
     if (status) return { ...run, outcome: ENDED[status], reason: this.#secrets.redact(reason ?? '') };
     const waiting = this.#engine.view(run.sessionId)?.status === 'waiting_approval';
     return { ...run, outcome: waiting ? 'waiting_approval' : 'running', reason: '' };

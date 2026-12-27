@@ -12,7 +12,7 @@ use std::{
 };
 
 use orbit_desktop::{
-    agentd::{ApiError, ForkPoint, Link, Message},
+    agentd::{ApiError, Link, Message},
     home::{Connection, ProfileBot},
     multi_agent::Action,
 };
@@ -243,10 +243,9 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
         "PUT /v1/home/profile" => match writes.fetch_add(1, Ordering::SeqCst) {
             0 => (409, json!({"error":"conflict"})),
             1 => (200, profile(3, &[("pip", "s2")])),
-            _ => (200, profile(4, &[("pip", "s2"), ("fork", "copy"), ("new", "s3")])),
+            _ => (200, profile(4, &[("pip", "s2"), ("new", "s3")])),
         },
         "POST /v1/sessions/s1/messages" => (404, json!({"error":"gone"})),
-        "POST /v1/sessions/s2/fork" => (201, json!({"id":"copy"})),
         "POST /v1/sessions/s3/messages" => (200, json!({})),
         _ => auth(line, "a1"),
     })
@@ -272,12 +271,10 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
     client.home_profile().await.unwrap();
     assert_eq!(client.sessions.get("pip").as_deref(), Some("s2"));
-    assert!(client.fork("pip", "pip", "Fork", &ForkPoint::Text { seq: 1 }).await.is_err());
-    client.fork("pip", "fork", "Fork", &ForkPoint::Text { seq: 1 }).await.unwrap();
     client.save_home_profile(2, bots(&["pip"])).await.unwrap();
     let mut forged = bot("new");
     forged["sessionId"] = json!("s2");
-    let draft = serde_json::from_value(json!([bot("pip"), bot("fork"), forged])).unwrap();
+    let draft = serde_json::from_value(json!([bot("pip"), forged])).unwrap();
     client.save_home_profile(3, draft).await.unwrap();
     client.send("new", "New", &message).await.unwrap();
     let requests = gateway.requests.lock().unwrap();
@@ -286,8 +283,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     let saves: Vec<_> = requests.iter().filter(|r| r.line == "PUT /v1/home/profile").collect();
     assert_eq!(saves.len(), 3);
     assert_eq!(saves[2].body["bots"][0]["sessionId"], "s2");
-    assert_eq!(saves[2].body["bots"][1]["sessionId"], "copy");
-    assert!(saves[2].body["bots"][2].get("sessionId").is_none());
+    assert!(saves[2].body["bots"][1].get("sessionId").is_none());
     assert_eq!(requests.last().unwrap().line, "POST /v1/sessions/s3/messages");
 }
 
@@ -522,6 +518,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
         prompt: Some("Summarize".into()),
         schedule: Some(Schedule::Interval { every_seconds: 86400 }),
         paused: None,
+        change_alerts: Some(true),
     };
     let routine = original.client.create_routine("pip", &plan).await.unwrap();
     original.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
@@ -537,6 +534,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let listing = second.client.routines().await.unwrap();
     let opened = &listing.routines[0];
     assert_eq!(opened.bot_id.as_deref(), Some("pip"));
+    assert!(opened.change_alerts);
     let base = opened.updated_at.as_ref().unwrap();
     let change: RoutineChange = serde_json::from_value(json!({"baseUpdatedAt": base, "paused":true})).unwrap();
     second.client.update_routine(&routine, &change).await.unwrap();

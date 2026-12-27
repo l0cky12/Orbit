@@ -2,7 +2,7 @@
 
 A Cloudflare Worker that lets Orbit connect to Google, GitHub, Slack and Linear with one click. These providers need a client secret, and a secret inside a desktop app is not secret. The Worker holds the secrets, exchanges the authorization code, and gives the tokens to the app. It has no database, and it stores no user data.
 
-Orbit does not use this Worker yet, and nothing deploys it.
+The GitHub App connector uses this Worker when configured. Deploy it separately from Orbit.
 
 ## How a sign-in works
 
@@ -71,16 +71,24 @@ Register one app for each provider that you want. A provider without credentials
 | Provider | Register at | Callback URL |
 |---|---|---|
 | Google | [Google Cloud console](https://console.cloud.google.com/auth/clients), type **Web application** | `https://oauth.example.com/oauth/google/callback` |
-| GitHub | [OAuth Apps](https://github.com/settings/developers) | `https://oauth.example.com/oauth/github/callback` |
+| GitHub | [GitHub Apps](https://github.com/settings/apps/new) | `https://oauth.example.com/oauth/github/callback` |
 | Slack | [Your apps](https://api.slack.com/apps), **OAuth & Permissions** | `https://oauth.example.com/oauth/slack/callback` |
 | Linear | [API settings](https://linear.app/settings/api/applications/new) | `https://oauth.example.com/oauth/linear/callback` |
 
 The scopes are in [`src/providers.ts`](src/providers.ts). A caller cannot ask for more. Review them before you register the apps.
 
 - **Google:** Enable the Calendar and Drive APIs, add the scopes to the consent screen, and select **Use this client for an AI-powered agent**. Google reviews apps that use sensitive scopes.
-- **GitHub:** `repo` gives read and write access to private repositories. OAuth Apps have no narrower scope for them. If wildcard matching for callback URLs is on, turn it off.
+- For GitHub, use the GitHub App registration below. The broker requests no OAuth scopes.
 - **Slack:** Add the scopes as user token scopes. Slack's MCP server accepts only Marketplace apps and internal apps.
 - **Slack and PKCE:** The Worker sends PKCE and the client secret together, as Slack's MCP metadata describes. If Slack answers `pkce_not_allowed`, PKCE is off for the app. Turning it on makes the app a public client, and only Slack support can undo that.
+
+### Register the GitHub App
+
+1. Set the callback URL in the table above. Keep expiring user access tokens enabled. Leave the setup URL blank and turn off **Request user authorization during installation**. Orbit authorizes the user first and checks installations through the API.
+2. For read access to code, issues, pull requests and workflow runs, grant read-only **Contents**, **Issues**, **Pull requests**, and **Actions** repository permissions. GitHub includes metadata. Grant write permissions only for tools you intend to enable. No webhook or private key is required.
+3. To let users install on other accounts, allow installation on any account. Use the app's client ID and client secret for the Worker bindings below. The numeric app ID is different.
+4. Deploy the Worker, then [configure the daemon](../../docs/connectors.md#configure-github-for-a-distribution). Never include a client secret in Orbit.
+5. On a test account, select one of two private repositories. Read each through a GitHub tool and check an issue trigger. Only the selected repository should work. Change the selection on GitHub, check again, then uninstall. Confirm Orbit asks for sign-in after **Check now**.
 
 ## Deploy
 

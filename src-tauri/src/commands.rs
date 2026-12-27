@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
@@ -13,7 +13,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
+    agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
@@ -98,6 +98,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         decide,
         decide_pulled_skill,
         decide_run,
+        decision_events,
+        decision_inbox,
         delete_cloud_token,
         delete_library_file,
         delete_memory,
@@ -126,7 +128,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
-        fork_bot,
         google_overview,
         hide_quick_chat,
         home_login,
@@ -184,6 +185,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_cloud_token,
         save_document,
         save_draft_card,
+        review_draft_card,
         save_home_profile,
         save_library_file,
         save_provider_key,
@@ -193,6 +195,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
+        chat_follow_ups,
         set_google_default,
         set_open_at_login,
         set_slack_delivery,
@@ -487,6 +490,17 @@ async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -
 }
 
 #[tauri::command]
+async fn decision_inbox(shell: State<'_, Shell>) -> Answer<Value> {
+    shell.client.call(reqwest::Method::GET, "/v1/decisions", None).await
+}
+
+#[tauri::command]
+async fn decision_events(shell: State<'_, Shell>, session_id: String, after: u64) -> Answer<Value> {
+    let path = agentd::path_of(&["sessions", &session_id, "events"]);
+    shell.client.call(reqwest::Method::GET, &format!("{path}?after={after}"), None).await
+}
+
+#[tauri::command]
 async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
     shell.client.draft_card(&id).await
 }
@@ -494,6 +508,11 @@ async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
 #[tauri::command]
 async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
     shell.client.save_draft_card(&id, &changes).await
+}
+
+#[tauri::command]
+async fn review_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
+    shell.client.review_draft_card(&id, &draft, revision).await
 }
 
 #[tauri::command]
@@ -568,6 +587,55 @@ async fn send_message(
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.send(&bot_id, &bot_name, &message).await,
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
+}
+
+#[tauri::command]
+async fn chat_follow_ups(
+    shell: State<'_, Shell>,
+    bot_id: String,
+    session_id: Option<String>,
+    action: FollowUpAction,
+) -> Answer<Option<Value>> {
+    use reqwest::Method;
+    let Some(session) = shell.client.sessions.get(&bot_id) else {
+        return if matches!(action, FollowUpAction::Read) {
+            Ok(None)
+        } else {
+            Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+        };
+    };
+    if !matches!(action, FollowUpAction::Read) && session_id.as_deref() != Some(session.as_str()) {
+        return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+    }
+    let path = |tail: Option<&str>| {
+        let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+        parts.extend(tail);
+        agentd::path_of(&parts)
+    };
+    let (method, target, body) = match action {
+        FollowUpAction::Read => (Method::GET, path(None), None),
+        FollowUpAction::Enqueue { id, text, selection } => {
+            let mut body = json!({ "id": id, "text": text });
+            if let Some(selection) = selection {
+                body["selection"] = json!(selection);
+            }
+            (Method::POST, path(None), Some(body))
+        }
+        FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+        FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+        FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+    };
+    shell.client.call(method, &target, body).await.map(Some)
 }
 
 #[tauri::command]
@@ -731,7 +799,11 @@ async fn start_connector_login(
     attempt: Option<String>,
     account: Option<String>,
 ) -> Answer<Connector> {
-    shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await
+    let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
+    if let Some(page) = started.github_sign_in_url() {
+        windows::open_sign_in(page);
+    }
+    Ok(started)
 }
 
 #[tauri::command]
@@ -954,11 +1026,6 @@ async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow:
 #[tauri::command]
 async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
     shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
-}
-
-#[tauri::command]
-async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
-    shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
 
 #[tauri::command]
