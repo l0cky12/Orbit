@@ -1,7 +1,8 @@
 import { channel } from 'node:diagnostics_channel';
 import { writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
+import { ApiClient } from '../src/client.js';
 import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest } from '../src/provider.js';
@@ -24,11 +25,14 @@ async function mixedSession() {
   return { home, session: await Session.create(api) };
 }
 
-const waitingOutput = (id: string) => [
+const firstNotice = (id: string) => [
   '> go',
   '[call read] read_file {"path":"input.txt"}',
   '[call first] write_file {"path":"first.txt","content":"first"}',
-  `[needs approval] writes a file. Run: agentctl approve ${id} first`,
+  `[needs approval] writes a file. Run: agentctl approve ${id} first\n`,
+].join('\n');
+
+const waitingOutput = (id: string) => firstNotice(id) + [
   '[call second] write_file {"path":"second.txt","content":"second"}',
   `[needs approval] writes a file. Run: agentctl approve ${id} second`,
   '[ok] input',
@@ -68,7 +72,7 @@ function followSend(home: Home, id: string, prompt: string) {
   let stdout = '';
   child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
   onFileFinished(async () => void child.kill());
-  return { result: finished(child), printedPrompt: () => stdout.startsWith(`> ${prompt}\n`) };
+  return { result: finished(child), output: () => stdout };
 }
 
 it('replays approval notices after another client has decided those calls', async ({ expect }) => {
@@ -103,6 +107,67 @@ it('replays approval notices after another client has decided those calls', asyn
   expect([home.read('first.txt'), home.read('second.txt')]).toEqual(['first', null]);
 });
 
+function pauseAfterEvents(id: string, ...kinds: AgentEvent['kind'][]) {
+  let paused: ServerResponse | undefined;
+  streamOf(id, (response) => {
+    const write = response.write.bind(response);
+    const mockedWrite = vi.spyOn(response, 'write').mockImplementation((...args) => {
+      const ready = write(...args);
+      const [frame] = args;
+      if (typeof frame !== 'string' || !frame.includes(`\nevent: ${kinds[0]}\n`)) return ready;
+      kinds.shift();
+      paused = response;
+      // The daemon waits for drain before sending the next frame.
+      return false;
+    });
+    response.once('close', () => mockedWrite.mockRestore());
+  });
+  return {
+    resume() {
+      if (!paused) throw new Error('the stream has not reached the expected event');
+      const response = paused;
+      paused = undefined;
+      response.emit('drain');
+    },
+    disconnect() {
+      if (!paused?.socket) throw new Error('the paused stream socket is unavailable');
+      paused.socket.resetAndDestroy();
+    },
+  };
+}
+
+it.for(['deny', 'stop'] as const)('follows a second client that chooses to %s during replay', async (action, { expect }) => {
+  const { home, session } = await mixedSession();
+  const { id } = session;
+  const { resume } = pauseAfterEvents(id, 'waiting_approval', 'approval_decided');
+  const { result, output } = followSend(home, id, 'go');
+  await until('the first printed approval notice', () => output() === firstNotice(id));
+  expect(await session.settled()).toMatchObject({
+    status: 'waiting_approval', approvals: [{ callId: 'first' }, { callId: 'second' }],
+  });
+  expect(await session.decide('first', 'approve')).toEqual({ result: 'decided' });
+  expect(await session.settled()).toMatchObject({ status: 'waiting_approval', approvals: [{ callId: 'second' }] });
+  resume();
+
+  const approved = waitingOutput(id) + '[approved] first\n';
+  await until('the printed decision for the first call', () => output() === approved);
+  const denied = '[denied] second\n[denied] The user denied this call.\ndone\n[turn completed]\n';
+  const cancelled = '[cancelled] Not run: the user stopped the turn first.\n[turn completed]\n';
+  if (action === 'deny') {
+    expect(await runCli(home, 'deny', id, 'second')).toEqual({ code: 0, stderr: '', stdout: denied });
+  } else {
+    expect(await ApiClient.local(home.path).stopTurn(id)).toBe('stopped');
+  }
+  resume();
+  expect(await result).toEqual({
+    code: 0, stderr: '', stdout: approved + '[ok] wrote 5 bytes to first.txt\n' + (action === 'deny' ? denied : cancelled),
+  });
+  expect(await session.view()).toMatchObject({
+    status: 'idle', approvals: [], lastTurn: { status: action === 'deny' ? 'completed' : 'cancelled' },
+  });
+  expect([home.read('first.txt'), home.read('second.txt')]).toEqual(['first', null]);
+});
+
 class PausedModel extends FakeProvider {
   release = () => {};
   readonly #reply = new Promise<void>((resolve) => { this.release = resolve; });
@@ -113,34 +178,34 @@ class PausedModel extends FakeProvider {
   }
 }
 
-it('reports a dropped stream and lets a fresh connection replay the turn without resending', async ({ expect }) => {
-  const home = makeHome();
-  const model = new PausedModel();
-  const { api } = await startInProcess(home, model);
-  const session = await Session.create(api);
-  let stream: ServerResponse | undefined;
-  streamOf(session.id, (response) => { stream = response; });
-  const { result, printedPrompt } = followSend(home, session.id, 'hello');
-  try {
-    await until('the CLI to print the prompt', printedPrompt);
-    const socket = await until('the CLI stream socket', () => stream?.socket);
-    socket.resetAndDestroy();
-    expect(await result).toEqual({ code: 1, stdout: '> hello\n', stderr: expect.stringMatching(/^agentctl: .*\n$/) });
-  } finally {
-    model.release();
-  }
-  const persisted = await session.settled();
-  expect(persisted.lastTurn?.status).toBe('completed');
-  const events = await session.events();
-  const started = events.find((event) => event.kind === 'turn_started');
-  expect(started?.text).toBe('hello');
+it('recovers a dropped approval replay from the last printed notice without resending', async ({ expect }) => {
+  const { home, session } = await mixedSession();
+  const { id } = session;
+  const { disconnect } = pauseAfterEvents(id, 'waiting_approval');
+  const { result, output } = followSend(home, id, 'go');
+  await until('the first printed approval notice', () => output() === firstNotice(id));
+  expect(await session.decide('first', 'approve')).toEqual({ result: 'decided' });
+  expect(await session.settled()).toMatchObject({ status: 'waiting_approval', approvals: [{ callId: 'second' }] });
+  disconnect();
+  expect(await result).toEqual({ code: 1, stdout: firstNotice(id), stderr: expect.stringMatching(/^agentctl: .*\n$/) });
+
+  const anchor = (await session.events()).find((event) => event.kind === 'waiting_approval' && event.callId === 'first');
+  if (!anchor) throw new Error('the last printed approval notice was not persisted');
+  const api = ApiClient.local(home.path);
+  const reconnected = new Session(api, id);
   const replay: AgentEvent[] = [];
-  for await (const event of api.events(session.id, started?.seq, AbortSignal.timeout(5000))) {
+  for await (const event of api.events(id, anchor.seq, AbortSignal.timeout(5000))) {
     replay.push(event);
+    if (event.kind === 'approval_decided' && event.callId === 'first') {
+      expect(await reconnected.decide('second', 'deny')).toEqual({ result: 'decided' });
+    }
     if (event.kind === 'turn_ended') break;
   }
-  expect(replay).toEqual(events.filter(({ seq }) => seq > (started?.seq ?? 0)));
+  const events = await session.events();
+  expect(replay).toEqual(events.filter(({ seq }) => seq > anchor.seq));
+  expect(replay.at(-1)).toMatchObject({ kind: 'turn_ended', status: 'completed' });
   expect(events.filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);
+  expect([home.read('first.txt'), home.read('second.txt')]).toEqual(['first', null]);
 });
 
 it('exits when another client stops the turn', async ({ expect }) => {
@@ -148,9 +213,9 @@ it('exits when another client stops the turn', async ({ expect }) => {
   const model = new PausedModel();
   const { api } = await startInProcess(home, model);
   const session = await Session.create(api);
-  const { result, printedPrompt } = followSend(home, session.id, 'hello');
+  const { result, output } = followSend(home, session.id, 'hello');
   try {
-    await until('the CLI to print the prompt', printedPrompt);
+    await until('the CLI to print the prompt', () => output() === '> hello\n');
     expect(await api.stopTurn(session.id)).toBe('stopped');
     expect(await result).toEqual({ code: 0, stdout: '> hello\n[turn completed]\n', stderr: '' });
     expect((await session.view()).lastTurn?.status).toBe('cancelled');
