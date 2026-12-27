@@ -1,23 +1,49 @@
+import { useEffect, useRef, useState } from "react";
 import type { PageCall, PageRef } from "../../core/pages";
 import { shell } from "../../native/bridge";
+import { openMenu } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Icon } from "../Icon";
+import { PageFrame } from "./PageFrame";
+import { exportsOf } from "./PagePanel";
+import { openPage, usePage } from "./state";
 import "./pages.css";
-import { openPage, useViewer } from "./state";
 
-/** Quick Chat has no room for a Page, so it opens the main window. */
-const open = (id: string, botId: string) => (params.quick === null ? openPage(id) : void shell.openMain(botId));
+type Props = { call: PageCall; page: PageRef; botId: string };
 
-export function PageCard({ call, page: { id, title, version }, botId }: { call: PageCall; page: PageRef; botId: string }) {
-  const isOpen = useViewer().id === id;
+function Preview({ botId, id }: { botId: string; id: string }) {
+  const { page, trouble } = usePage(botId, id, { version: null, changes: 0 });
+  if (!page) return trouble ? <div className="page-crop">Preview unavailable</div> : null;
   return (
-    <button className="card page-card" data-action="open-page" aria-pressed={isOpen} onClick={() => open(id, botId)}>
-      <span className="page-card-icon"><Icon name="page" size={20} /></span>
-      <span className="page-card-text">
-        <b>{title}</b>
-        <small>{`${call.change === "created" ? "Page created" : "Page updated"} · Version ${version}`}</small>
-      </span>
-      <span className="pill is-quiet">{isOpen ? "Viewing" : "Open"}</span>
-    </button>
+    <>
+      <div className="page-crop" inert><PageFrame page={page} preview /></div>
+      <button className="round page-more" aria-label="Page options" aria-haspopup="menu"
+        onClick={({ currentTarget }) => openMenu(currentTarget, exportsOf(page), { alignEnd: true })}>
+        <Icon name="more" size={18} />
+      </button>
+    </>
+  );
+}
+
+export function PageCard({ call, page: { id, title, version }, botId }: Props) {
+  const card = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false), { rootMargin: "400px" });
+    if (card.current) observer.observe(card.current);
+    return () => observer.disconnect();
+  }, []);
+  const open = () => params.quick === null ? openPage(id) : void shell.openMain(botId);
+  return (
+    <div className="page-card" ref={card}>
+      {visible && <Preview botId={botId} id={id} />}
+      <button className="page-open" data-action="open-page" onClick={open}>
+        <span className="page-card-icon" aria-hidden="true"><i /><i /><i /><i /></span>
+        <span className="page-card-text">
+          <b>{title}</b>
+          <small title={`Page ${call.change} · Version ${version}`}>Page</small>
+        </span>
+      </button>
+    </div>
   );
 }

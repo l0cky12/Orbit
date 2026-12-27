@@ -1,46 +1,12 @@
 import { describePageTool, endedPageCall } from "../core/pages";
-import type { Settlement } from "../core/question-card";
+import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
 import { vaultFormFields } from "../core/cards/vault-form";
 import { oneLine, visible } from "../core/text";
 import { draftCardIn } from "../core/cards/draft-send";
 import { placeQuestionCard } from "./question-card";
 
-interface EventBase {
-  readonly seq: number;
-  readonly at: string;
-}
-interface CallEvent extends EventBase {
-  readonly callId: string;
-}
-
-/** Who wrote the text of a turn, when it was not the user. */
-type TurnSource =
-  | { readonly kind: "teammate"; readonly id: string; readonly name: string }
-  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
-
-type ShownEvent =
-  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly card?: Settlement & { readonly callId: string } })
-  | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
-  | (CallEvent & {
-      readonly kind: "tool_call";
-      readonly tool: string;
-      readonly input: unknown;
-      readonly access: "safe" | "needs_approval" | "rejected";
-    })
-  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string })
-  | (CallEvent & { readonly kind: "approval_decided"; readonly decision: "approve" | "deny" })
-  | (CallEvent & { readonly kind: "tool_started" })
-  | (CallEvent & {
-      readonly kind: "tool_result";
-      readonly status: "ok" | "error" | "denied" | "interrupted" | "cancelled";
-      readonly output: string;
-    })
-  | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
-
-type HiddenEvent = EventBase & { readonly kind: "session_created" | "segment_started" | "request_rejected" };
-
-export type AgentEvent = ShownEvent | HiddenEvent;
+export type { AgentEvent } from "../core/agent-event";
 
 export interface Chat {
   readonly items: readonly Item[];

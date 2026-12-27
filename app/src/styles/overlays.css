@@ -143,3 +143,5 @@
   animation: toast-in 220ms var(--ease-out) backwards;
 }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+.setting-row .voice-speed { width: 110px; padding: 0; }

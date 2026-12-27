@@ -8,7 +8,7 @@ import { isSimulated } from "./client";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
-import { change, changeOrTell, titleFor, useConnector, useTrouble } from "./state";
+import { change, changeOrTell, titleFor, useConnector, useOverview, useTrouble } from "./state";
 import { TailnetAccounts } from "./TailnetAccounts";
 import { oauthOf, statusOf, TAILNET, usesToken } from "./words";
 
@@ -47,6 +47,7 @@ export function openGitHubPage() {
 }
 
 function SignIn({ connector: { name, login, server, preset } }: { connector: Connector }) {
+  const overview = useOverview();
   if (login?.state === "pending")
     return (
       <div className="connector-sign-in">
@@ -80,6 +81,9 @@ function SignIn({ connector: { name, login, server, preset } }: { connector: Con
       </div>
     );
   const signedIn = oauthOf(server)?.signedIn;
+  if (preset === "github" && overview?.presets.find(({ id }) => id === preset)?.cli) {
+    return <p>Browser sign-in is unavailable. To use the GitHub CLI or a personal access token, disconnect GitHub and connect it again.</p>;
+  }
   return (
     <div className="connector-sign-in">
       {login?.error && <p className="connector-trouble" role="alert">{login.error}</p>}

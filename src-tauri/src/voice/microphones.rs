@@ -1,7 +1,7 @@
 //! The microphones of this computer, and the programs that record them.
 
 use std::{
-    io,
+    io::{self, Cursor},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -10,10 +10,10 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 use tokio::{
-    io::{AsyncRead, AsyncReadExt},
-    process::Child,
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    process::{Child, ChildStdin, ChildStdout},
     task::JoinHandle,
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::BYTES_PER_SECOND};
@@ -156,7 +156,25 @@ pub type Levels = Box<dyn FnMut(f32) + Send>;
 
 /// Tries the connected ones of the wanted microphones in their order, and then the other ones.
 /// The system's own choice can be what the computer plays, so it records only when the microphones cannot be listed.
-pub async fn open_microphone(search: &[PathBuf], wanted: &[String], mut levels: Option<Levels>) -> Answer<Recording> {
+pub async fn open_microphone(search: &[PathBuf], wanted: &[String], levels: Option<Levels>) -> Answer<Recording> {
+    let Input {
+        #[cfg(unix)]
+        group,
+        recorder,
+        first,
+        stdout,
+        ..
+    } = open_input(search, wanted, false).await?;
+    let sound = tokio::spawn(collect_sound(stdout.take(LONGEST_RECORDING), first.into_inner(), levels));
+    Ok(Recording {
+        recorder,
+        #[cfg(unix)]
+        group,
+        sound,
+    })
+}
+
+pub(super) async fn open_input(search: &[PathBuf], wanted: &[String], echo_cancel: bool) -> Answer<Input> {
     let mut trouble = None;
     for (recorder, program) in recorders(search) {
         let choices = match recorder.microphones(search).await {
@@ -171,13 +189,130 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String], mut levels: 
             Err(_) => vec![None],
         };
         for microphone in choices {
-            match Recording::open(&program, &recorder.arguments_for(microphone.as_deref()), &mut levels).await {
-                Ok(recording) => return Ok(recording),
+            if echo_cancel
+                && recorder.name != "arecord"
+                && let Some(microphone) = microphone.as_deref()
+                && let Some(echo) = Echo::open(search, recorder, microphone).await
+                && let Ok(mut input) = Input::open(&program, &recorder.arguments_for(Some(&echo.source)), ECHO_STARTS_WITHIN).await
+            {
+                input.echo = Some(echo);
+                return Ok(input);
+            }
+            match Input::open(&program, &recorder.arguments_for(microphone.as_deref()), FIRST_SOUND_WITHIN).await {
+                Ok(input) => return Ok(input),
                 Err(reason) => trouble.get_or_insert(format!("The microphone could not be opened. {}: {reason}", recorder.name)),
             };
         }
     }
     Err(trouble.unwrap_or_else(no_recorder))
+}
+
+pub(super) struct Input {
+    #[cfg(unix)]
+    group: Group,
+    recorder: Child,
+    first: Cursor<Vec<u8>>,
+    stdout: ChildStdout,
+    echo: Option<Echo>,
+}
+
+impl Input {
+    async fn open(program: &Path, arguments: &[String], limit: Duration) -> Answer<Self> {
+        let mut command = child(program);
+        #[cfg(unix)]
+        command.process_group(0);
+        command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut recorder = command.spawn().map_err(plain)?;
+        #[cfg(unix)]
+        let group = Group::of(&recorder);
+        let mut stdout = recorder.stdout.take().expect("stdout is piped");
+        let mut sound = Vec::with_capacity(4096);
+        let opening = async {
+            if stdout.read_buf(&mut sound).await.map_err(plain)? > 0 {
+                return Ok(recorder);
+            }
+            Err(complaint(&recorder.wait_with_output().await.map_err(plain)?))
+        };
+        let recorder = timeout(limit, opening).await.map_err(|_| "no sound arrived")??;
+        Ok(Self {
+            #[cfg(unix)]
+            group,
+            recorder,
+            first: Cursor::new(sound),
+            stdout,
+            echo: None,
+        })
+    }
+
+    pub(super) fn echo_cancelled(&self) -> bool {
+        self.echo.is_some()
+    }
+
+    pub(super) async fn read(&mut self, bytes: &mut [u8]) -> Answer<usize> {
+        let read = timeout(FIRST_SOUND_WITHIN, (&mut self.first).chain(&mut self.stdout).read(bytes)).await;
+        match read {
+            Ok(Ok(0)) => Err("The microphone stopped during the call".into()),
+            Ok(Ok(count)) => Ok(count),
+            Ok(Err(error)) => Err(format!("The microphone stopped during the call. {error}")),
+            Err(_) => Err("No audio is arriving from the microphone".into()),
+        }
+    }
+}
+
+const ECHO_STARTS_WITHIN: Duration = Duration::from_secs(2);
+
+struct Echo {
+    source: String,
+    #[cfg(unix)]
+    _group: Group,
+    _program: Child,
+    _input: ChildStdin,
+}
+
+impl Echo {
+    async fn open(search: &[PathBuf], recorder: Recorder, microphone: &str) -> Option<Self> {
+        let program = on_path(search, "pw-cli")?;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let source = format!("orbit-call-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let microphone = serde_json::to_string(microphone).ok()?;
+        // The monitor is the playback reference. The module lives inside pw-cli and disappears with it.
+        let module = format!(
+            "load-module libpipewire-module-echo-cancel {{ monitor.mode = true \
+             library.name = aec/libspa-aec-webrtc \
+             capture.props = {{ target.object = {microphone} node.dont-reconnect = true }} \
+             source.props = {{ node.name = {source} priority.session = 1 }} }}\n"
+        );
+        let mut command = child(&program);
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut process = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        #[cfg(unix)]
+        let group = Group::of(&process);
+        let mut input = process.stdin.take()?;
+        timeout(ECHO_STARTS_WITHIN, async {
+            input.write_all(module.as_bytes()).await.ok()?;
+            loop {
+                if process.try_wait().ok()?.is_some() {
+                    return None;
+                }
+                let microphones = recorder.microphones(search).await.ok()?;
+                if microphones.iter().any(|microphone| microphone.id == source) {
+                    return Some(());
+                }
+                sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .ok()??;
+        Some(Self {
+            source,
+            #[cfg(unix)]
+            _group: group,
+            _program: process,
+            _input: input,
+        })
+    }
 }
 
 pub struct Recording {
@@ -188,32 +323,6 @@ pub struct Recording {
 }
 
 impl Recording {
-    async fn open(program: &Path, arguments: &[String], levels: &mut Option<Levels>) -> Answer<Self> {
-        let mut command = child(program);
-        #[cfg(unix)]
-        command.process_group(0);
-        command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut recorder = command.spawn().map_err(plain)?;
-        #[cfg(unix)]
-        let group = Group::of(&recorder);
-        let mut stdout = recorder.stdout.take().expect("stdout is piped");
-        let mut sound = Vec::new();
-        let opening = async {
-            if stdout.read_buf(&mut sound).await.map_err(plain)? > 0 {
-                return Ok(recorder);
-            }
-            Err(complaint(&recorder.wait_with_output().await.map_err(plain)?))
-        };
-        let recorder = timeout(FIRST_SOUND_WITHIN, opening).await.map_err(|_| "no sound arrived")??;
-        let sound = tokio::spawn(collect_sound(stdout.take(LONGEST_RECORDING), sound, levels.take()));
-        Ok(Self {
-            recorder,
-            #[cfg(unix)]
-            group,
-            sound,
-        })
-    }
-
     pub async fn stop(self) -> Answer<Vec<u8>> {
         let Self {
             recorder,

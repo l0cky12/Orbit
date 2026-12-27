@@ -1,4 +1,5 @@
 use std::{
+    ffi::OsString,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
     process::Output,
@@ -18,6 +19,7 @@ use url::{Host, Url};
 #[cfg(unix)]
 use crate::agentd::end_with_this_thread;
 use crate::agentd::{ApiError, Client};
+use call::CallControl;
 use downloads::{Catalog, Downloads, Progress};
 use microphones::{Microphone, Recording, open_microphone, recorders};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
@@ -25,6 +27,8 @@ use sound::{BYTES_PER_SECOND, wav_header};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt};
 
+mod call;
+pub use call::CallEvent;
 pub mod downloads;
 pub mod microphones;
 pub mod programs;
@@ -81,6 +85,7 @@ struct Session {
 }
 
 enum Stage {
+    Call(CallControl),
     Working {
         _cancel: oneshot::Sender<()>,
     },
@@ -103,14 +108,14 @@ async fn unless_cancelled<T>(cancelled: oneshot::Receiver<()>, work: impl Future
     }
 }
 
-/// Holds at most one dictation. Dropping its session ends the program that it runs.
+/// Dictation, microphone tests and calls share one microphone.
 pub struct Voice {
     pub downloads: Downloads,
     place: PathBuf,
     search: Vec<PathBuf>,
     http: reqwest::Client,
     client: Arc<Client>,
-    session: Mutex<Option<Session>>,
+    session: Arc<Mutex<Option<Session>>>,
 }
 
 impl Voice {
@@ -118,7 +123,7 @@ impl Voice {
         let here = LOOPBACK.map(|ip| SocketAddr::new(ip, 0));
         let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).resolve_to_addrs(LOCALHOST, &here).build();
         let http = http.expect("the HTTP client has a fixed, valid setup");
-        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Mutex::default() }
+        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Arc::default() }
     }
 
     pub async fn status(&self, engine: &Engine) -> Status {
@@ -162,7 +167,13 @@ impl Voice {
             open_microphone(&self.search, microphones, levels).await
         };
         let (working, cancelled) = working(id);
-        *self.lock() = Some(working);
+        {
+            let mut session = self.lock();
+            if session.as_ref().is_some_and(|current| matches!(current.stage, Stage::Call(_))) {
+                return Err("End the voice call before using the microphone here".into());
+            }
+            *session = Some(working);
+        }
         match unless_cancelled(cancelled, opening).await {
             Ok(recording) => self.settle(id, Some(Stage::Listening { recording: Box::new(recording), engine })),
             Err(reason) => self.settle(id, None).and(Err(reason)),
@@ -171,7 +182,10 @@ impl Voice {
 
     pub async fn finish(&self, id: u32) -> Answer<String> {
         self.end(id, async |engine, sound| match engine {
-            Some(engine) => self.transcribe(&engine, &sound).await,
+            Some(engine) => {
+                let words = self.recognizer(&engine)?.transcribe(&sound).await?;
+                if words.is_empty() { Err("No words were heard".into()) } else { Ok(words) }
+            }
             None => Err(ended()),
         })
         .await
@@ -201,12 +215,16 @@ impl Voice {
     }
 
     pub fn stop(&self) {
-        *self.lock() = None;
+        let mut session = self.lock();
+        match session.as_ref().map(|current| &current.stage) {
+            Some(Stage::Call(control)) => control.stop(),
+            _ => *session = None,
+        }
     }
 
     fn settle(&self, id: u32, next: Option<Stage>) -> Answer {
         let mut session = self.lock();
-        if session.as_ref().is_none_or(|current| current.id != id) {
+        if session.as_ref().is_none_or(|current| current.id != id || matches!(current.stage, Stage::Call(_))) {
             return Err(ended());
         }
         *session = next.map(|stage| Session { id, stage });
@@ -250,27 +268,7 @@ impl Voice {
     }
 
     async fn ready(&self, engine: &Engine) -> Answer<String> {
-        match engine {
-            Engine::Model { id, language } => {
-                self.downloads.arguments(id, language)?;
-                self.sherpa().map(shown)
-            }
-            Engine::File { program, path } => {
-                self.whisper(program)?;
-                self.whisper_model(path).map(shown)
-            }
-            Engine::Server { address, .. } => reach(address).await.map(|url| url.to_string()),
-            Engine::Cloud { provider } => {
-                let providers = self.client.speech_providers().await.map_err(ApiError::into_message)?;
-                let chosen = providers.into_iter().find(|known| known.id == *provider);
-                let chosen = chosen.ok_or_else(|| format!("agentd has no speech provider named {provider:?}"))?;
-                if chosen.key.is_some_and(|key| key.configured) {
-                    Ok(chosen.model)
-                } else {
-                    Err(format!("{} needs an API key. Add it in Voice settings.", chosen.name))
-                }
-            }
-        }
+        self.recognizer(engine)?.ready().await
     }
 
     fn whisper_model(&self, path: &str) -> Answer<PathBuf> {
@@ -282,50 +280,96 @@ impl Voice {
         Ok(path)
     }
 
-    async fn transcribe(&self, engine: &Engine, sound: &[u8]) -> Answer<String> {
-        let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
-        let writing = async {
-            match engine {
-                Engine::Model { id, language } => run_sherpa(&self.sherpa()?, self.downloads.arguments(id, language)?, sound).await,
-                Engine::File { program, path } => run_whisper(&self.whisper(program)?, &self.whisper_model(path)?, sound).await,
-                Engine::Server { address, model } => self.ask_server(address, model, sound).await,
-                Engine::Cloud { provider } => self.client.transcribe(provider, &wav(sound)).await.map_err(ApiError::into_message),
+    fn recognizer(&self, engine: &Engine) -> Answer<Recognizer> {
+        Ok(match engine {
+            Engine::Model { id, language } => {
+                let arguments = self.downloads.arguments(id, language)?;
+                Recognizer::Model { program: self.sherpa()?, arguments }
             }
-        };
-        let words = if matches!(engine, Engine::Cloud { .. }) {
-            // agentd has a time limit of its own, and says which provider was late.
-            writing.await?.trim().to_owned()
-        } else {
-            let text = timeout(limit, writing).await.map_err(|_| format!("No text came within {} seconds", limit.as_secs()))??;
-            words_of(&text)
-        };
-        if words.is_empty() { Err("No words were heard".into()) } else { Ok(words) }
+            Engine::File { program, path } => Recognizer::File { program: self.whisper(program)?, model: self.whisper_model(path)? },
+            Engine::Server { address, model } => {
+                let (url, sockets) = local(address)?;
+                Recognizer::Server { http: self.http.clone(), url, sockets, model: model.clone() }
+            }
+            Engine::Cloud { provider } => Recognizer::Cloud { client: self.client.clone(), provider: provider.clone() },
+        })
+    }
+}
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+enum Recognizer {
+    Model { program: PathBuf, arguments: Vec<OsString> },
+    File { program: PathBuf, model: PathBuf },
+    Server { http: reqwest::Client, url: Url, sockets: Vec<SocketAddr>, model: String },
+    Cloud { client: Arc<Client>, provider: String },
+}
+
+impl Recognizer {
+    async fn ready(&self) -> Answer<String> {
+        match self {
+            Self::Model { program, .. } => Ok(shown(program.clone())),
+            Self::File { model, .. } => Ok(shown(model.clone())),
+            Self::Server { url, sockets, .. } => reach(url, sockets).await.map(|()| url.to_string()),
+            Self::Cloud { client, provider } => {
+                let providers = client.speech_providers().await.map_err(ApiError::into_message)?;
+                let chosen = providers.into_iter().find(|known| known.id == *provider);
+                let chosen = chosen.ok_or_else(|| format!("agentd has no speech provider named {provider:?}"))?;
+                if chosen.key.is_some_and(|key| key.configured) {
+                    Ok(chosen.model)
+                } else {
+                    Err(format!("{} needs an API key. Add it in Voice settings.", chosen.name))
+                }
+            }
+        }
     }
 
-    async fn ask_server(&self, address: &str, model: &str, sound: &[u8]) -> Answer<String> {
-        let recording = Part::bytes(wav(sound)).file_name("dictation.wav").mime_str("audio/wav");
-        let mut form = Form::new().part("file", recording.map_err(plain)?).text("response_format", "json");
-        if !model.is_empty() {
-            form = form.text("model", model.to_owned());
-        }
-        let unanswered = |error: reqwest::Error| format!("The speech server did not answer: {}", error.without_url());
-        let (url, _) = local(address)?;
-        let mut answer = self.http.post(url).multipart(form).send().await.map_err(unanswered)?;
-        let status = answer.status();
-        let mut body = Vec::new();
-        while let Some(part) = answer.chunk().await.map_err(unanswered)? {
-            body.extend_from_slice(&part);
-            if body.len() > LONGEST_ANSWER {
-                return Err("The speech server sent more than a text".into());
+    async fn transcribe(&self, sound: &[u8]) -> Answer<String> {
+        let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
+        let writing = async {
+            match self {
+                Self::Model { program, arguments } => run_sherpa(program, arguments.clone(), sound).await,
+                Self::File { program, model } => run_whisper(program, model, sound).await,
+                Self::Server { http, url, model, .. } => ask_server(http, url, model, sound).await,
+                Self::Cloud { client, provider } => client.transcribe(provider, &wav(sound)).await.map_err(ApiError::into_message),
             }
+        };
+        if matches!(self, Self::Cloud { .. }) {
+            // agentd has a time limit of its own, and says which provider was late.
+            Ok(writing.await?.trim().to_owned())
+        } else {
+            let text = timeout(limit, writing).await.map_err(|_| format!("No text came within {} seconds", limit.as_secs()))??;
+            Ok(words_of(&text))
         }
-        let body = String::from_utf8_lossy(&body);
-        if !status.is_success() {
-            return Err(format!("The speech server answered {status}. {}", body.lines().next().unwrap_or_default()));
-        }
-        let text = serde_json::from_str::<Value>(&body).ok().and_then(|json| Some(json.get("text")?.as_str()?.to_owned()));
-        text.ok_or_else(|| "The speech server answered without a text".into())
     }
+}
+
+async fn ask_server(http: &reqwest::Client, url: &Url, model: &str, sound: &[u8]) -> Answer<String> {
+    let recording = Part::bytes(wav(sound)).file_name("dictation.wav").mime_str("audio/wav");
+    let mut form = Form::new().part("file", recording.map_err(plain)?).text("response_format", "json");
+    if !model.is_empty() {
+        form = form.text("model", model.to_owned());
+    }
+    let unanswered = |error: reqwest::Error| format!("The speech server did not answer: {}", error.without_url());
+    let mut answer = http.post(url.clone()).multipart(form).send().await.map_err(unanswered)?;
+    let status = answer.status();
+    let mut body = Vec::new();
+    while let Some(part) = answer.chunk().await.map_err(unanswered)? {
+        body.extend_from_slice(&part);
+        if body.len() > LONGEST_ANSWER {
+            return Err("The speech server sent more than a text".into());
+        }
+    }
+    let body = String::from_utf8_lossy(&body);
+    if !status.is_success() {
+        return Err(format!("The speech server answered {status}. {}", body.lines().next().unwrap_or_default()));
+    }
+    let text = serde_json::from_str::<Value>(&body).ok().and_then(|json| Some(json.get("text")?.as_str()?.to_owned()));
+    text.ok_or_else(|| "The speech server answered without a text".into())
 }
 
 /// Ends with the dictation, and with Orbit when Orbit quits or crashes.
@@ -388,10 +432,9 @@ fn wav(sound: &[u8]) -> Vec<u8> {
     [&wav_header(sound.len()), sound].concat()
 }
 
-async fn reach(address: &str) -> Answer<Url> {
-    let (url, sockets) = local(address)?;
-    let trouble = match timeout(SERVER_ACCEPTS_WITHIN, TcpStream::connect(&sockets[..])).await {
-        Ok(Ok(_)) => return Ok(url),
+async fn reach(url: &Url, sockets: &[SocketAddr]) -> Answer {
+    let trouble = match timeout(SERVER_ACCEPTS_WITHIN, TcpStream::connect(sockets)).await {
+        Ok(Ok(_)) => return Ok(()),
         Ok(Err(error)) => plain(error),
         Err(late) => plain(late),
     };

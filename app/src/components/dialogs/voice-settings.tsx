@@ -27,7 +27,7 @@ const EnginePick = ({ voice }: { voice: VoiceConfig }) => {
   return (
     <PickRow
       label="Engine" name="voiceEngine" choices={ENGINE_CHOICES} value={voice.engine} onPick={(engine) => changeVoice({ engine })}
-      note={provider ? `Sends each recording to ${provider} over the internet` : "Runs on this computer. Recordings stay here and no key is needed."}
+      note={provider ? `Sends each recording to ${provider} over the internet` : voice.model === "server" ? "Sends recordings to your speech server" : "Runs on this computer. Recordings stay here and no key is needed."}
     />
   );
 };
@@ -38,8 +38,8 @@ function DesktopVoice({ voice }: { voice: VoiceConfig }) {
   useEffect(askAgain, [askAgain, downloading]);
   const isReady = status?.engine.state === "ready";
   const ready = voice.engine === "local"
-    ? { name: "Ready", note: "The microphone button in the chat uses it" }
-    : { name: "Key saved", note: "The microphone button in the chat uses it. The first dictation shows whether the key works." };
+    ? { name: "Ready", note: "The microphone button and voice calls use it" }
+    : { name: "Key saved", note: "The microphone button and voice calls use it. The first dictation shows whether the key works." };
   const name = cloudNameOf(voice) ?? modelOf(voice.model)?.name ?? OWN_NAMES[voice.model];
   const missing = name ? status?.engine.detail : "Press Use on a model below";
   return (

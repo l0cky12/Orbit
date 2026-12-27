@@ -236,9 +236,6 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .keys-grid small { display: flex; align-items: center; gap: 5px; color: var(--text-soft); font-size: var(--label-size); }
 .key-binds { display: flex; align-items: center; gap: 3.5px; margin-left: auto; color: var(--text-soft); font-size: var(--small-size); }
 
-.dialog-apps[open] { display: flex; flex-direction: column; }
-.dialog-apps .library-search { flex: none; margin: 0 23px 18px; }
-.dialog-apps .settings-page { padding: 0 23px 32px; border-top: 0; }
 .apps-none { padding: 40px 23px; color: var(--text-soft); text-align: center; }
 
 .dialog-about { width: 320px; padding: 34px 22px 24px; background: var(--menu); text-align: center; }

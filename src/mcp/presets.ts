@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { CliProgram } from './cli-accounts.js';
+import { SIGN_IN_COMMANDS, type CliProgram } from './cli-accounts.js';
+import { githubClientId } from './github-login.js';
 import { oauth, SecretText, TAILNET_CONNECTOR, type ConnectorServer } from './store.js';
 
 type Field = { name: string; label: string; secret: boolean; options?: { value: string; label: string }[] };
@@ -36,9 +37,9 @@ export const presets: Preset[] = [
     id: 'github',
     label: 'GitHub',
     description: 'Repositories, issues and pull requests, through the server that GitHub hosts.',
-    setup: 'Sign in with GitHub in your browser.',
-    setupUrl: 'https://github.com/login/device',
-    fields: [],
+    setup: 'Create a personal access token on GitHub. The token decides what Orbit can reach.',
+    setupUrl: 'https://github.com/settings/personal-access-tokens/new',
+    fields: [{ name: 'token', label: 'Personal access token', secret: true }],
     build: ({ token }) => ({
       name: 'github',
       server: { type: 'http', url: GITHUB_URL, auth: token === undefined ? oauth({}) : { type: 'token', header: 'Authorization', token } },
@@ -94,6 +95,13 @@ export const presets: Preset[] = [
     build: () => ({ name: TAILNET_CONNECTOR, server: { type: 'tailnet', accounts: [] } }),
   },
 ];
+
+export function presetView({ build: _, cli, ...preset }: Preset) {
+  if (preset.id === 'github' && githubClientId()) {
+    return { ...preset, setup: 'Sign in with GitHub in your browser.', setupUrl: 'https://github.com/login/device', fields: [], cli: null };
+  }
+  return { ...preset, cli: cli ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null };
+}
 
 export function valuesSchema({ id, fields }: Preset): z.ZodType<Record<string, string>> {
   if (id === 'github') return z.union([z.strictObject({}), z.strictObject({ token: SecretText })]);

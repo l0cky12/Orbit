@@ -15,6 +15,7 @@ pub mod google;
 pub mod hardware;
 #[cfg(not(windows))]
 mod hyprland;
+pub mod kokoro;
 pub mod library;
 pub mod link_preview;
 pub mod memories;
@@ -69,6 +70,7 @@ use crate::{
     attachments::send_drop,
     autostart::Autostart,
     desktop::{Action, Desktop},
+    kokoro::Kokoro,
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
@@ -105,6 +107,7 @@ struct Shell {
     hyprland: Option<hyprland::Hyprland>,
     point_and_chat: PointAndChat,
     voice: Voice,
+    kokoro: Kokoro,
     follows: Mutex<Follows>,
     in_quick_chat: Mutex<Option<String>>,
 }
@@ -124,6 +127,9 @@ impl Supervisor {
 }
 
 pub fn run() {
+    if kokoro::worker_requested() {
+        return;
+    }
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         let action = asked_for(arguments).unwrap_or(Action::Main(None));
         if let Some(shell) = app.try_state::<Shell>() {
@@ -165,12 +171,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let documents = Documents::open(data.join("documents"))?;
     let sessions = Sessions::open(data.join("sessions.json"))?;
     let app_id = app.config().identifier.clone();
+    let executable = tauri::utils::platform::current_exe()?;
     #[cfg(windows)]
-    let autostart = Autostart::new(&app_id, env::current_exe()?);
+    let autostart = Autostart::new(&app_id, executable.clone());
     #[cfg(not(windows))]
     let autostart = {
         let env = app.env();
-        let program = autostart::program(tauri::utils::platform::current_exe()?, env.appimage, env.appdir);
+        let program = autostart::program(executable.clone(), env.appimage, env.appdir);
         Autostart::new(&app.path().config_dir()?, &app_id, program)
     };
     if let Err(error) = autostart.follow_update() {
@@ -238,6 +245,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         hyprland,
         point_and_chat: PointAndChat::default(),
         voice,
+        kokoro: Kokoro::new(data.join("kokoro-heart"), executable),
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });

@@ -9,7 +9,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
-| `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
+| `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
 | `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
@@ -144,7 +144,7 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in, or `token` for an existing integration | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in when the daemon has `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
 | `tailscale` | | | The daemon, with one device in each tailnet |
@@ -378,7 +378,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
-| `POST /v1/sessions/:id/messages` | `{text, turnId?}` | 202 and `{result}`, which is `started` or `duplicate` |
+| `POST /v1/sessions/:id/messages` | `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
@@ -440,8 +440,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/dictionary` | | `{words}` |
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
-| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
-| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai` or `gemini`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
+| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
+| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
@@ -455,9 +456,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
-| `GET /v1/google` | | `{configured, services, login}`. Each service has its `accounts`, and an account has a `problem` if it needs a new sign-in. |
-| `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
-| `POST /v1/google/login/cancel` | | The overview |
+| `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
+| `POST /v1/google/login` | `{service, account?, attempt?}`. Use a service ID or `all` for all nine apps. `account` is the ID of an account to reconnect. Give each attempt a unique ID. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
+| `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
 | `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |

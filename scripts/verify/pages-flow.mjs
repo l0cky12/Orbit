@@ -82,24 +82,32 @@ async function useApp({ browser, url, theme, step, folder, id }) {
   };
   const frame = `document.querySelector('.page-frame')`;
   // A blocked iframe can have the right srcdoc attribute and still show a blank page.
-  const showsVersion = (version) => until(`the Page renders version ${version}`, async () => {
-    const text = await tab.frameText('.page-frame');
-    return text.includes(`Version ${version} ·`) && text.includes('Revenue grew in both regions.');
+  const showsText = (selector, expected) => until(`${selector} renders ${expected}`, async () => {
+    try {
+      return (await tab.frameText(selector)).includes(expected);
+    } catch (error) {
+      // A preview can remount between Chromium's querySelector and describeNode calls.
+      if (error.message === 'Could not find node with given id') return false;
+      throw error;
+    }
   });
+  const showsVersion = (version) => showsText('.page-frame', version === 1 ? 'Revenue grew in both regions.' : 'Both regions grew in Q4.');
   await step(`${theme}: the chat shows one card for the new Page and one for its edit`, async () => {
     await tab.open(`${url}/?theme=${theme}`);
     await becomes(`document.querySelectorAll('.page-card').length === 2`);
-    assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('.page-card small')].map((line) => line.textContent)`), ['Page created · Version 1', 'Page updated · Version 2']);
+    assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('.page-card small')].map((line) => line.title)`), ['Page created · Version 1', 'Page updated · Version 2']);
+    await showsText('.page-preview', 'Both regions grew in Q4.');
+    assert.equal(await tab.evaluate(`document.querySelector('.page-preview').getAttribute('sandbox')`), '');
     await shoot('1-card');
   });
-  await step(`${theme}: a card opens the newest version beside the chat`, async () => {
+  await step(`${theme}: a card opens the newest version across the window`, async () => {
     await tab.click('.page-card');
     await becomes(`${frame}?.srcdoc.includes('data-theme="${theme}"')`);
     await showsVersion(2);
     assert.equal(await tab.evaluate(`document.querySelector('.page-versions').textContent.trim()`), 'Version 2');
-    assert.equal(await tab.evaluate(`document.querySelector('#chat').checkVisibility()`), true);
+    assert.equal(await tab.evaluate(`document.querySelector('#page-panel').offsetWidth === innerWidth`), true);
     assert.equal(await tab.evaluate(`${frame}.getAttribute('sandbox').includes('allow-scripts')`), false);
-    await shoot('2-beside-chat');
+    await shoot('2-reader');
   });
   await step(`${theme}: the history shows version 1, and leads back to the newest`, async () => {
     await tab.click('[data-action="page-versions"]');
@@ -113,11 +121,19 @@ async function useApp({ browser, url, theme, step, folder, id }) {
     await showsVersion(2);
   });
   await step(`${theme}: the Page fills the window, and Escape brings the chat back`, async () => {
-    await tab.click('[data-action="page-full"]');
-    assert.equal(await tab.evaluate(`document.querySelector('#page-panel').offsetWidth === innerWidth`), true);
+    await tab.click('.dock textarea');
+    await tab.type('Keep this draft');
+    await becomes(`document.querySelector('.dock textarea').value === 'Keep this draft'`);
     await shoot('4-full-screen');
     await tab.key('Escape');
-    assert.equal(await tab.evaluate(`document.querySelector('#page-panel').offsetWidth < innerWidth`), true);
+    await becomes(`!document.querySelector('#page-panel')`);
+    assert.equal(await tab.evaluate(`document.querySelector('.dock textarea').value`), 'Keep this draft');
+    await tab.click('.page-card');
+    await showsVersion(2);
+    await tab.click('.page-return');
+    await becomes(`!document.querySelector('#page-panel')`);
+    await tab.click('.page-card');
+    await showsVersion(2);
   });
   await step(`${theme}: a link is made and turned off again`, async () => {
     await tab.click('[data-action="share-page"]');
@@ -154,7 +170,11 @@ export const pagesFlow = daemonFlow({
     });
     const { id } = made;
     await step('edit_page updates the same Page and bumps its version', async () => {
-      assert.deepEqual(JSON.parse(await send('edit_page', { id, replacements: [{ find: '410000,455000', replace: '410000,482000' }] })), { ...made, version: 2 });
+      const replacements = [
+        { find: 'Revenue grew in both regions.', replace: 'Both regions grew in Q4.' },
+        { find: '410000,455000', replace: '410000,482000' },
+      ];
+      assert.deepEqual(JSON.parse(await send('edit_page', { id, replacements })), { ...made, version: 2 });
       assert.equal((await agent.http('GET', '/v1/pages')).pages.length, 1);
     });
     await step('both versions are in the history after a restart', async () => {

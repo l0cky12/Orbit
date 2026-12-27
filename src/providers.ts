@@ -16,6 +16,8 @@ import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
 import type { Provider } from './provider.js';
 import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
+import { OfflineRouteRefused, type VoiceCall } from './voice/call-mode.js';
+import { offlineOllama } from './voice/offline-model.js';
 
 export type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
 type ApiProviderView = Selection & ModelList & { key: KeyStatus | null; problem: string | null };
@@ -66,11 +68,21 @@ export class Providers {
     this.#override = override;
   }
 
-  resolve(selection: Selection | null): Provider {
-    if (!selection) return this.#override ?? (this.#default ??= this.#create(this.#config));
+  resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider {
+    if (voiceCall === 'offline') {
+      const config = selection ? this.#selected(selection) : this.#config;
+      if (config.kind !== 'ollama') throw new OfflineRouteRefused('Offline calls need an installed Ollama model. Choose Ollama for this Bot or switch to a standard call.');
+      const key = this.#keys.find(config);
+      if (config.apiKeyName !== undefined && !key) throw new OfflineRouteRefused(noKey(config.kind, config.apiKeyName));
+      return offlineOllama(config, key);
+    }
+    return selection ? this.#create(this.#selected(selection)) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
+  }
+
+  #selected(selection: Selection): ProviderConfig {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
-    return this.#create(withChoice(config, selection));
+    return withChoice(config, selection);
   }
 
   async overview(): Promise<Overview> {

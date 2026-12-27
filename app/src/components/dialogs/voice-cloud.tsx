@@ -20,7 +20,7 @@ export function CloudKey({ provider, onChange }: { provider: CloudProvider; onCh
     <Section title={name}>
       <Row
         label="Recordings leave this computer"
-        note={`${name} receives the sound of every dictation. Choose Local for anything that you may not share with them.`}
+        note={`${name} receives audio for dictation and calls. Choose Local for anything that you may not share with them.`}
       >
         {null}
       </Row>

@@ -1,18 +1,65 @@
 import calendar from "../../../assets/google/calendar.svg?raw";
+import contacts from "../../../assets/google/contacts.svg?raw";
 import docs from "../../../assets/google/docs.svg?raw";
+import drive from "../../../assets/google/drive.svg?raw";
 import gmail from "../../../assets/google/gmail.svg?raw";
 import sheets from "../../../assets/google/sheets.svg?raw";
 import sites from "../../../assets/google/sites.svg?raw";
+import slides from "../../../assets/google/slides.svg?raw";
+import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
-import { changeGoogle } from "./state";
+import { cancelSignIn, changeGoogle, signIn } from "./state";
 
-const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites };
+export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
-const signIn = (service: GoogleServiceId, account?: string) => void changeGoogle((client) => client.startLogin(service, account));
+const permissions: Record<GoogleServiceId, string> = {
+  gmail: "Read email, manage drafts and send mail.",
+  calendar: "View your calendars and read, create, edit or delete events.",
+  sheets: "Read, create, edit and delete spreadsheets.",
+  docs: "Read, create, edit and delete documents.",
+  sites: "List sites and see who changed them.",
+  drive: "View file names and other metadata across Drive.",
+  tasks: "Read, create, edit and delete tasks and task lists.",
+  slides: "Read, create, edit and delete presentations.",
+  contacts: "Read your contacts.",
+};
+
+export const CONNECT_ALL = "Connect all Google apps";
+
+function reviewPermissions(services: readonly GoogleService[]) {
+  ask({
+    title: CONNECT_ALL,
+    text: "Orbit will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually.",
+    fields: (
+      <ul className="google-permissions scrolls">
+        {services.map(({ id, label }) => (
+          <li key={id}>
+            <i aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />
+            <span><b>{label}</b>{permissions[id]}</span>
+          </li>
+        ))}
+      </ul>
+    ),
+    confirm: "Continue to Google",
+    onSubmit: () => {
+      closeDialog();
+      signIn("all");
+    },
+  });
+}
+
+export function ConnectAllGoogle({ overview: { configured, login, services } }: { overview: GoogleOverview }) {
+  const available = configured && services.every((service) => service.configured !== false);
+  return (
+    <button data-google-connect="all" disabled={!available || login?.state === "pending"} onClick={() => reviewPermissions(services)}>
+      {CONNECT_ALL}
+    </button>
+  );
+}
 
 const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
   ask({
@@ -26,55 +73,75 @@ const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
     },
   });
 
-function AccountRow({ service, account }: { service: GoogleService; account: GoogleAccount }) {
-  const { id, email, problem } = account;
+function Connecting({ login }: { login: GoogleLogin }) {
   return (
-    <Row label={email} note={problem}>
+    <>
+      <span className="connector-badge" data-account-state="connecting">Connecting...</span>
+      {login.url && (
+        <a className="pill is-quiet" href={login.url} target="_blank" rel="noreferrer">
+          Open the page
+        </a>
+      )}
+      <button className="pill is-quiet" data-google-cancel onClick={() => void cancelSignIn(login)}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+function AccountRow({ service, account, login, configured }: { service: GoogleService; account: GoogleAccount; login: GoogleLogin | null; configured: boolean }) {
+  const { id, email, problem } = account;
+  const isDefault = service.accounts[0]?.id === id;
+  const pending = login?.state === "pending";
+  const label = isDefault ? `${email} · Default` : email;
+  if (pending && login.service === service.id && login.account === id) {
+    return <Row label={label}><Connecting login={login} /></Row>;
+  }
+  return (
+    <Row label={label} note={problem}>
+      {!problem && <span className="connector-badge" data-account-state="connected">Connected</span>}
       {problem && (
-        <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} onClick={() => signIn(service.id, id)}>
+        <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} disabled={!configured || pending} onClick={() => signIn(service.id, id)}>
           Reconnect
         </button>
       )}
-      <button className="pill is-quiet" data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} onClick={() => confirmRemove(service, account)}>
+      {!isDefault && (
+        <button className="pill is-quiet" data-google-default={id} aria-label={`Make ${email} the default ${service.label} account`} onClick={() => void changeGoogle((client) => client.setDefault(service.id, id))}>
+          Make default
+        </button>
+      )}
+      <button className="pill is-quiet" data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} disabled={pending} onClick={() => confirmRemove(service, account)}>
         Remove
       </button>
     </Row>
   );
 }
 
-const LoginRow = ({ login }: { login: GoogleLogin }) =>
-  login.state === "failed" ? (
-    <p className="connector-trouble google-login" role="alert">{login.error}</p>
-  ) : (
-    <Row label="Finish signing in with Google in your browser">
-      {login.url && (
-        <a className="pill is-quiet" href={login.url} target="_blank" rel="noreferrer">
-          Open again
-        </a>
-      )}
-      <button className="pill is-quiet" data-google-cancel onClick={() => void changeGoogle((client) => client.cancelLogin())}>
-        Cancel
-      </button>
-    </Row>
-  );
-
 function ServiceCard({ service, login, configured }: { service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
   const { id, label, description, accounts } = service;
+  const pending = login?.state === "pending";
+  const current = login?.service === id ? login : null;
+  const reconnecting = accounts.some((account) => account.id === current?.account);
   return (
     <div className="setting-card google-service" data-google-service={id}>
       <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
-        {accounts.length === 0 && (
-          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured} onClick={() => signIn(id)}>
+        {accounts.length === 0 && current?.state !== "pending" && (
+          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => signIn(id)}>
             Connect
           </button>
         )}
       </Row>
       {accounts.map((account) => (
-        <AccountRow key={account.id} service={service} account={account} />
+        <AccountRow key={account.id} service={service} account={account} login={login} configured={configured} />
       ))}
-      {login?.service === id && <LoginRow login={login} />}
+      {current?.state === "failed" && <p className="connector-trouble google-login" role="alert">{current.error}</p>}
+      {current?.state === "pending" && !reconnecting && (
+        <Row label="Finish signing in with Google in your browser">
+          <Connecting login={current} />
+        </Row>
+      )}
       {accounts.length > 0 && (
-        <button className="google-add" data-google-add={id} aria-label={`Add another account to ${label}`} onClick={() => signIn(id)}>
+        <button className="google-add" data-google-add={id} disabled={!configured || pending} aria-label={`Add another account to ${label}`} onClick={() => signIn(id)}>
           + Add another account
         </button>
       )}
@@ -83,13 +150,18 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
 }
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
-  <section className="google-services">
-    <h3>Google</h3>
+  <>
+    {login?.service === "all" && (login.state === "pending" ? (
+      <Row label="Finish signing in to all Google apps in your browser">
+        <Connecting login={login} />
+      </Row>
+    ) : <p className="connector-trouble" role="alert">{login.error}</p>)}
     {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
+    {configured && services.some((service) => service.configured === false) && <p className="connector-note">Some Google apps are unavailable on this computer.</p>}
     {services.map((service) => (
-      <ServiceCard key={service.id} service={service} login={login} configured={configured} />
+      <ServiceCard key={service.id} service={service} login={login} configured={service.configured ?? configured} />
     ))}
-  </section>
+  </>
 );
 
 export const GoogleTrouble = ({ trouble }: { trouble: string }) => (

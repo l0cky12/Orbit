@@ -1,0 +1,5 @@
+0.00.683.303 I llama_prepare_model_devices: using device Vulkan1 (NVIDIA GeForce RTX 3070) (0000:05:00.0) - 6577 MiB free
+0.00.852.491 I print_info: model type            = 4B
+0.01.014.171 I load_tensors: offloaded 37/37 layers to GPU
+0.01.014.177 I load_tensors:      Vulkan1 model buffer size =  2375.91 MiB
+0.44.001.483 I common_memory_breakdown_print: |   - Vulkan1 (RTX 3070) |  8438 = 5245 + (2721 =  2375 +     288 +      58) +         470 |

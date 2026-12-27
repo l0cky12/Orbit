@@ -27,7 +27,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { forkSession } from './fork.js';
-import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import type { LinkPreviews } from './link-preview.js';
@@ -47,9 +47,10 @@ import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
+import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
-import { speak, SpeechRequest } from './voice/speech.js';
+import { SpeechRequest } from './voice/speech.js';
 import { EventSchedule } from './triggers/event.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
@@ -62,6 +63,7 @@ const HEARTBEAT_MS = 15_000;
 const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
 /* A client sends its token on the connection that passed the identity check. Work that blocks the daemon for the 5 s default would close that connection first. */
 const KEEP_ALIVE_MS = 60_000;
+const VOICE_PREFLIGHT_MS = 15_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const ForkSession = z.strictObject({
@@ -245,10 +247,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
-  const CleanUp = CleanupRequest.extend({ selection });
+  const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
+  const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -263,6 +266,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     const program = CliProgram.safeParse(param(request, 'program'));
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
+  };
+  const googleService = (request: Request) => {
+    const service = ServiceId.safeParse(param(request, 'service'));
+    if (!service.success) throw new HttpError(404, 'there is no such Google service');
+    return service.data;
   };
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
     try {
@@ -332,10 +340,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       async (request) => {
         const message = await request.body(PostMessage);
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
+        if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
       },
     ],
@@ -525,16 +534,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ['POST', '/v1/connectors/:name/login/cancel', async (request) => ok({ connector: connectors.cancelLogin(param(request, 'name'), (await request.body(Attempt)).attempt) })],
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
-    ['POST', '/v1/google/login/cancel', () => ok(google.cancelLogin())],
-    [
-      'DELETE',
-      '/v1/google/:service/accounts/:account',
-      async (request) => {
-        const service = ServiceId.safeParse(param(request, 'service'));
-        if (!service.success) throw new HttpError(404, 'there is no such Google service');
-        return removed(await google.remove(service.data, param(request, 'account')), 'account');
-      },
-    ],
+    ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
+    ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
+    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
     ['DELETE', '/v1/boxes/hosts/:host', (request) => removed(boxHosts.detach(param(request, 'host')), 'host')],
@@ -694,12 +696,43 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
     [
       'POST',
+      '/v1/voice/preflight',
+      async (request) => {
+        const { selection: chosen, voiceCall } = await request.body(VoicePreflight);
+        let provider;
+        try {
+          provider = providers.resolve(chosen ?? null, voiceCall);
+        } catch (error) {
+          throw new HttpError(400, errorMessage(error));
+        }
+        if (voiceCall === 'offline') {
+          const deadline = AbortSignal.timeout(VOICE_PREFLIGHT_MS);
+          try {
+            const reply = await provider.complete({
+              system: 'This is a voice call readiness check.', tools: [], allowTools: false,
+              messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with only the word ready.' }] }],
+            }, AbortSignal.any([request.signal, deadline]));
+            if (reply.stopReason !== 'end_turn' || !reply.content.some((block) => block.type === 'text' && block.text.trim())) {
+              throw new Error('The selected model did not return a text reply. Choose an installed Ollama chat model.');
+            }
+          } catch (error) {
+            if (error instanceof OfflineRouteRefused) throw error;
+            if (deadline.aborted) throw new HttpError(504, 'The local Ollama model did not answer in time. Check Ollama and try again.');
+            throw new HttpError(502, `The offline call model is unavailable. ${errorMessage(error)}`);
+          }
+        }
+        return ok({ ok: true });
+      },
+    ],
+    [
+      'POST',
       '/v1/voice/cleanup',
       async (request) => {
-        const { selection: chosen, ...spoken } = await request.body(CleanUp);
+        const { selection: chosen, voiceCall, ...spoken } = await request.body(CleanUp);
         try {
-          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null), secrets, spoken, request.signal) });
+          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null, voiceCall), secrets, spoken, request.signal) });
         } catch (error) {
+          if (error instanceof OfflineRouteRefused) throw error;
           throw new HttpError(502, errorMessage(error));
         }
       },
@@ -708,9 +741,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const asked = secrets.redactDeep(await request.body(SpeechRequest));
+        const { provider, text } = await request.body(SpeechRequest);
         try {
-          const samples = await speak(providers, asked, request.signal);
+          const samples = await speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal);
           return { content: { size: samples.length, stream: Readable.from([samples]) } };
         } catch (error) {
           throw new HttpError(502, errorMessage(error));
@@ -910,6 +943,7 @@ const BOX_STATUS: Record<BoxProblem, number> = {
 
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
+  if (error instanceof OfflineRouteRefused) return new HttpError(400, error.message);
   if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);

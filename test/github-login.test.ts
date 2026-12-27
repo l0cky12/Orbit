@@ -39,6 +39,16 @@ function setup(hasOpenCall = () => false) {
   return { connectors, home };
 }
 
+it.for([undefined, '   '])('offers gh and a token when the GitHub client ID is %j', (clientId, { expect }) => {
+  const { connectors } = setup();
+  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', clientId);
+  expect(connectors.overview().presets.find(({ id }) => id === 'github')).toMatchObject({
+    cli: { program: 'gh', command: 'gh auth login' },
+    fields: [{ name: 'token', secret: true }],
+    setupUrl: 'https://github.com/settings/personal-access-tokens/new',
+  });
+});
+
 it('verifies the device grant before using it for GitHub REST and MCP', async ({ expect }) => {
   const mock = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: `Bearer ${token}` } });
   const { connectors, home } = setup();

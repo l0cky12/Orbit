@@ -1,7 +1,7 @@
 mod stand_in;
 
 use orbit_desktop::{
-    agentd::{ApiError, Message},
+    agentd::{ApiError, Message, VoiceCall},
     memories::{Category, NewMemory},
     providers::{Cli, LoginMethod, Selection},
 };
@@ -140,6 +140,7 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
     let hello = Message { turn_id: "turn-1", text: "hello", selection: Some(&selection), instructions: "Answer in rhyme." };
     daemon.client.send("pip", "Pip", &hello).await.unwrap();
     daemon.client.send("pip", "Pip", &Message { turn_id: "turn-2", text: "again", selection: None, instructions: "" }).await.unwrap();
+    daemon.client.send_with_voice("pip", "Pip", &Message { turn_id: "call", ..hello }, Some(VoiceCall::Offline)).await.unwrap();
     let messages: Vec<Value> = daemon.asked().into_iter().filter(|(line, _)| line.ends_with("/messages")).map(|(_, body)| body).collect();
     assert_eq!(
         messages,
@@ -149,6 +150,10 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
                 "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" },
             }),
             json!({ "text": "again", "turnId": "turn-2", "persona": { "id": "pip", "instructions": "" } }),
+            json!({
+                "text": "hello", "turnId": "call", "voiceCall": "offline", "persona": { "id": "pip", "instructions": "Answer in rhyme." },
+                "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" },
+            }),
         ]
     );
 }

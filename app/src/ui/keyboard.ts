@@ -1,10 +1,11 @@
+import { closePage, pageIsOpen } from "../components/pages/state";
 import { openApps } from "../components/dialogs/apps";
 import { openCreateBot } from "../components/dialogs/bot-dialogs";
 import { openPalette } from "../components/dialogs/palette";
 import { openSettings } from "../components/dialogs/settings";
 import { openShortcuts } from "../components/dialogs/shortcuts";
 import {
-  cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, selectBot, startDictation, toggleDetails, toggleSidebar,
+  cancelDictation, endVoiceChat, closeFind, closePanes, finishDictation, focusComposer, openFind, selectBot, startDictation, toggleDetails, toggleSidebar,
 } from "./actions";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, topDialog } from "./overlay-state";
@@ -54,7 +55,9 @@ function dismiss() {
   const { find, recording, replyTo, drawer } = view.get();
   if (find) closeFind();
   else if (recording) cancelDictation();
+  else if (view.get().voiceChat) endVoiceChat();
   else if (replyTo) view.set({ replyTo: null });
+  else if (pageIsOpen()) closePage();
   else if (drawer) closePanes();
 }
 

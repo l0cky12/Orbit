@@ -20,7 +20,7 @@ type TurnArgs = {
 export type Query = (args: string[], input?: string) => Promise<CommandResult>;
 
 const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
-type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined };
+type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
 
 export type CliTool = {
   kind: CliKind;
@@ -42,6 +42,8 @@ export type CliTool = {
   models(query: Query, folder: string): Promise<ListedModel[]>;
   /** Tells that a saved name such as `opus` means this listed model. */
   isAlias?(saved: string, id: string): boolean;
+  /** The CLI can advertise an alias for this ID but run a different version when the ID is unavailable. */
+  aliasOf?(id: string, query: Query): Promise<string | undefined>;
   configFiles?(instructions: string, schema: string): Record<string, string>;
   turnArgs(turn: TurnArgs): string[];
   inputWithImage?(transcript: string, image: ImageBlock): string;
@@ -169,14 +171,19 @@ export class CliProvider implements Provider {
     const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
     const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
     for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
-    const args = tool.turnArgs({
-      ...{ instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA },
-      ...{ image, model: this.#choice.model, effort: this.#effort },
-    });
+    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA };
     const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
-    const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+    const run = async (model: string | undefined) => {
+      const args = tool.turnArgs({ ...files, image, model, effort: this.#effort });
+      const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+      signal.throwIfAborted();
+      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString()) };
+    };
+    const chosen = this.#choice.model;
+    let { result, turn } = await run(chosen);
+    const alias = chosen !== undefined && turn.rejectedModel === chosen ? await tool.aliasOf?.(chosen, query).catch(() => undefined) : undefined;
     signal.throwIfAborted();
-    const turn = tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString());
+    if (alias !== undefined) ({ result, turn } = await run(alias));
     const reply = {
       usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens },
       model: turn.model ?? this.#choice.model ?? tool.kind,

@@ -1,0 +1,20 @@
+// Build one real wire request from the isolated test bot, without any private user data.
+import { writeFileSync } from 'node:fs';
+import { it, expect } from 'vitest';
+import { makeHome, startInProcess, Session } from './helpers.js';
+import { startServer, sse, delta } from './model-server.js';
+import { OpenAICompatibleProvider } from '../src/openai-compat.js';
+
+it('keeps the persona and tool definitions in the replay',async()=>{
+  const server=await startServer(sse(delta({content:'Okay.'},'stop')));
+  const config={kind:'openai-compatible' as const,model:'qwen3-4b',baseURL:server.url};
+  const {api}=await startInProcess(makeHome({provider:config}),new OpenAICompatibleProvider(config,undefined));
+  const session=await Session.create(api);
+  const persona={id:'lab',instructions:'You are a friendly dog walker. Answer in one short sentence. Use plain spoken English.'};
+  await api.call('POST','/v1/sessions/'+session.id+'/messages',{text:'I have a dog named Pepper. What should I pack for a walk?',persona});
+  await session.settled();
+  const body=server.received[0]!.body;
+  expect(JSON.stringify(body.messages)).toContain(persona.instructions);
+  expect(Array.isArray(body.tools) && body.tools.length>0).toBe(true);
+  writeFileSync('test/prefix-input.json',JSON.stringify(body),{mode:0o600});
+});

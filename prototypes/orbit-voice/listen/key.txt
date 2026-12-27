@@ -1,0 +1,3 @@
+A   Qwen3-TTS 0.6B Ryan
+B   Piper LibriTTS-R Medium, default speaker
+C   Kokoro v1.0 Heart

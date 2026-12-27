@@ -1,6 +1,8 @@
 # Pages
 
-A Page is a document that a Bot writes for you to keep: a report, a plan, or a dashboard. It opens beside the chat, and the Bot changes it in place.
+A Page is a document a Bot writes for you to keep, such as a report, plan, or dashboard. The Bot can update it in place.
+
+On desktop, select a preview in chat to open the latest version across the window. You can keep typing in the floating composer. Select the reply above it or the close button to return to chat.
 
 This document lists what a Page can hold, how the viewers show it, and how it is kept safe.
 

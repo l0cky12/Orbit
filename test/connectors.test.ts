@@ -1288,9 +1288,12 @@ describe.concurrent('the connector routes', () => {
 describe.concurrent('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
-  it('offer the four services, and say which fields are secret', async ({ expect }) => {
+  it.sequential('offer the four services, and say which fields are secret', async ({ expect }) => {
+    vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
+    expect(JSON.stringify(listed)).not.toContain('orbit-test');
     expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
     expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
       ['github', []],

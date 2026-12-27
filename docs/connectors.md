@@ -6,8 +6,10 @@ Orbit shows **Connected** only after the service, or its program on this compute
 
 | Service | Ways to sign in | What the bots can do |
 | --- | --- | --- |
-| GitHub | Browser sign-in with a short code | Repositories, issues and pull requests through GitHub’s server |
-| Gmail, Google Calendar, Sheets, Docs, and Sites | The browser, after one setup of agentd | Read and write. Sites can only be listed. |
+| GitHub | Browser sign-in when configured, otherwise GitHub CLI or a personal access token | Repositories, issues and pull requests through GitHub’s server |
+| Gmail | The browser in builds with Google sign-in | Search and read mail, create drafts, and send mail |
+| Google Calendar, Sheets, Docs, Slides, and Tasks | The browser in builds with Google sign-in | Manage events, edit spreadsheets, add text to documents and presentations, and create and complete tasks |
+| Google Drive, Sites, and Contacts | The browser in builds with Google sign-in | Find files and sites, inspect their details, and look up contacts |
 | Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
@@ -15,13 +17,18 @@ Orbit shows **Connected** only after the service, or its program on this compute
 
 ## GitHub
 
-1. Select **Connect** next to GitHub. Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using.
-2. Sign in and enter the short code shown in Orbit. If the tab did not open, select **Open the sign-in page**.
-3. Review the permissions and approve access. Orbit shows your GitHub username and lists the available tools.
+Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Orbit and review the permissions. After you approve, Orbit shows your GitHub username and lists the available tools.
 
-Select **Cancel** to stop a pending request. Select **Sign in** to get a new code. Existing connections that use `gh` or a token keep working. To switch one to browser sign-in, disconnect it first.
+If the tab did not open, select **Open the sign-in page**. Select **Cancel** to stop a pending request or **Sign in** to get a new code.
 
-### One-time setup for the operator
+If the daemon has no client ID, Orbit offers two options.
+
+- To use GitHub CLI, run `gh auth login` on the computer running the daemon. Select **Check again**, verify the account, then select **Use this sign-in**.
+- To use a [personal access token](https://github.com/settings/personal-access-tokens/new), grant only the repository access you need. Paste the token into **Personal access token** and select **Connect**.
+
+To switch methods or retry a browser connection that failed because the client ID was missing, select **Manage**, then **Disconnect**. Select **Connect** again.
+
+### Enable browser sign-in for GitHub
 
 [Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 
@@ -29,15 +36,31 @@ Orbit requests `repo` and `read:org`. These allow access to private repositories
 
 ## Google
 
-Each Google service in **Connect apps** has its own list of accounts. Select **Connect**, sign in in your browser, and select **Add another account** for the next one.
-Before that works, the person who runs `agentd` sets up one OAuth client. Nobody else sees or enters it.
+### Connect Google apps
 
-### Set up the OAuth client
+1. Open **Connect apps**. Select **Connect** next to one Google app, or **Connect all Google apps** to request access to all nine at once.
+2. Choose a Google account in your browser. Review the permissions and approve access.
+3. Return to Orbit. Check that **Connected** appears next to the right email address in each app you chose.
+
+If you only need one app, start there. You can add more later. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
+If you decline part of a request, Orbit leaves your existing apps connected. Try again with just the apps you want.
+
+Use **Open the page** if your browser did not open. **Cancel** stops a pending sign-in.
+Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
+For example, you can use your work Calendar and your personal Gmail by default. Check the address on each approval before you accept.
+
+If **Connect** is unavailable, check whether your build includes [Google sign-in](release-runbook.md#build-orbit-with-google-sign-in).
+
+### Use your own Google client
+
+For a private build, the person who runs `agentd` can supply a client.
+Orbit uses your client for all Google services when you supply both values. If either is missing, Orbit uses the packaged client when available. It keeps the packaged client's sign-ins separate.
+If you change clients, sign in with the new one. Switching back restores the original list of accounts.
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.
-2. Turn on these APIs: Gmail (`gmail.googleapis.com`), Calendar (`calendar-json.googleapis.com`), Sheets (`sheets.googleapis.com`), Docs (`docs.googleapis.com`), and Drive (`drive.googleapis.com`). Orbit uses Drive to find spreadsheets, documents, and sites.
+2. Enable the [APIs and permissions for the apps you want](release-runbook.md#build-orbit-with-google-sign-in).
 3. Set up the consent screen with the audience **External**.
-4. Under **Audience**, select **Publish app**, so that the publishing status is **In production**. In the status **Testing**, Google ends every sign-in after 7 days.
+4. Under **Audience**, add your Google account as a test user. Google expires these grants after seven days in **Testing**. Check Google’s verification requirements before you publish.
 5. Create an OAuth client of the type **Desktop app**. It needs no redirect address.
 6. Give the client to `agentd`, in its environment or in `secrets.json`, and restart it. Never commit these values.
 
@@ -45,8 +68,7 @@ Before that works, the person who runs `agentd` sets up one OAuth client. Nobody
    { "GOOGLE_OAUTH_CLIENT_ID": "...", "GOOGLE_OAUTH_CLIENT_SECRET": "..." }
    ```
 
-Google shows **Google hasn't verified this app** at the sign-in, because the app has not been reviewed. Select **Advanced**, then go on. Google allows this for personal use by fewer than 100 people.
-Leave every box ticked on the page that lists the permissions.
+Select **Connect** next to the service you want. Review the requested permissions before you approve them.
 
 ### What to expect
 
@@ -61,9 +83,9 @@ The new Google Sites has no public API, and the old Sites API works only with cl
 
 ## Gmail, Drive, and Calendar through the servers of Google
 
-This is the older way, and the only one that reaches the content of Google Drive.
+Use these servers if you need access to file contents through Drive. The built-in Drive tools only read file metadata.
 
-Google does not let Orbit sign in without an OAuth client, and Orbit does not include one. The client ID and the client secret go in the form, not in an environment variable.
+This older connector needs its own web client. Enter its client ID and secret in the form.
 You can use one client for all three apps. Each app is its own connector, with its own sign-in.
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.

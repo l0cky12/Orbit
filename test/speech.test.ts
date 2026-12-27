@@ -5,6 +5,7 @@ import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { SpeechProviderView } from '../src/speech.js';
 import { type Home, makeHome, onFileFinished } from './helpers.js';
+import { startServer } from './model-server.js';
 
 const keyOf = (id: string) => `dummy-${id}-key-0001`;
 const SOUND = Buffer.from('RIFF not really a recording');
@@ -58,7 +59,9 @@ describe('speech providers', () => {
   });
 
   it('keeps each key in secrets.json, never shows it, and shares the OpenAI and xAI keys with the chat models', async ({ expect }) => {
-    const home = makeHome({}, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
+    const { url } = await startServer();
+    const models = ['anthropic', 'gemini', 'ollama', 'openai', 'openrouter', 'xai'].map((kind) => ({ kind, baseURL: url }));
+    const home = makeHome({ providers: models }, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { api, save } = await start(home, () => Response.json({}));
     const saved = () => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
     for (const id of IDS) {

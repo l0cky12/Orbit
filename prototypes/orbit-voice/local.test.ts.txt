@@ -1,0 +1,31 @@
+// Run only in the disposable Orbit export, inside a loopback-only network.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { it, expect } from 'vitest';
+import { makeHome, startInProcess, Session } from './helpers.js';
+import { OpenAICompatibleProvider } from '../src/openai-compat.js';
+
+it('returns four distinct assistant events from one Orbit session using the local server', async () => {
+  const baseURL = process.env.LOCAL_TEST_MODEL!;
+  expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+  const options = {kind:'openai-compatible' as const, model:'qwen3-4b', baseURL};
+  const {api}=await startInProcess(makeHome({provider:options}),new OpenAICompatibleProvider(options,undefined));
+  const session=await Session.create(api);
+  const persona={id:'lab',instructions:'You are a friendly dog walker. Answer in one short sentence. Use plain spoken English.'};
+  const sources=JSON.parse(readFileSync('test/local-input.json','utf8'));
+  expect(sources).toHaveLength(4);
+  const turns=[];
+  for(const {heard,asr,source} of sources){
+    const start=performance.now();
+    await api.call('POST','/v1/sessions/'+session.id+'/messages',{text:heard,persona});
+    const view=await session.settled();
+    const bot=(performance.now()-start)/1000;
+    expect(view.approvals).toHaveLength(0);
+    const events=await session.events();
+    expect(events.filter(e=>e.kind==='assistant_message')).toHaveLength(turns.length+1);
+    const reply=await session.reply();
+    expect(reply.trim().length).toBeGreaterThan(0);
+    turns.push({source,heard,asr,reply,bot});
+  }
+  expect(turns[1]!.reply.toLowerCase()).toContain('pepper');
+  writeFileSync('test/local-output.json',JSON.stringify(turns));
+},120000);

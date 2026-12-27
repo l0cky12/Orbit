@@ -50,3 +50,51 @@ test("GitHub Connect opens a local tab and follows the remote account without a 
   await expect(page.getByText("Signed in as octocat")).toBeVisible();
   expect(requests).toEqual(["/v1/connectors", "/v1/connectors/github/login", "/v1/connectors/github/login/cancel", "/v1/connectors/github/login"]);
 });
+
+for (const method of ["cli", "token"] as const) {
+  test(`GitHub Connect offers ${method === "cli" ? "GitHub CLI" : "a token"} without a device client`, async ({ page, context }) => {
+    const preset = {
+      id: "github", label: "GitHub", description: "Repositories",
+      setup: "Create a token on GitHub.", setupUrl: "https://github.com/settings/personal-access-tokens/new",
+      fields: [{ name: "token", label: "Personal access token", secret: true }],
+      cli: { program: "gh", command: "gh auth login" },
+    };
+    const login = method === "cli" ? { state: "ready", account: "octocat" } : { state: "missing" };
+    const auth = method === "cli" ? { type: "cli", program: "gh" } : { type: "token", header: "Authorization", hasToken: true };
+    const connector = {
+      name: "github", preset: "github", enabled: true, status: "connected",
+      server: { type: "http", url: "https://api.githubcopilot.com/mcp/", auth },
+      tools: [], health: { checkedAt: null, toolErrors: [] }, login: null,
+    };
+    const writes: unknown[] = [];
+    await context.route("https://github.com/login/device", (route) => route.abort());
+    await page.route("**/v1/**", (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/v1/google") return route.fulfill({ json: { services: [] } });
+      if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+      if (path === "/v1/connectors/cli/gh") return route.fulfill({ json: { login } });
+      if (path === "/v1/connectors" && request.method() === "GET")
+        return route.fulfill({ json: { presets: [preset], connectors: writes.length ? [connector] : [] } });
+      if (!path.startsWith("/v1/connectors")) return route.fulfill({ status: 404 });
+      writes.push([path, request.postDataJSON()]);
+      return route.fulfill({ json: { connector } });
+    });
+    await openApp(page, "/?demo&agentd");
+    await page.keyboard.press("Control+Shift+M");
+    await page.getByRole("button", { name: "Connect GitHub" }).click();
+    const token = page.getByLabel("Personal access token");
+    await expect(token).toHaveAttribute("type", "password");
+    expect(writes).toEqual([]);
+    if (method === "cli") {
+      await expect(page.getByText(/signed in .*octocat/)).toBeVisible();
+      await page.getByRole("button", { name: "Use this sign-in" }).click();
+    } else {
+      await token.fill("test-token");
+      await page.getByRole("button", { name: "Connect", exact: true }).click();
+    }
+    await expect(page.getByRole("dialog", { name: "GitHub", exact: true })).toContainText(method === "cli" ? "Uses the sign-in of gh" : "Token saved");
+    expect(writes).toEqual([["/v1/connectors", method === "cli" ? { preset: "github", cli: true } : { preset: "github", values: { token: "test-token" } }]]);
+    expect(context.pages()).toHaveLength(1);
+  });
+}
