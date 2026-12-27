@@ -37,7 +37,10 @@ test("Send next keeps its draft and ID after a lost answer, and the queue can be
         if (action.kind === "edit") {
           queue.messages = queue.messages.map((message) => message.id === action.id ? { ...message, text: action.text! } : message);
         }
-        if (action.kind === "cancel") queue.messages = queue.messages.filter(({ id }) => id !== action.id);
+        if (action.kind === "cancel") {
+          queue.messages = queue.messages.filter(({ id }) => id !== action.id);
+          if (queue.messages.length === 0) queue.paused = false;
+        }
         if (action.kind === "setPaused") queue.paused = action.paused!;
         localStorage.setItem("fixture-queue", JSON.stringify(queue));
         return queue;
@@ -79,9 +82,10 @@ test("Send next keeps its draft and ID after a lost answer, and the queue can be
   await queue.getByRole("textbox").fill("Edited follow-up");
   await queue.getByRole("button", { name: "Save edit" }).click();
   await expect(queue.getByText("Edited follow-up", { exact: true })).toBeVisible();
-  await queue.getByRole("button", { name: "Cancel message" }).click();
-  await expect(queue.getByText("0 queued messages · Paused")).toBeVisible();
   await queue.getByRole("button", { name: "Resume queue" }).click();
+  await queue.getByRole("button", { name: "Pause queue" }).click();
+  await expect(queue.getByRole("button", { name: "Resume queue" })).toBeVisible();
+  await queue.getByRole("button", { name: "Cancel message" }).click();
   await expect(queue).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });

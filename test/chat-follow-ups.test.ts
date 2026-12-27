@@ -81,4 +81,63 @@ describe('chat follow-ups', () => {
     await until('the resumed follow-up', async () => (await turnStarts(session)).length === 2);
     expect(await turnStarts(session)).toEqual([{ id: 'blocked', text: blocked }, followUp]);
   });
+
+  it.for(['deny', 'stop'] as const)('%s leaves an empty queue ready for later messages', async (action, { expect }) => {
+    const { api } = await startInProcess(makeHome());
+    for (const emptied of ['dispatched', 'cancelled'] as const) {
+      const session = await Session.create(api);
+      const path = `/v1/sessions/${session.id}/follow-ups`;
+      const earlier = { id: 'earlier', text: 'earlier follow-up' };
+      if (emptied === 'dispatched') {
+        await api.call('POST', path, earlier);
+        await until('the last queued message to finish', async () => (await session.view()).lastTurn?.turnId === earlier.id);
+      }
+      await session.post(write('blocked.txt'), 'blocked');
+      expect((await session.settled()).status).toBe('waiting_approval');
+      if (emptied === 'cancelled') {
+        await api.call('POST', path, earlier);
+        await api.call('POST', path + '/state', { paused: true });
+        await api.call('DELETE', path + '/earlier');
+        expect(await api.call('GET', path)).toMatchObject({ paused: false, messages: [] });
+      }
+      if (action === 'stop') await api.stopTurn(session.id, 'blocked');
+      else await session.decideNext('deny');
+      expect(await api.call('GET', path)).toMatchObject({ paused: false, messages: [] });
+      const later = { id: 'later', text: 'later follow-up' };
+      await api.call('POST', path, later);
+      await until('the new message to finish', async () => (await session.view()).lastTurn?.turnId === later.id);
+      expect((await turnStarts(session)).map(({ id }) => id)).toEqual([
+        ...(emptied === 'dispatched' ? ['earlier'] : []), 'blocked', 'later',
+      ]);
+    }
+  });
+
+  it('holds the waiting messages on a late Stop and lets the already-started follow-up continue', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const session = await Session.create(api);
+    const path = `/v1/sessions/${session.id}/follow-ups`;
+    await session.post(write('original.txt'), 'blocked');
+    const firstApproval = (await session.settled()).approvals[0]!;
+    await api.call('POST', path, { id: 'first', text: write('first.txt') });
+    const remaining = { id: 'second', text: 'still waiting' };
+    await api.call('POST', path, remaining);
+    await session.decide(firstApproval.callId, 'approve');
+    const nextApproval = await until('the next write to ask for approval', async () => {
+      const { approvals } = await session.view();
+      return approvals.find(({ callId }) => callId !== firstApproval.callId);
+    });
+
+    expect(await api.stopTurn(session.id, 'unrelated')).toBe('not_running');
+    expect(await api.call('GET', path)).toMatchObject({ paused: false });
+    expect(await api.stopTurn(session.id, 'blocked')).toBe('not_running');
+    expect(await api.call('GET', path)).toMatchObject({ paused: true, messages: [remaining] });
+    await session.decide(nextApproval.callId, 'approve');
+    await session.settled();
+    expect(home.read('first.txt')).toBe('synthetic');
+    expect((await turnStarts(session)).map(({ id }) => id)).toEqual(['blocked', 'first']);
+    await api.call('POST', path + '/state', { paused: false });
+    await until('the last message to finish', async () => (await session.view()).lastTurn?.turnId === remaining.id);
+    expect((await turnStarts(session)).map(({ id }) => id)).toEqual(['blocked', 'first', 'second']);
+  });
 });

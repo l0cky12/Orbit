@@ -62,20 +62,31 @@ export class ChatFollowUps {
   }
 
   cancel(sessionId: string, id: string): void {
-    this.db.prepare(`
-      UPDATE chat_follow_ups SET text = NULL, selection = NULL WHERE owner = ? AND session_id = ? AND id = ?
-    `).run(this.owner, sessionId, id);
+    this.db.transaction(() => {
+      this.db.prepare(`
+        UPDATE chat_follow_ups SET text = NULL, selection = NULL WHERE owner = ? AND session_id = ? AND id = ?
+      `).run(this.owner, sessionId, id);
+      this.db.prepare(`
+        UPDATE chat_follow_up_queues SET paused = 0 WHERE owner = ? AND session_id = ? AND paused = 1 AND NOT EXISTS (
+          SELECT 1 FROM chat_follow_ups WHERE owner = ? AND session_id = ? AND text IS NOT NULL
+        )
+      `).run(this.owner, sessionId, this.owner, sessionId);
+    }).immediate();
   }
 
   setPaused(sessionId: string, paused: boolean): void {
-    this.db.prepare('UPDATE chat_follow_up_queues SET paused = ? WHERE owner = ? AND session_id = ?').run(Number(paused), this.owner, sessionId);
+    this.db.prepare(`
+      UPDATE chat_follow_up_queues SET paused = ? AND EXISTS (
+        SELECT 1 FROM chat_follow_ups WHERE owner = ? AND session_id = ? AND text IS NOT NULL
+      ) WHERE owner = ? AND session_id = ?
+    `).run(Number(paused), this.owner, sessionId, this.owner, sessionId);
   }
 
   pauseAll(): void {
     this.db.prepare(`
-      UPDATE chat_follow_up_queues SET paused = 1 WHERE owner = ? AND EXISTS (
+      UPDATE chat_follow_up_queues SET paused = EXISTS (
         SELECT 1 FROM chat_follow_ups WHERE owner = ? AND session_id = chat_follow_up_queues.session_id AND text IS NOT NULL
-      )
+      ) WHERE owner = ?
     `).run(this.owner, this.owner);
   }
 

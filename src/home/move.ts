@@ -100,6 +100,9 @@ export class Moves {
     let payload = previous?.payload;
     if (!payload) {
       if (this.#writers) throw new HttpError(409, 'Let the current changes finish saving and try again.');
+      if (db.prepare('SELECT 1 FROM chat_follow_ups WHERE text IS NOT NULL LIMIT 1').get()) {
+        throw new HttpError(409, 'Resume or cancel queued messages in your chats before moving.');
+      }
       this.#frozen = true;
       try {
         await background.settle();

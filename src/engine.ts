@@ -157,8 +157,11 @@ export class Engine {
 
   async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
     const result = this.#log.transaction((): StopResult => {
-      const { turn } = fold(this.#log.read(sessionId));
-      if (!turn || (turnId !== undefined && turnId !== turn.turnId)) return 'not_running';
+      const { turn, lastTurn } = fold(this.#log.read(sessionId));
+      if (!turn || (turnId !== undefined && turnId !== turn.turnId)) {
+        if (turnId !== undefined && lastTurn?.turnId === turnId) this.#holdFollowUps(sessionId);
+        return 'not_running';
+      }
       this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [
         ...turn.calls

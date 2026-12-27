@@ -107,6 +107,40 @@ it('refuses edits, pauses and deletes based on an older copy of a routine', asyn
 const move = '/v1/home/move';
 const empty = { bots: [], byBot: {}, botByRoutine: {} };
 
+it('refuses moving until queued follow-ups have been sent or cancelled', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const chat = await Session.create(source.api);
+  const followUps = `/v1/sessions/${chat.id}/follow-ups`;
+  const request = { ...credentials, ...empty, bots: [bot], byBot: { [bot.id]: chat.id } };
+  const sent = { id: 'sent', text: 'Send before moving' };
+  const cancelled = { id: 'cancelled', text: 'Cancel before moving' };
+  await chat.send(call('write_file', { path: 'denied.txt', content: 'synthetic' }));
+  await source.api.call('POST', followUps, sent);
+  await chat.decideNext('deny');
+
+  const tryMove = () => source.api.call('POST', move, request);
+  await expect(tryMove()).rejects.toThrow(/409.*resume.*cancel.*queued/i);
+  expect(await source.api.call('GET', followUps)).toMatchObject({ paused: true, messages: [sent] });
+  expect(await api.call('GET', path)).toMatchObject({ revision: 0, bots: [] });
+  await source.api.call('POST', followUps + '/state', { paused: false });
+  await until('the queued turn to finish locally', async () => (await chat.view()).lastTurn?.turnId === sent.id);
+
+  await chat.send(call('write_file', { path: 'also-denied.txt', content: 'synthetic' }));
+  await source.api.call('POST', followUps, cancelled);
+  await chat.decideNext('deny');
+  await expect(tryMove()).rejects.toThrow(/409.*resume.*cancel.*queued/i);
+  await source.api.call('DELETE', followUps + '/cancelled');
+  expect(await tryMove()).toEqual({ ok: true });
+
+  expect(await api.call('GET', followUps)).toMatchObject({ paused: false, messages: [] });
+  expect(await source.api.call('GET', followUps)).toMatchObject({ paused: false, messages: [] });
+  const starts = (await new Session(api, chat.id).events()).flatMap((event) => event.kind === 'turn_started' ? [event.turnId] : []);
+  expect(starts.filter((id) => id === sent.id)).toEqual([sent.id]);
+  expect(starts).not.toContain(cancelled.id);
+});
+
 it('keeps event routines and their history paused in Home until the owner chooses a schedule', async ({ expect }) => {
   const source = await startInProcess(makeHome());
   const shared = await host();
