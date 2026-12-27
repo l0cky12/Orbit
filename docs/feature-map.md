@@ -51,6 +51,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
 

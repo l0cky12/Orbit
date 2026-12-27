@@ -6,6 +6,7 @@ pub mod browser;
 pub mod byo_boxes;
 pub mod cloud;
 mod commands;
+mod computer_use;
 pub mod connectors;
 mod desktop;
 pub mod draft_cards;

@@ -492,6 +492,16 @@ impl Client {
         }
     }
 
+    pub(crate) async fn plan_on_device(&self, observation: Value) -> Result<Value, ApiError> {
+        let endpoint = self.endpoint()?;
+        if endpoint.local_port.is_none() {
+            return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
+        }
+        let request = endpoint.request(&self.http, reqwest::Method::POST, "/v1/computer-use/plan").map_err(ApiError::Unreachable)?;
+        let answer = request.timeout(Duration::from_secs(180)).json(&observation).send().await?;
+        Ok(accepted(answer).await?.json().await?)
+    }
+
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
         let view = self.call(reqwest::Method::GET, &path_of(&["sessions", session]), None).await?;
         Ok(view["lastSeq"].as_u64().unwrap_or(0))
