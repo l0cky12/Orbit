@@ -20,7 +20,7 @@ test('Home decisions open the matching original cards and refresh after resoluti
     return json({ decisions: remaining });
   });
   const client = new DaemonClient({ url: 'https://home.example.net', token: 'fixture-token', account: { id: 'owner', email: 'owner@example.net' }, fetch, randomBytes });
-  const cards = await client.decisions();
+  const cards = (await client.decisions())!;
   expect(cards.map(cardParams)).toEqual([
     { id: 'old-approval', decision: 'approval', callId: 'approval-1' },
     { id: 'old-question', decision: 'question', callId: 'question-1' },
@@ -45,4 +45,10 @@ test('Home decisions open the matching original cards and refresh after resoluti
     expect(await client.decisions()).toHaveLength(count);
   }
   expect(sent.map(({ method, headers }) => [method, headers.authorization])).toEqual(Array(4).fill(['GET', 'Bearer fixture-token']));
+});
+
+test('a missing decisions endpoint is optional, including through an older Home gateway', async () => {
+  const { fetch } = fakeFetch(() => json({ error: 'No such Home endpoint.' }, 404));
+  const client = new DaemonClient({ url: 'https://home.example.net', token: 'fixture-token', account: { id: 'owner', email: 'owner@example.net' }, fetch, randomBytes });
+  await expect(client.decisions()).resolves.toBeNull();
 });

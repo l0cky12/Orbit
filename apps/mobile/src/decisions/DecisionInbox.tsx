@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import { isUnsupported } from '../api/client';
 import { relativeTime } from '../lib/when';
 import { connection, useClient } from '../state/app';
 import { useResource } from '../state/use-resource';
@@ -16,7 +15,7 @@ export function DecisionInbox() {
   const router = useRouter();
   const { reach } = useStore(connection.store);
   const { data, error } = useResource(client.decisions, REFRESH_MS);
-  if (isUnsupported(error)) return null;
+  if (data === null) return null;
   const stale = Boolean(error) || reach.status === 'offline';
   const now = Date.now();
   return (
