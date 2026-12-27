@@ -144,6 +144,15 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'routine_alerts' AND type = 'table'").get()) addRoutineAlerts(db);
     addFollowUpTables(db);
   },
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS retired_chat_queues (
+        owner TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        PRIMARY KEY (owner, session_id)
+      ) STRICT;
+    `);
+  },
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

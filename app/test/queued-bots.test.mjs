@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { answers, channel, openUsedWindow, settled } from "./shell.mjs";
+import { load } from "./vite.mjs";
+
+await openUsedWindow("");
+Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({}), querySelector: () => null });
+let saved;
+let list;
+answers.save_document = ({ key, text }) => {
+  if (key === "orbit") saved = text;
+};
+answers.follow_routines = ({ updates }) => void (list = channel(updates));
+
+const { core, native, saveNow, start, view } = await load("/src/ui/session.ts");
+const { deleteBot, selectBot, startOver, writeMessage } = await load("/src/ui/actions.ts");
+const { pending } = await load("/src/core/attachments/pending.ts");
+const { overlays } = await load("/src/ui/overlay-state.ts");
+await start();
+native.followRoutines();
+
+for (const reset of [false, true]) {
+  const action = reset ? "Start over" : "Delete";
+  test(`${action} keeps the chat and saved drafts until the shell accepts it`, async () => {
+    const other = core.snapshot().bots[0].id;
+    const target = core.createBot({ name: "Sam", color: "purple", shape: "crest" });
+    selectBot(reset ? other : target);
+    list({
+      routines: [{ botId: target, id: "news", title: "News", schedule: { kind: "interval", everySeconds: 3600 }, paused: false }],
+      runs: [],
+    });
+    const draft = (id) => ({ id: `follow-up-${id}`, sessionId: `session-${id}`, text: `draft-${id}` });
+    view.set({
+      drafts: { [target]: draft(target).text, [other]: draft(other).text },
+      followUpAttempts: { [target]: draft(target), [other]: draft(other) },
+      hiddenSuggestions: [target, other],
+    });
+    pending.set({ files: { [target]: [{ path: "one" }], [other]: [{ path: "two" }] } });
+    assert.equal(await saveNow(), true);
+    const original = saved;
+    const state = () => ({
+      selected: view.get().selected,
+      routines: core.snapshot().bots.find(({ id }) => id === target)?.routines.map(({ id }) => id),
+      draft: view.get().drafts[target],
+      attempt: view.get().followUpAttempts?.[target],
+      files: pending.get().files,
+      saved: saved === original,
+    });
+    const before = state();
+    assert.deepEqual(before.routines, ["news"]);
+
+    const gate = Promise.withResolvers();
+    const calls = [];
+    answers.forget_bot = ({ botId }) => { calls.push(botId); return gate.promise; };
+    answers.reset_conversations = () => { calls.push("all"); return gate.promise; };
+    const run = () => reset ? startOver() : deleteBot(target);
+    const changing = run();
+    void run();
+    if (reset) void deleteBot(target);
+    else void startOver();
+    await settled();
+    const waiting = state();
+    gate.reject({ kind: "queued", message: target });
+    await changing;
+    await settled();
+    assert.deepEqual(waiting, before);
+    assert.deepEqual(state(), before);
+    assert.deepEqual(calls, [reset ? "all" : target]);
+    const dialog = overlays.get().dialogs.at(-1);
+    assert.equal(dialog.title, "Sam has queued messages");
+    assert.match(dialog.body.props.text, /Cancel message/);
+    assert.match(dialog.body.props.text, /Resume queue/);
+    assert.equal(dialog.body.props.confirm, "Open chat");
+    dialog.body.props.onSubmit();
+    assert.equal(view.get().selected, target);
+    overlays.set({ dialogs: [] });
+
+    answers.forget_bot = answers.reset_conversations = () => { throw new Error("Orbit is offline"); };
+    const beforeFailure = view.get();
+    await run();
+    assert.equal(overlays.get().toast.text, "Orbit is offline");
+    assert.deepEqual(view.get(), beforeFailure);
+    assert.deepEqual(state().routines, ["news"]);
+
+    answers.forget_bot = answers.reset_conversations = () => {};
+    await run();
+    await settled();
+    const { world, view: stored } = JSON.parse(saved).value;
+    assert.equal(world.bots.some(({ id }) => id === target), false);
+    assert.equal(stored.selected, reset ? "chief-of-staff" : other);
+    assert.deepEqual(stored.drafts, reset ? {} : { [other]: draft(other).text });
+    assert.deepEqual(stored.followUpAttempts ?? {}, reset ? {} : { [other]: draft(other) });
+    assert.deepEqual(stored.hiddenSuggestions, reset ? [] : [other]);
+    assert.deepEqual(pending.get().files, reset ? {} : { [other]: [{ path: "two" }] });
+  });
+}
+
+test("a slow deletion keeps a newer chat selection and does not restore a late attachment", async () => {
+  const { attachFiles } = await load("/src/components/chat/attachments.ts");
+  const gone = core.createBot({ name: "Jo", color: "purple", shape: "crest" });
+  const kept = core.createBot({ name: "Ali", color: "purple", shape: "crest" });
+  selectBot(gone);
+  const saving = Promise.withResolvers();
+  const file = Promise.withResolvers();
+  answers.save_attachment = () => { saving.resolve(); return file.promise; };
+  const attachment = attachFiles(gone, [new File(["notes"], "notes.txt")]);
+  await saving.promise;
+
+  const gate = Promise.withResolvers();
+  answers.forget_bot = () => gate.promise;
+  const deletion = deleteBot(gone);
+  selectBot(kept);
+  writeMessage(kept, "New draft");
+  gate.resolve();
+  await deletion;
+  file.resolve("attachments/notes.txt");
+  await attachment;
+  assert.equal(view.get().selected, kept);
+  assert.equal(view.get().drafts[kept], "New draft");
+  assert.equal(pending.get().files[gone], undefined);
+});

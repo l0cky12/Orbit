@@ -138,6 +138,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let local = Daemon::answering(|line| match line {
+        "POST /v1/desktop/retire-queues" => (200, json!({"status":"retired"})),
         "POST /v1/home/move" => (200, json!({"ok":false})),
         _ => (404, json!({})),
     })
@@ -171,12 +172,14 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     retry.client.sessions.stopped("retired").unwrap();
     retry.client.sessions.routine_deleted("r1").unwrap();
     retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
-    assert_eq!(local.asked().len(), 1);
+    assert_eq!(local.asked().len(), 2);
+    assert_eq!(local.asked()[0], ("POST /v1/desktop/retire-queues".into(), json!({"sessionIds":["retired"]})));
     assert_eq!(frozen.asked().len(), 1);
     let mut pip = bot("pip");
     pip["sessionId"] = json!("s0");
     for (daemon, forgotten, routines) in [(&local, json!(["retired"]), json!(["r1"])), (&frozen, json!([]), json!([]))] {
-        let request = &daemon.requests.lock().unwrap()[0];
+        let requests = daemon.requests.lock().unwrap();
+        let request = requests.last().unwrap();
         assert_eq!(request.line, "POST /v1/home/move");
         assert_eq!(request.authorization, format!("Bearer {TOKEN}"));
         assert_eq!(

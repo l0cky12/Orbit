@@ -643,6 +643,10 @@ async fn chat_follow_ups(
     action: FollowUpAction,
 ) -> Answer<Option<Value>> {
     use reqwest::Method;
+    let _guard = match action {
+        FollowUpAction::Read => None,
+        _ => Some(shell.client.opening.lock().await),
+    };
     let Some(session) = shell.client.sessions.get(&bot_id) else {
         return if matches!(action, FollowUpAction::Read) {
             Ok(None)

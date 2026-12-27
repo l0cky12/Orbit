@@ -116,6 +116,8 @@ pub enum Link {
 pub enum ApiError {
     Unreachable(String),
     Busy(String),
+    /// The desktop uses the Bot ID to take the owner to the affected chat.
+    Queued(String),
     Missing(String),
     Refused(String),
     Storage(String),
@@ -124,6 +126,7 @@ pub enum ApiError {
 impl ApiError {
     pub(crate) fn into_message(self) -> String {
         match self {
+            Self::Queued(_) => "Resume or cancel the queued messages in this chat first.".to_owned(),
             Self::Unreachable(message) | Self::Busy(message) | Self::Missing(message) | Self::Refused(message) | Self::Storage(message) => {
                 message
             }
@@ -575,11 +578,47 @@ impl Client {
         understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
+    /// Called with `opening` held. The host closes the queues in one transaction so another
+    /// client cannot enqueue after this check and before the local mappings disappear.
+    async fn retire_queues(&self, only: Option<&str>) -> Result<(), ApiError> {
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+        enum Retirement {
+            Retired,
+            Blocked {
+                #[serde(rename = "sessionId")]
+                session_id: String,
+            },
+        }
+
+        let mut bots = self.sessions.by_bot();
+        if let Some(target) = only {
+            bots.retain(|bot, _| bot == target);
+        }
+        if bots.is_empty() {
+            return Ok(());
+        }
+        let body = json!({ "sessionIds": bots.values().collect::<Vec<_>>() });
+        let response = self.call(reqwest::Method::POST, "/v1/desktop/retire-queues", Some(body)).await;
+        let answer = match response {
+            Err(ApiError::Missing(_)) => return Err(ApiError::Refused("Update and restart Orbit to check queued messages first.".into())),
+            other => other?,
+        };
+        match understood(answer)? {
+            Retirement::Retired => Ok(()),
+            Retirement::Blocked { session_id } => match bots.into_iter().find(|(_, id)| *id == session_id) {
+                Some((bot, _)) => Err(ApiError::Queued(bot)),
+                None => Err(ApiError::Refused("Orbit could not verify which chat has queued messages.".into())),
+            },
+        }
+    }
+
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Remove the bot in your Orbit Home profile instead.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
+        self.retire_queues(Some(bot)).await?;
         self.sessions.forget(bot)?;
         self.routines_changed.notify_one();
         Ok(())
@@ -590,6 +629,7 @@ impl Client {
             return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
+        self.retire_queues(None).await?;
         self.sessions.forget_all()?;
         self.routines_changed.notify_one();
         Ok(())

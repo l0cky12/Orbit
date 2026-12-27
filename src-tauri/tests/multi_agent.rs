@@ -119,10 +119,29 @@ async fn a_route_that_is_missing_fails_once_instead_of_looping() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_queue_answer_keeps_the_chat_and_routines() {
+    for (status, response) in
+        [(404, json!({"error": "no such route"})), (200, json!({})), (200, json!({"status": "blocked", "sessionId": "wrong"}))]
+    {
+        let daemon = Daemon::answering(move |_| (status, response.clone())).await;
+        let client = &daemon.client;
+        client.sessions.set("pip", "s1").unwrap();
+        client.sessions.set_routine("r1", "pip").unwrap();
+        assert!(matches!(client.forget("pip").await, Err(ApiError::Refused(_))));
+        assert!(matches!(client.forget_all().await, Err(ApiError::Refused(_))));
+        assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
+        assert_eq!(client.sessions.bot_of("r1").as_deref(), Some("pip"));
+        assert!(client.sessions.forgotten().is_empty());
+        assert!(client.sessions.forgotten_routines().is_empty());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_bot_that_is_forgotten_gets_no_session_from_a_later_sync() {
     let made = AtomicUsize::new(0);
     let daemon = Daemon::answering(move |line| match line {
         "POST /v1/sessions" => sessions_made(&made),
+        "POST /v1/desktop/retire-queues" => (200, json!({"status": "retired"})),
         _ => (200, json!({ "agents": [] })),
     })
     .await;

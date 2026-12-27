@@ -7,6 +7,7 @@ import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
+import { ask } from "../components/dialogs/form";
 import { closeRoom } from "../components/multi-agent/state";
 import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
@@ -41,25 +42,59 @@ export async function toggleRoutine(botId: string, routine: Routine) {
   }
 }
 
+function explainRefusal(error: unknown) {
+  if (!error || typeof error !== "object" || !("kind" in error) || error.kind !== "queued") return toast(troubleOf(error));
+  const bot = core.snapshot().bots.find(({ id }) => id === troubleOf(error));
+  if (!bot) return toast("Resume or cancel the queued messages in your chats, then try again.");
+  ask({
+    title: `${bot.name} has queued messages`,
+    text: 'Expand the queued messages above the message box. Choose "Cancel message" for each one, or wait for them to send. If paused, choose "Resume queue". Then try again.',
+    confirm: "Open chat",
+    onSubmit: () => {
+      document.querySelector<HTMLDialogElement>("dialog.dialog-settings[open]")?.close();
+      selectBot(bot.id);
+    },
+  });
+}
+
+let changingChats = false;
+async function changeChats(change: () => void | Promise<void>, onSuccess: () => void) {
+  if (changingChats) return;
+  changingChats = true;
+  try {
+    const result = change();
+    if (result) await result;
+  } catch (error) {
+    return explainRefusal(error);
+  } finally {
+    changingChats = false;
+  }
+  onSuccess();
+}
+
 export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
-  const { [botId]: _draft, ...drafts } = view.get().drafts;
-  const next = core.snapshot().bots.find((bot) => bot.id !== botId);
-  if (next && currentBot()?.id === botId) selectBot(next.id);
-  core.deleteBot(botId);
-  view.set({ ...(!home && { drafts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  return changeChats(() => core.deleteBot(botId), () => {
+    const next = core.snapshot().bots[0];
+    if (next && view.get().selected === botId) selectBot(next.id);
+    const { [botId]: _draft, ...drafts } = view.get().drafts;
+    const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
+    if (!home) dropPending(botId);
+    view.set({ ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  });
 }
 
 export function startOver() {
   if (home) return;
-  cancelDictation();
-  view.set({ ...startView, ...freshChat });
-  dropPending();
-  core.reset();
-  core.open(startView.selected);
-  interview.clear();
+  return changeChats(() => core.reset(), () => {
+    cancelDictation();
+    view.set({ ...startView, ...freshChat, followUpAttempts: {} });
+    dropPending();
+    core.open(startView.selected);
+    interview.clear();
+  });
 }
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));

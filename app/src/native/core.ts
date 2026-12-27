@@ -299,7 +299,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     },
     reset() {
       if (hasSession) return;
-      shell.resetConversations().then(() => {
+      return shell.resetConversations().then(() => {
         undelivered.clear();
         refused.clear();
         links.clear();
@@ -310,7 +310,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
         followAll();
         showListing();
         if (listingFollower) followRoutines();
-      }).catch(onTrouble);
+      });
     },
 
     send({ botId, text, replyTo, selection }) {
@@ -381,16 +381,13 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       return bot.id;
     },
     deleteBot(botId) {
-      links.delete(botId);
-      deleted.add(botId);
-      mock.deleteBot(botId);
-      showListing();
-      if (hasSession) return;
-      shell.forgetBot(botId).catch((error: unknown) => {
-        deleted.delete(botId);
+      const remove = () => {
+        links.delete(botId);
+        deleted.add(botId);
+        mock.deleteBot(botId);
         showListing();
-        onTrouble(error);
-      });
+      };
+      return hasSession ? remove() : shell.forgetBot(botId).then(remove);
     },
 
     settleQuestionCard: ({ botId, callId, settlement }) => shell.settleQuestionCard({ id: botId, isRun: runOf(botId) !== undefined, callId, settlement }),

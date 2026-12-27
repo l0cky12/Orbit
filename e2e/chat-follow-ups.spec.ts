@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { openSettingsPage } from "./helpers";
 
-test("Send next keeps its draft and ID after a lost answer, and the queue can be edited, paused and cancelled", async ({ page }) => {
-  const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const callbacks = new Map<number, (event: unknown) => void>();
     let serial = 0;
     const load = <Element,>(key: string, fallback: Element): Element => JSON.parse(localStorage.getItem(key) ?? JSON.stringify(fallback));
+    const checkQueue = (botId?: string) => {
+      const owner = localStorage.getItem("fixture-owner");
+      if (owner && (!botId || owner === botId) && load("fixture-queue", { messages: [] }).messages.length) {
+        throw { kind: "queued", message: owner };
+      }
+    };
     const answers = {
       home_status: () => ({ kind: "local" }),
       load_documents: () => load("fixture-documents", { onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
@@ -23,7 +28,11 @@ test("Send next keeps its draft and ID after a lost answer, and the queue can be
           { kind: "waiting_approval", turnId: "blocked", callId: "write", reason: "writes a file" },
         ].map((event, index) => ({ ...event, seq: index + 1, at: "2026-01-01T00:00:00.000Z" })) } });
       },
-      chat_follow_ups: ({ action }: { action: { kind: string; id?: string; text?: string; paused?: boolean } }) => {
+      forget_bot: ({ botId }: { botId: string }) => checkQueue(botId),
+      reset_conversations: () => checkQueue(),
+      chat_follow_ups: ({ botId, action }: { botId: string; action: { kind: string; id?: string; text?: string; paused?: boolean } }) => {
+        const owner = localStorage.getItem("fixture-owner");
+        if (owner && owner !== botId) return null;
         const queue = load("fixture-queue", { sessionId: "chat-one", paused: false, messages: [] as { id: string; text: string }[] });
         if (action.kind === "read") return queue;
         if (action.kind === "enqueue") {
@@ -57,7 +66,11 @@ test("Send next keeps its draft and ID after a lost answer, and the queue can be
       },
     });
   });
+});
 
+test("Send next keeps its draft and ID after a lost answer, and the queue can be edited, paused and cancelled", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   const sendNext = page.getByRole("button", { name: "Send next", exact: true });
   await page.goto("/");
@@ -89,3 +102,52 @@ test("Send next keeps its draft and ID after a lost answer, and the queue can be
   await expect(queue).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+for (const reset of [false, true]) {
+  test(`${reset ? "Start over" : "Delete Bot"} keeps the original chat available until its queue is cleared`, async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Create Bot" }).click();
+    const create = page.getByRole("dialog", { name: "Create new Bot" });
+    await create.getByLabel("Name", { exact: true }).fill("Sam");
+    await create.getByRole("button", { name: "Create", exact: true }).click();
+    const sam = page.locator("#sidebar [data-bot]").filter({ hasText: "Sam" });
+    const chief = page.locator('#sidebar [data-bot="chief-of-staff"]');
+    await expect(sam).toHaveAttribute("aria-current", "true");
+    await sam.evaluate((bot) => {
+      localStorage.setItem("fixture-owner", bot.getAttribute("data-bot")!);
+      localStorage.setItem("fixture-queue", JSON.stringify({
+        sessionId: "chat-one", paused: true, messages: [{ id: "saved", text: "Keep this follow-up" }],
+      }));
+    });
+    await chief.click();
+    const change = async () => {
+      if (reset) {
+        const settings = await openSettingsPage(page, "account");
+        await settings.getByRole("button", { name: "Reset", exact: true }).click();
+      } else {
+        await sam.click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+      }
+      const confirm = page.getByRole("dialog", { name: reset ? "Start over?" : "Delete Sam?" });
+      await confirm.getByRole("button", { name: reset ? "Reset" : "Delete", exact: true }).click();
+    };
+    const problem = page.getByRole("dialog", { name: "Sam has queued messages" });
+    await change();
+    await problem.getByRole("button", { name: "Cancel" }).click();
+    await expect(chief).toHaveAttribute("aria-current", "true");
+    await page.reload();
+    await expect(sam).toBeVisible();
+    await change();
+    await problem.getByRole("button", { name: "Open chat" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(sam).toHaveAttribute("aria-current", "true");
+    const queue = page.locator(".chat-follow-ups");
+    await queue.getByText("1 queued message · Paused").click();
+    await expect(queue.getByText("Keep this follow-up")).toBeVisible();
+    await queue.getByRole("button", { name: "Cancel message" }).click();
+    await expect(queue).toHaveCount(0);
+    await change();
+    await expect(sam).toHaveCount(0);
+    await expect(chief).toHaveAttribute("aria-current", "true");
+  });
+}

@@ -125,6 +125,10 @@ impl Sessions {
         self.held.lock().unwrap().by_bot.get(bot).cloned()
     }
 
+    pub(crate) fn by_bot(&self) -> BTreeMap<String, String> {
+        self.held.lock().unwrap().by_bot.clone()
+    }
+
     pub fn forgotten(&self) -> BTreeSet<String> {
         self.held.lock().unwrap().forgotten.clone()
     }

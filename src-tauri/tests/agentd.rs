@@ -362,6 +362,46 @@ async fn a_missing_daemon_is_reported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    shell.client.open_session("ada", "Ada").await.unwrap();
+    let write = r#"call write_file {"path":"ran","content":"fixture"}"#;
+    shell.client.send("pip", "Pip", &message("blocked", write)).await.unwrap();
+    let waiting = shell.follow("pip").until("waiting_approval").await;
+    let session = shell.client.sessions.get("pip").unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let api = reqwest::Client::new();
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    let queued = json!({"id": "next", "text": "Count the seats"});
+    let answer = api.post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
+    assert_eq!(answer.status(), 202);
+    assert!(matches!(shell.client.forget("pip").await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(matches!(shell.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(shell.client.sessions.get("ada").is_some());
+    shell.quit().await;
+
+    let mut again = Shell::start(home.path(), Some(daemon()));
+    let url = again.connected().await;
+    assert_eq!(again.client.sessions.get("pip").as_ref(), Some(&session));
+    assert_eq!(again.follow("pip").until("waiting_approval").await["callId"], waiting["callId"]);
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    let held: Value = api.get(&path).bearer_auth(token.trim()).send().await.unwrap().json().await.unwrap();
+    assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [queued]}));
+    assert!(matches!(again.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    again.client.forget("ada").await.unwrap();
+    let answer = api.delete(format!("{path}/next")).bearer_auth(token.trim()).send().await.unwrap();
+    assert_eq!(answer.status(), 200);
+    again.client.forget("pip").await.unwrap();
+    assert!(again.client.sessions.get("pip").is_none());
+    let late = api.post(&path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
+    assert_eq!(late.status(), 409);
+    assert!(!home.path().join("agentd/workspace/ran").exists());
+    again.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn forgetting_a_bot_clears_its_conversation() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
@@ -399,7 +439,7 @@ async fn forgetting_a_bot_stops_its_work() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
+async fn offline_removal_keeps_the_chat_and_cleans_up_old_forgotten_work_later() {
     let home = home();
     let mut first = Shell::start(home.path(), Some(daemon()));
     first.connected().await;
@@ -410,7 +450,11 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
     first.quit().await;
 
     let down = Shell::start(home.path(), None);
-    down.client.forget("pip").await.unwrap();
+    assert!(matches!(down.client.forget("pip").await, Err(ApiError::Unreachable(_))));
+    assert!(matches!(down.client.forget_all().await, Err(ApiError::Unreachable(_))));
+    assert_eq!(down.client.sessions.get("pip").as_ref(), Some(&held));
+    // Older desktops could have saved an offline deletion before this safeguard existed.
+    down.client.sessions.forget("pip").unwrap();
     down.quit().await;
 
     let mut second = Shell::start(home.path(), Some(daemon()));

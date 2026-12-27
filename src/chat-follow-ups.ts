@@ -45,13 +45,32 @@ export class ChatFollowUps {
     return { sessionId, paused: queue?.paused === 1, messages: this.secrets.redactDeep(messages) };
   }
 
-  enqueue(sessionId: string, { id, text, selection }: Message): void {
-    this.db.transaction(() => {
+  // A second client may still have the old session ID after the desktop drops its mapping.
+  // Close all the requested queues together, or leave every chat usable.
+  retire(sessionIds: string[]): string | null {
+    if (!sessionIds.length) return null;
+    return this.db.transaction(() => {
+      const ids = JSON.stringify(sessionIds);
+      const pending = this.db.prepare<[string, string], { session_id: string }>(`
+        SELECT session_id FROM chat_follow_ups
+        WHERE owner = ? AND text IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
+        ORDER BY position LIMIT 1
+      `).get(this.owner, ids);
+      if (pending) return pending.session_id;
+      this.db.prepare('INSERT OR IGNORE INTO retired_chat_queues SELECT ?, value FROM json_each(?)').run(this.owner, ids);
+      return null;
+    }).immediate();
+  }
+
+  enqueue(sessionId: string, { id, text, selection }: Message): boolean {
+    return this.db.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE owner = ? AND session_id = ?').get(this.owner, sessionId)) return false;
       this.db.prepare('INSERT OR IGNORE INTO chat_follow_up_queues VALUES (?, ?, 0)').run(this.owner, sessionId);
       this.db.prepare(`
         INSERT INTO chat_follow_ups (owner, session_id, id, text, selection) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (owner, session_id, id) DO NOTHING
       `).run(this.owner, sessionId, id, this.secrets.redact(text), selection ? JSON.stringify(this.secrets.redactDeep(selection)) : null);
+      return true;
     }).immediate();
   }
 
