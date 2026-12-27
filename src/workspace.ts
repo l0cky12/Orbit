@@ -33,13 +33,19 @@ function exists(path: string): boolean {
   }
 }
 
-export async function readUpTo(file: FileHandle, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
-  const buffer = Buffer.allocUnsafe(limit + 1);
+export async function readUpTo(file: FileHandle, limit: number, size = limit): Promise<{ bytes: Buffer; truncated: boolean }> {
+  const capacity = limit + 1;
+  let buffer = Buffer.allocUnsafe(Math.min(size, limit) + 1);
   let length = 0;
-  while (length < buffer.length) {
+  while (length < capacity) {
     const { bytesRead } = await file.read(buffer, length, buffer.length - length);
     if (bytesRead === 0) break;
     length += bytesRead;
+    if (length === buffer.length && length < capacity) {
+      const grown = Buffer.allocUnsafe(capacity);
+      buffer.copy(grown);
+      buffer = grown;
+    }
   }
   return { bytes: buffer.subarray(0, Math.min(length, limit)), truncated: length > limit };
 }
@@ -80,9 +86,9 @@ export class Workspace {
   }
 
   async read(path: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
-    const { file } = await this.open(path);
+    const { file, size } = await this.open(path);
     try {
-      return await readUpTo(file, limit);
+      return await readUpTo(file, limit, size);
     } finally {
       await file.close();
     }

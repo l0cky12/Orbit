@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -189,6 +189,45 @@ describe('provider skills in agentd', () => {
     const skill = find(await overview(api), 'review');
     write('.claude/skills/review/style.md', 'long names');
     await expect(review(api, skill)).rejects.toThrow('has changed since');
+  });
+
+  it('refreshes same-size helper edits, skips oversized and linked helpers, and recovers their previous versions', async () => {
+    const root = '.claude/skills';
+    const file = `${root}/review/help.md`;
+    write(`${root}/review/SKILL.md`, skillText('review'));
+    write(file, 'one');
+    write(`${root}/first/SKILL.md`, skillText('first'));
+    write(`${root}/first/empty.md`, '');
+    write('outside.md', 'two');
+    const timestamp = new Date('2025-01-01');
+    utimesSync(join(folder, file), timestamp, timestamp);
+    const { api } = await startInProcess(makeHome());
+    const summary = async () => {
+      const pulled = await refresh(api);
+      expect(pulled.broken).toEqual([]);
+      expect(pulled.skills.map(({ slug }) => slug)).toEqual(['first', 'review']);
+      return pulled;
+    };
+    const before = await summary();
+    const first = find(before, 'first');
+    expect((await review(api, first)).files).toEqual([{ name: 'empty.md', text: '' }]);
+
+    write(file, 'two');
+    utimesSync(join(folder, file), timestamp, timestamp);
+    const updated = find(await summary(), 'review');
+    expect(updated.id).not.toBe(find(before, 'review').id);
+    expect((await review(api, updated)).files).toEqual([{ name: 'help.md', text: 'two' }]);
+
+    write(file, 'x'.repeat(1_048_577));
+    const withoutHelper = find(await summary(), 'review');
+    expect((await review(api, withoutHelper)).files).toEqual([]);
+    rmSync(join(folder, file));
+    symlinkSync(join(folder, 'outside.md'), join(folder, file));
+    expect(find(await summary(), 'review').id).toBe(withoutHelper.id);
+
+    rmSync(join(folder, file));
+    write(file, 'one');
+    expect(await summary()).toEqual(before);
   });
 
   it('calls a skill an update only if it comes from the provider of the approved one', async () => {
