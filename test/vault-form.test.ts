@@ -547,6 +547,12 @@ it('refuses every word that saved events are built from', async ({ expect }) => 
   expect(accepted).toEqual([]);
 });
 
+it('protects command names in saved events when the sandbox is unavailable', ({ expect }) => {
+  for (const name of ['run_command', 'run_command_with_network']) {
+    expect(() => savedFrom(VaultForm.parse(KEY), { api_key: name }, { sessionId: 's', callId: 'c' }, [])).toThrow(/too common a word/);
+  }
+});
+
 it('refuses a secret that hides in an id in another encoding', ({ expect }) => {
   const callId = `call_${Buffer.from(API_KEY).toString('hex')}`;
   expect(() => savedFrom(VaultForm.parse(KEY), { api_key: API_KEY }, { sessionId: 's', callId }, [])).toThrow(/too common a word/);

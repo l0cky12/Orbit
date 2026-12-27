@@ -56,6 +56,7 @@ const WORDS_IN_EVENTS = [
   'completed cancelled interrupted needs_approval rejected max_tokens end_turn tool_use unsupported tool_use_id is_error thinking redacted_thinking signature',
   'description properties additionalProperties required minLength maxLength maximum exclusiveMinimum propertyNames',
   'password username passphrase optional remember redacted',
+  'run_command run_command_with_network',
 ].join(' ');
 
 export function savedFrom(form: VaultForm, values: Record<string, string>, savedBy: Saved['savedBy'], toolNames: string[]): Saved {
