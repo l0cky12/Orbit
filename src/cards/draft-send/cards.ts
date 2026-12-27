@@ -39,6 +39,7 @@ export type DraftCard = {
   sentAt: string | null;
 };
 type Row = Omit<DraftCard, 'draft' | 'unconfirmed'> & { draft: string; unconfirmed: number };
+type DraftReference = { id: string; sessionId: string; callId: string; openedAt: string; revision: number };
 type Failure = { error: string; unconfirmed: boolean };
 
 const SENT_PLACE: Record<Draft['service'], string> = { gmail: 'the Sent folder in Gmail', slack: 'the conversation in Slack' };
@@ -70,6 +71,13 @@ export class DraftCards {
   }
 
   get = (id: string): DraftCard => this.#read('id = ?', id);
+
+  openReferences(): DraftReference[] {
+    return this.#db.prepare<[], DraftReference>(`
+      SELECT id, session_id AS sessionId, call_id AS callId, created_at AS openedAt, revision
+      FROM draft_cards WHERE ${OPEN}
+    `).all();
+  }
 
   /** Takes only the fields that changed, so two devices do not undo each other's edits. */
   save(id: string, changes: Record<string, string>): DraftCard {

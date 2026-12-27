@@ -137,6 +137,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
+  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -247,7 +248,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -406,6 +407,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',

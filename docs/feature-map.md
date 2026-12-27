@@ -60,6 +60,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
+| Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |

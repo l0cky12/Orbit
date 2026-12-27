@@ -7,6 +7,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
+import type { Decision as InboxDecision } from "../core/decisions";
 import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -318,6 +319,8 @@ export const shell = {
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  decisionInbox: async () => (await invoke<{ decisions: InboxDecision[] }>("decision_inbox")).decisions,
+  decisionEvents: async (sessionId: string, after: number) => (await invoke<{ events: AgentEvent[] }>("decision_events", { sessionId, after })).events,
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
