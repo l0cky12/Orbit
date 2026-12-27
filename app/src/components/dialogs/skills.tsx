@@ -179,16 +179,18 @@ export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; q
     if (skillSlug) setTarget({ row: `[data-skill="${skillSlug}"]` });
   }, [skillSlug]);
   useEffect(() => {
-    if (!target || loading) return;
+    if (!target) return;
     const timer = setTimeout(() => {
       const row = target.row && root.current?.querySelector<HTMLElement>(target.row);
+      // A palette result can already be visible while Connect apps refreshes the list.
+      if (target.row && !row && loading) return;
       const button = row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
       (button || root.current)?.focus({ focusVisible: true });
       button?.closest(".setting-row")?.scrollIntoView({ block: "nearest" });
       setTarget(null);
     });
     return () => clearTimeout(timer);
-  }, [target, loading]);
+  }, [target, loading, own.list, pulled.list]);
 
   // A late file read should never replace a dialog the user has opened in the meantime.
   const show = (page: { edit: Skill | null } | { review: Reviewed }) => {

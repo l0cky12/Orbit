@@ -1655,7 +1655,9 @@ check("Refresh finds the skills installed since the start", async (t) => {
 });
 
 check("the approval buttons fit a narrow window", async (t) => {
+  await t.act("open-drawer");
   await openSkills(t);
+  await t.see(".skill-actions", "Review");
   equal(await t.evaluate(`[...document.querySelectorAll(".skill-actions button")].every((button) => {
     const box = button.getBoundingClientRect();
     return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
