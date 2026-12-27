@@ -212,6 +212,19 @@ it('binds calendar reads to the full local day and shares one daily offer budget
   const task = await read();
   expect(await api.call('POST', startPath(session), args(task, 'Pacific/Kiritimati'))).toEqual({ suggestion: null });
   expect(google.requests).toHaveLength(4);
+  clock('2030-03-11T15:00:00Z');
+  expect(await offer(await read(), 'America/New_York')).toMatchObject({ kind: 'starter', service: 'tasks' });
+});
+
+it('keeps the starter available when the read tool is unavailable at offer time', async ({ expect }) => {
+  const { connect, read, rule, optIn, offer } = await rig();
+  await connect('tasks');
+  await optIn();
+  const first = await read();
+  await rule(TASKS, 'deny');
+  expect(await offer(first)).toBeNull();
+  await rule(TASKS, 'ask');
+  expect(await offer(await read())).toMatchObject({ kind: 'starter', service: 'tasks' });
 });
 
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {

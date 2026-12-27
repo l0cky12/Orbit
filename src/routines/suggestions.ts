@@ -145,7 +145,6 @@ export class RoutineSuggestions {
       const recorded = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_reads VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(turn, account, read.service, recipe, slot.day, slot.minute, Math.floor(read.at / 60_000) * 60_000);
       if (!recorded.changes) return null;
-      const first = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_starters VALUES (?, ?)').run(account, read.service).changes > 0;
       if (this.#db.prepare('SELECT 1 FROM routine_suggestion_days WHERE account = ? AND (day = ? OR until > ?) LIMIT 1').get(account, slot.day, now)) return null;
       const route = this.#providers.routineRoute();
       const approval = this.#approval(read.service);
@@ -156,8 +155,10 @@ export class RoutineSuggestions {
       `).pluck().all(recipe, day, firstMinute, lastMinute, now - HISTORY));
       const kind = repeat ? 'repeat' : 'starter';
       const dismissal = kind === 'repeat' ? digest(kind, match, botId) : digest(kind, account, read.service);
-      if ((!repeat && !first) || this.#db.prepare('SELECT 1 FROM routine_suggestion_dismissals WHERE key = ?').get(dismissal)
+      if (this.#db.prepare('SELECT 1 FROM routine_suggestion_dismissals WHERE key = ?').get(dismissal)
         || this.#alreadyScheduled(match, read, timezone)) return null;
+      const first = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_starters VALUES (?, ?)').run(account, read.service).changes > 0;
+      if (!repeat && !first) return null;
       const row: OfferRow = {
         id: randomUUID(), session: digest(sessionId), bot: digest(botId), account, connection: digest(read.connection.generation, read.connection.preferred),
         call_seq: read.callSeq, service: read.service, kind, timezone, approval, route: route.fingerprint, dismissal, expires: now + FRESH, state: 'open',
