@@ -37,6 +37,7 @@ export default function RoutineScreen() {
   }, [client, id]);
   const resource = useResource(load, REFRESH_MS);
   const { data, error, reload, replace } = resource;
+  const localTrigger = client.account && data?.routine.schedule.kind === 'event';
   const [busy, setBusy] = useState<'run' | 'pause' | 'delete' | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -90,16 +91,16 @@ export default function RoutineScreen() {
               <View style={styles.grow}>
                 <Label variant="strong">{scheduleText(data.routine.schedule)}</Label>
                 <Label variant="small" color="textSoft">
-                  {nextRunText(data.routine)}
+                  {localTrigger ? 'Paused. Event triggers stay on the original computer. You can still use Run now.' : nextRunText(data.routine)}
                 </Label>
               </View>
-              <Switch
+              {!localTrigger && <Switch
                 accessibilityLabel="Run on schedule"
                 value={!data.routine.paused}
                 disabled={busy !== null}
                 trackColor={{ true: theme.accentFill }}
                 onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn, data.routine.updatedAt))}
-              />
+              />}
             </View>
             <Label color="textSoft" selectable>
               {data.routine.prompt}

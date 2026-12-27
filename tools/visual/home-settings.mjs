@@ -78,6 +78,27 @@ check("opening an empty account leaves the move available until the first explic
 
 const openSettings = (t, page) => t.key(",", { ctrl: true }).then(() => t.click(`[data-page="${page}"]`));
 
+check("event routines move paused and offer a timed schedule instead of a disconnected trigger", async (t) => {
+  const schedule = { kind: "event", source: { kind: "webhook", signing: "standard" }, filter: [], cooldownSeconds: 0, maxRunsPerHour: 10 };
+  const routine = { id: "alert", botId: "ada", title: "Review the alert", prompt: "Review the alert", paused: true, schedule };
+  await launch(t, true, { routine });
+  await t.see('[data-routine="alert"]', "Paused");
+  assert.equal(await t.evaluate("document.querySelectorAll('[data-action=toggle-routine]').length"), 0);
+  await t.act("open-routines");
+  await t.see(".routine-paused", "Event triggers stay on the original computer");
+  assert.equal(await t.evaluate("document.querySelectorAll('[data-action=pause-routine]').length"), 0);
+  await t.act("edit-this-routine");
+  await t.see(".dialog-routine", "Keep paused");
+  await t.click('.dialog-routine [value="schedule"]');
+  await t.see(".dialog-routine", "Resume");
+  await t.key("Escape");
+  await t.gone(".dialog-routine");
+  await t.act("new-routine");
+  await t.see(".dialog-routine", "New routine");
+  assert.equal(await t.evaluate("document.querySelectorAll('.dialog-routine[open]:not(.is-closing) [value=event]').length"), 0);
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'google_overview')"), false);
+}, { query: "theme=dark" });
+
 check("a refused edit stays in the routine form with an explanation", async (t) => {
   const updatedAt = "2026-12-01T09:00:00.000Z";
   const routine = { id: "brief", botId: "ada", title: "Weekly", prompt: "Weekly", paused: false, updatedAt, schedule: { kind: "interval", everySeconds: 3600 } };
@@ -102,6 +123,7 @@ for (const move of [false, true]) {
     if (move) {
       await t.click("[name=move]");
       await t.see(".home-settings", "provider secrets stay here");
+      await t.see(".home-settings", "Event routines arrive paused");
     }
     assert.ok(await t.evaluate("document.querySelector('.settings-page').scrollWidth <= document.querySelector('.settings-page').clientWidth"));
     for (const [name, value] of [["server", "https://orbit.test"], ["email", "owner@orbit.test"], ["password", "test-password"]]) {

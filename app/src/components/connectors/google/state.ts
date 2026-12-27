@@ -54,12 +54,13 @@ export async function changeGoogle(run: (client: GoogleClient) => Promise<unknow
   await refresh();
 }
 
-export function useGoogle(): Shown {
+export function useGoogle(active = true): Shown {
   const pause = useStore(shown, ({ overview }) => (overview?.login?.state === "pending" ? WAITING_POLL_MS : IDLE_POLL_MS));
   useEffect(() => {
+    if (!active) return;
     void refresh();
     const polls = window.setInterval(() => void refresh(), pause);
     return () => clearInterval(polls);
-  }, [pause]);
+  }, [active, pause]);
   return useStore(shown, (value) => value);
 }

@@ -3,7 +3,7 @@ import { eventText } from "../../core/triggers/words";
 import type { Routine } from "../../core/types";
 import { troubleOf } from "../../native/bridge";
 import { build } from "../../ui/build";
-import { core } from "../../ui/session";
+import { core, mode } from "../../ui/session";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { useGmailAccounts, withAccount } from "./events/accounts";
 import { draftOfEvent, writeEvent, type EventDraft } from "./events/event-draft";
@@ -45,14 +45,15 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   const written = changed ? writeDraft(changed) : { when: usual };
   const preview = "when" in written ? previewOf(written.when, new Date(now)) : written;
   const kept = "when" in written && timed !== undefined && isSameWhen(written.when, timed.when);
-  const accounts = useGmailAccounts();
+  const shared = mode.kind === "home";
+  const accounts = useGmailAccounts(!shared && kind === "event");
   const shownEvent = withAccount(eventDraft, accounts);
-  const writtenEvent = writeEvent(shownEvent);
+  const writtenEvent = shared && routine?.event ? { event: routine.event } : writeEvent(shownEvent);
   const problem = kind === "event" ? "problem" in writtenEvent : "problem" in preview && !kept;
   const save = async (form: HTMLFormElement) => {
     if (saving) return;
-    const title = textIn(new FormData(form), "title").trim() || routine?.title;
-    if (!title) return;
+    const title = textIn(new FormData(form), "title").trim();
+    if (!title) return form.closest("dialog")?.close();
     const { event: _before, ...rest }: Partial<Routine> = routine ?? {};
     let plan: Pick<Routine, "when" | "event"> | Pick<Routine, "when">;
     if (kind === "event") {
@@ -77,23 +78,26 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
       {!routine && <p>{build.routines.note}</p>}
       <Field label="What should happen" name="title" defaultValue={routine?.title} maxLength={60} required ref={first} />
-      <div className="field">
+      {(!shared || routine?.event) && <div className="field">
         <span id={kindLabel}>Start</span>
         <div className="schedule-repeat" role="radiogroup" aria-labelledby={kindLabel}>
           {KINDS.map(([value, label]) => (
             <label key={value}>
               <input type="radio" name="kind" value={value} checked={value === kind} onChange={() => setKind(value)} />
-              {label}
+              {shared && value === "event" ? "Keep paused" : label}
             </label>
           ))}
         </div>
-      </div>
+      </div>}
+      {shared && routine?.event && <p>{kind === "event"
+        ? "Event triggers stay on the original computer. You can still use Run now in Orbit Home."
+        : "This replaces the event trigger. Choose Resume after saving to start the schedule."}</p>}
       {kind === "schedule" ? (
         <>
           <ScheduleBuilder draft={changed ?? draftOf(usual)} onChange={setChanged} />
           <SchedulePreview preview={preview} kept={kept} />
         </>
-      ) : (
+      ) : !shared && (
         <>
           <EventBuilder draft={shownEvent} accounts={accounts} onChange={setEventDraft} />
           {"problem" in writtenEvent

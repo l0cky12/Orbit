@@ -115,6 +115,7 @@ export class HttpError extends Error {
 }
 
 export type ApiDeps = {
+  home: boolean;
   cloud: OrbitCloud;
   engine: Engine;
   providers: Providers;
@@ -246,7 +247,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -304,6 +305,9 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
   const known = <T>(found: T | null): T => {
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
+  };
+  const requireLocalEvents = () => {
+    if (home) throw new HttpError(409, 'Event triggers need a local connection. Choose a schedule or use Run now in Orbit Home.');
   };
   const routineBeforeChange = (request: Request, baseUpdatedAt: string | null | undefined) => {
     const routine = known(routines.get(param(request, 'id')));
@@ -588,6 +592,7 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       '/v1/routines',
       async (request) => {
         const routine = await request.body(CreateRoutine);
+        if (routine.schedule.kind === 'event') requireLocalEvents();
         if (routine.botId && !hasBot(routine.botId)) throw new HttpError(404, 'there is no such Bot');
         return ok(routines.create(routine), 201);
       },
@@ -599,6 +604,7 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       async (request) => {
         const { baseUpdatedAt, ...change } = await request.body(UpdateRoutine);
         const before = routineBeforeChange(request, baseUpdatedAt);
+        if (change.schedule?.kind === 'event' || (!change.schedule && before.schedule.kind === 'event' && change.paused === false)) requireLocalEvents();
         const after = known(routines.update(before.id, change));
         await hooks.settle(before, after);
         return ok(after);
@@ -619,7 +625,7 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       '/v1/routines/:id/events',
       async (request) => {
         const { id, source } = onEvents(request);
-        const hook = source.kind === 'webhook' ? { url: `${publicUrl ?? request.origin}/hooks/${id}`, isPublic: publicUrl !== null, hasSecret: await hooks.hasSecret(id) } : null;
+        const hook = !home && source.kind === 'webhook' ? { url: `${publicUrl ?? request.origin}/hooks/${id}`, isPublic: publicUrl !== null, hasSecret: await hooks.hasSecret(id) } : null;
         return ok({ events: triggers.events(id), hook, poll: source.kind === 'webhook' ? null : pollers.state(id) });
       },
     ],
@@ -627,6 +633,7 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       'POST',
       '/v1/routines/:id/hook-secret',
       async (request) => {
+        requireLocalEvents();
         const secret = await hooks.rotate(onEvents(request).id);
         if (secret === null) throw new HttpError(409, 'this routine has no webhook');
         return ok({ secret }, 201);

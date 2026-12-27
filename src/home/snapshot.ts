@@ -167,6 +167,8 @@ function install(storage: Storage, incoming: Snapshot) {
     for (const row of incoming.rows[table]) insert.run(...cleanRow(secrets, table, row));
   }
   checkHistory(storage);
+  // Event history travels, but the source device keeps the connectors and webhook secrets.
+  db.prepare("UPDATE routines SET paused = 1 WHERE json_extract(schedule, '$.kind') = 'event'").run();
   const ids = new Set(incoming.bots.map(({ id }) => id));
   for (const { agent } of db.prepare<[], { agent: string }>('SELECT DISTINCT agent_id AS agent FROM room_members').iterate()) {
     if (!ids.has(agent)) throw new HttpError(400, 'A room has no matching Bot.');

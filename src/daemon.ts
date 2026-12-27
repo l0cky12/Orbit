@@ -227,7 +227,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db);
-  const server = createApi({ writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const accountId = override.managedAccountId ?? owner?.account.id;
+  const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -252,7 +253,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
     team.start();
   };
   if (gateway) releases.push(() => gateway.close());
-  const accountId = override.managedAccountId ?? gateway?.accountId;
   if (accountId) {
     if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
     addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());

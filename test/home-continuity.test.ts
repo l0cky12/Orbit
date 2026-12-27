@@ -107,6 +107,29 @@ it('refuses edits, pauses and deletes based on an older copy of a routine', asyn
 const move = '/v1/home/move';
 const empty = { bots: [], byBot: {}, botByRoutine: {} };
 
+it('keeps event routines and their history paused in Home until the owner chooses a schedule', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const event = { ...routine, schedule: { kind: 'event', source: { kind: 'webhook' } } };
+  const job = await source.api.call<Routine>('POST', '/v1/routines', event);
+  const url = '/v1/routines/' + job.id;
+  const run = await source.api.call<{ sessionId: string }>('POST', url + '/run');
+  await new Session(source.api, run.sessionId).settled();
+  await source.api.call('POST', move, { ...empty, ...credentials });
+  expect(await source.api.call('GET', url)).toMatchObject({ paused: false });
+  expect(await api.call('GET', url)).toMatchObject({ schedule: event.schedule, paused: true, nextRunAt: null });
+  expect(await api.call('GET', url + '/runs')).toMatchObject({ runs: [{ sessionId: run.sessionId }] });
+  await expect(api.call('POST', '/v1/routines', event)).rejects.toThrow(/409.*event/i);
+  await expect(api.call('POST', url + '/hook-secret')).rejects.toThrow(/409.*event/i);
+  await expect(api.call('PATCH', url, { paused: false })).rejects.toThrow(/409.*event/i);
+  const changed = await api.call<Routine>('PATCH', url, { title: 'Saved for later' });
+  expect(changed.paused).toBe(true);
+  const timed = await api.call<Routine>('PATCH', url, { schedule: routine.schedule, paused: false });
+  expect(timed.nextRunAt).toBeTruthy();
+  await expect(api.call('PATCH', url, { schedule: event.schedule })).rejects.toThrow(/409.*event/i);
+});
+
 it('recovers the original move after losing the acknowledgement and restarting both daemons', async ({ expect }) => {
   const shared = await host();
   const local = makeHome({}, { TEST_KEY: 'local-private-credential' });

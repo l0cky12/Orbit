@@ -6,7 +6,7 @@ import type { Routine } from "../../core/types";
 import { toggleRoutine } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openDialog, toast } from "../../ui/overlay-state";
-import { core, useWorld } from "../../ui/session";
+import { core, mode, useWorld } from "../../ui/session";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
@@ -30,6 +30,7 @@ const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) 
   });
 
 function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routine; runId: string | undefined }) {
+  const localTrigger = mode.kind === "home" && !!routine.event;
   const runs = useWorld((world) => world.runs);
   const [notice, setNotice] = useState<RunNow>();
   const [opened, setOpened] = useState({ runId, times: 0 });
@@ -54,20 +55,22 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
       <p className="routine-when">{routine.on ? routine.when : `Paused · ${routine.when}`}</p>
       {!routine.on && (
         <p className="routine-paused">
-          {routine.event ? "It does not start on events until you resume it. Run now still works." : "It does not run on its schedule until you resume it. Run now still works."}
+          {localTrigger
+            ? "Event triggers stay on the original computer. Use Run now, or edit this routine to choose a schedule."
+            : routine.event ? "It does not start on events until you resume it. Run now still works." : "It does not run on its schedule until you resume it. Run now still works."}
         </p>
       )}
       <div className="routine-actions">
         <button className="pill is-solid" data-action="run-routine" onClick={start}>
           Run now
         </button>
-        <button
+        {!localTrigger && <button
           className="pill is-quiet"
           data-action="pause-routine"
           onClick={() => void toggleRoutine(botId, routine)}
         >
           {routine.on ? "Pause" : "Resume"}
-        </button>
+        </button>}
         <button className="pill is-quiet" data-action="edit-this-routine" onClick={() => askRoutine(botId, routine)}>
           Edit
         </button>
@@ -79,7 +82,7 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         {notice && NOTICES[notice]}
       </p>
       <p className="fine">{build.routines.note}</p>
-      {routine.event && <EventPanel routine={{ id: routine.id, event: routine.event }} history={historyOf(runs, routine.id)} onOpenRun={openRun} />}
+      {routine.event && !localTrigger && <EventPanel routine={{ id: routine.id, event: routine.event }} history={historyOf(runs, routine.id)} onOpenRun={openRun} />}
       <h3 ref={history} tabIndex={-1}>History</h3>
       <RunHistory history={historyOf(runs, routine.id)} runId={opened.runId} times={opened.times} />
     </>

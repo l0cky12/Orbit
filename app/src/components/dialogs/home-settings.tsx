@@ -200,7 +200,7 @@ export function HomeSettings() {
                 Move this installation to an empty Orbit Home
               </label>
               <p>{move
-                ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routine schedules, run history and completed task records to Orbit Home. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
+                ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routines, run history and tasks to Orbit Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
                 : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
             </Section>
             <button className="pill is-solid" type="submit" disabled={!!busy}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
