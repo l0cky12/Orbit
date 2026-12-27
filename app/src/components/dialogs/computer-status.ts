@@ -1,3 +1,4 @@
+import type { ReportDetails } from "../../core/bug-report";
 import { troubleOf, type AgentdState } from "../../native/bridge";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -10,7 +11,7 @@ interface LogEntry {
 }
 
 interface Report {
-  readonly os: { readonly name: string; readonly kernel: string; readonly arch: string };
+  readonly os: { readonly platform: string | null; readonly name: string; readonly kernel: string; readonly arch: string };
   readonly orbitVersion: string | null;
   readonly nodeVersion: string;
   readonly bwrap: { readonly available: boolean; readonly version: string | null };
@@ -22,6 +23,7 @@ interface Report {
     readonly provider: string | null;
   };
   readonly log: readonly LogEntry[];
+  readonly hasLog: boolean;
 }
 
 export type Diagnostics = { readonly ok: true; readonly report: Report } | { readonly ok: false; readonly problem: string };
@@ -58,7 +60,7 @@ function parseReport(raw: string): Report {
   const bwrap = asObject(report.bwrap);
   const entries: unknown = asObject(report.log)?.entries;
   return {
-    os: { name: asText(os.name) ?? asText(os.platform) ?? "Unknown", kernel, arch: asText(os.arch) ?? "Unknown" },
+    os: { platform: asText(os.platform), name: asText(os.name) ?? asText(os.platform) ?? "Unknown", kernel, arch: asText(os.arch) ?? "Unknown" },
     orbitVersion: asText(report.orbitVersion),
     nodeVersion: asText(report.nodeVersion) ?? "Unknown",
     bwrap: { available: bwrap?.available === true, version: asText(bwrap?.version) },
@@ -69,6 +71,7 @@ function parseReport(raw: string): Report {
       config: pick(daemon.config, ["readable", "missing"], "invalid"),
       provider: asText(daemon.provider),
     },
+    hasLog: Array.isArray(entries),
     log: (Array.isArray(entries) ? entries : []).flatMap((entry: unknown) => {
       const line = asObject(entry);
       const message = asText(line?.message);
@@ -84,6 +87,26 @@ export async function readDiagnostics(collect: () => Promise<string>): Promise<D
   } catch (error) {
     return { ok: false, problem: error instanceof SyntaxError ? UNREADABLE : troubleOf(error) };
   }
+}
+
+const numericVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+
+export function publicDetails(version: string, diagnostics: Diagnostics): ReportDetails {
+  const app = numericVersion.test(version) ? { version } : {};
+  if (!diagnostics.ok) return app;
+  const { nodeVersion, os, daemon, bwrap, log, hasLog } = diagnostics.report;
+  const node = nodeVersion.replace(/^v/, "");
+  const { platform, arch } = os;
+  return {
+    ...app,
+    ...(numericVersion.test(node) && { node }),
+    ...((platform === "linux" || platform === "darwin" || platform === "win32") && { platform }),
+    ...((arch === "x64" || arch === "arm64" || arch === "arm" || arch === "ia32") && { arch }),
+    daemon: daemon.state,
+    config: daemon.config,
+    sandbox: bwrap.available,
+    ...(hasLog && { errors: log.slice(-100).filter((entry) => entry.level === "error" || entry.error).length }),
+  };
 }
 
 /** The desktop cannot reach agentd. Whether agentd still holds its lock tells a hung daemon from a stopped one. */

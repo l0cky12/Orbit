@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
 import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
+import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
@@ -347,6 +348,9 @@ export const shell = {
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
+  bugReportingEnabled: () => invoke<boolean>("bug_reporting_enabled"),
+  submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
+  bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
   installedVersion: () => invoke<string>("installed_version"),
