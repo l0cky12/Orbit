@@ -112,6 +112,7 @@ export default function RoutineScreen() {
             <Label color="textSoft" selectable>
               {data.routine.prompt}
             </Label>
+            <Button label="Track goal" kind="soft" onPress={() => router.push({ pathname: "/goals", params: { sourceKind: "routine", sourceId: id } })} />
             <Button label="Run now" icon="play.fill" isBusy={busy === 'run'} disabled={busy !== null} onPress={() => void act('run', () => client.runRoutine(id))} />
             {problem && (
               <Label variant="small" color="danger">

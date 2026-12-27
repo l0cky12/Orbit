@@ -26,7 +26,7 @@ const newestVersion = ({ entries }: Transcript, id: string) =>
 /** The surface of the document, so that nothing flashes around it. */
 const usePaper = () => ({ backgroundColor: useTheme().isDark ? '#121212' : '#fcfcfc' });
 
-function Document({ html }: { html: string }) {
+export function Document({ html }: { html: string }) {
   const paper = usePaper();
   return (
     <WebView
