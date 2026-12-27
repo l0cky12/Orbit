@@ -1,6 +1,10 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { dirname, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+
+const program = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
 
 type StorageRequest =
   | { action: 'secure' | 'check' | 'secureFiles' }
@@ -11,7 +15,6 @@ type StorageRequest =
 const powershellQuote = (path: string) => `'${path.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
 
 export function windowsPrivateStorage(paths: string[], request: StorageRequest): Buffer {
-  const program = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
   const payload = {
     paths: paths.map((path) => resolve(path)),
     action: request.action,
@@ -30,4 +33,24 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
   }
   if (status !== 0) throw new Error(`Windows private storage failed to ${request.action} ${paths.join(', ')}`);
   return stdout;
+}
+
+export async function windowsDirectoryGuard() {
+  const child = spawn(program, ['hold-directories'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  await once(child, 'spawn');
+  child.stdin.on('error', () => child.kill());
+  const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const closed = once(child, 'close');
+  return {
+    async hold(paths: string[]) {
+      child.stdin.write(JSON.stringify(paths) + '\n');
+      const reply = await replies.next();
+      if (reply.done) throw new Error('Windows could not hold the workspace directory open');
+      return reply.value === 'true';
+    },
+    async [Symbol.asyncDispose]() {
+      child.stdin.end();
+      await closed;
+    },
+  };
 }

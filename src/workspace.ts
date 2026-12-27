@@ -4,6 +4,7 @@ import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, type FileHand
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
+import { windowsDirectoryGuard } from './windows-storage.js';
 
 const METADATA_BATCH = 4;
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
@@ -105,7 +106,16 @@ export class Workspace {
     const folders = [''];
     let seen = 0;
     let truncated = false;
+    await using guard = process.platform === 'win32' ? await windowsDirectoryGuard() : null;
     for (const folder of folders) {
+      if (guard) {
+        const paths = [this.root];
+        for (const part of folder.split(sep).filter(Boolean)) paths.push(join(paths.at(-1)!, part));
+        if (!(await guard.hold(paths))) {
+          if (!folder) throw new Error('Windows could not open the workspace');
+          continue;
+        }
+      }
       try {
         await this.#inDirectory(join(this.root, folder), false, async (at) => {
           const pending: Promise<WorkspaceFile | null>[] = [];
