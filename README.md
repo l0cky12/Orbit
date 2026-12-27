@@ -1,6 +1,6 @@
 # Orbit
 
-Orbit is a desktop app for personal AI Bots that run on your own Linux computer.
+Orbit is a Linux desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
 Three programs make up Orbit:
@@ -67,15 +67,21 @@ For a fully local call, download both speech models, select an installed Ollama 
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
+## Continue on another device
+
+[Orbit Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Orbit Cloud. The box runs even when both computers are off. It needs a deployed Orbit Cloud service and one free box on your plan.
+
+In Settings > Orbit Home, choose “Move this installation to an empty Orbit Home” on the computer that has your work. After the move, set up a model provider on the box. On your other computer, sign in to the same account with the move box unchecked. The [iPhone client](apps/mobile/README.md#sign-in-to-orbit-cloud) and `agentctl home login` can join too.
+
 ## Common questions
 
-**Where do my conversations go?** They stay in `~/.agentd` on your computer. `agentd` sends each conversation to the model service that you chose, because the model needs it to answer. With Ollama on the same computer, it does not leave the computer.
+**Where do my conversations go?** Local Orbit keeps them in `~/.agentd` on your computer. Orbit Home keeps them on your account's Cloud box. In both cases, `agentd` sends the conversation to your chosen model service so it can answer.
 
-**Where are my API keys?** What you save in **Settings > Vault** is encrypted, and its key is in the keyring of your computer. A key that you save on the **Providers** page is in `~/.agentd/secrets.json`, which only your user can read. That file is not encrypted.
+**Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Orbit Home goes to your Cloud box.
 
 **Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
 
-**Do routines run while Orbit is closed?** Only if `agentd` runs as a service. See [Choose how agentd runs](docs/install.md#choose-how-agentd-runs).
+**Do routines run while Orbit is closed?** Orbit Home runs scheduled routines while your devices are off. In local mode, [run agentd as a service](docs/install.md#choose-how-agentd-runs) and leave that computer on.
 
 **Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
 

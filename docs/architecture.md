@@ -238,7 +238,9 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 
 ### Connection to agentd
 
-At the start, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
+At startup the shell reads its private `home.json` selection. In [Orbit Home](orbit-home.md) it checks the account with Orbit Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
+
+In local mode, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Orbit quits.
 If none answers, the shell starts one, and stops it when Orbit quits.
 Linux also stops that daemon if Orbit crashes or is killed, because the shell asks for a parent-death signal.
@@ -249,6 +251,8 @@ The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PAT
 A debug build with neither starts `dist/main.js` from the repository.
 
 ### Saved data in the desktop app
+
+This table describes a local installation. With Orbit Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](orbit-home.md#what-moves).
 
 | Data | Owner | Place |
 | --- | --- | --- |
