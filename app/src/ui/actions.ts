@@ -15,7 +15,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { voiceOf } from "./voice";
@@ -57,17 +57,22 @@ function explainRefusal(error: unknown) {
   });
 }
 
-let changingChats = false;
-async function changeChats(change: () => void | Promise<void>, onSuccess: () => void) {
-  if (changingChats) return toast("Orbit is already checking your chats. Wait for it to finish, then try again.");
-  changingChats = true;
+const checkingChats = "Orbit is already checking your chats. Wait for it to finish, then try again.";
+const waitingActs = new Map<string, () => void>();
+async function changeChats(pending: ChatChange, change: () => void | Promise<void>, onSuccess: () => void) {
+  if (chatChange.get().pending) return toast(checkingChats);
+  chatChange.set({ pending });
   try {
+    if (pending === "reset") {
+      waitingActs.clear();
+      cancelDictation();
+    } else waitingActs.delete(pending.botId);
     const result = change();
     if (result) await result;
   } catch (error) {
     return explainRefusal(error);
   } finally {
-    changingChats = false;
+    chatChange.set({ pending: null });
   }
   onSuccess();
 }
@@ -77,7 +82,7 @@ export function deleteBot(botId: string) {
     return toast("Remove this bot's routines before deleting it.");
   }
   const remove = () => core.deleteBot(botId);
-  return changeChats(() => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
+  return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
     const next = core.snapshot().bots[0];
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
@@ -89,8 +94,7 @@ export function deleteBot(botId: string) {
 
 export function startOver() {
   if (home) return;
-  return changeChats(() => core.reset(), () => {
-    cancelDictation();
+  return changeChats("reset", () => core.reset(), () => {
     view.set({ ...startView, ...freshChat, followUpAttempts: {} });
     dropPending();
     core.open(startView.selected);
@@ -109,10 +113,10 @@ function send(message: { readonly botId: string; readonly text: string; readonly
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-const waitingActs = new Map<string, () => void>();
 /** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
 function onceModelIsKnown(botId: string, act: () => void) {
   waitingActs.delete(botId);
+  if (changingChat(botId)) return toast(checkingChats);
   if (!needsProviders(ownModelOf(botId))) return act();
   waitingActs.set(botId, act);
   void providers.load().then(() => {
@@ -143,7 +147,7 @@ export function sendMessage(text: string, attached?: { readonly isUnchanged: () 
 /** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
 export function canSendAgain(botId: string) {
   const { voiceChat, recording } = view.get();
-  return isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
+  return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
 }
 
 export function sendAgain(botId: string, text: string) {

@@ -405,6 +405,16 @@ impl Message<'_> {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -485,6 +495,9 @@ impl Client {
     }
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+        if self.sessions.was_removed(bot) {
+            return Err(ApiError::Missing("This Bot was removed. Choose another Bot in Orbit.".into()));
+        }
         if self.sessions.is_home() {
             return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
         }
@@ -535,6 +548,46 @@ impl Client {
         post(&session).await.map(drop)
     }
 
+    pub async fn chat_follow_ups(&self, bot_id: &str, session_id: Option<&str>, action: FollowUpAction) -> Result<Option<Value>, ApiError> {
+        use reqwest::Method;
+        let _guard = match action {
+            FollowUpAction::Read => None,
+            _ => Some(self.opening.lock().await),
+        };
+        if matches!(action, FollowUpAction::Enqueue { .. }) {
+            self.restore_queues().await?;
+        }
+        let Some(session) = self.sessions.get(bot_id) else {
+            return if matches!(action, FollowUpAction::Read) {
+                Ok(None)
+            } else {
+                Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+            };
+        };
+        if !matches!(action, FollowUpAction::Read) && session_id != Some(session.as_str()) {
+            return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+        }
+        let path = |tail: Option<&str>| {
+            let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+            parts.extend(tail);
+            path_of(&parts)
+        };
+        let (method, target, body) = match action {
+            FollowUpAction::Read => (Method::GET, path(None), None),
+            FollowUpAction::Enqueue { id, text, selection } => {
+                let mut body = json!({ "id": id, "text": text });
+                if let Some(selection) = selection {
+                    body["selection"] = json!(selection);
+                }
+                (Method::POST, path(None), Some(body))
+            }
+            FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+            FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+            FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+        };
+        self.call(method, &target, body).await.map(Some)
+    }
+
     pub async fn providers(&self) -> Result<Overview, ApiError> {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
     }
@@ -580,7 +633,7 @@ impl Client {
 
     /// With `opening` held, a saved operation ID means the matching removal never
     /// committed locally. Retrying this after a lost reply or a crash is safe.
-    pub(crate) async fn restore_queues(&self) -> Result<(), ApiError> {
+    async fn restore_queues(&self) -> Result<(), ApiError> {
         let Some(id) = self.sessions.pending_retirement() else { return Ok(()) };
         let body = json!({ "operationId": id });
         let answer = self.call(reqwest::Method::POST, "/v1/desktop/restore-queues", Some(body)).await?;

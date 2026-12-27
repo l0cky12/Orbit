@@ -73,6 +73,9 @@ struct Held {
     forgotten_routines: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_retirement: Option<String>,
+    // Old windows can still request these Bots until the desktop restarts.
+    #[serde(skip)]
+    removed_bots: BTreeSet<String>,
     #[serde(skip)]
     home_revision: Option<u64>,
 }
@@ -133,6 +136,10 @@ impl Sessions {
         self.held.lock().unwrap().by_bot.clone()
     }
 
+    pub(crate) fn was_removed(&self, bot: &str) -> bool {
+        self.held.lock().unwrap().removed_bots.contains(bot)
+    }
+
     pub(crate) fn pending_retirement(&self) -> Option<String> {
         self.held.lock().unwrap().pending_retirement.clone()
     }
@@ -170,6 +177,7 @@ impl Sessions {
     pub fn forget(&self, bot: &str) -> io::Result<()> {
         self.update(|held| {
             held.pending_retirement = None;
+            held.removed_bots.insert(bot.to_owned());
             held.forgotten.extend(held.by_bot.remove(bot));
             let routines = held.bot_by_routine.extract_if(.., |_, owner| owner == bot);
             held.forgotten_routines.extend(routines.map(|(routine, _)| routine));
@@ -179,6 +187,9 @@ impl Sessions {
     pub fn forget_all(&self) -> io::Result<()> {
         self.update(|held| {
             held.pending_retirement = None;
+            held.removed_bots.extend(held.by_bot.keys().cloned());
+            // Start over reuses only the primary Bot ID in freshWorld().
+            held.removed_bots.remove("chief-of-staff");
             held.forgotten.extend(mem::take(&mut held.by_bot).into_values());
             held.forgotten_routines.extend(mem::take(&mut held.bot_by_routine).into_keys());
         })

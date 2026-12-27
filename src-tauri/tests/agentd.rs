@@ -8,7 +8,7 @@ use std::{
 };
 
 use orbit_desktop::{
-    agentd::{ApiError, Client, Decision, Launch, Link, Message, supervise},
+    agentd::{ApiError, Client, Decision, FollowUpAction, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
@@ -365,7 +365,7 @@ async fn a_missing_daemon_is_reported() {
 async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
-    let url = shell.connected().await;
+    shell.connected().await;
     shell.client.open_session("ada", "Ada").await.unwrap();
     let write = r#"call write_file {"path":"ran","content":"fixture"}"#;
     shell.client.send("pip", "Pip", &message("blocked", write)).await.unwrap();
@@ -373,10 +373,10 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     let session = shell.client.sessions.get("pip").unwrap();
     let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
     let api = reqwest::Client::new();
-    let path = format!("{url}/v1/sessions/{session}/follow-ups");
     let queued = json!({"id": "next", "text": "Count the seats"});
-    let answer = api.post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
-    assert_eq!(answer.status(), 202);
+    let next = FollowUpAction::Enqueue { id: "next".into(), text: "Count the seats".into(), selection: None };
+    let answer = shell.client.chat_follow_ups("pip", Some(&session), next).await.unwrap().unwrap();
+    assert_eq!(answer["messages"], json!([queued]));
     assert!(matches!(shell.client.forget("pip").await, Err(ApiError::Queued(bot)) if bot == "pip"));
     assert!(matches!(shell.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
     assert!(shell.client.sessions.get("ada").is_some());
@@ -387,12 +387,13 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     assert_eq!(again.client.sessions.get("pip").as_ref(), Some(&session));
     assert_eq!(again.follow("pip").until("waiting_approval").await["callId"], waiting["callId"]);
     let path = format!("{url}/v1/sessions/{session}/follow-ups");
-    let held: Value = api.get(&path).bearer_auth(token.trim()).send().await.unwrap().json().await.unwrap();
+    let held = again.client.chat_follow_ups("pip", None, FollowUpAction::Read).await.unwrap().unwrap();
     assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [queued]}));
     assert!(matches!(again.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
     again.client.forget("ada").await.unwrap();
-    let answer = api.delete(format!("{path}/next")).bearer_auth(token.trim()).send().await.unwrap();
-    assert_eq!(answer.status(), 200);
+    let cancel = FollowUpAction::Cancel { id: "next".into() };
+    let answer = again.client.chat_follow_ups("pip", Some(&session), cancel).await.unwrap().unwrap();
+    assert_eq!(answer["messages"], json!([]));
     again.client.forget("pip").await.unwrap();
     assert!(again.client.sessions.get("pip").is_none());
     let late = api.post(&path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();

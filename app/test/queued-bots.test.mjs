@@ -11,9 +11,10 @@ answers.save_document = ({ key, text }) => {
   if (key === "orbit") saved = text;
 };
 answers.follow_routines = ({ updates }) => void (list = channel(updates));
+answers.follow = ({ updates }) => channel(updates)({ kind: "opening", lastSeq: 0 });
 
 const { core, native, saveNow, start, view } = await load("/src/ui/session.ts");
-const { deleteBot, selectBot, startOver, writeMessage } = await load("/src/ui/actions.ts");
+const { deleteBot, selectBot, sendAgain, sendMessage, startOver, writeMessage } = await load("/src/ui/actions.ts");
 const { pending } = await load("/src/core/attachments/pending.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 await start();
@@ -119,4 +120,48 @@ test("a slow deletion keeps a newer chat selection and does not restore a late a
   assert.equal(view.get().selected, kept);
   assert.equal(view.get().drafts[kept], "New draft");
   assert.equal(pending.get().files[gone], undefined);
+});
+
+test("a send cannot reopen the chat being removed, and a refusal leaves the draft ready to send", async () => {
+  const { watchRoster } = await load("/src/native/roster.ts");
+  const sent = [];
+  const rosters = [];
+  answers.send_message = ({ botId, text }) => void sent.push([botId, text]);
+  answers.multi_agent = ({ action }) => void rosters.push(action.bots.map(({ id }) => id));
+  view.set({ prefs: { ...view.get().prefs, picksModel: false } });
+  watchRoster({ get: () => ({ status: answers.desktop_status() }), subscribe() {} });
+  const kept = core.createBot({ name: "Fern", color: "blue", shape: "crest" });
+  for (const reset of [false, true]) {
+    const id = core.createBot({ name: "Sam", color: "purple", shape: "crest" });
+    selectBot(id);
+    writeMessage(id, "Draft");
+    await settled();
+    const before = rosters.length;
+    const gate = Promise.withResolvers();
+    answers.forget_bot = answers.reset_conversations = () => gate.promise;
+    const changing = reset ? startOver() : deleteBot(id);
+    core.updateBot({ botId: kept, patch: { name: reset ? "Fern" : "F" } });
+    sendMessage("Draft");
+    sendAgain(id, "Retry");
+    await settled();
+    assert.equal(view.get().drafts[id], "Draft");
+    assert.deepEqual(sent, []);
+    assert.equal(rosters.length, before);
+    if (reset) {
+      gate.reject(new Error("Orbit is offline"));
+      await changing;
+      sendMessage("Draft");
+      await settled();
+      assert.deepEqual(sent, [[id, "Draft"]]);
+      assert.equal(rosters.at(-1).includes(id), true);
+    } else {
+      sendAgain(kept, "Keep working");
+      assert.deepEqual(sent.splice(0), [[kept, "Keep working"]]);
+      gate.resolve();
+      await changing;
+      await settled();
+      assert.equal(rosters.at(-1).includes(id), false);
+    }
+    assert.equal(rosters.length, before + 1);
+  }
 });

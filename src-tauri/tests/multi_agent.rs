@@ -2,7 +2,10 @@ mod stand_in;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use orbit_desktop::{agentd::ApiError, multi_agent::Action};
+use orbit_desktop::{
+    agentd::{ApiError, FollowUpAction, Message},
+    multi_agent::Action,
+};
 use serde_json::{Value, json};
 use stand_in::Daemon;
 
@@ -154,4 +157,59 @@ async fn a_bot_that_is_forgotten_gets_no_session_from_a_later_sync() {
     let agents = asked.last().unwrap().1["agents"].as_array().unwrap().clone();
     assert_eq!(agents.iter().map(|agent| agent["id"].as_str().unwrap()).collect::<Vec<_>>(), ["marlow"]);
     assert_eq!(daemon.client.sessions.get("pip"), None);
+}
+
+#[tokio::test]
+async fn a_waiting_send_and_a_stale_roster_cannot_recreate_a_removed_chat() {
+    for reset in [false, true] {
+        let made = AtomicUsize::new(0);
+        let daemon = Daemon::answering(move |line| match line {
+            "POST /v1/sessions" => sessions_made(&made),
+            "POST /v1/desktop/retire-queues" => (200, json!({"status": "retired"})),
+            _ => (200, json!({})),
+        })
+        .await;
+        let client = &daemon.client;
+        let roster = || action(bots(&["pip", "chief-of-staff"]));
+        client.multi_agent(roster()).await.unwrap();
+        let message = Message { turn_id: "late", text: "Not in a hidden chat", selection: None, instructions: "" };
+        let next = FollowUpAction::Enqueue { id: "next".into(), text: "Wait".into(), selection: None };
+        let (removal, sent, synced, queued) = tokio::join!(
+            biased;
+            async { if reset { client.forget_all().await } else { client.forget("pip").await } },
+            client.send("pip", "Pip", &message),
+            client.multi_agent(roster()),
+            client.chat_follow_ups("pip", Some("s1"), next),
+        );
+        removal.unwrap();
+        assert!(matches!(sent, Err(ApiError::Missing(_))));
+        assert!(matches!(synced, Err(ApiError::Missing(_))));
+        assert!(matches!(queued, Err(ApiError::Missing(_))));
+        assert_eq!(client.sessions.get("pip"), None);
+        assert_eq!(daemon.asked().len(), 4);
+        client.multi_agent(action(bots(&["chief-of-staff"]))).await.unwrap();
+        assert_eq!(client.sessions.get("chief-of-staff").as_deref(), Some(if reset { "s3" } else { "s2" }));
+    }
+}
+
+#[tokio::test]
+async fn the_next_enqueue_reopens_a_chat_when_the_removal_reply_was_unreadable() {
+    let daemon = Daemon::answering(|line| match line {
+        "POST /v1/desktop/retire-queues" => (200, json!("incomplete reply")),
+        "POST /v1/desktop/restore-queues" => (200, json!({"restored": true})),
+        "POST /v1/sessions/s1/follow-ups" => (202, json!({"sessionId": "s1"})),
+        _ => (404, json!({})),
+    })
+    .await;
+    let client = &daemon.client;
+    client.sessions.set("pip", "s1").unwrap();
+    assert!(client.forget("pip").await.is_err());
+    let next = FollowUpAction::Enqueue { id: "next".into(), text: "Wait".into(), selection: None };
+    let answer = client.chat_follow_ups("pip", Some("s1"), next).await.unwrap().unwrap();
+    assert_eq!(answer["sessionId"], "s1");
+    let asked = daemon.asked();
+    let lines: Vec<&str> = asked.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(lines, ["POST /v1/desktop/retire-queues", "POST /v1/desktop/restore-queues", "POST /v1/sessions/s1/follow-ups"]);
+    assert!(asked[0].1["operationId"].is_string());
+    assert_eq!(asked[1].1["operationId"], asked[0].1["operationId"]);
 }

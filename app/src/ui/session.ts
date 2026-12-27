@@ -165,6 +165,13 @@ export const native = isNative
 
 export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { resetWorld: freshWorld }) });
 
+export type ChatChange = "reset" | { botId: string };
+export const chatChange = createStore<{ pending: ChatChange | null }>({ pending: null });
+export function changingChat(id: string) {
+  const { pending } = chatChange.get();
+  return pending === "reset" || pending?.botId === id;
+}
+
 export const startView: SavedView = showsSample ? firstView : {
   ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
 };

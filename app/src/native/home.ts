@@ -122,6 +122,7 @@ export const draftsOnDevice = (drafts: Readonly<Record<string, string>>, bots?: 
   (bots ? bots.map(({ id }) => drafts[id] ?? "") : Object.values(drafts)).filter((text) => text.trim() !== "").length;
 
 type HomeApi = Pick<Shell, "homeProfile" | "homeRevision" | "saveHomeProfile" | "chatFollowUps">;
+const changedElsewhere = /changed on another device/i;
 function snapshot(bots: readonly Bot[]) {
   const profiles = bots.map(profileOf);
   return { profiles, text: JSON.stringify(profiles) };
@@ -145,7 +146,7 @@ export function createHomeSync(
   const show = (patch: Partial<Pick<SyncStatus, "state" | "error">>) => status.set({ ...patch, unsaved: held() });
   const failed = (error: unknown) => {
     const message = troubleOf(error);
-    show({ state: /changed on another device/i.test(message) ? "conflict" : "offline", error: message });
+    show({ state: changedElsewhere.test(message) ? "conflict" : "offline", error: message });
   };
 
   async function write() {
@@ -216,7 +217,8 @@ export function createHomeSync(
     // A rejected profile write must leave the chat reachable. Send the removal
     // first, then apply it locally without overwriting edits made while waiting.
     async removeBot(id: string, remove: () => void) {
-      if (!current || busy || dirty()) throw new Error("Save or reload your Bot changes before removing this Bot.");
+      if (busy) throw new Error("Orbit is syncing your Bots. Wait for it to finish, then try again.");
+      if (!current || dirty()) throw new Error("Save or reload your Bot changes before removing this Bot.");
       const remaining = local.profiles.filter((bot) => bot.id !== id);
       busy = true;
       show({ state: "pending", error: "" });
@@ -227,11 +229,15 @@ export function createHomeSync(
         saved();
         show({ state: "saved" });
       } catch (error) {
-        // Home may refuse the active turn first, even if its queue is also full.
-        const queue = await api.chatFollowUps(id, { kind: "read" }).catch(() => null);
-        if (queue?.messages.length) {
+        // Home can refuse a busy Bot with the same 409 as a stale profile.
+        const message = troubleOf(error);
+        const refused = changedElsewhere.test(message) || /queued messages/i.test(message);
+        if (refused && await api.homeRevision().catch(() => null) === current.revision) {
+          const queue = await api.chatFollowUps(id, { kind: "read" }).catch(() => null);
           show({ state: "saved" });
-          throw Object.assign(new Error(id), { kind: "queued" });
+          if (queue?.messages.length) throw Object.assign(new Error(id), { kind: "queued" });
+          if (changedElsewhere.test(message)) throw new Error("Wait for this Bot to finish its current work or stop it before trying again.");
+          throw error;
         }
         failed(error);
         throw error;

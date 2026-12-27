@@ -29,8 +29,8 @@ Object.assign(answers, {
   save_home_profile: async ({ revision, bots }) => {
     writes.push({ revision, bots });
     await blockWrite;
-    if (queued) throw "Bots changed on another device.";
     if (revision !== remote.revision) throw "Bots changed on another device.";
+    if (queued) throw "Resume or cancel queued messages in the original chat before removing its Bot.";
     return remote = profile(revision + 1, bots);
   },
   save_document: ({ key, text }) => { if (key === "orbit") cached = JSON.parse(text).value; },
@@ -157,6 +157,51 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(core.snapshot().bots[0].name, "Updated without refocusing");
   assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(writes.length, count);
+});
+
+test("a queued message cannot hide a stale or unreachable Home profile", async () => {
+  for (const state of ["conflict", "offline", "saved"]) {
+    const rejection = state === "offline" ? "Offline" : "Bots changed on another device.";
+    const sync = createHomeSync({
+      homeProfile: async () => profile(4, [legacy]),
+      homeRevision: async () => {
+        if (state === "offline") throw new Error("Offline");
+        return state === "conflict" ? 5 : 4;
+      },
+      chatFollowUps: async () => ({ sessionId: "session-ada", paused: true, messages: [{ id: "next", text: "Count seats" }] }),
+      saveHomeProfile: async () => { throw new Error(rejection); },
+    }, () => {}, () => {});
+    await sync.refresh();
+    let removed = false;
+    const attempt = sync.removeBot("ada", () => { removed = true; });
+    // Home can also refuse a still-active turn with a 409 at the same revision.
+    await assert.rejects(attempt, state === "saved" ? { kind: "queued", message: "ada" } : { message: rejection });
+    assert.equal(sync.status.get().state, state);
+    assert.equal(removed, false);
+    assert.equal(sync.knows("ada"), true);
+  }
+});
+
+test("a busy Home Bot with no queued messages leaves subsequent edits free to save", async () => {
+  const calls = [];
+  let bots;
+  const sync = createHomeSync({
+    homeProfile: async () => profile(4, [legacy]),
+    homeRevision: async () => 4,
+    chatFollowUps: async () => ({ sessionId: "session-ada", paused: false, messages: [] }),
+    saveHomeProfile: async (revision, next) => {
+      calls.push([revision, next.map((bot) => bot.name)]);
+      if (!next.length) throw new Error("Your bots changed on another device.");
+      return profile(revision + 1, next);
+    },
+  }, (loaded) => { bots = loaded; }, () => {});
+  await sync.refresh();
+  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a busy Bot")), /current work/);
+  assert.equal(sync.status.get().state, "saved");
+  sync.edit([{ ...bots[0], name: "New name" }]);
+  await settled();
+  assert.deepEqual(calls, [[4, []], [4, ["New name"]]]);
+  assert.equal(sync.status.get().unsaved, false);
 });
 
 test("joining an empty Home leaves it available for a move until someone creates a bot", async () => {
