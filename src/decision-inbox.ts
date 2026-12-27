@@ -4,10 +4,10 @@ import type { EventLog } from './events.js';
 import { awaitingApproval, fold } from './session.js';
 
 type Source = { sessionId: string; callId: string };
-type Reference = { openedAt: string; revision: number; reason: string } & (
+export type DecisionTarget =
   | { kind: 'approval' | 'question'; source: Source }
-  | { kind: 'draft'; source: Source & { draftId: string } }
-);
+  | { kind: 'draft'; source: Source & { draftId: string } };
+type Reference = { openedAt: string; revision: number; reason: string } & DecisionTarget;
 type Bot = { id: string; name: string };
 
 const APPROVAL_REASONS = new Map([

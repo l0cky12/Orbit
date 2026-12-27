@@ -395,6 +395,7 @@ export const shell = {
   exportPage: (pageId: string, version: number, format: PageFormat) => invoke<PageFile>("export_page", { pageId, version, format }),
   sharePage: (pageId: string, isShared: boolean) => invoke<PageShare | null>("share_page", { pageId, isShared }),
 
+  setObsidianSkills: (installed: boolean) => invoke<void>("set_obsidian_skills", { installed }),
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),

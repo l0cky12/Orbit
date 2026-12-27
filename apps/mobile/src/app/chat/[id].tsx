@@ -208,6 +208,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
             </Label>
           )}
         </Glass>
+        {state.sessionId && <IconButton icon="scope" label="Track goal" onPress={() => router.push({ pathname: "/goals", params: { sourceKind: "chat", sourceId: state.sessionId ?? "" } })} />}
         <IconButton icon="list.bullet.rectangle" label="Activity" badge={callsOf(transcript).length} onPress={openActivity} />
       </View>
       {reach.status === 'offline' && (

@@ -105,7 +105,7 @@ function Editor({ skill, onClose }: EditorProps) {
 }
 
 function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
-  const { list, trouble } = useSkills();
+  const { list, trouble, changingObsidian } = useSkills();
   const pulledBroken = usePulledSkills().list?.broken ?? [];
   const [opening, setOpening] = useState(false);
   if (!list) return trouble ? null : <p role="status">Loading skills</p>;
@@ -123,6 +123,18 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   };
   return (
     <>
+      {list.obsidian && (
+        <Section title="Obsidian">
+          <Row label="Installed skills" note="CLI features need their tools in the Bot’s environment. Open Obsidian and enable its CLI for desktop commands.">
+            <button className="pill is-quiet" data-skill="obsidian-bundle" aria-label="Remove Obsidian" disabled={changingObsidian}
+              onClick={() => void skills.setObsidian(false)}>
+              {changingObsidian ? "Removing…" : "Remove"}
+            </button>
+          </Row>
+          {list.skills.filter(({ provider }) => provider === "Obsidian").map(({ slug, name, description }) =>
+            <Row key={slug} label={name} note={description} />)}
+        </Section>
+      )}
       {own.length > 0 && (
         <Section title="Your skills">
           {own.map(({ slug, name, description }) => (

@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
@@ -128,6 +129,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
+        goal_chat_source,
+        goal_request,
         google_overview,
         hide_quick_chat,
         home_login,
@@ -197,6 +200,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_message,
         chat_follow_ups,
         set_google_default,
+        set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
         set_tool_rule,
@@ -352,6 +356,39 @@ client_commands! {
     list_site_logins() -> Answer<SiteLogins> => site_logins();
     save_site_login(site: String, username: String, password: String) -> Answer => save_site_login(&site, &username, &password);
     delete_site_login(site: String) -> Answer => delete_site_login(&site);
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum GoalRequest {
+    List,
+    Read { id: String },
+    Create { draft: Value },
+    Close { id: String, pause_schedule: bool },
+}
+
+#[tauri::command]
+async fn goal_request(shell: State<'_, Shell>, request: GoalRequest) -> Answer<Value> {
+    use agentd::path_of;
+    let closes = matches!(request, GoalRequest::Close { .. });
+    let (method, path, body) = match request {
+        GoalRequest::List => (Method::GET, path_of(&["goals"]), None),
+        GoalRequest::Read { id } => (Method::GET, path_of(&["goals", &id]), None),
+        GoalRequest::Create { draft } => (Method::POST, path_of(&["goals"]), Some(draft)),
+        GoalRequest::Close { id, pause_schedule } => {
+            (Method::POST, path_of(&["goals", &id, "close"]), Some(json!({ "pauseSchedule": pause_schedule })))
+        }
+    };
+    let answer = shell.client.call(method, &path, body).await?;
+    if closes {
+        shell.client.routines_changed.notify_one();
+    }
+    Ok(answer)
+}
+
+#[tauri::command]
+fn goal_chat_source(shell: State<'_, Shell>, bot_id: String) -> Answer<String> {
+    shell.client.session_of(&bot_id)
 }
 
 #[tauri::command]
@@ -511,6 +548,7 @@ client_commands! {
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
+    set_obsidian_skills(installed: bool) -> Answer => set_obsidian_skills(installed);
     list_skills() -> Answer<SkillList> => skills();
     load_skill(slug: String) -> Answer<Skill> => skill(&slug);
     create_skill(slug: String, text: SkillText) -> Answer<Skill> => create_skill(&slug, &text);
