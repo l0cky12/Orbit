@@ -47,7 +47,7 @@ const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFive
 describe('the routine clock', () => {
   it('refreshes cached histories after local writes, external writes and redaction changes', async ({ expect }) => {
     const { routines, db, secrets, latest } = makeClockRig();
-    const routine = routines.create(brief);
+    const routine = routines.create({ ...brief, changeAlerts: true });
     routines.runNow(routine.id);
     const finished = await latest(routine, 'completed');
     const text = 'Synthetic first line\nSynthetic second line';
@@ -55,12 +55,14 @@ describe('the routine clock', () => {
     const external = openDatabase(db.name);
     try {
       external.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(finished.sessionId, reply.kind, JSON.stringify(reply), finished.startedAt);
+      external.prepare('UPDATE routine_runs SET alert_generation = ? WHERE id = ?').run('generation-one', finished.id);
     } finally {
       external.close();
     }
     const redact = vi.spyOn(secrets, 'redact');
     const [first] = routines.runs(routine.id);
     expect(first?.reply).toBe('Synthetic first line');
+    expect(first?.alertGeneration).toBe('generation-one');
     redact.mockClear();
     expect(routines.runs(routine.id)).toEqual([first]);
     expect(redact).not.toHaveBeenCalled();
@@ -90,6 +92,29 @@ describe('the routine clock', () => {
     expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'event' }]);
     expect(await routines.remove(routine.id)).toBe(true);
     expect(routines.runs(routine.id)).toEqual([]);
+  });
+
+  it('leaves oversized histories and additional routines readable after the cache fills', ({ expect }) => {
+    const { routines, db, secrets } = makeClockRig();
+    const run = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, '', ?)");
+    const event = db.prepare("INSERT INTO events (session_id, kind, body, created_at) VALUES (?, 'turn_ended', ?, '')");
+    const largeReason = 'x'.repeat(64 * 1024);
+    for (let index = 0; index <= 17; index++) {
+      const id = String(index);
+      run.run(id, id, id);
+      event.run(id, JSON.stringify({ turnId: id, status: 'failed', reason: index === 0 ? largeReason : '' }));
+    }
+    expect(routines.runs('0')[0]?.reason).toBe(largeReason);
+    for (let index = 1; index <= 17; index++) expect(routines.runs(String(index))[0]?.id).toBe(String(index));
+
+    const redact = vi.spyOn(secrets, 'redact');
+    expect(routines.runs('16')[0]?.outcome).toBe('failed');
+    expect(redact).not.toHaveBeenCalled();
+    expect(routines.runs('17')[0]?.outcome).toBe('failed');
+    expect(redact).toHaveBeenCalled();
+    redact.mockClear();
+    expect(routines.runs('0')[0]?.reason).toBe(largeReason);
+    expect(redact).toHaveBeenCalled();
   });
 
   it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {

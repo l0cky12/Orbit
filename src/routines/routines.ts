@@ -60,6 +60,9 @@ export class Routines {
   readonly #secrets: Secrets;
   readonly #logger: Logger;
   readonly #removing = new Set<string>();
+  readonly #routineById;
+  readonly #historyVersion;
+  readonly #historyRows;
   // Once Secrets replaces its version, the previous cache can be collected.
   readonly #historyCaches = new WeakMap<object, HistoryCache>();
 
@@ -75,6 +78,11 @@ export class Routines {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS routine_slots ON routine_runs(routine_id, scheduled_for) WHERE scheduled_for IS NOT NULL;
     `);
+    this.#routineById = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`);
+    this.#historyVersion = this.#db
+      .prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version')
+      .safeIntegers();
+    this.#historyRows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`);
   }
 
   create({ title, prompt, schedule, botId, changeAlerts = false }: RoutineDraft & { botId?: string | undefined; changeAlerts?: boolean | undefined }, now = new Date()): Routine {
@@ -150,10 +158,7 @@ export class Routines {
     // A transaction can expose changes that later roll back. Never reuse or store those reads.
     if (this.#db.inTransaction) return this.#readRuns(id);
     const redaction = this.#secrets.redactionVersion;
-    const { local, external } = this.#db
-      .prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version')
-      .safeIntegers()
-      .get()!;
+    const { local, external } = this.#historyVersion.get()!;
     let cache = this.#historyCaches.get(redaction);
     if (cache?.local !== local || cache.external !== external) {
       cache = { local, external, histories: new Map() };
@@ -172,7 +177,7 @@ export class Routines {
   }
 
   #readRuns(id: string): RoutineRun[] {
-    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
+    const rows = this.#historyRows.all(id);
     return rows.map((row) => this.#toRun(row));
   }
 
@@ -245,7 +250,7 @@ export class Routines {
   }
 
   #stored(id: string): Routine | null {
-    const row = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`).get(id);
+    const row = this.#routineById.get(id);
     return row ? toRoutine(row) : null;
   }
 
