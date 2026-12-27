@@ -21,7 +21,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Continue work on a second installation with the first one off | Settings, Orbit Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
-| Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
+| Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
 | Keep unsaved changes on this device | Settings, Orbit Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
 | Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
 

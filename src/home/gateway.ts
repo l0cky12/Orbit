@@ -9,7 +9,7 @@ const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills',
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
-const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 function allowed(method: string, target: string): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;

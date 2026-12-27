@@ -25,6 +25,9 @@ export interface Routine {
   readonly when: string;
   readonly on: boolean;
   readonly event?: EventSchedule;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export const OUTCOMES = ["running", "waiting_approval", "completed", "stopped", "failed"] as const;

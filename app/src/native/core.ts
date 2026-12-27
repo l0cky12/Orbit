@@ -15,7 +15,7 @@ export interface News {
   readonly kind: "reply" | "finished" | "approval" | "failure";
   readonly bot: Bot;
   readonly text: string;
-  readonly run?: { readonly id: string; readonly routine: Routine };
+  readonly run?: { readonly id: string; readonly routine: Routine; readonly alertGeneration?: string };
 }
 
 export interface Outgoing {
@@ -262,10 +262,10 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     followAll();
   }
 
-  function tellRun({ sessionId, outcome }: AgentRun) {
+  function tellRun({ sessionId, outcome, alertGeneration }: AgentRun) {
     const kind = RUN_NEWS[outcome];
     const place = placeOfRun(mock.inspect(), sessionId);
-    if (kind && place) onNews({ kind, bot: place.bot, text: `A routine of ${place.bot.name}`, run: { id: sessionId, routine: place.routine } });
+    if (kind && place) onNews({ kind, bot: place.bot, text: `A routine of ${place.bot.name}`, run: { id: sessionId, routine: place.routine, ...(alertGeneration && { alertGeneration }) } });
   }
 
   function followRoutines() {
@@ -274,7 +274,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       const news = listing ? changedRuns(listing, next) : [];
       listing = next;
       showListing();
-      news.forEach(tellRun);
+      news.toReversed().forEach(tellRun);
     };
     listingFollower = onListing;
     shell.followRoutines(onListing).catch(onTrouble);

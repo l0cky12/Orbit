@@ -85,6 +85,18 @@ test("a time that cannot be read is not guessed", () => {
   }
 });
 
+test("shows the saved alert setting and edits it without changing the schedule", async () => {
+  const { bot, core, calls, list, routinesOf } = await openCore();
+  const nextRunAt = "2026-12-02T15:00:00.000Z";
+  list([routineOf({ botId: bot, changeAlerts: true, comparisonValue: "OK", nextRunAt })]);
+  const [shown] = routinesOf(bot);
+  assert.equal(shown.changeAlerts, true);
+  assert.equal(shown.comparisonValue, "OK");
+  assert.equal(shown.nextRunAt, nextRunAt);
+  await core.saveRoutine({ botId: bot, routine: { ...shown, changeAlerts: false } });
+  assert.deepEqual(calls, [["updateRoutine", "r1", { changeAlerts: false }]]);
+});
+
 test("an interval of zero is refused before it reaches agentd", async () => {
   const { bot, core, calls, list } = await openCore();
   list([routineOf({ botId: bot })]);
