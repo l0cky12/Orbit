@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it } from 'vitest';
@@ -13,11 +13,13 @@ const clean = (text: string) => redactSecrets(text, { env: {}, userHome: USER_HO
 const logLine = (fields: Record<string, unknown>) => `${JSON.stringify({ time: '2026-01-02T03:04:05.000Z', level: 'error', ...fields })}\n`;
 const writeLog = (home: Home, ...lines: string[]) => writeFileSync(join(home.path, 'agentd.log'), lines.join(''));
 
+/* Orbit brings the sandbox of Windows itself, so nothing on PATH changes it. */
+const WINDOWS_SANDBOX = process.platform === 'win32' && { available: true, version: null };
+
 function fakeBwrap(home: Home, works: boolean): string {
   const folder = join(home.path, 'bin');
   mkdirSync(folder);
-  if (process.platform === 'win32' && works) copyFileSync(process.execPath, join(folder, 'bwrap.exe'));
-  else writeFileSync(join(folder, process.platform === 'win32' ? 'bwrap.exe' : 'bwrap'), `#!/bin/sh\n${works ? 'echo bubblewrap 1.2.3' : 'exit 1'}\n`, { mode: 0o755 });
+  writeFileSync(join(folder, 'bwrap'), `#!/bin/sh\n${works ? 'echo bubblewrap 1.2.3' : 'exit 1'}\n`, { mode: 0o755 });
   return folder;
 }
 
@@ -124,7 +126,7 @@ describe('collectDiagnostics', () => {
       orbitVersion: version,
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
-      bwrap: { available: true, version: process.platform === 'win32' ? process.versions.node : '1.2.3' },
+      bwrap: WINDOWS_SANDBOX || { available: true, version: '1.2.3' },
       daemon: { home: '~', state: 'stopped', url: 'http://127.0.0.1:7717', workspace: join('~', 'workspace'), config: 'readable', provider: 'fake' },
       log: { path: join('~', 'agentd.log'), entries: [{ time: '2026-01-02T03:04:05.000Z', level: 'error', message: 'daemon started', url: 'http://127.0.0.1:7717' }], omittedLines: 0 },
     });
@@ -137,7 +139,7 @@ describe('collectDiagnostics', () => {
     const before = snapshot(home.path);
     const report = await collectDiagnostics({ home: missing, userHome: home.path, env: { PATH: missing } });
     expect(report).toMatchObject({
-      bwrap: { available: false, version: null },
+      bwrap: WINDOWS_SANDBOX || { available: false, version: null },
       daemon: { home: join('~', 'missing'), state: 'stopped', url: null, workspace: join('~', 'missing/workspace'), config: 'missing', provider: null },
       log: null,
     });
@@ -149,7 +151,7 @@ describe('collectDiagnostics', () => {
     for (const name of ['config.json', 'endpoint.json', 'secrets.json']) writeFileSync(join(home.path, name), '{"broken');
     mkdirSync(join(home.path, 'agentd.log'));
     const report = await collectDiagnostics({ home: home.path, env: { PATH: fakeBwrap(home, false) } });
-    expect(report).toMatchObject({ bwrap: { available: false }, daemon: { url: null, workspace: null, config: 'invalid', provider: null }, log: null });
+    expect(report).toMatchObject({ bwrap: WINDOWS_SANDBOX || { available: false }, daemon: { url: null, workspace: null, config: 'invalid', provider: null }, log: null });
   });
 
   it('names the workspace that config.json chooses, relative to the home', async ({ expect }) => {

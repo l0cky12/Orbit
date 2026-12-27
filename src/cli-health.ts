@@ -77,7 +77,7 @@ function checkDaemon({ daemon: { state, url } }: DiagnosticsReport, reached: Rea
 }
 
 function checkBwrap({ bwrap }: DiagnosticsReport): Check {
-  if (process.platform === 'win32') return warn('bwrap', 'run_command is unavailable on Windows', 'use Orbit on Linux for sandboxed commands');
+  if (process.platform === 'win32') return bwrap.available ? pass('sandbox', 'Windows AppContainer') : warn('sandbox', 'the Windows sandbox is missing, so agentd turns run_command off', 'reinstall Orbit');
   if (bwrap.available) return pass('bwrap', `bubblewrap ${bwrap.version ?? ''}`.trim());
   return warn('bwrap', 'bubblewrap (bwrap) is not installed, so agentd turns run_command off', 'install the bubblewrap package, then restart agentd');
 }

@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterAll, aroundEach, expect, type TestContext } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Override } from '../src/daemon.js';
@@ -22,6 +23,22 @@ import { windowsPrivateStorage } from '../src/windows-storage.js';
 export const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const everythingServer = join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js');
 
+const WINDOWS = process.platform === 'win32';
+
+/** Without Developer Mode, Windows lets only an administrator link to a file. The Windows job in CI does. A junction to a folder needs no right. */
+export const canLinkFiles = !WINDOWS || linksFiles();
+function linksFiles(): boolean {
+  const folder = mkdtempSync(join(tmpdir(), 'agentd-link-'));
+  try {
+    symlinkSync('target', join(folder, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 const cleanups: Array<() => Promise<unknown>> = [];
 export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups.unshift(cleanup);
 afterAll(async () => {
@@ -29,7 +46,7 @@ afterAll(async () => {
 });
 
 const currentTest = new AsyncLocalStorage<TestContext>();
-if (process.platform === 'win32') aroundEach((run, context) => currentTest.run(context, run));
+if (WINDOWS) aroundEach((run, context) => currentTest.run(context, run));
 
 function stopWithTest(stop: () => Promise<void>) {
   const test = currentTest.getStore();
@@ -38,12 +55,12 @@ function stopWithTest(stop: () => Promise<void>) {
 }
 
 export function allowOtherReaders(path: string, mode = 0o644) {
-  if (process.platform === 'win32') execFileSync('icacls.exe', [path, '/grant', '*S-1-1-0:R']);
+  if (WINDOWS) execFileSync('icacls.exe', [path, '/grant', '*S-1-1-0:R']);
   else chmodSync(path, mode);
 }
 
 export function expectPrivateFile(path: string) {
-  if (process.platform === 'win32') {
+  if (WINDOWS) {
     expect(statSync(path).isFile()).toBe(true);
     expect(() => windowsPrivateStorage([path], { action: 'check' })).not.toThrow();
   } else {
@@ -60,10 +77,10 @@ export type Home = { path: string; workspace: string; file(name: string): string
 
 export function makeHome(config: Record<string, unknown> = {}, secrets: Record<string, string> = {}): Home {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'agentd-test-')));
-  if (process.platform === 'win32') windowsPrivateStorage([path], { action: 'secure' });
+  if (WINDOWS) windowsPrivateStorage([path], { action: 'secure' });
   writeFileSync(join(path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
   writeFileSync(join(path, 'secrets.json'), JSON.stringify(secrets), { mode: 0o600 });
-  onFileFinished(() => rm(path, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 5 : 0 }));
+  onFileFinished(() => rm(path, { recursive: true, force: true, maxRetries: WINDOWS ? 5 : 0 }));
   const workspace = join(path, 'workspace');
   const file = (name: string) => join(workspace, name);
   return {
@@ -81,7 +98,20 @@ export function makeHome(config: Record<string, unknown> = {}, secrets: Record<s
 }
 
 export const call = (tool: string, input: unknown) => `call ${tool} ${JSON.stringify(input)}`;
-export const shell = (script: string, more: Record<string, unknown> = {}) => call('run_command', { program: 'sh', args: ['-c', script], ...more });
+
+/** One script for sh, and for Node on Windows, where no sh runs in the sandbox. `js` can use `fs` and `start`, which leaves a program running. */
+export type Script = { sh: string; js: string };
+const FOR_SCRIPTS = "const fs = require('fs'); const start = (file, ...args) => require('child_process').spawn(file, args, { stdio: 'ignore' });";
+export const scripted = ({ sh, js }: Script) => (WINDOWS ? { program: 'node', args: ['-e', `${FOR_SCRIPTS} ${js}`] } : { program: 'sh', args: ['-c', sh] });
+export const shell = (script: Script, more: Record<string, unknown> = {}) => call('run_command', { ...scripted(script), ...more });
+export const writeLine = (file: string, text = 'x'): Script => ({ sh: `echo ${text} > ${file}`, js: `fs.writeFileSync('${file}', '${text}\\n');` });
+export const appendLine = (file: string, text = 'x'): Script => ({ sh: `echo ${text} >> ${file}`, js: `fs.appendFileSync('${file}', '${text}\\n');` });
+export const touch = (file: string) => (WINDOWS ? scripted({ sh: '', js: `fs.writeFileSync('${file}', '');` }) : { program: 'touch', args: [file] });
+/** Two programs that sleep. The first one outlives the script that started it. */
+export const sleepTwice = (nap: string, { sh, js }: Script = { sh: '', js: '' }): Script => {
+  const sleep = `start('powershell.exe', '-NoProfile', '-Command', 'Start-Sleep', '${nap}');`;
+  return { sh: `${sh && `${sh}; `}sleep ${nap} & sleep ${nap}; true`, js: `${js} ${sleep} ${sleep}` };
+};
 
 export async function until<T>(what: string, probe: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs = 20_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -160,16 +190,16 @@ export class DaemonExit extends Error {
 export async function spawnDaemon(home: Home, options: { entry?: string; env?: Record<string, string> } = {}): Promise<DaemonProcess> {
   const child = spawn(process.execPath, [options.entry ?? 'dist/main.js'], {
     cwd: root,
-    env: { ...process.env, AGENTD_HOME: home.path, ...(process.platform === 'win32' && { ORBIT_AGENTD_PARENT: '1', USERPROFILE: join(home.path, 'profile') }), ...options.env },
+    env: { ...process.env, AGENTD_HOME: home.path, ...(WINDOWS && { ORBIT_AGENTD_PARENT: '1', USERPROFILE: join(home.path, 'profile') }), ...options.env },
     windowsHide: true,
   });
-  if (process.platform !== 'win32') child.stdin.end();
+  if (!WINDOWS) child.stdin.end();
   const exited = once(child, 'exit');
   const outputRead = once(child, 'close');
   const log: string[] = [];
   for (const input of [child.stdout, child.stderr]) createInterface({ input }).on('line', (line) => log.push(line));
   const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
-    if (process.platform === 'win32' && signal === 'SIGTERM') child.stdin.end();
+    if (WINDOWS && signal === 'SIGTERM') child.stdin.end();
     else child.kill(signal);
     await exited;
   };
@@ -212,11 +242,21 @@ const processesWhere = (matches: (read: (file: string) => string) => boolean): n
       }
     });
 
-export const processesNaming = (text: string) => processesWhere((read) => read('cmdline').includes(text));
-export const mcpArgs = (...args: string[]) => (process.platform === 'win32' ? ['--import', new URL('./record-mcp.mjs', import.meta.url).href, ...args] : args);
+export const linuxProcessesNaming = (text: string) => processesWhere((read) => read('cmdline').includes(text));
+
+export async function processesNaming(text: string): Promise<number[]> {
+  if (!WINDOWS) return linuxProcessesNaming(text);
+  const query = 'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:WANTED) } | ForEach-Object ProcessId';
+  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { env: { ...process.env, WANTED: text }, windowsHide: true });
+  return stdout.split(/\s+/).filter(Boolean).map(Number);
+}
+/** A lookup takes about a second on Windows, so a limit on how long something may take has to leave time for it. */
+export const withLookup = (ms: number) => (WINDOWS ? ms + 10_000 : ms);
+export const sleepers = (nap: string) => processesNaming(WINDOWS ? `Start-Sleep ${nap}` : `sleep\0${nap}`);
+export const mcpArgs = (...args: string[]) => (WINDOWS ? ['--import', new URL('./record-mcp.mjs', import.meta.url).href, ...args] : args);
 
 export function mcpProcesses(home: Home) {
-  if (process.platform !== 'win32') return processesWhere((read) => read('environ').includes(`AGENTD_OWNER=${home.path}:mcp:`));
+  if (!WINDOWS) return processesWhere((read) => read('environ').includes(`AGENTD_OWNER=${home.path}:mcp:`));
   return runningPids(home.path);
 }
 

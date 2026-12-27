@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { arch, homedir, platform, release } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { z } from 'zod';
 import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
+import { windowsHelper } from './windows-storage.js';
 
 const REDACTED = '[redacted]';
 const LOG_TAIL_BYTES = 262_144;
@@ -214,7 +215,9 @@ function describeDaemon(home: string): DaemonReport {
 
 type BwrapReport = { available: boolean; version: string | null };
 
+/* Windows needs no bubblewrap. The field keeps its name, because the app and older clients read it. */
 async function findBwrap(path: string | undefined): Promise<BwrapReport> {
+  if (platform() === 'win32') return { available: existsSync(windowsHelper), version: null };
   try {
     const { stdout } = await promisify(execFile)('bwrap', ['--version'], { env: { PATH: path }, timeout: BWRAP_TIMEOUT_MS });
     return { available: true, version: /\d+(?:\.\d+)+/.exec(stdout)?.[0] ?? null };

@@ -29,7 +29,7 @@ function filesOf(home: Home): Map<string, string> {
     readdirSync(folder).flatMap((name) => {
       const path = join(folder, name);
       if (path === home.workspace) return [];
-      return statSync(path).isDirectory() ? read(path) : [[path.slice(home.path.length + 1), readFileSync(path, 'latin1')]];
+      return statSync(path).isDirectory() ? read(path) : [[path.slice(home.path.length + 1).replaceAll('\\', '/'), readFileSync(path, 'latin1')]];
     });
   return new Map(read(home.path));
 }
@@ -85,7 +85,7 @@ describe.concurrent('a Vault form', () => {
   it('keeps the values out of the database, the model, the API and the logs, also after a restart', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const first = await spawnDaemon(home);
-    const echo = shell('printf %s "$KEY" > used.txt; printf "%s" "$KEY"', { env: { KEY: '{{secret:EXAMPLE_KEY}}' } });
+    const echo = shell({ sh: 'printf %s "$KEY" > used.txt; printf "%s" "$KEY"', js: "fs.writeFileSync('used.txt', process.env.KEY); process.stdout.write(process.env.KEY);" }, { env: { KEY: '{{secret:EXAMPLE_KEY}}' } });
     const { session, submit } = await ask(first.api, call(VAULT_FORM_TOOL, KEY), echo);
     const answers = [await submit({ api_key: API_KEY }), await submit({ api_key: API_KEY })];
     await session.approveAll();
@@ -106,7 +106,7 @@ describe.concurrent('a Vault form', () => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
     const resumed = new Session(api, session.id);
-    await resumed.send(shell('printf %s "$KEY"', { env: { KEY: '{{secret:EXAMPLE_KEY}}' } }));
+    await resumed.send(shell({ sh: 'printf %s "$KEY"', js: 'process.stdout.write(process.env.KEY);' }, { env: { KEY: '{{secret:EXAMPLE_KEY}}' } }));
     await resumed.approveAll();
     expect((await resumed.results()).at(-1)).toMatchObject({ status: 'ok', output: expect.stringContaining('[redacted:EXAMPLE_KEY]') });
     expect(provider.requests.length).toBeGreaterThan(0);

@@ -1,15 +1,6 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventLog } from '../dist/events.js';
-import { Workspace } from '../dist/workspace.js';
-
-if (process.platform === 'win32') {
-  const { write } = Workspace.prototype;
-  Workspace.prototype.write = async function (path, content) {
-    await write.call(this, path, content);
-    if (path === 'effects.log' || path === 'second.log') appendFileSync(join(this.root, path + '.writes'), 'written\n');
-  };
-}
 
 const crashAt = Number(process.env.CRASH_AT);
 const when = process.env.CRASH_WHEN;

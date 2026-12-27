@@ -23,7 +23,8 @@ describe('agentctl doctor', () => {
     expect(code).toBe(0);
     expect(report.ok).toBe(true);
     expect(outcomes(report)).toMatchObject({ node: 'pass', home: 'pass', config: 'pass', daemon: 'pass', token: 'pass', provider: 'pass' });
-    expect(['pass', 'warn']).toContain(outcomes(report).bwrap);
+    if (process.platform === 'win32') expect(outcomes(report).sandbox).toBe('pass');
+    else expect(['pass', 'warn']).toContain(outcomes(report).bwrap);
   });
 
   it('prints one PASS, WARN or FAIL line for each check, and a count', async ({ expect }) => {

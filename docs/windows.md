@@ -26,10 +26,13 @@ For development, run `npm.cmd --prefix app run tauri -- dev --no-watch -- --lock
 
 The tray menu should say **agentd: connected**. To check a real read, save a short text file in `%USERPROFILE%\.agentd\workspace` and open it in **Library**. The daemon serves the local API at the loopback address in `%USERPROFILE%\.agentd\endpoint.json`. Keep the adjacent token private.
 
+If Bots cannot run commands, look for `run_command is off` in `%APPDATA%\io.github.l0cky12.Orbit\agentd.log`. The same line gives the reason.
+
 If the daemon cannot start, quit Orbit and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
 
 ## Windows limits
 
 - The Vault key is protected by Windows for the current account. Provider keys follow the existing [provider storage policy](../README.md#common-questions). The provider file is access-controlled and unencrypted.
-- Linux command isolation needs bubblewrap. Orbit leaves that tool off when the sandbox is unavailable. Browser automation needs a compatible Chromium installation.
+- Bots run commands in a sandbox that is part of Windows. It needs the Windows service **Secondary Logon**, which is on by default. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
+- Browser automation needs a compatible Chromium installation.
 - Linux speech tools and signed AppImage updates are unavailable. This build does not configure a Windows update service.

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { LibraryFile, Preview } from '../src/library.js';
 import { Workspace } from '../src/workspace.js';
-import { call, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
+import { call, canLinkFiles, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -29,10 +29,12 @@ function fillWithEscapes(home: Home): string {
   const outside = mkdtempSync(join(home.path, 'outside-'));
   writeFileSync(join(outside, 'private.txt'), 'private');
   writeFileSync(home.file('real.txt'), 'real');
-  symlinkSync(outside, home.file('linked-dir'));
-  symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
-  symlinkSync(join(outside, 'missing'), home.file('dangling'));
-  symlinkSync('real.txt', home.file('alias'));
+  symlinkSync(outside, home.file('linked-dir'), 'junction');
+  symlinkSync(join(outside, 'missing'), home.file('dangling'), 'junction');
+  if (canLinkFiles) {
+    symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
+    symlinkSync('real.txt', home.file('alias'));
+  }
   mkdirSync(home.file('folder'));
   return outside;
 }
@@ -171,7 +173,7 @@ describe.concurrent('the library API', () => {
     const { home, preview, remove, raw, content } = await start((home) => {
       outside = fillWithEscapes(home);
     });
-    const refused = ['../config.json', join(home.path, 'token'), 'folder/../../token', 'linked-file', 'linked-dir/private.txt', 'dangling', 'alias', 'folder', '.', 'a\0b'];
+    const refused = ['../config.json', join(home.path, 'token'), 'folder/../../token', 'linked-dir/private.txt', 'dangling', ...(canLinkFiles ? ['linked-file', 'alias'] : []), 'folder', '.', 'a\0b'];
     for (const path of refused) {
       const reason = /outside the workspace|symbolic link|not a regular file|illegal operation|not permitted|null bytes/;
       await expect(preview(path), path).rejects.toThrow(reason);

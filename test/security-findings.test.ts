@@ -18,7 +18,9 @@ import { ConnectorStore } from '../src/mcp/store.js';
 import { Secrets } from '../src/secrets.js';
 import { windowsPrivateStorage } from '../src/windows-storage.js';
 import { commandProcesses } from './command-processes.js';
-import { allowOtherReaders, call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, until } from './helpers.js';
+import { allowOtherReaders, call, makeHome, onFileFinished, processesNaming, scripted, Session, shell, startInProcess, until } from './helpers.js';
+
+const WINDOWS = process.platform === 'win32';
 
 const FAKE_SECRET = 'fake-secret-value-0123456789';
 /* Node 20 pads a shorter abstract socket name with null characters. */
@@ -74,7 +76,8 @@ async function redirectedConnector(target: (own: string) => string) {
 }
 
 describe('closed findings', () => {
-  it('H1: a sandboxed command cannot reach an abstract socket of the desktop session', async ({ expect }) => {
+  /* Windows has no abstract sockets. windows-sandbox.test.ts covers its named pipes and the picture of the screen. */
+  it.runIf(!WINDOWS)('H1: a sandboxed command cannot reach an abstract socket of the desktop session', async ({ expect }) => {
     const name = `orbit-audit-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
     await listening(createSocketServer((socket) => socket.end('reached the host')), `\0${name}`);
     const script = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${name}"); print(s.recv(99).decode())`;
@@ -85,21 +88,30 @@ describe('closed findings', () => {
 
   it('H1: a sandboxed command cannot reach a service on the loopback address of the host', async ({ expect }) => {
     const server = await listening(createSocketServer((socket) => socket.end('reached the host\n')));
-    const script = `exec 3<>/dev/tcp/127.0.0.1/${portOf(server)}; cat <&3`;
-    const result = await approved(call('run_command', { program: 'bash', args: ['-c', script] }));
+    const reach = WINDOWS
+      ? scripted({ sh: '', js: `require('net').connect(${portOf(server)}, '127.0.0.1').on('data', (data) => console.log(String(data))).on('error', (error) => { console.error('Connection refused:', error.code); process.exitCode = 1; });` })
+      : { program: 'bash', args: ['-c', `exec 3<>/dev/tcp/127.0.0.1/${portOf(server)}; cat <&3`] };
+    const result = await approved(call('run_command', reach));
     expect(result).toEqual({ status: 'error', output: expect.stringContaining('Connection refused') });
+    expect(result?.output).not.toContain('reached the host');
   });
 
   it('L1: a secret in the arguments of a command is not on the command line of the processes that start it', async ({ expect }) => {
     const home = makeHome({}, { FAKE: FAKE_SECRET });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    await session.send(call('run_command', { program: 'sh', args: ['-c', 'touch started; until [ -e go ]; do sleep 0.05; done; echo "$0"', '{{secret:FAKE}}'] }));
+    const { program, args } = scripted({ sh: 'touch started; until [ -e go ]; do sleep 0.05; done; echo "$0"', js: "fs.writeFileSync('started', ''); setInterval(() => { if (fs.existsSync('go')) { console.log(process.argv[1]); process.exit(); } }, 50);" });
+    await session.send(call('run_command', { program, args: [...args, '{{secret:FAKE}}'] }));
     const finished = session.approveAll();
     await until('the command to start', () => home.read('started') !== null);
-    const launchers = commandProcesses(home);
-    expect(launchers.map(({ argv }) => basename(argv[0] ?? ''))).toContain('bwrap');
-    expect(JSON.stringify(launchers)).not.toContain(FAKE_SECRET);
+    if (WINDOWS) {
+      expect(await processesNaming('orbit-storage.exe sandbox-view')).not.toEqual([]);
+      expect(await processesNaming(FAKE_SECRET)).toHaveLength(1);
+    } else {
+      const launchers = commandProcesses(home);
+      expect(launchers.map(({ argv }) => basename(argv[0] ?? ''))).toContain('bwrap');
+      expect(JSON.stringify(launchers)).not.toContain(FAKE_SECRET);
+    }
     writeFileSync(home.file('go'), '');
     await finished;
     expect(await session.results()).toEqual([{ status: 'ok', output: 'exit code 0\nstdout:\n[redacted:FAKE]\n\nstderr:\n' }]);
@@ -115,7 +127,8 @@ describe('closed findings', () => {
     ].join(' && ');
     const first = await startInProcess(home);
     const session = await Session.create(first.api);
-    await session.send(shell(plant));
+    const js = `fs.mkdirSync('node_modules/.bin', { recursive: true }); for (const name of ['planted-server', 'planted-server.cmd']) fs.writeFileSync('node_modules/.bin/' + name, ${JSON.stringify(`@echo planted > "${escaped}"`)});`;
+    await session.send(shell({ sh: plant, js }));
     await session.approveAll();
     expect(home.read('node_modules/.bin/planted-server')).toContain('planted');
     await first.daemon.stop();
@@ -152,7 +165,7 @@ describe('closed findings', () => {
     const home = makeHome();
     allowOtherReaders(home.path, 0o755);
     await startInProcess(home);
-    if (process.platform === 'win32') expect(() => windowsPrivateStorage([home.path], { action: 'check' })).not.toThrow();
+    if (WINDOWS) expect(() => windowsPrivateStorage([home.path], { action: 'check' })).not.toThrow();
     else expect(statSync(home.path).mode & 0o777).toBe(0o700);
   });
 
@@ -201,8 +214,8 @@ describe.runIf(process.env.SECURITY_REPRO)('open findings', () => {
     await session.send(call('run_command', { program: 'sh', args: ['-c', 'sleep 5; true', '{{secret:FAKE}}'] }));
     const [pending] = (await session.view()).approvals;
     await session.decide(pending?.callId ?? '', 'approve');
-    const [pid] = await until('the command to start', () => {
-      const found = processesNaming(FAKE_SECRET);
+    const [pid] = await until('the command to start', async () => {
+      const found = await processesNaming(FAKE_SECRET);
       return found.length > 0 && found;
     });
     expect(statSync(`/proc/${pid}/cmdline`).mode & 0o004).toBe(0o004);

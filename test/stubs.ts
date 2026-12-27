@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { processesNaming, root, runningPids, type Home } from './helpers.js';
+import { linuxProcessesNaming, root, runningPids, type Home } from './helpers.js';
 
 const PROGRAMS = ['claude', 'codex', 'grok', 'opencode', 'npm'] as const;
 export type Program = (typeof PROGRAMS)[number];
@@ -24,7 +24,7 @@ export function installNodeStub(directory: string, program: Program, before = ''
 }
 
 function runningStubs(directory: string) {
-  if (process.platform !== 'win32') return processesNaming(directory);
+  if (process.platform !== 'win32') return linuxProcessesNaming(directory);
   return runningPids(directory);
 }
 

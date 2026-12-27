@@ -67,7 +67,8 @@ Using an entry never asks, because the user decided that when they saved it. The
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
-On Linux they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Linux and Windows they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Windows, `orbit-storage.exe` does this, because Node cannot open a file relative to a folder. Node opens a file to read it, and then compares its identity with the file that the helper finds.
 
 `run_command` runs each program inside bubblewrap, a small Linux tool that gives a program its own view of the system. The program sees:
 
@@ -79,6 +80,19 @@ On Linux they then open each folder from inside the one before it, so a program 
 Your other files, the daemon's token, and its database do not exist inside.
 Bubblewrap uses the same kernel features that containers use. It needs no image, no background service, and no root access.
 If bubblewrap cannot start, the daemon logs the reason and does not offer `run_command`. The other tools still work.
+
+### On Windows
+
+`orbit-storage.exe` starts each program in an AppContainer. That is the sandbox of the apps from the Microsoft Store, and it needs no administrator. Windows refuses such a program every file, registry key, pipe, and process that does not name the container.
+
+- The workspace names a capability that only the commands of this home get. The first start after an update writes it to every file in the workspace, which takes about 0.3 ms for each file.
+- Each command has a container and a logon session of its own, as `runas /netonly` makes one. Drive letters belong to a logon session, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
+- The command has a desktop of its own. On yours, it could take a picture of the screen.
+- A job object ends every process with the command, and limits them to half of the memory and 1,024 processes.
+- A command with network access reaches the internet and the local network, but no service on this computer. Windows keeps containers away from it.
+
+A program can read the registry settings of the user. Taking the user out of the token hides them, but then PowerShell does not start, and Node cannot talk to the programs it starts.
+Programs that need the shell of Git for Windows, such as Git hooks, do not start in a container.
 
 Some things stay open:
 

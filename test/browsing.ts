@@ -8,7 +8,7 @@ import { chromiumProfile } from '../src/config.js';
 import { findChromium } from '../src/browser/chromium.js';
 import type { ApiClient } from '../src/client.js';
 import type { Provider } from '../src/provider.js';
-import { call, makeHome, onFileFinished, processesNaming, startInProcess, type Home, type Session } from './helpers.js';
+import { call, makeHome, onFileFinished, linuxProcessesNaming, startInProcess, type Home, type Session } from './helpers.js';
 
 export const program = findChromium(process.env.ORBIT_CHROMIUM);
 export const PIP = { id: 'bot-pip', instructions: 'You are Pip.' };
@@ -108,7 +108,7 @@ export function chromiumsOf(home: Home, mainOnly = false) {
     const output = execFileSync('powershell.exe', ['-NoProfile', '-Command', query], { env: { ...process.env, PROFILE_FLAG: marker }, encoding: 'utf8' });
     return output.split(/\s+/).filter(Boolean).map(Number);
   }
-  return processesNaming(marker).filter((pid) => !mainOnly || !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
+  return linuxProcessesNaming(marker).filter((pid) => !mainOnly || !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
 }
 
 export async function run(api: ApiClient, session: Session, tool: string, input: unknown, persona?: typeof PIP) {

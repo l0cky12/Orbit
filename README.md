@@ -93,7 +93,7 @@ In Settings > Orbit Home, choose “Move this installation to an empty Orbit Hom
 
 **Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
 
-**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 
 ## Run the daemon from source
 
