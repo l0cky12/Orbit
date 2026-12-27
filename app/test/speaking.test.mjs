@@ -210,9 +210,9 @@ test("local voices generate at the chosen speed without shifting playback pitch"
     calls.push([name, args]);
     return localAudio(24_000, 2);
   };
-  speak("kokoro", ["Hello."], 1.4, events, { pack: "studio", voice: "bf_emma" });
+  speak("kokoro", ["Hello."], 1.4, events, { pack: "kokoro", voice: "bf_emma" });
   await settled();
-  assert.deepEqual(calls, [["speak_kokoro", { text: "Hello.", request: calls[0][1].request, speed: 1.4, pack: "studio", voice: "bf_emma" }]]);
+  assert.deepEqual(calls, [["speak_kokoro", { text: "Hello.", request: calls[0][1].request, speed: 1.4, pack: "kokoro", voice: "bf_emma" }]]);
   assert.equal(sources[0].playbackRate, 1);
   assert.equal(sources[0].buffer.sampleRate, 24_000);
   assert.deepEqual(sources[0].buffer.samples, [0, 0]);

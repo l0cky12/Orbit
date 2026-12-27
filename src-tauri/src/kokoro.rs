@@ -23,7 +23,6 @@ pub enum Pack {
     Kokoro,
     Piper,
     Kitten,
-    Studio,
     Legacy,
 }
 
@@ -33,7 +32,6 @@ impl Pack {
             Self::Kokoro => "kokoro",
             Self::Piper => "piper",
             Self::Kitten => "kitten",
-            Self::Studio => "studio",
             Self::Legacy => "legacy",
         }
     }
@@ -43,7 +41,6 @@ impl Pack {
             Self::Kokoro => "Kokoro",
             Self::Piper => "Piper",
             Self::Kitten => "KittenTTS",
-            Self::Studio => "Kokoro Studio",
             Self::Legacy => "Kokoro Legacy",
         }
     }
@@ -51,19 +48,28 @@ impl Pack {
     fn speaker(self, voice: Option<&str>) -> Answer<i32> {
         // Each list starts with the default. IDs follow the verified voices.bin rows,
         // which differ from the order of names on the upstream model cards.
+        // KittenTTS rows 1 and 6, Bella and Leo, speak too slowly for a conversation.
         let voices: &[(&str, i32)] = match self {
             Self::Legacy => &[("af_maple", 0)],
             Self::Piper => &[("kristin", 0)],
-            Self::Kitten => &[("Jasper", 0), ("Bella", 1), ("Bruno", 2), ("Luna", 3), ("Hugo", 4), ("Rosie", 5), ("Leo", 6), ("Kiki", 7)],
-            Self::Kokoro | Self::Studio => {
-                &[("af_heart", 3), ("af_bella", 2), ("am_michael", 16), ("bf_emma", BF_EMMA), ("bm_george", BM_GEORGE)]
-            }
+            Self::Kitten => &[("Jasper", 0), ("Bruno", 2), ("Luna", 3), ("Hugo", 4), ("Rosie", 5), ("Kiki", 7)],
+            Self::Kokoro => &[("af_heart", 3), ("af_bella", 2), ("am_michael", 16), ("bf_emma", BF_EMMA), ("bm_george", BM_GEORGE)],
         };
         let name = voice.unwrap_or(voices[0].0);
         voices
             .iter()
             .find_map(|&(id, index)| (name == id).then_some(index))
             .ok_or_else(|| "Unknown voice or voice from a different pack.".into())
+    }
+
+    /// The part of each pause that the runtime keeps. Its default of 0.2 runs sentences together.
+    /// These values leave about half a second between them. Piper has short pauses of its own.
+    fn pauses(self) -> f32 {
+        match self {
+            Self::Kokoro | Self::Legacy => 0.6,
+            Self::Kitten => 0.4,
+            Self::Piper => 1.0,
+        }
     }
 
     pub fn sample_rate(self) -> u32 {
@@ -75,7 +81,7 @@ impl Pack {
 }
 
 pub struct Kokoro {
-    packs: [Installation; 5],
+    packs: [Installation; 4],
     interruptions: broadcast::Sender<String>,
 }
 
@@ -86,14 +92,12 @@ impl Kokoro {
         let folder = legacy.with_file_name("kokoro");
         let piper = folder.with_file_name("piper");
         let kitten = folder.with_file_name("kitten-nano");
-        let studio = folder.with_file_name("kokoro-studio");
         Self {
             interruptions: broadcast::channel(16).0,
             packs: [
                 Installation::new(Pack::Kokoro, folder, executable.clone(), worker.clone()),
                 Installation::new(Pack::Piper, piper, executable.clone(), worker.clone()),
                 Installation::new(Pack::Kitten, kitten, executable.clone(), worker.clone()),
-                Installation::new(Pack::Studio, studio, executable.clone(), worker.clone()),
                 Installation::new(Pack::Legacy, legacy, executable, worker),
             ],
         }

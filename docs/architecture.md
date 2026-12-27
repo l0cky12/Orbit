@@ -344,9 +344,27 @@ These three work on text, so they do not depend on the speech engine that wrote 
 
 - **Dictionaries.** Your own words are part of the settings on this device. The shared words are in the database of `agentd`. `app/src/core/voice/dictionary.ts` gives the words in a transcript their saved spelling, and your own spelling goes first.
 - **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. When the model fails, the draft gets the transcript as it was heard.
-- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Quick Chat has no read aloud, because its page is not told when its window hides.
+- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Offline voices skip `agentd`, as the next section explains. Quick Chat has no read aloud, because its page is not told when its window hides.
 
-On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, Orbit says that this computer has no voices.
+On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Orbit opens the list of offline voices.
+
+### Offline voices
+
+`src-tauri/src/kokoro.rs` installs and runs the downloaded voices. The names of its commands date from when Kokoro was the only one.
+
+| Pack | Model | Voices |
+| --- | --- | --- |
+| `piper` | Piper medium | Kristin |
+| `kitten` | KittenTTS nano 0.8, 8-bit | Six of its eight. The other two speak too slowly |
+| `kokoro` | Kokoro v1.0, full precision | Five |
+| `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
+
+- **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind.
+- **Speak.** Orbit starts itself again with `--kokoro-worker`, and that process loads the model. All packs share one worker, so only one model is in memory. The page asks for one passage at a time and stops a request by its ID, which ends the worker and starts a new one for the next passage.
+- **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
+- **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
+
+No pack uses the graphics card.
 
 ### Quick Chat layouts
 

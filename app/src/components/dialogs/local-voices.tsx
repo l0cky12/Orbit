@@ -111,7 +111,7 @@ export function LocalVoices() {
     {PACKS.map((id) => <PackRow key={id} pack={id} recommended={id === recommended} installed={installed?.has(id)} arch={value?.arch} />)}
     {selected && pack === "kitten" && <PickRow label="KittenTTS voice" name="kittenSpeaker" value={voice} choices={kittenChoices} note={note}
       onPick={(speaker) => { stopReading(); setPref("kittenSpeaker", speaker); }} />}
-    {selected && (pack === "kokoro" || pack === "studio") && <PickRow label={packs[pack].name + " voice"} name="speaker" value={voice} choices={choices} note={note}
+    {selected && pack === "kokoro" && <PickRow label="Kokoro voice" name="speaker" value={voice} choices={choices} note={note}
       onPick={(speaker) => { stopReading(); setPref("speaker", speaker); }} />}
     {selected && !calling && pending !== "remove" && <VoicePreview key={pack + voice} speech="kokoro" />}
   </>;

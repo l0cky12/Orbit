@@ -38,13 +38,6 @@ const LEGACY: Source<'static> = Source {
     sha256: "6ea79a9e7384721688b715d0fd4075a057559ca98e82b17760ead993918c777c",
 };
 
-const KOKORO: Source<'static> = Source {
-    folder: "kokoro-int8-multi-lang-v1_0",
-    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
-    bytes: 132_371_493,
-    sha256: "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7",
-};
-
 const PIPER: Source<'static> = Source {
     folder: "vits-piper-en_US-kristin-medium",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-kristin-medium.tar.bz2",
@@ -59,7 +52,7 @@ const KITTEN: Source<'static> = Source {
     sha256: "6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd",
 };
 
-const STUDIO: Source<'static> = Source {
+const KOKORO: Source<'static> = Source {
     folder: "kokoro-multi-lang-v1_0",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
     bytes: 349_894_751,
@@ -72,7 +65,6 @@ impl Pack {
             Self::Kokoro => &KOKORO,
             Self::Piper => &PIPER,
             Self::Kitten => &KITTEN,
-            Self::Studio => &STUDIO,
             Self::Legacy => &LEGACY,
         }
     }
@@ -83,11 +75,10 @@ impl Pack {
 
     pub fn weights(self) -> (&'static str, u64) {
         match self {
-            Self::Kokoro => ("model.int8.onnx", 114_260_535),
+            Self::Kokoro => ("model.onnx", 325_560_556),
             Self::Legacy => ("model.int8.onnx", 114_261_456),
             Self::Piper => ("en_US-kristin-medium.onnx", 63_531_507),
             Self::Kitten => ("model.int8.onnx", 24_370_878),
-            Self::Studio => ("model.onnx", 325_560_556),
         }
     }
 
@@ -96,16 +87,16 @@ impl Pack {
             Self::Piper => &[("tokens.txt", 940)],
             Self::Kitten => &[("tokens.txt", 1_064), ("voices.bin", 3_276_800)],
             Self::Legacy => &[("tokens.txt", 1_111), ("voices.bin", 53_790_720)],
-            _ => &[("tokens.txt", 687), ("voices.bin", 28_200_960), ("espeak-ng-data/lang/gmw/en", 140)],
+            Self::Kokoro => &[("tokens.txt", 687), ("voices.bin", 28_200_960), ("espeak-ng-data/lang/gmw/en", 140)],
         }
     }
 
     fn extraction_budget(self) -> u64 {
         match self {
-            Self::Kokoro | Self::Legacy => 200_000_000,
+            Self::Kokoro => 415_000_000,
+            Self::Legacy => 200_000_000,
             Self::Piper => 100_000_000,
             Self::Kitten => 55_000_000,
-            Self::Studio => 415_000_000,
         }
     }
 }

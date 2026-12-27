@@ -143,18 +143,14 @@ test("new installs default to Heart and existing Maple installs retain their spe
   assert.deepEqual(localSpeech({ voicePack: "legacy" }), { pack: "legacy", voice: "af_maple" });
   assert.deepEqual(localSpeech({}), { pack: "kokoro", voice: "af_heart" });
   assert.deepEqual(localSpeech({ voicePack: "piper", speaker: "bm_george" }), { pack: "piper", voice: "kristin" });
-  assert.deepEqual(localSpeech({ voicePack: "studio", speaker: "af_bella" }), { pack: "studio", voice: "af_bella" });
+  assert.deepEqual(localSpeech({ voicePack: "kokoro", speaker: "af_bella" }), { pack: "kokoro", voice: "af_bella" });
   assert.deepEqual(localSpeech({ voicePack: "kitten", speaker: "af_bella" }), { pack: "kitten", voice: "Jasper" });
   assert.deepEqual(localSpeech({ voicePack: "kitten", kittenSpeaker: "Luna" }), { pack: "kitten", voice: "Luna" });
-  assert.equal(recommendedPack({ cores: 2, memory: 16_000 }), "piper");
-  assert.equal(recommendedPack({ cores: 8, memory: 8_000 }), "kitten");
-  assert.equal(recommendedPack({ cores: 8, memory: 16_000 }), "kokoro");
-  assert.equal(recommendedPack({ cores: 24, memory: 65_000 }), "studio");
-  assert.equal(recommendedPack({ cores: 24, memory: 4_000 }), "piper");
-  assert.equal(recommendedPack({ cores: 8, physicalCores: 4, memory: 8_000 }), "kitten");
-  assert.equal(recommendedPack({ cores: 12, physicalCores: 6, memory: 32_000 }), "kitten");
-  assert.equal(recommendedPack({ cores: 16, physicalCores: 8, memory: 16_000 }), "kokoro");
-  assert.equal(recommendedPack({ cores: 16, physicalCores: 8, memory: 32_768 }), "studio");
+  assert.equal(recommendedPack({ cores: 4, physicalCores: 2, memory: 16_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 24, physicalCores: 12, memory: 4_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 8, physicalCores: 4, memory: 8_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 24, physicalCores: 12, memory: 65_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 4, memory: 8_000 }), "kokoro");
   assert.equal(recommendedPack({ cores: 0, memory: 0 }), "kokoro");
 });
 
@@ -162,7 +158,7 @@ test("voice storage includes the runtime for the detected architecture", async (
   const { storageOf } = await load("/src/core/voice/local-speech.ts");
   assert.equal(storageOf("kitten", false, "x86_64"), "41 MB download · 78 MB on disk.");
   assert.equal(storageOf("kitten", true, "aarch64"), "85 MB on disk.");
-  assert.equal(storageOf("studio", false), "360 to 363 MB download · 434 to 441 MB on disk.");
+  assert.equal(storageOf("kokoro", false), "360 to 363 MB download · 434 to 441 MB on disk.");
 });
 
 test("read the label or say link without spelling out tracking parameters", () => {

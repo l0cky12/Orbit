@@ -5,7 +5,7 @@ use std::{
     os::unix::ffi::OsStrExt,
     path::Path,
     ptr::{self, NonNull},
-    slice,
+    slice, thread,
 };
 
 use libloading::Library;
@@ -25,6 +25,7 @@ type FreeAudio = unsafe extern "C" fn(*const Audio);
 pub struct Engine {
     handle: NonNull<c_void>,
     sample_rate: i32,
+    pauses: f32,
     destroy: Destroy,
     generate: Generate,
     free_audio: FreeAudio,
@@ -41,7 +42,9 @@ impl Engine {
         let phonemizer = path("espeak-ng-data")?;
         let voices = path("voices.bin")?;
         let mut config = Config::default();
-        config.model.num_threads = 2;
+        // Only full-precision Kokoro gains enough from more than two threads to be worth the extra CPU time.
+        let threads = thread::available_parallelism().map_or(2, |threads| (threads.get() / 2).clamp(2, 4));
+        config.model.num_threads = if pack == Pack::Kokoro { threads as i32 } else { 2 };
         config.model.provider = c"cpu".as_ptr();
         let expected_rate = pack.sample_rate() as i32;
         if pack == Pack::Piper {
@@ -77,7 +80,15 @@ impl Engine {
             let generate = *library.get::<Generate>(b"SherpaOnnxOfflineTtsGenerateWithConfig").map_err(load_error)?;
             let free_audio = *library.get::<FreeAudio>(b"SherpaOnnxDestroyOfflineTtsGeneratedAudio").map_err(load_error)?;
             let handle = NonNull::new(create(&config)).ok_or_else(|| format!("Could not load the {} model.", pack.label()))?;
-            let engine = Self { handle, sample_rate: sample_rate(handle.as_ptr()), destroy, generate, free_audio, _library: library };
+            let engine = Self {
+                handle,
+                sample_rate: sample_rate(handle.as_ptr()),
+                pauses: pack.pauses(),
+                destroy,
+                generate,
+                free_audio,
+                _library: library,
+            };
             if engine.sample_rate != expected_rate {
                 return Err(format!("{} did not load a {expected_rate} Hz model.", pack.label()));
             }
@@ -91,7 +102,7 @@ impl Engine {
             BF_EMMA | BM_GEORGE => c"{\"lang\":\"en\"}".as_ptr(),
             _ => ptr::null(),
         };
-        let config = GenerationConfig { silence_scale: 0.2, sid: speaker, speed, extra, ..GenerationConfig::default() };
+        let config = GenerationConfig { silence_scale: self.pauses, sid: speaker, speed, extra, ..GenerationConfig::default() };
         // SAFETY: the engine owns a live handle and the library. The API owns and describes
         // the returned buffer, which stays live until free_audio below.
         unsafe {
