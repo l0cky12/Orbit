@@ -11,8 +11,8 @@ function desktop(options) {
   const user = { id: "owner", email: "owner@orbit.test" };
   const stored = (key, fallback) => sessionStorage.getItem(key) ?? fallback;
   const failure = () => stored("fail", "");
-  const revision = () => Number(stored("revision", "4"));
-  const profile = (bots) => ({ revision: revision(), byBot: { ada: "chat" }, botByRoutine: {}, bots });
+  const revision = () => Number(stored("revision", options.empty ? "0" : "4"));
+  const profile = (bots) => ({ revision: revision(), byBot: Object.fromEntries(bots.map(({ id }) => [id, "chat"])), botByRoutine: {}, bots });
   const ada = { id: "ada", name: "Ada", profile: null, selection: null, instructions: "" };
   const documents = () => ({
     onboarding_completed: JSON.stringify({ version: 1, value: true }),
@@ -22,7 +22,7 @@ function desktop(options) {
     home_status: () => options.connected
       ? { kind: "home", server: "https://orbit.test", account: user }
       : { kind: "local", ...(options.cloudUrl && { cloudUrl: options.cloudUrl }) },
-    home_profile: () => { if (failure()) throw failure(); return profile([ada]); },
+    home_profile: () => { if (failure()) throw failure(); return profile(options.empty ? [] : [ada]); },
     home_revision: () => { if (failure()) throw failure(); return revision(); },
     save_home_profile: ({ revision: base, bots }) => {
       if (failure()) throw failure();
@@ -57,8 +57,20 @@ function desktop(options) {
 async function launch(t, connected, options = {}) {
   await t.call("Page.addScriptToEvaluateOnNewDocument", { source: `(${desktop})(${JSON.stringify({ connected, ...options })})` });
   await t.open(t.url);
-  await t.until('document.querySelector("#sidebar [data-bot]")');
+  await t.until(options.empty ? 'document.querySelector(".home-empty .is-solid")' : 'document.querySelector("#sidebar [data-bot]")');
 }
+
+check("opening an empty account leaves the move available until the first explicit save", async (t) => {
+  await launch(t, true, { empty: true, saves: true });
+  await t.see(".home-empty", "Move this installation");
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'save_home_profile')"), false);
+  await t.click(".home-empty .is-solid");
+  await t.click(".dialog-create [name=name]");
+  await t.type("Rook");
+  await t.click(".dialog-create [type=submit]");
+  await t.see("#sidebar", "Rook");
+  assert.deepEqual(await t.evaluate("calls.filter(c => c.command === 'save_home_profile').map(c => [c.args.revision, c.args.bots[0].name])"), [[0, "Rook"]]);
+}, { query: "theme=dark" });
 
 const openSettings = (t, page) => t.key(",", { ctrl: true }).then(() => t.click(`[data-page="${page}"]`));
 
@@ -185,7 +197,7 @@ for (const connected of [false, true]) {
     if (connected) {
       assert.match(text, /API keys you enter here are stored on your Orbit Cloud box\. Keys on a local Orbit stay on that computer and never transfer when you move\./);
       assert.match(text, /does not support CLI sign-in or install/);
-      assert.doesNotMatch(text, /Orbit Test CLI|Install/);
+      assert.doesNotMatch(text, /Orbit Test CLI|Install|Runs on your computer/);
     } else {
       assert.match(text, /Orbit Test CLI/);
       assert.doesNotMatch(text, /Orbit Cloud box|never transfer/);

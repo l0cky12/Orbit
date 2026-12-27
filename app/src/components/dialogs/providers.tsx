@@ -104,7 +104,7 @@ export function Providers() {
           <h3>API key providers</h3>
           {inHome && <p className="providers-home" role="note">{HOME_KEYS}</p>}
           <ul className="setting-card">
-            {keyBrands.map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
+            {keyBrands.filter((brand) => !inHome || brand.id !== "ollama").map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
             {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
           </ul>
           <p>{overview.api?.length ? "agentd keeps the keys you save here and never shows them again." : "agentd doesn't report which keys are set."}</p>

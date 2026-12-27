@@ -118,7 +118,7 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(writes.length, count);
 });
 
-test("only a never-used home gets a conditional starter bot", async () => {
+test("joining an empty Home leaves it available for a move until someone creates a bot", async () => {
   for (const revision of [0, 4]) {
     const updates = [];
     let shown;
@@ -130,8 +130,12 @@ test("only a never-used home gets a conditional starter bot", async () => {
       },
     }, (bots) => { shown = bots; }, () => {});
     await sync.refresh();
-    assert.deepEqual(updates, revision ? [] : [0]);
-    assert.deepEqual(shown.map(({ id }) => id), revision ? [] : ["chief-of-staff"]);
+    assert.deepEqual(updates, []);
+    assert.deepEqual(shown, []);
+    const { freshBot } = await load("/src/core/mock.ts");
+    sync.edit([freshBot("pip", { name: "Pip", shape: "bean", color: "blue" })]);
+    await settled();
+    assert.deepEqual(updates, [revision]);
   }
 });
 

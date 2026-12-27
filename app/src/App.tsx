@@ -60,6 +60,9 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
       {state === "loading" ? <Loading label="Opening Orbit Home" /> : (
         <>
           <p>{sync.loaded() ? "No bots in this home" : "Orbit could not load your bots."}</p>
+          {sync.empty() && (
+            <p>To bring existing work here, leave this Home empty. On the original computer, sign in and choose “Move this installation”.</p>
+          )}
           {!sync.loaded() && (unsaved || writing) && (
             <p role="status">
               {unsaved && "Bot changes from your last session are kept on this device and will show when Orbit Home opens. "}

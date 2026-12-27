@@ -1,4 +1,3 @@
-import { CHIEF_OF_STAFF } from "../core/fresh";
 import { freshBot } from "../core/mock";
 import type { Selection } from "../core/providers/types";
 import { parseBot } from "../core/saved";
@@ -182,10 +181,8 @@ export function createHomeSync(
       }
       if (previous !== local) throw new Error("Bots changed on another device.");
       show({ state: "loading", error: "" });
-      let profile = await api.homeProfile();
-      if (profile.revision === 0 && profile.bots.length === 0 && !draft) {
-        profile = await api.saveHomeProfile(0, [profileOf(CHIEF_OF_STAFF)]);
-      }
+      // A sign-in must leave an empty workspace eligible for a move from another installation.
+      const profile = await api.homeProfile();
       const remote = botsOf(profile);
       if (previous !== local) throw new Error("Bots changed on another device.");
       const replaced = remote.filter(({ id }) => current && current.byBot[id] !== profile.byBot[id]).map(({ id }) => id);
@@ -214,6 +211,7 @@ export function createHomeSync(
       if (status.get().state === "saved") show({ state: "offline", error });
     },
     loaded: () => current !== undefined,
+    empty: () => current?.revision === 0 && current.bots.length === 0,
     knows: (id: string) => !!current && Object.hasOwn(current.byBot, id),
     draftRevision: () => dirty() ? draftBase ?? current?.revision : undefined,
     edit(bots: readonly Bot[]) {
