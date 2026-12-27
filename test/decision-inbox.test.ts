@@ -120,3 +120,24 @@ it('finds all three decisions after 100 newer chats, and reconciles existing Hom
   const again = await startInProcess(profile);
   expect(await inbox(again.api)).toEqual([]);
 });
+
+it('hides decisions from a removed Bot even if its ID is reused for a new chat', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome());
+  const bot = { id: 'editor', name: 'Editor', instructions: '', selection: null, profile: null };
+  const profile = '/v1/home/profile';
+  const save = (revision: number, bots: (typeof bot)[]) => api.call<{ byBot: Record<string, string> }>('PUT', profile, { revision, bots });
+  const { byBot } = await save(0, [bot]);
+  const original = new Session(api, byBot.editor!);
+  await original.send(call('ask_question', { questions: [{ id: 'choice', prompt: 'Keep the original?', options: [{ id: 'yes', label: 'Yes' }] }] }));
+  await original.send(call('draft_external_message', { slack: { target: '#fixture', body: 'Unsent original' } }));
+  expect(await inbox(api)).toMatchObject([
+    { kind: 'question', bot: { id: 'editor', name: 'Editor' }, source: { sessionId: original.id } },
+    { kind: 'draft', bot: { id: 'editor', name: 'Editor' }, source: { sessionId: original.id } },
+  ]);
+
+  await save(1, []);
+  expect(await inbox(api)).toEqual([]);
+  const replacement = await save(2, [bot]);
+  expect(replacement.byBot.editor).not.toBe(original.id);
+  expect(await inbox(api)).toEqual([]);
+});

@@ -59,11 +59,16 @@ export class Orchestrator {
     this.#unsubscribe = null;
   }
 
-  decisionBot(sessionId: string): Agent | null {
+  // Null represents a standalone chat. Undefined means its Bot or room seat is gone.
+  decisionBot(sessionId: string): Agent | null | undefined {
     const registered = this.roster.ofSession(sessionId);
     if (registered) return registered;
-    const id = this.#turns.personaOf(sessionId);
-    return id === null ? null : this.roster.get(id);
+    const [created] = this.#deps.log.read(sessionId, 0, 1);
+    if (created?.kind !== 'session_created') return undefined;
+    const origin = created.origin;
+    if (origin?.kind === 'subagent') return this.decisionBot(origin.parentSessionId);
+    if (origin?.kind === 'room' || this.#turns.personaOf(sessionId) !== null) return undefined;
+    return null;
   }
 
   syncRoster(agents: Agent[]): Agent[] {

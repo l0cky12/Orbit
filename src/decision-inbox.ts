@@ -17,7 +17,7 @@ const APPROVAL_REASONS = new Map([
   ['memory_forget', 'Remove a memory'],
 ]);
 
-type InboxDeps = { log: EventLog; drafts: DraftCards; botOf(sessionId: string): Bot | null };
+type InboxDeps = { log: EventLog; drafts: DraftCards; botOf(sessionId: string): Bot | null | undefined };
 
 export function decisionInbox({ log, drafts, botOf }: InboxDeps) {
   const references: Reference[] = [];
@@ -46,11 +46,12 @@ export function decisionInbox({ log, drafts, botOf }: InboxDeps) {
     references.push({ kind: 'draft', source: { sessionId, callId, draftId: id }, openedAt, revision, reason: 'Review a message draft' });
   }
 
-  const bots = new Map<string, Bot | null>();
-  return references.sort((a, b) => a.openedAt.localeCompare(b.openedAt)).map((reference) => {
+  const bots = new Map<string, Bot | null | undefined>();
+  return references.sort((a, b) => a.openedAt.localeCompare(b.openedAt)).flatMap((reference) => {
     const { sessionId } = reference.source;
     if (!bots.has(sessionId)) bots.set(sessionId, botOf(sessionId));
     const bot = bots.get(sessionId);
-    return { ...reference, bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Orbit' } };
+    if (bot === undefined) return [];
+    return [{ ...reference, bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Orbit' } }];
   });
 }
