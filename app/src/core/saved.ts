@@ -48,7 +48,7 @@ const savedBot = object<Bot>(
     instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
   },
 );
-const bot: Parse<Bot> = (input, path) => {
+export const parseBot: Parse<Bot> = (input, path) => {
   const parsed = savedBot(input, path);
   return parsed.hidden ? { ...parsed, pinned: false } : parsed;
 };
@@ -98,9 +98,9 @@ const libraryItem = object<LibraryItem>(
   { size: text, tone: color, scene },
 );
 
-const world = object<SavedWorld>(
+export const parseCachedWorld = object<SavedWorld>(
   {
-    bots: list(bot),
+    bots: list(parseBot),
     conversations: record(list(item)),
     library: record(list(libraryItem)),
     apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
@@ -114,7 +114,7 @@ const world = object<SavedWorld>(
 );
 
 export const parseWorld: Parse<SavedWorld> = (input, path = "world") => {
-  const saved = world(input, path);
+  const saved = parseCachedWorld(input, path);
   if (saved.bots.length === 0) throw new Error(`${path}.bots is empty`);
   return saved;
 };

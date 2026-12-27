@@ -4,9 +4,9 @@ import type { Selection } from "../../core/providers/types";
 import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type Look, type Routine } from "../../core/types";
 import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
-import { openDialog } from "../../ui/overlay-state";
+import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { core, useWorld } from "../../ui/session";
+import { core, home, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
@@ -152,9 +152,10 @@ export function openManage(botId: string) {
 export function confirmDelete(botId: string) {
   const bot = findBot(botId);
   if (!bot) return;
+  if (home && bot.routines.length) return toast("Remove this bot's routines before deleting it.");
   ask({
     title: `Delete ${bot.name}?`,
-    text: "The conversation, its Library and its routines go too. You can't undo this.",
+    text: home ? "This removes the bot from Orbit Home on all your devices." : "The conversation, its Library and its routines go too. You can't undo this.",
     confirm: "Delete",
     danger: true,
     onSubmit: () => deleteBot(botId),

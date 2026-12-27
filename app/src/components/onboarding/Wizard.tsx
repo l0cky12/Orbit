@@ -6,6 +6,8 @@ import { useDesktopStatus } from "../../native/desktop";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { chooseModel, providers, useChoice } from "../../ui/models";
+import { mode } from "../../ui/session";
+import { openSettings } from "../dialogs/settings";
 import { CliRow } from "../dialogs/provider-cli";
 import { keyBrands, ModelKeyForm } from "../dialogs/provider-keys";
 import { Chip, ProviderRow, type Tone } from "../dialogs/provider-row";
@@ -183,6 +185,9 @@ export function Wizard({ onDemo, onDone }: { onDemo: () => void; onDone: () => v
       <header>
         <h2 ref={heading} tabIndex={-1}>{title}</h2>
         <p>{text}</p>
+        {step === "connect" && build.desktopSettings && mode.kind === "local" && (
+          <button className="link-button" onClick={() => openSettings("home")}>Sign in to Orbit Home</button>
+        )}
       </header>
       <div className="onboarding-body scrolls">
         {step === "connect" ? <Connect onNext={() => setStep("check")} /> : <Check />}

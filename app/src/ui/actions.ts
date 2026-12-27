@@ -13,7 +13,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { voiceOf } from "./voice";
@@ -33,14 +33,18 @@ export function createBot(look: Look) {
 }
 
 export function deleteBot(botId: string) {
+  if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
+    return toast("Remove this bot's routines before deleting it.");
+  }
   const { [botId]: _draft, ...drafts } = view.get().drafts;
   const next = core.snapshot().bots.find((bot) => bot.id !== botId);
   if (next && currentBot()?.id === botId) selectBot(next.id);
   core.deleteBot(botId);
-  view.set({ drafts, hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  view.set({ ...(!home && { drafts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
 }
 
 export function startOver() {
+  if (home) return;
   cancelDictation();
   view.set({ ...startView, ...freshChat });
   dropPending();

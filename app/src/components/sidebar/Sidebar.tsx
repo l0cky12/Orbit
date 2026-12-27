@@ -3,7 +3,7 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { core, useCurrentBot, useLayout, useMood, useStatus, useWorld } from "../../ui/session";
+import { core, mode, useCurrentBot, useLayout, useMood, useStatus, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
@@ -198,11 +198,11 @@ export const Sidebar = () => (
       <button
         className="account"
         data-action="account-menu"
-        aria-label={`Account menu, ${account.name}`}
+        aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
         aria-haspopup="menu"
         onClick={(event) => openAccountMenu(event.currentTarget)}
       >
-        <span>{account.initials}</span>
+        <span>{mode.kind === "home" ? mode.account.email.slice(0, 2).toUpperCase() : account.initials}</span>
       </button>
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>

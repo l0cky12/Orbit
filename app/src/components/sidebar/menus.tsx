@@ -3,7 +3,7 @@ import type { Bot, BotPatch } from "../../core/types";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { core, view } from "../../ui/session";
+import { core, mode, view } from "../../ui/session";
 import { THEMES, type Theme } from "../../ui/state";
 import { openAbout } from "../dialogs/about";
 import { askNewSection, confirmDelete } from "../dialogs/bot-dialogs";
@@ -91,7 +91,9 @@ export function openAccountMenu(anchor: Anchor) {
       },
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
-      { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
+      build.desktopSettings
+        ? { label: mode.kind === "home" ? "Orbit Home" : "Sign in to Orbit Home", icon: "globe", run: () => openSettings("home") }
+        : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },
   );
