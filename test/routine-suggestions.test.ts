@@ -481,11 +481,25 @@ it('keeps moved routines paused and refuses to use a source Home read on the des
   const device = makeHome();
   createPrivate(device.path, sessionPath(device.path), { server, token });
   const remote = ApiClient.fromHome(device.path);
-  await api.call('POST', '/v1/home/move', {
+  const move = () => api.call('POST', '/v1/home/move', {
     server, token, accountId: account.id, bots: [{ ...agent, profile: null }],
     byBot: { [agent.id]: session.id }, botByRoutine: { [routine.id]: agent.id },
   });
   const url = '/v1/routines/' + routine.id;
+  const original = globalThis.fetch;
+  const oldHome = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, options) => {
+    if (path === server + '/v1/home/import-capabilities') return Response.json({ changeAlerts: true });
+    return original(path, options);
+  });
+  try {
+    await expect(move()).rejects.toThrow(/update Orbit Home/i);
+    expect(oldHome.mock.calls.some(([path]) => path === server + '/v1/home/import')).toBe(false);
+    expect(await api.call('PATCH', url, { paused: true })).toMatchObject({ paused: true });
+    expect(await api.call('PATCH', url, { paused: false })).toMatchObject({ paused: false });
+  } finally {
+    oldHome.mockRestore();
+  }
+  await move();
   expect(await remote.call('GET', SETTINGS)).toEqual({ enabled: false });
   expect(await remote.call('GET', url)).toMatchObject({ paused: true, nextRunAt: null, title: routine.title });
   expect(await remote.call('GET', url + '/read-access')).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('did not move') });

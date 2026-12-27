@@ -217,7 +217,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
     return { receipt: { operationId, state }, imported: !!incoming };
   });
   addRoutes(server, [
-    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true })],
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();
