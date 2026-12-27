@@ -36,6 +36,7 @@ export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 
 export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
+export type MoveFollowUp = { sessionId: string; id: string; position: string; revision: string; text: string };
 export type FollowUpAction =
   | { kind: "read" }
   | { kind: "enqueue"; id: string; text: string; selection?: Selection }
@@ -277,6 +278,8 @@ export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Fi
 
 export const shell = {
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
+  homeMoveFollowUps: (cancel?: Pick<MoveFollowUp, "position" | "revision">) =>
+    invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel }),
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
   homeRestart: () => invoke<void>("home_restart", {}),

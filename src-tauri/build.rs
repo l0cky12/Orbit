@@ -77,6 +77,7 @@ const COMMANDS: &[&str] = &[
     "hide_quick_chat",
     "home_login",
     "home_logout",
+    "home_move_follow_ups",
     "home_profile",
     "home_restart",
     "home_revision",

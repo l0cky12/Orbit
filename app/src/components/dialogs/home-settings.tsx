@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../../lib/store";
-import { shell, troubleOf } from "../../native/bridge";
+import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
 import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
 import { ask, Field, textIn } from "./form";
@@ -137,9 +137,65 @@ export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }
   );
 }
 
+function MoveQueueReview({ close }: { close: () => void }) {
+  const [messages, setMessages] = useState<MoveFollowUp[]>([]);
+  const [selected, setSelected] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function load(message?: MoveFollowUp) {
+    setLoading(true);
+    setSelected(undefined);
+    setError("");
+    try {
+      const target = message && { position: message.position, revision: message.revision };
+      setMessages((await shell.homeMoveFollowUps(target)).messages);
+    } catch (reason) {
+      setMessages([]);
+      setError(troubleOf(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  return (
+    <Section title="Queued messages on this device">
+      <div className="home-move-review">
+        <p>Queued messages must be sent or canceled before moving. This list includes messages from chats that are no longer in your sidebar.</p>
+        {error && <p role="alert">{error}</p>}
+        {loading && <p role="status">Checking queued messages…</p>}
+        {!loading && !error && messages.length === 0 && <p role="status">No queued messages on this device.</p>}
+        <ul>
+          {messages.map((message) => (
+            <li key={message.revision}>
+              <p className="home-queued-text">{message.text}</p>
+              <p><small>Chat {message.sessionId} · Message {message.id}</small></p>
+              {selected === message.revision ? (
+                <>
+                  <p>Cancel this queued message? It will be removed from the queue.</p>
+                  <button className="pill" type="button" onClick={() => setSelected(undefined)}>Keep message</button>
+                  <button className="pill" type="button" onClick={() => void load(message)}>Confirm cancellation</button>
+                </>
+              ) : (
+                <button className="pill" type="button" disabled={loading || selected !== undefined}
+                  onClick={() => setSelected(message.revision)}>Cancel queued message</button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <button className="pill" type="button" disabled={loading} onClick={() => void load()}>Refresh list</button>
+        <button className="pill" type="button" disabled={loading} onClick={close}>Back to move</button>
+      </div>
+    </Section>
+  );
+}
+
 export function HomeSettings() {
   const password = useRef<HTMLInputElement>(null);
   const [move, setMove] = useState(false);
+  const [review, setReview] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [restartError, setRestartError] = useState("");
@@ -169,7 +225,9 @@ export function HomeSettings() {
       } else await shell.homeLogout();
       await restart();
     } catch (reason) {
-      setError(troubleOf(reason));
+      const message = troubleOf(reason);
+      setError(message);
+      if (form && move && /queued messages/i.test(message)) setReview(true);
       setBusy("");
     }
   }
@@ -181,6 +239,7 @@ export function HomeSettings() {
           <p>{PLAN} Use the same bots and chats on every device you sign in on. Your box needs a model provider set up before bots can answer.</p>
           <form onSubmit={(event) => {
             event.preventDefault();
+            if (review) return;
             const form = new FormData(event.currentTarget);
             if (password.current) password.current.value = "";
             void change(form);
@@ -196,14 +255,16 @@ export function HomeSettings() {
             <Field ref={password} required label="Password" name="password" type="password" autoComplete="off" />
             <Section>
               <label className="home-move">
-                <input type="checkbox" name="move" checked={move} onChange={(event) => setMove(event.target.checked)} />
+                <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setReview(false); }} />
                 Move this installation to an empty Orbit Home
               </label>
               <p>{move
                 ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routines, run history and tasks to Orbit Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
                 : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
+              {move && !review && <button className="pill home-review-button" type="button" onClick={() => setReview(true)}>Review queued messages</button>}
             </Section>
-            <button className="pill is-solid" type="submit" disabled={!!busy}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
+            {move && review && <MoveQueueReview close={() => { setReview(false); setError(""); }} />}
+            <button className="pill is-solid" type="submit" disabled={!!busy || review}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
           </form>
         </>
       )}

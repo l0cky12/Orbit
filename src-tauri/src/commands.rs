@@ -134,6 +134,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         google_overview,
         hide_quick_chat,
         home_login,
+        home_move_follow_ups,
         home_logout,
         home_profile,
         home_restart,
@@ -256,6 +257,18 @@ async fn home_login(
     bots: Vec<ProfileBot>,
 ) -> Result<(), String> {
     connection.login(&server, &email, &password, r#move, bots).await
+}
+
+#[tauri::command]
+async fn home_move_follow_ups(
+    window: WebviewWindow,
+    connection: State<'_, Arc<Connection>>,
+    cancel: Option<crate::home::ReviewedMessage>,
+) -> Result<Value, String> {
+    if window.label() != windows::MAIN {
+        return Err("Review queued messages in the main Orbit window.".into());
+    }
+    connection.move_follow_ups(cancel).await
 }
 
 #[tauri::command]
@@ -1377,7 +1390,7 @@ mod home_commands {
         let connection = Connection::open(root.path().into(), root.path().join("agentd")).unwrap();
         let app = mock_builder()
             .manage(Arc::new(connection))
-            .invoke_handler(tauri::generate_handler![home_status, home_login])
+            .invoke_handler(tauri::generate_handler![home_status, home_login, home_move_follow_ups])
             .build(tauri::generate_context!())
             .unwrap();
         for label in ["main", "quick-chat", "point-and-chat"] {
@@ -1398,6 +1411,18 @@ mod home_commands {
             };
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
+            if label == "main" {
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                    "account":{"id":"test","email":"me@example.test"},"token":"test-token"
+                }}}});
+                crate::store::replace_file(&root.path().join("home.json"), &home.to_string()).unwrap();
+                let error = call("home_move_follow_ups", json!({})).unwrap_err();
+                assert!(error.as_str().unwrap().contains("only on the local installation"), "{error}");
+                std::fs::remove_file(root.path().join("home.json")).unwrap();
+            } else {
+                let error = call("home_move_follow_ups", json!({})).unwrap_err();
+                assert!(error.as_str().unwrap().contains("not allowed"), "{error}");
+            }
             let args = json!({"server":"file:///invalid","email":"me@example.test","password":"test","move":true,"bots":[]});
             let error = call("home_login", args).unwrap_err();
             let expected = if label == "main" { "HTTPS" } else { "not allowed" };

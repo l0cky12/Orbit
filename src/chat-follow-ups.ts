@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
 import type { Engine } from './engine.js';
 import type { EventLog } from './events.js';
@@ -29,10 +30,45 @@ export function addFollowUpTables(db: Db): void {
 
 type Message = { id: string; text: string; selection?: Selection | undefined };
 type Pending = { id: string; text: string; selection: string | null };
+type ReviewRow = Pending & { sessionId: string; position: string };
+type ReviewTarget = Pick<ReviewRow, 'position'> & { revision: string };
 
 export class ChatFollowUps {
   constructor(private readonly db: Db, private readonly owner: string, private readonly secrets: Secrets) {
     this.pauseAll();
+  }
+
+  readonly #reviewKey = randomBytes(32);
+
+  #reviewRevision(row: ReviewRow): string {
+    return createHmac('sha256', this.#reviewKey)
+      .update(JSON.stringify([row.position, row.sessionId, row.id, row.text, row.selection]))
+      .digest('hex');
+  }
+
+  reviewForMove() {
+    const rows = this.db.prepare<[string], ReviewRow>(`
+      SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+      FROM chat_follow_ups WHERE owner = ? AND text IS NOT NULL ORDER BY chat_follow_ups.position
+    `).all(this.owner);
+    return {
+      messages: rows.map((row) => ({
+        sessionId: this.secrets.redact(row.sessionId), id: this.secrets.redact(row.id), text: this.secrets.redact(row.text),
+        position: row.position, revision: this.#reviewRevision(row),
+      })),
+    };
+  }
+
+  cancelForMove({ position, revision }: ReviewTarget): boolean {
+    return this.db.transaction(() => {
+      const row = this.db.prepare<[string, string], ReviewRow>(`
+        SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+        FROM chat_follow_ups WHERE owner = ? AND position = ? AND text IS NOT NULL
+      `).get(this.owner, position);
+      if (!row || this.#reviewRevision(row) !== revision) return false;
+      this.cancel(row.sessionId, row.id);
+      return true;
+    }).immediate();
   }
 
   view(sessionId: string) {

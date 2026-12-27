@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { z } from 'zod';
+import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
 import { localLinks, pack, type Storage } from './snapshot.js';
 
 const MOVE = '/v1/home/move';
+const FOLLOW_UPS = MOVE + '/follow-ups';
+const ReviewedMessage = z.strictObject({
+  position: z.string().regex(/^[1-9][0-9]{0,18}$/),
+  revision: z.string().regex(/^[0-9a-f]{64}$/),
+});
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
 const ImportCapabilities = z.object({ changeAlerts: z.literal(true) });
@@ -55,26 +61,39 @@ export class Moves {
     await this.#moving?.catch(() => {});
   }
 
-  addRoutes(server: Server, storage: Storage, background: Background) {
+  addRoutes(server: Server, storage: Storage, background: Background, followUps: ChatFollowUps) {
     const Move = localLinks(storage.profile).extend(credentials);
-    addRoutes(server, [['POST', MOVE, async (request) => {
-      const { server, token, accountId, ...local } = await request.body(Move, 8 * 1024 * 1024);
-      await request.canStoreText();
-      if (this.#moving) throw new HttpError(409, 'A move is already in progress.');
-      let origin: string;
-      try {
-        origin = homeOrigin(server);
-      } catch {
-        throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
-      }
-      this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
-      try {
-        await this.#moving;
-        return ok({ ok: true });
-      } finally {
-        this.#moving = null;
-      }
-    }]]);
+    addRoutes(server, [
+      ['GET', FOLLOW_UPS, async (request) => {
+        await request.canStoreText();
+        return ok(followUps.reviewForMove());
+      }],
+      ['POST', FOLLOW_UPS + '/cancel', async (request) => {
+        const target = await request.body(ReviewedMessage);
+        await request.canStoreText();
+        request.signal.throwIfAborted();
+        if (!followUps.cancelForMove(target)) throw new HttpError(409, 'This queued message changed. Refresh the list to review it again.');
+        return ok(followUps.reviewForMove());
+      }],
+      ['POST', MOVE, async (request) => {
+        const { server, token, accountId, ...local } = await request.body(Move, 8 * 1024 * 1024);
+        await request.canStoreText();
+        if (this.#moving) throw new HttpError(409, 'A move is already in progress.');
+        let origin: string;
+        try {
+          origin = homeOrigin(server);
+        } catch {
+          throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
+        }
+        this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
+        try {
+          await this.#moving;
+          return ok({ ok: true });
+        } finally {
+          this.#moving = null;
+        }
+      }],
+    ]);
   }
 
   async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, changeAlerts: boolean) => string) {
@@ -102,7 +121,7 @@ export class Moves {
     if (!payload) {
       if (this.#writers) throw new HttpError(409, 'Let the current changes finish saving and try again.');
       if (db.prepare('SELECT 1 FROM chat_follow_ups WHERE text IS NOT NULL LIMIT 1').get()) {
-        throw new HttpError(409, 'Resume or cancel queued messages in your chats before moving.');
+        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Orbit Home settings.');
       }
       this.#frozen = true;
       try {

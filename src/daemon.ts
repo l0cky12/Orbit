@@ -272,7 +272,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
     addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
   } else {
-    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => { followUps.pauseAll(); team.stop(); }, resume });
+    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => { followUps.pauseAll(); team.stop(); }, resume }, followUps);
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
