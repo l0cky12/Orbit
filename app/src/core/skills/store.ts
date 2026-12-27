@@ -3,6 +3,7 @@ import type { SkillList, SkillService, SkillText } from "./types";
 
 interface Skills {
   readonly list: SkillList | null;
+  readonly changingObsidian?: boolean;
   readonly loading: boolean;
   readonly trouble: string | null;
 }
@@ -31,6 +32,17 @@ export function createSkills(service: SkillService, troubleOf: (error: unknown) 
   return {
     ...store,
     load,
+    async setObsidian(installed: boolean) {
+      if (store.get().changingObsidian) return;
+      store.set({ changingObsidian: true, trouble: null });
+      try {
+        await changing(service.setObsidianSkills(installed));
+      } catch (error) {
+        store.set({ trouble: troubleOf(error) });
+      } finally {
+        store.set({ changingObsidian: false });
+      }
+    },
     read: (slug: string) => service.loadSkill(slug),
     create: (slug: string, text: SkillText) => changing(service.createSkill(slug, text)),
     save: (slug: string, text: SkillText) => changing(service.saveSkill(slug, text)),

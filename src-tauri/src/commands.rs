@@ -201,6 +201,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_message,
         chat_follow_ups,
         set_google_default,
+        set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
         set_tool_rule,
@@ -693,6 +694,11 @@ async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answe
 #[tauri::command]
 async fn act_on_skill_packs(shell: State<'_, Shell>, action: PackAction) -> Answer<Value> {
     shell.client.act_on_skill_packs(action).await
+}
+
+#[tauri::command]
+async fn set_obsidian_skills(shell: State<'_, Shell>, installed: bool) -> Answer {
+    shell.client.set_obsidian_skills(installed).await
 }
 
 #[tauri::command]

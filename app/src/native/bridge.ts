@@ -395,6 +395,7 @@ export const shell = {
   previewSkill: (request: Parameters<MarketService["previewSkill"]>[0]) =>
     invoke<{ source: string }>("act_on_skill_packs", { action: { kind: "preview", ...request } }),
   changeSkillPack: (action: PackChange) => invoke<Market>("act_on_skill_packs", { action }),
+  setObsidianSkills: (installed: boolean) => invoke<void>("set_obsidian_skills", { installed }),
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),

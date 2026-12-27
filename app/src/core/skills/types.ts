@@ -24,11 +24,13 @@ export interface BrokenSkill {
 }
 
 export interface SkillList {
+  readonly obsidian?: boolean;
   readonly skills: readonly SkillSummary[];
   readonly broken: readonly BrokenSkill[];
 }
 
 export interface SkillService {
+  setObsidianSkills(installed: boolean): Promise<void>;
   listSkills(): Promise<SkillList>;
   loadSkill(slug: string): Promise<Skill>;
   createSkill(slug: string, text: SkillText): Promise<Skill>;

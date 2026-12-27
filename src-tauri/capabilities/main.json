@@ -144,6 +144,7 @@
     "allow-send-draft-card",
     "allow-send-message",
     "allow-set-google-default",
+    "allow-set-obsidian-skills",
     "allow-set-open-at-login",
     "allow-set-slack-delivery",
     "allow-set-tool-rule",

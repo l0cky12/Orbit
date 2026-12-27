@@ -105,8 +105,11 @@ function Editor({ skill, onClose }: EditorProps) {
   );
 }
 
+export const matchesObsidian = (query: string) =>
+  matchesCatalog(query, "Obsidian", "Markdown", "Bases", "JSON Canvas", "Defuddle", "Knap", "Headless", "CLI");
+
 function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: string }) {
-  const { list, trouble } = useSkills();
+  const { list, trouble, changingObsidian } = useSkills();
   const pulledBroken = usePulledSkills().list?.broken ?? [];
   const [opening, setOpening] = useState(false);
   if (!list) return trouble ? null : <p role="status">Loading skills</p>;
@@ -125,6 +128,18 @@ function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: s
   };
   return (
     <>
+      {list.obsidian && matchesObsidian(query) && (
+        <Section title="Obsidian">
+          <Row label="Installed skills" note="CLI features need their tools in the Bot’s environment. Open Obsidian and enable its CLI for desktop commands.">
+            <button className="pill is-quiet" data-skill="obsidian-bundle" aria-label="Remove Obsidian" disabled={changingObsidian}
+              onClick={() => void skills.setObsidian(false)}>
+              {changingObsidian ? "Removing…" : "Remove"}
+            </button>
+          </Row>
+          {list.skills.filter(({ provider, pack }) => !pack && provider === "Obsidian").map(({ slug, name, description }) =>
+            <Row key={slug} label={name} note={description} />)}
+        </Section>
+      )}
       {own.length > 0 && (
         <Section title="Your skills">
           {own.map(({ slug, name, description }) => (

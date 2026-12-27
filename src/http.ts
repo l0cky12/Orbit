@@ -779,6 +779,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+    ['PUT', '/v1/skill-bundles/obsidian', async (request) => {
+      const { installed } = await request.body(z.strictObject({ installed: z.boolean() }));
+      await skills.setObsidian(installed);
+      return ok({ installed });
+    }],
     ['GET', '/v1/skills', async ({ url }) => ok(await availableSkills.list(url.searchParams.get('allBots') === '1' ? ALL_SCOPES : url.searchParams.get('botId')))],
     [
       'POST',

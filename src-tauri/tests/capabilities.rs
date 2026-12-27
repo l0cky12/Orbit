@@ -18,9 +18,14 @@ fn act_on_skill_packs() -> &'static str {
     "pack decision"
 }
 
+#[tauri::command]
+fn set_obsidian_skills() -> &'static str {
+    "changed"
+}
+
 fn call(window: &str, command: &str) -> Result<String, String> {
     let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![list_skills, delete_skill, act_on_skill_packs])
+        .invoke_handler(tauri::generate_handler![list_skills, delete_skill, act_on_skill_packs, set_obsidian_skills])
         .build(tauri::generate_context!())
         .unwrap();
     let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, window, Default::default()).build().unwrap();
@@ -56,4 +61,10 @@ fn only_the_main_window_can_approve_a_pack() {
         let refusal = call(window, "act_on_skill_packs").unwrap_err();
         assert!(refusal.contains("not allowed"), "{window}: {refusal}");
     }
+}
+
+#[test]
+fn only_main_can_change_the_obsidian_bundle() {
+    assert_eq!(call("main", "set_obsidian_skills").as_deref(), Ok("changed"));
+    assert!(call("quick-chat", "set_obsidian_skills").unwrap_err().contains("not allowed"));
 }

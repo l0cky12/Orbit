@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function marketplace(page: Page) {
-  await page.goto("/?demo");
+async function marketplace(page: Page, theme = "dark") {
+  await page.goto(`/?demo&theme=${theme}`);
   await expect(page.locator("#composer-input")).toBeVisible();
   await page.keyboard.press("Control+Shift+m");
   const dialog = page.getByRole("dialog", { name: "Connect apps" });
@@ -139,5 +139,27 @@ for (const width of [390, 1280, 1766, 2048]) {
     await expect(dialog.getByRole("button", { name: "Connect GitHub" })).toBeInViewport();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+  });
+}
+
+for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
+  test(`Obsidian installs as one bundle and can be removed in ${theme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const dialog = await marketplace(page, theme);
+    await dialog.getByRole("searchbox").fill("oBsIdIaN");
+    const row = dialog.locator(".setting-row");
+    await expect(row).toHaveCount(1);
+    await expect(row.locator("img")).toBeVisible();
+    await expect.poll(() => row.locator("img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    const install = row.getByRole("button", { name: "Install Obsidian" });
+    await install.click();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("7 skills installed");
+    await row.getByRole("button", { name: "Manage Obsidian" }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Remove Obsidian" }).click();
+    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
   });
 }

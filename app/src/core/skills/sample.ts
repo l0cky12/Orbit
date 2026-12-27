@@ -1,6 +1,6 @@
 import type { MarketService } from "./packs";
 import { createSampleMarket } from "./sample-market";
-import type { PulledSkill, PulledSkillService, Skill, SkillReview, SkillService } from "./types";
+import type { PulledSkill, PulledSkillService, Skill, SkillSummary, SkillReview, SkillService } from "./types";
 
 const samples: readonly Skill[] = [
   {
@@ -65,6 +65,9 @@ const sampleInstalledLater: SamplePulled = {
 /** The browser preview has no agentd, so its skills last until the page is closed. */
 export function createSampleSkills(): SkillService & PulledSkillService & MarketService {
   const market = createSampleMarket();
+  let obsidian = false;
+  const bundle: SkillSummary[] = ["obsidian-markdown", "obsidian-bases", "json-canvas", "obsidian-cli", "obsidian-headless", "defuddle", "knap"]
+    .map((slug) => ({ slug, name: slug, description: "Obsidian skill", provider: "Obsidian" }));
   const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {
@@ -90,8 +93,12 @@ export function createSampleSkills(): SkillService & PulledSkillService & Market
   };
   return {
     ...market,
+    async setObsidianSkills(installed) {
+      obsidian = installed;
+    },
     listSkills: async () => ({
-      skills: [...skills.values(), ...approved(), ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
+      ...(obsidian && { obsidian }),
+      skills: [...skills.values(), ...approved(), ...(obsidian ? bundle : []), ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
         pack.skills.filter(({ id }) => selected.includes(id) && !skills.has(`${pack.id}-${id}`)).map(({ id, name, description }) => ({
           slug: `${pack.id}-${id}`, name, description, provider: pack.name, pack: { repository, id: pack.id, bots },
         })),

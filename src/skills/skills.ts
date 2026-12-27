@@ -5,6 +5,7 @@ import { cut } from '../output.js';
 import type { ALL_SCOPES, Scope } from '../memory.js';
 import type { Secrets } from '../secrets.js';
 import { Workspace } from '../workspace.js';
+import { obsidian } from './obsidian.js';
 import { checkFolderName, composeSkill, MAX_SKILL_BYTES, noSuchSkill, parseSkill, SkillError, SkillSlug, type SkillText } from './skill-file.js';
 import { isMissing, SKILL_FILE, SkillFolder } from './skill-folder.js';
 
@@ -14,7 +15,7 @@ const MAX_CATALOG_DESCRIPTION_BYTES = 300;
 /** `provider` names the program a skill comes from. A skill the user saved in agentd has none. */
 export type SkillSummary = { slug: string; name: string; description: string; provider?: string; pack?: { repository: string; id: string; bots: string[] | null } };
 export type BrokenSkill = { folder: string; problem: string };
-export type SkillList = { skills: SkillSummary[]; broken: BrokenSkill[] };
+export type SkillList = { obsidian?: boolean; skills: SkillSummary[]; broken: BrokenSkill[] };
 export type Skill = SkillSummary & { instructions: string; files: string[] };
 
 export type SkillSource = {
@@ -91,6 +92,28 @@ export class SkillStore implements SkillSource {
   async readFile(slug: string, file: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
     await this.#mustExist(slug);
     return this.#folder(slug).read(file, limit);
+  }
+
+  async hasObsidian(): Promise<boolean> {
+    try {
+      const { bytes, truncated } = await this.#directory.read('.obsidian-bundle', 64);
+      return !truncated && bytes.toString() === obsidian.revision;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+  }
+
+  async setObsidian(installed: boolean): Promise<void> {
+    return this.#inTurn(async () => {
+      if (installed === await this.hasObsidian()) return;
+      if (installed) {
+        const conflict = (await this.#folders()).find(obsidian.has);
+        if (conflict) throw new SkillError('exists', `Rename your existing ${conflict} skill before installing Obsidian.`);
+      }
+      // Workspace.write commits the whole selection with one atomic rename.
+      await this.#directory.write('.obsidian-bundle', installed ? obsidian.revision : '');
+    });
   }
 
   async has(slug: string): Promise<boolean> {

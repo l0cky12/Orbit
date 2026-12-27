@@ -20,6 +20,8 @@ pub struct SkillText {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SkillList {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    obsidian: Option<bool>,
     skills: Vec<Summary>,
     broken: Vec<Broken>,
 }
@@ -146,6 +148,11 @@ impl Client {
                 self.call_within(Duration::from_secs(120), Method::POST, "/v1/skill-packs/decision", Some(json!(action))).await
             }
         }
+    }
+
+    pub async fn set_obsidian_skills(&self, installed: bool) -> Result<(), ApiError> {
+        self.call(Method::PUT, "/v1/skill-bundles/obsidian", Some(json!({ "installed": installed }))).await?;
+        Ok(())
     }
 
     pub async fn skills(&self) -> Result<SkillList, ApiError> {
