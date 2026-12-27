@@ -1947,6 +1947,7 @@ function standInShell() {
   const callbacks = new Map();
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
@@ -3058,6 +3059,7 @@ function freshInstall() {
     });
   };
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => {
       if (globalThis.refusesDocuments || globalThis.refusesDocument === key) throw { kind: "refused", message: "The disk is full" };

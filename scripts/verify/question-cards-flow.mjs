@@ -31,6 +31,7 @@ function standInShell(session) {
     return value;
   };
   const answers = {
+    home_status: () => ({ kind: 'local' }),
     load_documents: () => ({}),
     provider_overview: () => ({ configured: { provider: 'fake', model: null, effort: null }, cli: [], api: [] }),
     desktop_status: () => ({ agentd: { state: 'connected', url: 'http://127.0.0.1' }, shortcut: { state: 'off' }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
