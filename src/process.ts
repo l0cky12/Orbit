@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
+import { windowsHelper } from './windows-storage.js';
 import { errorMessage } from './logger.js';
 import { LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, type Sandbox } from './sandbox.js';
 
@@ -123,7 +124,8 @@ export async function runCommand(command: Command): Promise<CommandResult> {
 
 export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(spec.file, spec.args, {
+    const job = process.platform === 'win32' && spec.inputFd === 0;
+    const child = spawn(job ? windowsHelper : spec.file, job ? ['run', spec.file, ...spec.args] : spec.args, {
       cwd: spec.cwd,
       env: spec.env,
       detached: process.platform !== 'win32',

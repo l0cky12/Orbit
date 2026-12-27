@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const program = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
+export const windowsHelper = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
 
 type StorageRequest =
   | { action: 'secure' | 'check' | 'secureFiles' }
@@ -23,20 +23,20 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
     key: request.action === 'protect' ? request.key.toString('base64') : undefined,
     keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,
   };
-  const { status, stdout, error } = spawnSync(program, { input: JSON.stringify(payload), windowsHide: true, timeout: 10_000 });
+  const { status, stdout, error } = spawnSync(windowsHelper, { input: JSON.stringify(payload), windowsHide: true, timeout: 10_000 });
   if (error && 'code' in error && error.code === 'ENOENT') throw new Error('Orbit private storage is missing. Reinstall Orbit or run npm run build.');
   if (status === 2) {
     const problem = `${paths.join(', ')} is open to other users, has a different owner or is a link`;
     if (request.action !== 'unprotect') throw new Error(problem);
     const directory = dirname(resolve(request.keyPath));
-    throw new Error(`${problem}. To restrict your own keychain in PowerShell, run: & ${powershellQuote(program)} repair-keychain ${powershellQuote(directory)}`);
+    throw new Error(`${problem}. To restrict your own keychain in PowerShell, run: & ${powershellQuote(windowsHelper)} repair-keychain ${powershellQuote(directory)}`);
   }
   if (status !== 0) throw new Error(`Windows private storage failed to ${request.action} ${paths.join(', ')}`);
   return stdout;
 }
 
 export async function windowsDirectoryGuard() {
-  const child = spawn(program, ['hold-directories'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(windowsHelper, ['hold-directories'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   await once(child, 'spawn');
   child.stdin.on('error', () => child.kill());
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();

@@ -171,6 +171,9 @@ func run() error {
 }
 
 func main() {
+	if len(os.Args) >= 3 && os.Args[1] == "run" {
+		os.Exit(runInJob(os.Args[2:]))
+	}
 	if err := run(); err != nil {
 		if errors.Is(err, private.ErrAccess) {
 			os.Exit(2)
