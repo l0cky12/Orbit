@@ -359,10 +359,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       async (request) => {
         const message = await request.body(PostMessage);
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
+        if (result === 'restricted_run') throw new HttpError(409, 'Start a Bot chat to send a new message after this routine.');
         if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
       },

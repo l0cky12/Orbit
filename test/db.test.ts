@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 9;
+const CURRENT = 10;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -93,10 +93,19 @@ describe('an upgrade', () => {
     { version: 7, alerts: true, followUps: false },
     { version: 7, alerts: false, followUps: true },
     { version: 8, alerts: true, followUps: true },
+    { version: 9, alerts: true, followUps: true },
   ])('keeps saved data upgrading version $version with alerts $alerts and queues $followUps', ({ version, alerts, followUps }, { expect }) => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
+      DROP TABLE routine_suggestion_settings;
+      DROP TABLE routine_suggestion_reads;
+      DROP TABLE routine_suggestion_starters;
+      DROP TABLE routine_suggestion_dismissals;
+      DROP TABLE routine_suggestion_days;
+      DROP TABLE routine_suggestion_offers;
+      DROP INDEX timed_routines_by_google_prompt;
+      DROP TABLE routine_read_bindings;
       INSERT INTO routines VALUES ('routine', 'Check the report', 'Count rows', '{}', 1, NULL, '2026-01-01', '2026-01-01');
       INSERT INTO routine_runs (id, routine_id, trigger, started_at, session_id)
         VALUES ('run', 'routine', 'manual', '2026-01-01', 'session');
@@ -119,13 +128,18 @@ describe('an upgrade', () => {
     } else {
       old.exec('DROP TABLE chat_follow_ups; DROP TABLE chat_follow_up_queues;');
     }
-    old.exec('DROP TABLE retired_chat_queues');
+    if (version < 9) old.exec('DROP TABLE retired_chat_queues');
+    else old.exec("INSERT INTO retired_chat_queues VALUES ('local', 'retired', NULL)");
     old.pragma(`user_version = ${version}`);
     old.close();
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
-    expect(db.prepare('SELECT * FROM retired_chat_queues').all()).toEqual([]);
+    expect(db.prepare('SELECT owner, session_id FROM retired_chat_queues').all()).toEqual(
+      version < 9 ? [] : [{ owner: 'local', session_id: 'retired' }],
+    );
+    expect(db.prepare('SELECT consent FROM routine_suggestion_settings').all()).toEqual([]);
+    expect(db.prepare('SELECT * FROM routine_read_bindings').all()).toEqual([]);
     expect(db.prepare('SELECT alert_generation FROM routine_runs WHERE id = ?').pluck().get('run')).toBe(alerts ? 'generation' : null);
     expect(db.prepare('SELECT routine_id, value, generation FROM routine_alerts').all()).toEqual(
       alerts ? [{ routine_id: 'routine', value: '17', generation: 'generation' }] : [],

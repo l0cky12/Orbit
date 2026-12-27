@@ -1,0 +1,271 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Db } from '../db.js';
+import type { AgentEvent, RestrictedOrigin } from '../events.js';
+import type { GoogleApps } from '../google/apps.js';
+import { HttpError } from '../http.js';
+import type { Gated } from '../policy.js';
+import type { Providers } from '../providers.js';
+import type { Call, Turn } from '../session.js';
+import type { Tool, ToolRegistry } from '../tools.js';
+import type { Routines } from './routines.js';
+import type { TimedSchedule } from './schedule.js';
+import { askedFor, digest, isToday, localSlot, midnight, readDraft, readInput, readRequest, readToolName, repeatCron, type ReadRequest, type ReadService, type ReadSource } from './suggestion-recipes.js';
+
+type Approval = 'allow' | 'ask';
+type Kind = 'starter' | 'repeat';
+type Route = NonNullable<ReturnType<Providers['routineRoute']>>;
+type Connection = NonNullable<ReturnType<GoogleApps['connection']>>;
+type Cron = Extract<TimedSchedule, { kind: 'cron' }>;
+type ReviewedRead = ReadSource & { connection: Pick<Connection, 'id' | 'generation'>; timezone: string; approval: Approval; route: string };
+export type ReadEvidence = ReadRequest & { connection: Connection; consent: string; at: number };
+type Live = ReadEvidence & { botId: string; callSeq: number; expires: number };
+type Offer = { id: string; kind: Kind; service: ReadService; title: string; prompt: string; schedule: Cron; account: string; tool: string; provider: string; model: string; approval: Approval; expiresAt: string };
+type OfferRow = { id: string; session: string; bot: string; account: string; connection: string; call_seq: number; service: ReadService; kind: Kind; timezone: string; approval: Approval; route: string; dismissal: string; expires: number; state: 'open' | 'dismissed' | 'accepted' };
+type Draft = { botId: string; title: string; prompt: string; schedule: TimedSchedule };
+
+const DAY = 86_400_000;
+const HISTORY = 21 * DAY;
+const FRESH = 10 * 60_000;
+const RECENT_LIMIT = 256;
+const STARTER_CRON = { tasks: '0 9 * * 5', calendar: '0 8 * * 1-5' };
+const NOT_CONNECTED = 'The Google account or source approval has changed. Review a new suggestion with the connected account.';
+const ROUTE_CHANGED = 'The scheduled provider or model has changed or is unavailable. Review a new suggestion after checking the daemon’s default model.';
+const NO_READ = 'This routine’s Google access is unavailable here. Review a new suggestion on this workspace.';
+const MOVED_READ = 'This routine’s Google access did not move. Remove it before creating a reviewed replacement on this workspace.';
+
+export class RoutineSuggestions {
+  readonly #db: Db;
+  readonly #google: GoogleApps;
+  readonly #tools: ToolRegistry;
+  readonly #providers: Providers;
+  readonly #owns: (botId: string, sessionId: string) => boolean;
+  readonly #live = new Map<string, Live>();
+  #pruneAfter = 0;
+
+  constructor(deps: { db: Db; google: GoogleApps; tools: ToolRegistry; providers: Providers; owns(botId: string, sessionId: string): boolean }) {
+    this.#db = deps.db;
+    this.#google = deps.google;
+    this.#tools = deps.tools;
+    this.#providers = deps.providers;
+    this.#owns = deps.owns;
+    deps.google.onDisconnected((service, id) => {
+      if (service === 'tasks' || service === 'calendar') this.#disconnected(service, id);
+    });
+  }
+
+  #consent(): string | undefined {
+    return this.#db.prepare<[], string>('SELECT consent FROM routine_suggestion_settings').pluck().get();
+  }
+
+  settings() {
+    return { enabled: this.#consent() !== undefined };
+  }
+
+  configure(enabled: boolean, resetDismissals = false) {
+    return this.#db.transaction(() => {
+      if (enabled) {
+        const latest = this.#db.prepare<[], number>('SELECT COALESCE(MAX(seq), 0) FROM events').pluck().get() ?? 0;
+        this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_settings VALUES (1, ?)').run(`${latest}:${randomUUID()}`);
+      } else {
+        // Keep the daily display cap across toggles while dropping the read history.
+        this.#db.exec(`
+          DELETE FROM routine_suggestion_settings;
+          DELETE FROM routine_suggestion_reads;
+          DELETE FROM routine_suggestion_offers;
+          DELETE FROM routine_suggestion_starters;
+        `);
+        this.#live.clear();
+      }
+      if (resetDismissals) this.#db.exec('DELETE FROM routine_suggestion_dismissals; DELETE FROM routine_suggestion_starters;');
+      return { enabled };
+    }).immediate();
+  }
+
+  #disconnected(service: ReadService, id: string) {
+    const account = digest(id);
+    this.#db.transaction(() => {
+      this.#db.prepare('DELETE FROM routine_suggestion_reads WHERE service = ? AND account = ?').run(service, account);
+      this.#db.prepare('DELETE FROM routine_suggestion_offers WHERE service = ? AND account = ?').run(service, account);
+      this.#db.prepare('DELETE FROM routine_suggestion_starters WHERE service = ? AND account = ?').run(service, account);
+    }).immediate();
+    for (const [key, read] of this.#live) if (read.service === service && read.connection.id === id) this.#live.delete(key);
+  }
+
+  tick(now = Date.now()) {
+    for (const [key, read] of this.#live) if (read.expires <= now) this.#live.delete(key);
+    if (now < this.#pruneAfter) return;
+    this.#db.transaction(() => {
+      this.#db.prepare('DELETE FROM routine_suggestion_reads WHERE at < ?').run(now - HISTORY);
+      this.#db.prepare('DELETE FROM routine_suggestion_offers WHERE expires <= ?').run(now);
+      this.#db.prepare('DELETE FROM routine_suggestion_days WHERE until < ?').run(now - 2 * DAY);
+    }).immediate();
+    this.#pruneAfter = now + 60 * 60_000;
+  }
+
+  /** An opaque owner on the looked-up tool distinguishes Orbit’s Google connector from a similarly named MCP server. */
+  started(tool: Tool, call: Call, turn: Turn): ReadEvidence | null {
+    if (tool.owner !== this.#google || turn.origin.kind !== 'chat' || turn.voiceCall !== undefined || !turn.scope) return null;
+    const consent = this.#consent();
+    const read = consent && readRequest(call.tool, call.input);
+    if (!read) return null;
+    const connection = this.#google.connection(read.service, read.email);
+    return connection && consent ? { ...read, connection, consent, at: Date.now() } : null;
+  }
+
+  completed(sessionId: string, turn: Turn, events: AgentEvent[], read: ReadEvidence | undefined, now = Date.now()): void {
+    if (!read || !turn.scope || turn.calls.length !== 1 || this.#consent() !== read.consent) return;
+    const index = events.findLastIndex((event) => event.kind === 'turn_started');
+    const started = events[index];
+    if (started?.kind !== 'turn_started' || started.turnId !== turn.turnId || !started.userStarted || started.from || started.card || started.assisted
+      || started.seq <= Number(read.consent.split(':', 1)[0]) || !askedFor(started.text, read.service)) return;
+    const suffix = events.slice(index + 1);
+    if (suffix.some((event) => event.kind === 'turn_steered')) return;
+    const [call] = turn.calls;
+    const original = suffix.find((event) => event.kind === 'tool_call' && event.callId === call?.callId);
+    if (!call?.finished || !original || !this.#owns(turn.scope, sessionId) || !isDeepStrictEqual(this.#google.connection(read.service, read.email), read.connection)) return;
+    this.#live.set(digest(sessionId, turn.turnId), { ...read, botId: turn.scope, callSeq: original.seq, expires: now + FRESH });
+    if (this.#live.size > RECENT_LIMIT) {
+      const oldest = this.#live.keys().next().value;
+      if (oldest) this.#live.delete(oldest);
+    }
+  }
+
+  offer(sessionId: string, { botId, turnId, timezone }: { botId: string; turnId: string; timezone: string }, now = Date.now()): Offer | null {
+    const turn = digest(sessionId, turnId);
+    const read = this.#live.get(turn);
+    if (!read || read.botId !== botId || read.expires <= now || !this.#owns(botId, sessionId)) return null;
+    const slot = localSlot(read.at, timezone);
+    if (slot.day !== localSlot(now, timezone).day || (read.range && !isToday(read.range, slot.day, timezone))) return null;
+    const result = this.#db.transaction(() => {
+      if (this.#consent() !== read.consent || !isDeepStrictEqual(this.#google.connection(read.service, read.email), read.connection)) return null;
+      const account = digest(read.connection.id);
+      const match = matchKey(read, read.connection);
+      const recipe = digest(match, botId, timezone, read.connection.generation);
+      const recorded = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_reads VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(turn, account, read.service, recipe, slot.day, slot.minute, Math.floor(read.at / 60_000) * 60_000);
+      if (!recorded.changes) return null;
+      const first = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_starters VALUES (?, ?)').run(account, read.service).changes > 0;
+      if (this.#db.prepare('SELECT 1 FROM routine_suggestion_days WHERE account = ? AND (day = ? OR until > ?) LIMIT 1').get(account, slot.day, now)) return null;
+      const route = this.#providers.routineRoute();
+      const approval = this.#approval(read.service);
+      if (!route || !approval) return null;
+      const repeat = repeatCron(slot, (day, firstMinute, lastMinute) => this.#db.prepare<[string, number, number, number, number], number>(`
+        SELECT DISTINCT minute FROM routine_suggestion_reads
+        WHERE recipe = ? AND day = ? AND minute BETWEEN ? AND ? AND at >= ?
+      `).pluck().all(recipe, day, firstMinute, lastMinute, now - HISTORY));
+      const kind = repeat ? 'repeat' : 'starter';
+      const dismissal = kind === 'repeat' ? digest(kind, match, botId) : digest(kind, account, read.service);
+      if ((!repeat && !first) || this.#db.prepare('SELECT 1 FROM routine_suggestion_dismissals WHERE key = ?').get(dismissal)
+        || this.#alreadyScheduled(match, read, timezone)) return null;
+      const row: OfferRow = {
+        id: randomUUID(), session: digest(sessionId), bot: digest(botId), account, connection: digest(read.connection.generation, read.connection.preferred),
+        call_seq: read.callSeq, service: read.service, kind, timezone, approval, route: route.fingerprint, dismissal, expires: now + FRESH, state: 'open',
+      };
+      this.#db.prepare(`
+        INSERT INTO routine_suggestion_offers (id, session, bot, account, connection, call_seq, service, kind, timezone, approval, route, dismissal, expires)
+        VALUES (@id,@session,@bot,@account,@connection,@call_seq,@service,@kind,@timezone,@approval,@route,@dismissal,@expires)
+      `).run(row);
+      this.#db.prepare('INSERT INTO routine_suggestion_days VALUES (?, ?, ?)').run(account, slot.day, midnight(slot.day + 1, timezone));
+      return showOffer(row, read, route, repeat ?? STARTER_CRON[read.service]);
+    }).immediate();
+    this.#live.delete(turn);
+    return result;
+  }
+
+  dismiss(sessionId: string, id: string, now = Date.now()): { dismissed: true } {
+    return this.#db.transaction(() => {
+      const { dismissal } = this.#open(sessionId, id, now);
+      this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_dismissals VALUES (?)').run(dismissal);
+      this.#db.prepare("UPDATE routine_suggestion_offers SET state = 'dismissed' WHERE id = ?").run(id);
+      return { dismissed: true } as const;
+    }).immediate();
+  }
+
+  create(routines: Routines, sessionId: string, id: string, draft: Draft, now = Date.now()) {
+    return this.#db.transaction(() => {
+      const row = this.#open(sessionId, id, now);
+      if (row.bot !== digest(draft.botId) || !this.#owns(draft.botId, sessionId)) throw new HttpError(409, 'This suggestion belongs to a different Bot.');
+      const original = this.#db.prepare<[number, string], { name: string; input: string }>(`
+        SELECT json_extract(body, '$.tool') AS name, body -> '$.input' AS input
+        FROM events WHERE seq = ? AND session_id = ? AND kind = 'tool_call'
+      `).get(row.call_seq, sessionId);
+      const read = original && readRequest(original.name, JSON.parse(original.input) as unknown);
+      if (!read || read.service !== row.service) throw new HttpError(409, 'This suggestion has no matching Google read.');
+      const connection = this.#google.connection(read.service, read.email);
+      if (!connection || digest(connection.id) !== row.account || digest(connection.generation, connection.preferred) !== row.connection) throw new HttpError(409, NOT_CONNECTED);
+      const route = this.#providers.routineRoute();
+      if (!route || route.fingerprint !== row.route) throw new HttpError(409, ROUTE_CHANGED);
+      if (this.#approval(read.service) !== row.approval) throw new HttpError(409, 'The approval rule has changed. Review a new suggestion.');
+      const key = matchKey(read, connection);
+      if (this.#alreadyScheduled(key, read, row.timezone)) throw new HttpError(409, 'A routine already exists for this Google read. Check your scheduled and paused routines.');
+      const binding: ReviewedRead = {
+        service: read.service, email: read.email, source: read.source, limit: read.limit, connection: { id: connection.id, generation: connection.generation },
+        timezone: row.timezone, approval: row.approval, route: row.route,
+      };
+      const routine = routines.create(draft, new Date(now));
+      this.#db.prepare('INSERT INTO routine_read_bindings VALUES (?, ?, ?)').run(routine.id, key, JSON.stringify(binding));
+      this.#db.prepare("UPDATE routine_suggestion_offers SET state = 'accepted' WHERE id = ?").run(id);
+      return routine;
+    }).immediate();
+  }
+
+  #open(sessionId: string, id: string, now: number): OfferRow {
+    if (!this.settings().enabled) throw new HttpError(409, 'Routine suggestions are turned off on this workspace.');
+    const row = this.#db.prepare<[string, string], OfferRow>('SELECT * FROM routine_suggestion_offers WHERE id = ? AND session = ?').get(id, digest(sessionId));
+    if (!row) throw new HttpError(404, 'This suggestion is no longer available for this chat. Check the Google connection and review a new suggestion.');
+    if (row.expires <= now) throw new HttpError(409, 'This suggestion expired. Review a new suggestion before saving.');
+    if (row.state !== 'open') throw new HttpError(409, 'This suggestion has already been reviewed.');
+    return row;
+  }
+
+  #alreadyScheduled(key: string, read: ReadSource, timezone: string): boolean {
+    if (this.#db.prepare('SELECT 1 FROM routine_read_bindings WHERE match_key = ?').get(key)) return true;
+    const { prompt } = readDraft(read, 'starter', timezone);
+    return !!this.#db.prepare(`
+      SELECT 1 FROM routines
+      WHERE json_extract(schedule, '$.kind') != 'event'
+        AND (prompt GLOB 'Summarize the open Google Tasks in list *' OR prompt GLOB 'Summarize today''s Google Calendar agenda in *')
+        AND substr(prompt, 1, 500) = substr(?, 1, 500) AND prompt = ? LIMIT 1
+    `).get(prompt, prompt);
+  }
+
+  #approval(service: ReadService): Approval | null {
+    const name = readToolName(service);
+    const rule = this.#tools.ruleFor(name);
+    if (rule === 'deny' || this.#tools.find(name)?.owner !== this.#google) return null;
+    return rule === 'allow' ? 'allow' : 'ask';
+  }
+
+  bound(origin: RestrictedOrigin): ReviewedRead {
+    const saved = this.#db.prepare<[string], { binding: string | null }>('SELECT binding FROM routine_read_bindings WHERE routine_id = ?').get(origin.jobId);
+    if (saved?.binding === null) throw new Error(MOVED_READ);
+    if (!saved) throw new Error(NO_READ);
+    const read = JSON.parse(saved.binding) as ReviewedRead;
+    const current = this.#google.connection(read.service, read.email);
+    if (current?.id !== read.connection.id || current.generation !== read.connection.generation) throw new Error(NOT_CONNECTED);
+    if (this.#providers.routineRoute()?.fingerprint !== read.route) throw new Error(ROUTE_CHANGED);
+    if (!this.#approval(read.service)) throw new Error('This routine’s Google read is denied by your tool rule.');
+    return read;
+  }
+
+  planned(origin: RestrictedOrigin, now = Date.now()) {
+    const read = this.bound(origin);
+    return { name: readToolName(read.service), input: readInput(read, read.timezone, now) };
+  }
+
+  gate(origin: RestrictedOrigin, name: string, input: unknown, now = Date.now()): Gated {
+    const read = this.bound(origin);
+    if (name !== readToolName(read.service) || !isDeepStrictEqual(input, readInput(read, read.timezone, now))) return { tool: null, rule: 'deny' };
+    const tool = this.#tools.find(name);
+    if (tool?.owner !== this.#google) return { tool: null, rule: 'deny' };
+    return { tool, rule: read.approval === 'allow' && this.#approval(read.service) === 'allow' ? 'allow' : 'ask' };
+  }
+}
+
+const matchKey = ({ service, source }: ReadSource, { id }: Connection) => digest(id, service, source);
+function showOffer(row: OfferRow, read: ReadSource, route: Route, expression: string): Offer {
+  const { id, kind, timezone, approval, expires } = row;
+  return { id, kind, service: read.service, ...readDraft(read, kind, timezone), schedule: { kind: 'cron', expression, timezone },
+    account: read.email, tool: readToolName(read.service), provider: route.provider, model: route.model, approval, expiresAt: new Date(expires).toISOString() };
+}

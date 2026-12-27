@@ -63,6 +63,8 @@ import type { Provider } from './provider.js';
 import { Orchestrator } from './multi-agent/orchestrator.js';
 import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
+import { addSuggestionRoutes } from './routines/suggestion-routes.js';
+import { RoutineSuggestions } from './routines/suggestions.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
@@ -212,8 +214,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
+  const suggestions = new RoutineSuggestions({ db, google, tools, providers, owns: (botId, sessionId) => team.roster.get(botId)?.sessionId === sessionId });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -251,6 +254,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (!accountId) addLocalQueueRoutes(server, followUps);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
+  addSuggestionRoutes(server, suggestions, routines);
   addNotificationRoutes(server, notifications);
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
@@ -286,7 +290,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tick = () => {
     if (moves.frozen) return;
     team.reconcile();
-    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, suggestions })) {
       try {
         scheduler.tick();
       } catch (error) {

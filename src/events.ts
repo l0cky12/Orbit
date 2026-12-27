@@ -8,10 +8,13 @@ import type { VoiceCall } from './voice/call-mode.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
-  | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string }
+  | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string; restrictedRead?: true }
   | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'subagent'; parentSessionId: string };
+export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { restrictedRead: true };
+export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
+
 /** Who wrote the text of a turn, when it was not the user. */
 export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
 export type Decision = 'approve' | 'deny';
@@ -22,7 +25,7 @@ export type Persona = { id: string; instructions: string };
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }

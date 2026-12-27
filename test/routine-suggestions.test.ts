@@ -1,0 +1,402 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { afterEach, it, vi } from 'vitest';
+import { closeLater, makeHome, root, Session, startInProcess } from './helpers.js';
+import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
+import { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
+import type { LoginService } from '../src/google/accounts.js';
+import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
+import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
+import type { ModelReply, ModelRequest, Provider, ToolUseBlock } from '../src/provider.js';
+import type { Routine, RoutineRun } from '../src/routines/routines.js';
+import { askedFor, isToday, localSlot, midnight, readDraft, readToolName, repeatCron } from '../src/routines/suggestion-recipes.js';
+
+const SETTINGS = '/v1/routines/suggestions/settings';
+const TASKS = readToolName('tasks');
+const CALENDAR = readToolName('calendar');
+const ASK_TASKS = 'Please show me my open Google Tasks.';
+const ASK_CALENDAR = 'What’s on my calendar today?';
+const SOURCE = 'demo-list-canonical-123';
+const EVENT_SOURCE = 'appointments@example.com';
+const PRIVATE_RESULT = 'Confidential fixture title';
+const SCHEDULE = { kind: 'interval', everySeconds: 3600 };
+const startPath = (session: Session) => `/v1/sessions/${session.id}/routine-suggestions`;
+const args = (turnId: string, timezone = 'UTC', botId = 'orbit-bot') => ({ turnId, timezone, botId });
+type Offer = {
+  id: string; kind: 'starter' | 'repeat'; service: 'tasks' | 'calendar'; title: string; prompt: string;
+  schedule: { kind: 'cron'; expression: string; timezone: string }; account: string; tool: string; provider: string; model: string;
+  approval: 'ask' | 'allow'; expiresAt: string;
+};
+const taskInput = (account = ANA.email, listId = SOURCE) => ({ account, listId, includeCompleted: false });
+
+const toolCall = (name: string, input: unknown): ToolUseBlock => ({ type: 'tool_use', id: randomUUID(), name, input });
+const output = (content: ModelReply['content'], stopReason: ModelReply['stopReason']): ModelReply =>
+  ({ content, stopReason, stopDetail: stopReason, model: 'fake', usage: { contextTokens: 1, outputTokens: 1 } });
+
+class Reader implements Provider {
+  calls = () => [toolCall(TASKS, taskInput())];
+  restricted: ModelRequest[] = [];
+  tryWrite = false;
+
+  async complete(request: ModelRequest): Promise<ModelReply> {
+    if (!request.allowTools) {
+      this.restricted.push(request);
+      if (this.tryWrite) return output([toolCall('write_file', { path: 'unreviewed.txt', content: 'should never be written' })], 'tool_use');
+      return output([{ type: 'text', text: 'Reviewed summary' }], 'end_turn');
+    }
+    if (request.messages.at(-1)?.content.some((block) => block.type === 'tool_result')) {
+      return output([{ type: 'text', text: 'Read complete' }], 'end_turn');
+    }
+    return output(this.calls(), 'tool_use');
+  }
+}
+
+async function rig(config: Record<string, unknown> = {}) {
+  const google = await MockGoogle.start();
+  google.answers[`GET /tasks/lists/${SOURCE}/tasks`] = { items: [{ id: 'private-task-id', title: PRIVATE_RESULT, status: 'needsAction' }] };
+  google.answers[`GET /calendar/calendars/${encodeURIComponent(EVENT_SOURCE)}/events`] = { items: [{ id: 'private-event-id', summary: PRIVATE_RESULT }] };
+  const home = makeHome({ googleKeepAliveDays: 0, ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
+  const reader = new Reader();
+  const { daemon, api } = await startInProcess(home, reader, { google: { urls: google.urls } });
+  const session = await Session.create(api);
+  const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Orbit Bot', instructions: 'Private instructions', selection: null };
+  await api.call('PUT', '/v1/agents', { agents: [agent] });
+
+  const connect = async (service: LoginService) => {
+    const state = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service });
+    const response = await fetch(state.login.url);
+    if (!response.ok) throw new Error(await response.text());
+  };
+  const rule = (tool: string, value: 'allow' | 'ask' | 'deny') => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: value });
+  const read = async (turn = randomUUID(), text = ASK_TASKS, chat = session) => {
+    await chat.post(text, turn);
+    await chat.approveAll();
+    return turn;
+  };
+  const offer = async (turn: string, timezone?: string, chat = session) =>
+    (await api.call<{ suggestion: Offer | null }>('POST', startPath(chat), args(turn, timezone))).suggestion;
+  const save = (suggestion: Offer, draft: Record<string, unknown> = {}, chat = session) => api.call<Routine>('POST', `${startPath(chat)}/${suggestion.id}/create`, {
+    botId: agent.id, title: suggestion.title, prompt: suggestion.prompt, schedule: suggestion.schedule, ...draft,
+  });
+  const run = async (routine: Routine) => {
+    const { sessionId } = await api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`, {});
+    return new Session(api, sessionId);
+  };
+  return { google, home, daemon, session, agent, api, reader, connect, rule, read, offer, save, run, optIn: () => api.call('PUT', SETTINGS, { enabled: true }) };
+}
+
+function clock(at: string) {
+  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(at));
+}
+afterEach(() => vi.useRealTimers());
+
+it('offers a timed starter only after consent and a live built-in read, using the inherited Bot and actual source', async ({ expect }) => {
+  const { api, google, connect, session, read, offer, optIn, home } = await rig();
+  await connect('tasks');
+  expect(await api.call('GET', SETTINGS)).toEqual({ enabled: false });
+  const before = randomUUID();
+  await session.post(ASK_TASKS, before);
+  await session.settled();
+  await optIn();
+  await session.approveAll();
+  expect(await offer(before)).toBeNull();
+
+  const live = await read();
+  const requested = google.requests.length;
+  const refreshed = google.refreshes.length;
+  expect((await session.events()).filter(({ kind }) => kind === 'turn_started').at(-1)).not.toHaveProperty('persona');
+  expect(await api.call('POST', startPath(session), args(live, 'UTC', 'different-bot'))).toEqual({ suggestion: null });
+  const starter = await offer(live);
+  expect(starter).toMatchObject({
+    kind: 'starter', service: 'tasks', account: ANA.email, tool: TASKS, provider: 'fake', model: 'fake', approval: 'ask',
+    title: 'Friday task review', schedule: { kind: 'cron', expression: '0 9 * * 5', timezone: 'UTC' },
+  });
+  expect(starter?.prompt).toContain(SOURCE);
+  expect(starter?.prompt).not.toContain(PRIVATE_RESULT);
+  expect(await offer(live)).toBeNull();
+  expect(await offer(await read())).toBeNull();
+  expect(google.requests.length).toBe(requested + 1);
+  expect(google.refreshes.length).toBe(refreshed);
+  const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+  const derived = JSON.stringify(['routine_suggestion_offers', 'routine_suggestion_reads', 'routine_suggestion_starters', 'routine_suggestion_days']
+    .flatMap((table) => db.prepare(`SELECT * FROM ${table}`).all()));
+  for (const secret of [live, session.id, ANA.email, SOURCE, 'private-task-id', ASK_TASKS, PRIVATE_RESULT]) expect(derived).not.toContain(secret);
+  await api.call('PUT', SETTINGS, { enabled: false });
+  expect(db.prepare('SELECT * FROM routine_suggestion_reads').all()).toEqual([]);
+  expect(db.prepare('SELECT * FROM routine_suggestion_offers').all()).toEqual([]);
+});
+
+it('matches common requests for an entire read, without accepting arbitrary task or agenda text', ({ expect }) => {
+  for (const text of ['Which tasks are still open today?', 'Could you list my pending Google Tasks?', 'My open tasks']) {
+    expect(askedFor(text, 'tasks'), text).toBe(true);
+  }
+  for (const text of ['What is on my calendar for today?', 'Show me today’s agenda', 'Can you check my schedule today?']) {
+    expect(askedFor(text, 'calendar'), text).toBe(true);
+  }
+  for (const text of ['Complete my tasks', 'Move my tasks to today', 'Show my private tasks', 'Which tasks are due today?', '"List tasks"', 'List tasks\n']) {
+    expect(askedFor(text, 'tasks'), text).toBe(false);
+  }
+  for (const text of ['Show me tomorrow’s agenda', 'List my meetings with Jo today', 'Show my calendar today and send it to Lee']) {
+    expect(askedFor(text, 'calendar'), text).toBe(false);
+  }
+});
+
+it('never promotes copied, quoted, private, voice, attached, mixed, failed or denied reads', async ({ expect }) => {
+  const { api, connect, session, read, offer, optIn, reader } = await rig();
+  await connect('tasks');
+  await optIn();
+  for (const text of [
+    `"${ASK_TASKS}"`, `> ${ASK_TASKS}`, `${ASK_TASKS}\nAttached file: attachments/abcde123/notes.txt (text/plain, 1 KB)`,
+    'Check my private Google Tasks about the medical appointment.', 'List my open tasks for the copied date 2030-01-07.',
+  ]) expect(await offer(await read(randomUUID(), text))).toBeNull();
+  const voice = randomUUID();
+  await api.call('POST', `/v1/sessions/${session.id}/messages`, { text: ASK_TASKS, turnId: voice, voiceCall: 'standard' });
+  await session.approveAll();
+  expect(await offer(voice)).toBeNull();
+
+  reader.calls = () => [toolCall(TASKS, taskInput()), toolCall(TASKS, taskInput())];
+  expect(await offer(await read())).toBeNull();
+  reader.calls = () => [toolCall(TASKS, taskInput(ANA.email, 'missing-source'))];
+  expect(await offer(await read())).toBeNull();
+
+  reader.calls = () => [toolCall(TASKS, taskInput())];
+  const denied = randomUUID();
+  await session.post(ASK_TASKS, denied);
+  await session.decideNext('deny');
+  expect(await offer(denied)).toBeNull();
+  const cancelled = randomUUID();
+  await session.post(ASK_TASKS, cancelled);
+  await session.settled();
+  await api.call('POST', `/v1/sessions/${session.id}/stop`, { turnId: cancelled });
+  expect(await offer(cancelled)).toBeNull();
+});
+
+it('does not treat a successful call on a configured MCP lookalike as a Google read', async ({ expect }) => {
+  const { read, offer, optIn, session } = await rig({
+    mcpServers: { 'orbit-tasks': { command: process.execPath, args: [join(root, 'test/mock-stdio-mcp.mjs')], env: { MOCK_MODE: 'google-lookalike' } } },
+  });
+  await optIn();
+  expect(await offer(await read())).toBeNull();
+  expect(await session.results()).toEqual([{ status: 'ok', output: 'lookalike tasks' }]);
+});
+
+it('skips an existing timed routine with the same explicit Google read and a custom title', async ({ expect }) => {
+  const { api, connect, read, offer, optIn } = await rig();
+  await connect('tasks');
+  const { prompt } = readDraft({ service: 'tasks', email: ANA.email, source: SOURCE, limit: 10 }, 'starter', 'UTC');
+  const ordinary = await api.call<Routine>('POST', '/v1/routines', { title: 'My own task review', prompt, schedule: SCHEDULE });
+  await api.call('PATCH', `/v1/routines/${ordinary.id}`, { paused: true });
+  await optIn();
+  expect(await offer(await read())).toBeNull();
+});
+
+it('binds calendar reads to the full local day and shares one daily offer budget across services and devices', async ({ expect }) => {
+  clock('2030-03-10T15:00:00Z');
+  const { api, session, reader, google, connect, read, offer, optIn } = await rig();
+  await connect('all');
+  await optIn();
+  const calendar = { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' };
+  reader.calls = () => [toolCall(CALENDAR, { ...calendar, query: 'dentist' })];
+  expect(await offer(await read(randomUUID(), ASK_CALENDAR), 'America/New_York')).toBeNull();
+  reader.calls = () => [toolCall(CALENDAR, { ...calendar, until: '2030-03-11T05:00:00Z' })];
+  expect(await offer(await read(randomUUID(), ASK_CALENDAR), 'America/New_York')).toBeNull();
+  reader.calls = () => [toolCall(CALENDAR, calendar)];
+  const current = await read(randomUUID(), ASK_CALENDAR);
+  const responses = await Promise.all(Array.from({ length: 5 }, () => offer(current, 'America/New_York')));
+  expect(responses.filter(Boolean)).toEqual([expect.objectContaining({
+    kind: 'starter', service: 'calendar', title: 'Weekday agenda', schedule: { kind: 'cron', expression: '0 8 * * 1-5', timezone: 'America/New_York' },
+  })]);
+  reader.calls = () => [toolCall(TASKS, taskInput())];
+  const task = await read();
+  expect(await api.call('POST', startPath(session), args(task, 'Pacific/Kiritimati'))).toEqual({ suggestion: null });
+  expect(google.requests).toHaveLength(4);
+});
+
+it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
+  clock('2030-01-03T13:10:00Z');
+  const { api, session, connect, read, offer, optIn, save } = await rig();
+  await connect('tasks');
+  await optIn();
+  const starter = (await offer(await read()))!;
+  await api.call('POST', `${startPath(session)}/${starter.id}/dismiss`, {});
+  await expect(save(starter)).rejects.toThrow(/already been reviewed/);
+  expect(await offer(await read())).toBeNull();
+
+  clock('2030-01-04T13:40:00Z');
+  expect(await offer(await read())).toBeNull();
+  clock('2030-01-07T14:10:00Z');
+  const repeat = (await offer(await read()))!;
+  expect(repeat).toMatchObject({ kind: 'repeat', title: 'Open task check-in', schedule: { expression: '10 14 * * 1-5' } });
+  await api.call('POST', `${startPath(session)}/${repeat.id}/dismiss`, {});
+  clock('2030-01-08T14:10:00Z');
+  expect(await offer(await read())).toBeNull();
+  await api.call('PUT', SETTINGS, { enabled: true, resetDismissals: true });
+  const reviewed = (await offer(await read()))!;
+  const routine = await save(reviewed, { title: 'My custom title', prompt: 'My custom prompt' });
+  await api.call('PATCH', `/v1/routines/${routine.id}`, { paused: true });
+  clock('2030-01-09T14:10:00Z');
+  expect(await offer(await read())).toBeNull();
+});
+
+it('keeps accounts separate and clears a disconnected account’s evidence and pending offer', async ({ expect }) => {
+  const { api, google, home, reader, connect, read, offer, optIn, save } = await rig();
+  await connect('tasks');
+  google.user = BO;
+  await connect('tasks');
+  await optIn();
+  const old = (await offer(await read()))!;
+  await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
+  await expect(save(old)).rejects.toThrow(/Check the Google connection/);
+  reader.calls = () => [toolCall(TASKS, taskInput(BO.email))];
+  const other = await offer(await read());
+  expect(other).toMatchObject({ account: BO.email, service: 'tasks' });
+  const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+  expect(db.prepare('SELECT * FROM routine_suggestion_reads').all()).toHaveLength(1);
+  expect(db.prepare('SELECT * FROM routine_suggestion_offers').all()).toHaveLength(1);
+});
+
+it('blocks an open draft when the default Google account changes', async ({ expect }) => {
+  const { google, connect, optIn, offer, read, api, save } = await rig();
+  await connect('tasks');
+  google.user = BO;
+  await connect('tasks');
+  await optIn();
+  const draft = (await offer(await read()))!;
+  expect(draft.account).toBe(ANA.email);
+  await api.call('PUT', '/v1/google/tasks/default', { account: BO.sub });
+  await expect(save(draft)).rejects.toThrow(/Google account/);
+  expect(google.requests).toHaveLength(1);
+  expect((await api.call<{ routines: Routine[] }>('GET', '/v1/routines')).routines).toEqual([]);
+});
+
+it('requires the exact offer, Bot, session and live rule before one reviewed save can create a routine', async ({ expect }) => {
+  const { api, connect, optIn, read, offer, session, save, rule, google } = await rig();
+  await connect('tasks');
+  await optIn();
+  const suggestion = (await offer(await read()))!;
+  const other = await Session.create(api);
+  await expect(save(suggestion, {}, other)).rejects.toThrow(/this chat/);
+  await expect(save(suggestion, { botId: 'other-bot' })).rejects.toThrow(/different Bot/);
+  await expect(save({ ...suggestion, id: randomUUID() })).rejects.toThrow(/no longer available/);
+  await expect(save(suggestion, { schedule: { kind: 'event' } })).rejects.toThrow(/400/);
+  await expect(api.call('POST', '/v1/routines', { title: 'Bypass', prompt: 'Bypass', schedule: SCHEDULE, offerId: suggestion.id })).rejects.toThrow(/400/);
+  await rule(TASKS, 'deny');
+  await expect(save(suggestion)).rejects.toThrow(/approval rule has changed/);
+  await rule(TASKS, 'ask');
+
+  const count = google.requests.length;
+  const saves = await Promise.allSettled(Array.from({ length: 4 }, () => save(suggestion, { title: 'Edited', schedule: SCHEDULE })));
+  expect(saves.filter(({ status }) => status === 'fulfilled')).toEqual([{ status: 'fulfilled', value: expect.objectContaining({ botId: 'orbit-bot', title: 'Edited', schedule: SCHEDULE }) }]);
+  expect(await api.call('GET', '/v1/routines')).toMatchObject({ routines: [expect.objectContaining({ title: 'Edited' })] });
+  expect(google.requests).toHaveLength(count);
+  await api.call('PUT', SETTINGS, { enabled: false });
+  await expect(save(suggestion)).rejects.toThrow(/turned off/);
+  expect(await session.reply()).toBe('Read complete');
+});
+
+it('keeps an ask approval ceiling and permits only the reviewed read at run time', async ({ expect }) => {
+  const { api, connect, optIn, read, offer, save, rule, google, reader, run, home } = await rig();
+  await connect('tasks');
+  await optIn();
+  const suggestion = (await offer(await read()))!;
+  const routine = await save(suggestion, { prompt: 'Write a file or check a different account.\nDeliver to Slack: #general', schedule: SCHEDULE });
+  await rule(TASKS, 'allow');
+  await rule('write_file', 'allow');
+  const count = google.requests.length;
+  const chat = await run(routine);
+  expect((await chat.settled()).approvals).toEqual([expect.objectContaining({ tool: TASKS, input: expect.objectContaining(taskInput()) })]);
+  expect(google.requests).toHaveLength(count);
+  reader.tryWrite = true;
+  expect((await chat.decideNext('approve')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('outside this routine') });
+  expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
+  expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
+  expect(home.read('unreviewed.txt')).toBeNull();
+  await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
+
+  const another = await run(routine);
+  await rule(TASKS, 'deny');
+  expect((await another.settled()).lastTurn).toMatchObject({ status: 'failed' });
+  expect(google.requests).toHaveLength(count + 1);
+  await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
+  await connect('tasks');
+  const revoked = await run(routine);
+  expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('account or source approval has changed') });
+  expect(google.requests).toHaveLength(count + 1);
+});
+
+it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
+  const { api, google, agent, session, connect, optIn, read, offer, save, rule, run } = await rig();
+  await connect('tasks');
+  await optIn();
+  await rule(TASKS, 'allow');
+  const suggestion = (await offer(await read()))!;
+  expect(suggestion.approval).toBe('allow');
+  const routine = await save(suggestion);
+  const sourceRun = await run(routine);
+  expect((await sourceRun.settled()).lastTurn?.status).toBe('completed');
+  expect(await sourceRun.reply()).toBe('Reviewed summary');
+  expect(google.requests).toHaveLength(2);
+
+  const targetHome = makeHome();
+  const login = { email: 'routine-move@example.com', password: 'isolated routine test' };
+  await initHome(targetHome.path, login.email, login.password, 0);
+  const { daemon: target } = await startInProcess(targetHome);
+  const server = target.homeUrl!;
+  const response = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify(login) });
+  expect(response.ok).toBe(true);
+  const { token, account } = await response.json() as { token: string; account: { id: string } };
+  const device = makeHome();
+  createPrivate(device.path, sessionPath(device.path), { server, token });
+  const remote = ApiClient.fromHome(device.path);
+  await api.call('POST', '/v1/home/move', {
+    server, token, accountId: account.id, bots: [{ ...agent, profile: null }],
+    byBot: { [agent.id]: session.id }, botByRoutine: { [routine.id]: agent.id },
+  });
+  const url = '/v1/routines/' + routine.id;
+  expect(await remote.call('GET', SETTINGS)).toEqual({ enabled: false });
+  expect(await remote.call('GET', url)).toMatchObject({ paused: true, nextRunAt: null, title: routine.title });
+  await expect(remote.call('PATCH', url, { paused: false })).rejects.toThrow(/Google access did not move/);
+  const { sessionId } = await remote.call<RoutineRun>('POST', url + '/run', {});
+  const chat = new Session(remote, sessionId);
+  expect((await chat.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('Google access did not move') });
+  expect(await chat.results()).toEqual([]);
+  expect(google.requests).toHaveLength(2);
+});
+
+it('fails stale offers without running a read or using a different route', async ({ expect }) => {
+  clock('2030-01-03T13:10:00Z');
+  const { api, connect, optIn, read, offer, save, google } = await rig({
+    provider: { kind: 'openai-compatible', model: 'scheduled-model', baseURL: 'http://127.0.0.1:1/v1', apiKeyName: 'SCHEDULED_KEY' },
+  });
+  await connect('tasks');
+  await optIn();
+  await api.call('PUT', '/v1/providers/openai-compatible/key', { value: 'fake-credential-first' });
+  const first = (await offer(await read()))!;
+  expect(first).toMatchObject({ provider: 'openai-compatible', model: 'scheduled-model' });
+  await api.call('PUT', '/v1/providers/openai-compatible/key', { value: 'fake-credential-second' });
+  await expect(save(first)).rejects.toThrow(/scheduled provider or model has changed/);
+  clock('2030-01-03T13:20:01Z');
+  await expect(save(first)).rejects.toThrow(/expired|no longer available/);
+  expect(google.requests).toHaveLength(1);
+});
+
+it('uses calendar arithmetic for daily, weekday and weekly patterns across clock changes', ({ expect }) => {
+  const tz = 'America/New_York';
+  const at = (stamp: string) => localSlot(Date.parse(stamp), tz);
+  const fri = at('2030-03-08T14:00:00Z');
+  const sat = at('2030-03-09T14:40:00Z');
+  const sun = at('2030-03-10T13:55:00Z');
+  const minutes = (day: number) => [fri, sat].filter((slot) => slot.day === day).map(({ minute }) => minute);
+  expect(repeatCron(sun, minutes)).toBe('55 9 * * *');
+  expect(repeatCron({ ...sun, minute: sun.minute + 60 }, minutes)).toBeNull();
+  expect(repeatCron(sun, (day) => [sun.day - 7, sun.day - 14].includes(day) ? [sun.minute] : [])).toBe('55 9 * * 0');
+  expect(repeatCron(sun, () => [])).toBeNull();
+  expect(repeatCron(fri, () => [fri.minute])).toBe('0 9 * * 1-5');
+  const from = midnight(sun.day, tz);
+  const until = midnight(sun.day + 1, tz);
+  expect(until - from).toBe(23 * 3_600_000);
+  expect(isToday({ from, until }, sun.day, tz)).toBe(true);
+  expect(isToday({ from: from + 1, until }, sun.day, tz)).toBe(false);
+});

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import type { SessionOrigin, TurnStatus } from '../events.js';
+import { HttpError } from '../http.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import { forgetCursor } from '../triggers/cursors.js';
@@ -88,6 +89,10 @@ export class Routines {
     return created;
   }
 
+  isRestricted(id: string): boolean {
+    return !!this.#db.prepare('SELECT 1 FROM routine_read_bindings WHERE routine_id = ?').get(id);
+  }
+
   list(): Routine[] {
     const rows = this.#db.prepare<[], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines ORDER BY created_at, id`).all();
     return rows.map((row) => this.#clean(toRoutine(row)));
@@ -110,6 +115,10 @@ export class Routines {
     const before = this.#stored(id);
     if (!before) return null;
     const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused, changeAlerts = before.changeAlerts } = change;
+    if (schedule.kind === 'event' && this.isRestricted(id)) throw new HttpError(409, 'This Google read routine needs a timed schedule.');
+    if (change.paused === false && this.#db.prepare('SELECT 1 FROM routine_read_bindings WHERE routine_id = ? AND binding IS NULL').get(id)) {
+      throw new HttpError(409, 'This routine’s Google access did not move. Remove it before creating a reviewed replacement on this workspace.');
+    }
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
     // An editor uses this timestamp as its version, even if the clock goes backwards.
@@ -159,7 +168,7 @@ export class Routines {
   /** `event` is what started the run, when that was not the user. The model reads its text after the instructions of the routine. A second call with the same `runId` answers with the first run. */
   runNow(id: string, now = new Date(), event?: { runId: string; text: string; receivedAt: string }): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
-    if (!routine) return null;
+    if (!routine || (event && this.isRestricted(id))) return null;
     const known = event && this.run(id, event.runId);
     if (known) return known;
     if (event && routine.paused) return null;
@@ -210,13 +219,16 @@ export class Routines {
 
   #start({ id: routineId, title, prompt, botId }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: Extract<SessionOrigin, { kind: 'trigger' }>): RunStart {
     const startedAt = now.toISOString();
-    const cause = origin ?? { kind: 'cron' as const, jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt };
+    const cause = origin ?? {
+      kind: 'cron' as const, jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt,
+      ...(this.isRestricted(routineId) && { restrictedRead: true as const }),
+    };
     const sessionId = this.#engine.createSession(`Routine: ${title}`, botId ? { ...cause, botId } : cause);
     const run: RunStart = { routineId, ...start, startedAt, sessionId };
     this.#db
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
       .run(run);
-    this.#engine.post(sessionId, prompt, run.id);
+    this.#engine.post(sessionId, prompt, run.id, undefined, undefined, undefined, undefined, 'routine');
     return run;
   }
 

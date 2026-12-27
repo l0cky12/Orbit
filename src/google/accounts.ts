@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -17,6 +17,7 @@ const Account = z.strictObject({
   services: z.array(ServiceId).min(1),
   refreshedAt: z.number(),
   ended: EndedReason.nullable(),
+  connections: z.partialRecord(ServiceId, z.uuid()).optional(),
 });
 export type GoogleAccount = z.infer<typeof Account>;
 const Defaults = z.partialRecord(ServiceId, AccountId);
@@ -50,11 +51,12 @@ export class GoogleAccounts {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #held = new Map<string, Held>();
+  readonly #changed: ((before: GoogleAccount, after: GoogleAccount | undefined) => void) | undefined;
   readonly #queues = new Map<string, Promise<unknown>>();
   #accounts: ReadonlyMap<string, GoogleAccount>;
   #defaults: Defaults;
 
-  constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
+  constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger; changed?(before: GoogleAccount, after: GoogleAccount | undefined): void }) {
     const client = deps.oauth.packagedId;
     this.#namespace = client ? `-${createHash('sha256').update(client).digest('hex').slice(0, 24)}` : '';
     this.#path = join(deps.home, `google-accounts${this.#namespace}.json`);
@@ -62,9 +64,13 @@ export class GoogleAccounts {
     this.#openVault = deps.openVault;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
+    this.#changed = deps.changed;
     const { accounts, defaults, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [] };
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
     this.#defaults = defaultsOf(accounts, { ...(gmailDefault && { gmail: gmailDefault }), ...defaults });
+    if (accounts.some(({ connections }) => connections === undefined)) {
+      this.#save(accounts.map((account) => ({ ...account, connections: connectionIds(account.services, account.connections) })));
+    }
   }
 
   #vaultName(id: string): string {
@@ -108,7 +114,8 @@ export class GoogleAccounts {
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
         throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
       }
-      const existing = this.get(id)?.services ?? [];
+      const previous = this.get(id);
+      const existing = previous?.services ?? [];
       const services = [...new Set([...existing, ...requested])];
       const scopes = scopesOf(services);
       const vault = await this.#openVault();
@@ -127,7 +134,8 @@ export class GoogleAccounts {
       const newest = tokens.refreshToken ?? refreshToken;
       await vault.set(this.#vaultName(id), newest);
       this.#hold(id, tokens, newest);
-      this.#put({ id, email, services, refreshedAt: Date.now(), ended: null });
+      const connections = connectionIds(services, previous?.email === email && previous.ended === null ? previous.connections : undefined);
+      this.#put({ id, email, services, refreshedAt: Date.now(), ended: null, connections });
       return null;
     });
   }
@@ -139,7 +147,7 @@ export class GoogleAccounts {
       if (!account?.services.includes(service)) return false;
       const services = account.services.filter((other) => other !== service);
       if (services.length > 0) {
-        this.#put({ ...account, services });
+        this.#put({ ...account, services, connections: connectionIds(services, account.connections) });
         return true;
       }
       const vault = await this.#openVault();
@@ -189,7 +197,10 @@ export class GoogleAccounts {
       const tokens = await this.#oauth.refresh(saved);
       this.#hold(id, tokens, tokens.refreshToken ?? saved);
       if (tokens.refreshToken !== undefined) await vault.set(this.#vaultName(id), tokens.refreshToken);
-      this.#put({ ...account, refreshedAt: Date.now(), ended: null });
+      this.#put({
+        ...account, refreshedAt: Date.now(), ended: null,
+        connections: connectionIds(account.services, account.ended === null ? account.connections : undefined),
+      });
       return tokens.accessToken;
     } catch (error) {
       const held = this.#held.get(id);
@@ -246,6 +257,12 @@ export class GoogleAccounts {
     writeFileSync(draft, `${JSON.stringify({ accounts, defaults }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
     renameSync(draft, this.#path);
     this.#defaults = defaults;
+    const previous = this.#accounts;
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
+    for (const before of previous.values()) this.#changed?.(before, this.get(before.id));
   }
+}
+
+function connectionIds(services: ServiceId[], previous?: Partial<Record<ServiceId, string>>): Partial<Record<ServiceId, string>> {
+  return Object.fromEntries(services.map((service) => [service, previous?.[service] ?? randomUUID()]));
 }
