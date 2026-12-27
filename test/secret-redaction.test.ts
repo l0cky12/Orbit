@@ -289,6 +289,29 @@ it.each([
   if (extra) expect(secrets.redact(`additional fixture value: ${extra}`)).toBe('additional fixture value: [redacted:EXTRA]');
 });
 
+it.each([
+  [17, 'GOCSPX-fixture-only-0123456789'],
+  [18, 'GOCSPX-äfixture-only-0123456789'],
+] as const)('redacts a packaged desktop client with %i clues', (_count, client) => {
+  const token = '0123bcdef4567890'.repeat(4);
+  const key = 'sk-ant-fixture-only-0123456789abcdef'.repeat(2);
+  const secrets = new Secrets({ ANTHROPIC_API_KEY: key }, { DAEMON_TOKEN: token, GOOGLE_OAUTH_CLIENT_SECRET: client });
+  const wrapped = Buffer.from(client).toString('hex').replace(/.{11}(?=.)/g, '$&\r\n');
+  const redacted = '[redacted:GOOGLE_OAUTH_CLIENT_SECRET]';
+
+  expect(secrets.redactDeep({
+    raw: `${client} 🦔 ${token} ${key}`,
+    encoded: `client: ${encodeURIComponent(client)}`,
+    wrapped: `client: ${wrapped}`,
+    partial: `client: ${client.slice(1)}`,
+  })).toEqual({
+    raw: `${redacted} 🦔 [redacted:DAEMON_TOKEN] [redacted:ANTHROPIC_API_KEY]`,
+    encoded: `client: ${redacted}`,
+    wrapped: `client: ${redacted}`,
+    partial: `client: ${client.slice(1)}`,
+  });
+});
+
 it('redacts every one of many secrets, including one that contains another', ({ expect }) => {
   const values = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`S${index}`, `value-${index}-${'abcdefgh'.repeat(1 + (index % 5))}`]));
   const secrets = new Secrets({ INNER: 'inner-secret', OUTER: 'prefix inner-secret suffix', ...values });

@@ -72,7 +72,7 @@ const headOf = ({ text, wraps }: Form) => {
 const clueOf = ({ text }: Form) => text.slice(1, 1 + CLUE_LENGTH);
 
 function hasClue(text: string, clues: ReadonlySet<string>): boolean {
-  if (clues.size <= 16 && text.length >= 24) {
+  if (clues.size <= 17 && text.length >= 24) {
     for (const clue of clues) if (text.includes(clue, 1)) return true;
     return false;
   }
