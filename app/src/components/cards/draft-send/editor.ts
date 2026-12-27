@@ -23,7 +23,7 @@ export interface DraftEditor {
   leave(): void;
   sync(): void;
   review(): Promise<void>;
-  send(): Promise<void>;
+  send(checkedRevision?: number): Promise<void>;
   discard(): Promise<void>;
 }
 
@@ -134,8 +134,10 @@ export function createDraftEditor(client: DraftClient, id: string): DraftEditor 
     },
     sync,
     review: () => settle("review", (card, seen) => client.reviewDraftCard(id, seen, card.revision)),
-    send: () => settle("send", (card, seen) => {
-      if (seen.service === "slack" && (card.unconfirmed || !reviewedSlack(card, differing(seen, card.draft)))) return Promise.resolve(card);
+    send: (checkedRevision) => settle("send", (card, seen) => {
+      const changes = differing(seen, card.draft);
+      if (card.unconfirmed && (seen.service === "slack" || checkedRevision !== card.revision || !isEmpty(changes))) return Promise.resolve(card);
+      if (seen.service === "slack" && !reviewedSlack(card, changes)) return Promise.resolve(card);
       return client.sendDraftCard(id, seen, card.revision);
     }),
     discard: () => settle("discard", () => client.discardDraftCard(id)),

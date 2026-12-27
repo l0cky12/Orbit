@@ -35,7 +35,15 @@ function shellFixture() {
   };
   const actions = [];
   const cursors = [];
-  const fixture = { offline: false, actions, cursors, closeQuestion: () => open.delete("question") };
+  const fixture = {
+    offline: false, actions, cursors, closeQuestion: () => open.delete("question"),
+    uncertainMail() {
+      draft = {
+        ...draft, state: "failed", unconfirmed: true, revision: draft.revision + 1,
+        draft: { service: "gmail", account: "fixture@example.test", to: "other@example.test", cc: "", bcc: "", subject: "Friday", threadId: "", body: "See you Friday" },
+      };
+    },
+  };
   const answers = {
     home_status: () => ({ kind: "local" }),
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: true, openAtLogin: false }),
@@ -64,6 +72,10 @@ function shellFixture() {
     },
     draft_card({ id }) {
       if (id === draftId) return draft;
+    },
+    send_draft_card(args) {
+      actions.push(args);
+      throw new Error("Checking delivery must not send a message.");
     },
     discard_draft_card(args) {
       actions.push(args);
@@ -126,6 +138,19 @@ check("the inbox opens the original cards and removes each resolved reference", 
   ]);
   assert.ok((await t.evaluate("fixture.cursors")).some(([id, after]) => id === "old-approval" && after === 2));
 }, { query: "theme=dark" });
+
+check("checking Gmail delivery never sends and a new draft revision needs another check", async (t) => {
+  await openInbox(t);
+  await t.evaluate("fixture.uncertainMail()");
+  await openCard(t, "Review a message draft");
+  await t.see(".decision-inbox .draft-send", "Check Sent");
+  await t.gone('[data-action="draft-send-send"]');
+  await t.click('.decision-inbox .draft-send input[type="checkbox"]');
+  await t.see(".decision-inbox .draft-send", "Send anyway");
+  await t.evaluate("fixture.uncertainMail()");
+  await t.until(`!document.querySelector('.decision-inbox [data-action="draft-send-send"]')`, 7_000);
+  assert.deepEqual(await t.evaluate("fixture.actions"), []);
+}, { query: "theme=light" });
 
 check("the inbox marks its cached list stale and picks up a decision from another device", async (t) => {
   await openInbox(t);
