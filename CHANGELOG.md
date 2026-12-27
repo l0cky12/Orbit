@@ -78,6 +78,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Daemon and command line
 
+- Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])

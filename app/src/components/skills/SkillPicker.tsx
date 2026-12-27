@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { findSkills, skillIn, withSkill } from "../../core/skills/pick";
 import type { SkillList } from "../../core/skills/types";
-import { focusComposer, writeMessage } from "../../ui/actions";
+import { focusComposer, writeWithSkill } from "../../ui/actions";
 import { closeMenus, openMenu } from "../../ui/overlay-state";
 import { view } from "../../ui/session";
 import { skills, useBotSkills } from "../../ui/skills";
@@ -18,7 +18,7 @@ const draftOf = (botId: string) => view.get().drafts[botId] ?? "";
 
 function pick(botId: string, slug: string) {
   closeMenus();
-  flushSync(() => writeMessage(botId, withSkill(draftOf(botId), slug)));
+  flushSync(() => writeWithSkill(botId, withSkill(draftOf(botId), slug), slug));
   focusComposer();
 }
 

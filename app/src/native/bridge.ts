@@ -303,7 +303,7 @@ export const shell = {
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
   /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string }) =>
     invoke<void>("send_message", message),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
     invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
