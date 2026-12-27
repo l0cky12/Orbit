@@ -4,8 +4,10 @@ import type { ApiClient } from '../src/client.js';
 import type { DraftCard } from '../src/cards/draft-send/cards.js';
 import type { QuestionCard } from '../src/cards/question/card.js';
 import { openDatabase } from '../src/db.js';
+import { decisionIndex } from '../src/decision-index.js';
 import { EventLog, type EventBody } from '../src/events.js';
 import { initHome } from '../src/home/account.js';
+import { Secrets } from '../src/secrets.js';
 import { Cast, enlist, quietRoom } from './cast.js';
 import { call, closeLater, makeHome, Session, startInProcess } from './helpers.js';
 
@@ -275,6 +277,48 @@ it('backfills old, valid questions once and reads only pending pointers after re
   const db = closeLater(openDatabase(path));
   db.exec("DROP TRIGGER events_no_delete; DELETE FROM events WHERE session_id = 'chat'");
   expect(await inbox(api)).toEqual([]);
+});
+
+it('replays the same decisions at every restart point, including calls still waiting for a result', ({ expect }) => {
+  const secrets = new Secrets({ KEY: 'private-call-id' });
+  const turnId = 'first';
+  const history: EventBody[] = [
+    { kind: 'turn_started', turnId, text: '', context: '' },
+    { kind: 'tool_call', turnId, callId: 'write', tool: 'write_file', input: {}, access: 'needs_approval' },
+    { kind: 'waiting_approval', turnId, callId: 'write', reason: 'Write a file' },
+    { kind: 'approval_decided', turnId, callId: 'write', decision: 'deny', note: '' },
+    { kind: 'tool_result', turnId, callId: 'write', status: 'denied', output: 'Declined' },
+    { kind: 'tool_call', turnId, callId: 'private-call-id', tool: 'ask_question', input: questionInput, access: 'safe' },
+    { kind: 'tool_result', turnId, callId: 'private-call-id', status: 'ok', output: 'Question' },
+    { kind: 'turn_ended', turnId, status: 'completed', reason: '' },
+    { kind: 'turn_started', turnId: 'next', text: '', context: '', card: { callId: '[redacted:KEY]', state: 'dismissed' } },
+    { kind: 'tool_call', turnId: 'next', callId: 'open', tool: 'ask_question', input: questionInput, access: 'needs_approval' },
+    { kind: 'waiting_approval', turnId: 'next', callId: 'open', reason: 'Ask' },
+    { kind: 'approval_decided', turnId: 'next', callId: 'open', decision: 'approve', note: '' },
+    { kind: 'tool_result', turnId: 'next', callId: 'open', status: 'ok', output: 'Question' },
+    { kind: 'turn_ended', turnId: 'next', status: 'cancelled', reason: 'Stopped' },
+  ];
+  const replay = (cut: number) => {
+    const db = openDatabase(':memory:');
+    try {
+      const insert = db.prepare("INSERT INTO events(session_id, kind, body, created_at) VALUES ('chat', ?, ?, '2026-01-01T00:00:00Z')");
+      const append = (event: EventBody) => insert.run(event.kind, JSON.stringify(event));
+      history.slice(0, cut).forEach(append);
+      const index = decisionIndex(db, secrets);
+      const snapshot = () => ({ items: index.pending(), counts: index.counts() });
+      const result = [snapshot()];
+      for (const event of history.slice(cut)) {
+        append(event);
+        result.push(snapshot());
+      }
+      return result;
+    } finally {
+      db.close();
+    }
+  };
+  const live = replay(0);
+  expect(live.map(({ items }) => items.length)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0]);
+  for (let cut = 1; cut <= history.length; cut++) expect(replay(cut)).toEqual(live.slice(cut));
 });
 
 it('keeps a room question only while its seat belongs to the Bot', async ({ expect }) => {

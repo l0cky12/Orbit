@@ -43,6 +43,41 @@ const settleRedacted = `
   END;
 `;
 
+// Don't copy closed calls or their (potentially large) outputs through the
+// replay triggers. Keep unfinished calls so a later wait or result can open them.
+function replay(db: Db) {
+  // Match the partial one_step_per_call index. Unary + lets SQLite compare its
+  // JSON expression to a stored ID without applying the column's TEXT affinity.
+  const steps = "('tool_call', 'waiting_approval', 'approval_decided', 'tool_started', 'tool_result')";
+  db.exec(`
+    CREATE TEMP TABLE answered (session_id TEXT, call_id TEXT, PRIMARY KEY (session_id, call_id)) WITHOUT ROWID;
+    INSERT OR IGNORE INTO answered
+      SELECT session_id, json_extract(body, '$.card.callId') FROM events
+      WHERE kind = 'turn_started' AND json_extract(body, '$.card.callId') IS NOT NULL;
+    INSERT INTO replay_decisions SELECT seq, session_id, kind, body FROM events AS call
+      WHERE kind = 'tool_call' AND (
+        (json_extract(body, '$.tool') = '${ASK_QUESTION}' AND NOT EXISTS (
+          SELECT 1 FROM answered WHERE session_id = call.session_id AND call_id = json_extract(call.body, '$.callId')))
+        OR (json_extract(body, '$.access') = 'needs_approval' AND NOT EXISTS (
+          SELECT 1 FROM events WHERE session_id = call.session_id AND kind IN ${steps}
+            AND kind IN ('approval_decided', 'tool_result') AND json_extract(body, '$.callId') = json_extract(call.body, '$.callId')))
+      ) ORDER BY seq;
+    DROP TABLE answered;
+
+    INSERT INTO replay_decisions SELECT seq, session_id, kind, body FROM events
+      WHERE seq IN (
+        SELECT step.seq FROM decision_calls AS pending CROSS JOIN events AS step
+        WHERE step.session_id = pending.session_id AND json_extract(step.body, '$.callId') = +pending.call_id
+          AND step.kind IN ${steps} AND step.kind IN ('waiting_approval', 'approval_decided', 'tool_result')
+        UNION ALL
+        SELECT seq FROM events AS ending
+        WHERE (kind = 'turn_ended' AND EXISTS (
+          SELECT 1 FROM decision_calls WHERE session_id = ending.session_id AND turn_id = json_extract(ending.body, '$.turnId')))
+          OR (kind = 'turn_started' AND instr(json_extract(body, '$.card.callId'), '[redacted:'))
+      ) ORDER BY seq;
+  `);
+}
+
 function install(db: Db) {
   db.exec(`
     CREATE TABLE decision_calls (
@@ -64,13 +99,9 @@ function install(db: Db) {
       CREATE TEMP TRIGGER replay_${name} INSTEAD OF INSERT ON replay_decisions WHEN ${when} BEGIN ${sql} END;
     `);
   }
-  db.exec(`
-    CREATE TEMP TRIGGER replay_redacted INSTEAD OF INSERT ON replay_decisions ${settleRedacted}
-    INSERT INTO replay_decisions SELECT seq, session_id, kind, body FROM events
-      WHERE seq > 0 AND kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_result', 'turn_started', 'turn_ended')
-      ORDER BY seq;
-    DROP VIEW replay_decisions;
-  `);
+  db.exec(`CREATE TEMP TRIGGER replay_redacted INSTEAD OF INSERT ON replay_decisions ${settleRedacted}`);
+  replay(db);
+  db.exec('DROP VIEW replay_decisions');
 }
 
 type Pending = { sessionId: string; callId: string; kind: 'approval' | 'question'; revision: number; openedAt: string; tool: string };
