@@ -89,8 +89,8 @@ export type Override = {
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
-  browserArgs?: string[];
   isBrowsable?: (address: string) => boolean;
+  browserArgs?: string[];
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
   slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };

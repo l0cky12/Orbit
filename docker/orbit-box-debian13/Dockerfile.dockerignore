@@ -1,10 +1,10 @@
 *
 !package.json
 !package-lock.json
+!scripts/build-go.mjs
 !tsconfig.json
 !tsconfig.build.json
 !src
-!scripts/build-go.mjs
 !apps/mobile/relay
 !docker/orbit-box-debian13
 **/node_modules

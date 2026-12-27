@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 process.chdir(root);
 execSync("npm run build", { stdio: "inherit" });
 execSync("npm --prefix app run build", { stdio: "inherit" });
-execSync("npm run build:tailnet", { stdio: "inherit" });
+execSync("npm run build:tailnet:windows", { stdio: "inherit" });
 
 const daemon = "artifacts/bundle/agentd";
 mkdirSync(daemon, { recursive: true });

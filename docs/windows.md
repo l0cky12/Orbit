@@ -18,6 +18,8 @@ npm.cmd --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
 
 The build embeds the interface, compiles the daemon and Go helpers, and installs production dependencies from the lockfile. Tauri puts the app under `src-tauri\target\release` and the unsigned per-user installer under `release\bundle\nsis`. If you set `CARGO_TARGET_DIR`, look under that directory instead.
 
+To rebuild just the Tailscale helper, run `npm.cmd run build:tailnet:windows`.
+
 For development, run `npm.cmd --prefix app run tauri -- dev --no-watch -- --locked`. It builds and loads the local interface. Quit and restart to pick up edits.
 
 ## Check the connection

@@ -8,9 +8,9 @@ COPY docker/orbit-box-debian13/package.json docker/orbit-box-debian13/package-lo
 RUN npm ci --omit=dev --prefix docker/orbit-box-debian13
 ADD --checksum=sha256:5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa https://github.com/novnc/noVNC/archive/refs/tags/v1.6.0.tar.gz /tmp/novnc.tar.gz
 RUN mkdir /opt/novnc && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1
+COPY scripts/build-go.mjs ./scripts/
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
-COPY scripts/build-go.mjs ./scripts/
 RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
 COPY apps/mobile/relay ./apps/mobile/relay
 COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13
