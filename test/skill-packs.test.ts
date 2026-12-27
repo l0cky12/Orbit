@@ -410,10 +410,17 @@ it('uses the connected GitHub account for downloads and enforces bot access afte
   await api.call('POST', '/v1/connectors', { preset: 'github', values: { token: GITHUB_TOKEN } });
   const index = await refresh();
   const version = index.catalogs[0]!.packs[0]!.version;
+  expect((await refresh()).catalogs).toEqual(index.catalogs);
+  const preview = { repository, packId, version, skillId: 'quotes' };
+  expect(await api.call('POST', route + '/preview', preview)).toMatchObject({ source: source('quotes', 'Check quotes.') });
   const decision = { kind: 'download', repository, packId, previous: null, version, skills: ['quotes'], bots: ['bot-ada'] };
   await expect(api.call('POST', route + '/decision', { ...decision, bots: ['missing'] })).rejects.toThrow(/no longer exists/);
   const approved = await api.call<Overview>('POST', route + '/decision', decision);
-  expect(rest.requests.map(({ path }) => path)).toEqual([file('catalog'), file('quotes')]);
+  // Only the index can be served from the connection cache. Preview text is disposable.
+  expect(rest.requests).toEqual([
+    { path: file('catalog'), status: 200 }, { path: file('catalog'), status: 304 },
+    { path: file('quotes'), status: 200 }, { path: file('quotes'), status: 200 },
+  ]);
   expect(JSON.stringify(approved)).not.toContain(GITHUB_TOKEN);
   await api.call('DELETE', '/v1/connectors/github');
   expect(await api.call('GET', route)).toMatchObject({ catalogs: [], downloads: approved.downloads });
@@ -432,7 +439,7 @@ it('uses the connected GitHub account for downloads and enforces bot access afte
 
   const remove = { kind: 'remove', repository, packId, previous: approved.downloads[0]!.revision };
   expect(await api.call('POST', route + '/decision', remove)).toMatchObject({ downloads: [] });
-  expect(rest.requests).toHaveLength(2);
+  expect(rest.requests).toHaveLength(4);
 });
 
 // FakeProvider quotes its last tool result in the chat. Access changes affect tool results, not past replies.

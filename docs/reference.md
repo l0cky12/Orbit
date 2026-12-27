@@ -295,6 +295,8 @@ Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12
 
 A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
 
+Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Orbit adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
 Updates and saved packs appear first. In a long list, choose Manage skills to jump to your personal and provider skills. To change access or remove a download, select Manage on the pack, even offline.
@@ -308,6 +310,8 @@ For a new Bot, choose Bot templates and open a template. Edit the name, avatar a
 Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#publish-a-change) to add a skill or template. A merge that includes the generated `catalog.json` makes it available on refresh. Set `category` in a pack or template to group related entries.
 
 To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
+
+Each workspace keeps its own downloads and approvals. A [move to Orbit Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
 
 ### Skills from your providers
 

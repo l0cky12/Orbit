@@ -154,7 +154,10 @@ impl Client {
                 }
             }
             for owners in missing.chunks(200) {
-                self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await?;
+                // A move to Orbit Home can pause writes. Keep the listing and retry missing owners on the next refresh.
+                if self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await.is_err() {
+                    break;
+                }
             }
         }
         Ok((routines, answer["batchHistories"] == true))

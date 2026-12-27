@@ -198,7 +198,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     if (!activeGitHub?.current()) activeGitHub = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, ...connectors.githubSession() });
     return activeGitHub;
   };
-  const packs = new SkillPacks(db, new MarketCatalogs(github, config.skillCatalogs), secrets);
+  const packs = new SkillPacks(db, new MarketCatalogs(github, config.skillCatalogs, { home: !!accountId }), secrets);
   const availableSkills = new AvailableSkills(skills, pulledSkills, packs);
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);

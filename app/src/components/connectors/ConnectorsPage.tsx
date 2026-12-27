@@ -108,7 +108,8 @@ export function ConnectorsPage({ initial, skill }: Props) {
   const needle = query.trim().toLowerCase();
   const hit = (...texts: string[]) => texts.join(" ").toLowerCase().includes(needle);
   const all = category === "All";
-  const catalogFirst = all || category === "Skills" || category === "Bot templates";
+  const catalogOnly = category === "Skills" || category === "Bot templates";
+  const catalogFirst = all || catalogOnly;
   const connected = category === "Connected";
   const recommended = all || category === "Recommended for you";
   const { presets = [], connectors = [] } = overview ?? {};
@@ -133,7 +134,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
       hit("Google", label, description, ...accounts.map(({ email }) => email))),
   );
   const showAllGoogle = recommended && services.length > 0 && (shownServices.length > 0 || hit(CONNECT_ALL));
-  const showGoogle = showAllGoogle || shownServices.length > 0 || login?.service === "all";
+  const showGoogle = !catalogOnly && (showAllGoogle || shownServices.length > 0 || login?.service === "all");
   const showsSlack = !!slack.overview && (recommended || category === "Communication" || (connected && workspaces.length > 0)) &&
     hit("Slack", ...workspaces.flatMap(({ name, host }) => [name, host]));
   const shownPresets = presets.filter(({ id, label, description }) =>
@@ -183,10 +184,14 @@ export function ConnectorsPage({ initial, skill }: Props) {
         </button>
       </div>
       <div className="apps-results scrolls" ref={results}>
-        {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
-        {google.trouble && <GoogleTrouble trouble={google.trouble} />}
-        {slack.trouble && <p className="connector-trouble" role="alert">{slack.trouble}</p>}
-        {category !== "Skills" && library.trouble && <p className="connector-trouble" role="alert">{library.trouble}</p>}
+        {!catalogOnly && (
+          <>
+            {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
+            {google.trouble && <GoogleTrouble trouble={google.trouble} />}
+            {slack.trouble && <p className="connector-trouble" role="alert">{slack.trouble}</p>}
+            {all && library.trouble && <p className="connector-trouble" role="alert">{library.trouble}</p>}
+          </>
+        )}
         {shownConnectors.length > 0 && (
           <Group title="Your connectors">
             {shownConnectors.map((connector) => <ConnectorRow key={connector.name} connector={connector} presets={presets} />)}

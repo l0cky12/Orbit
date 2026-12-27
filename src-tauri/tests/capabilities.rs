@@ -13,8 +13,16 @@ fn list_skills() -> &'static str {
 #[tauri::command]
 fn delete_skill() {}
 
+#[tauri::command]
+fn act_on_skill_packs() -> &'static str {
+    "pack decision"
+}
+
 fn call(window: &str, command: &str) -> Result<String, String> {
-    let app = mock_builder().invoke_handler(tauri::generate_handler![list_skills, delete_skill]).build(tauri::generate_context!()).unwrap();
+    let app = mock_builder()
+        .invoke_handler(tauri::generate_handler![list_skills, delete_skill, act_on_skill_packs])
+        .build(tauri::generate_context!())
+        .unwrap();
     let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, window, Default::default()).build().unwrap();
     let request = InvokeRequest {
         cmd: command.into(),
@@ -39,4 +47,13 @@ fn both_windows_with_a_composer_may_list_the_skills() {
 fn quick_chat_may_not_delete_a_skill() {
     let refusal = call("quick-chat", "delete_skill").unwrap_err();
     assert!(refusal.contains("not allowed"), "{refusal}");
+}
+
+#[test]
+fn only_the_main_window_can_approve_a_pack() {
+    assert_eq!(call("main", "act_on_skill_packs").as_deref(), Ok("pack decision"));
+    for window in ["quick-chat", "point-and-chat"] {
+        let refusal = call(window, "act_on_skill_packs").unwrap_err();
+        assert!(refusal.contains("not allowed"), "{window}: {refusal}");
+    }
 }

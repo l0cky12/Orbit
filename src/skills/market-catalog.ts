@@ -55,9 +55,10 @@ const invalid = (message: string) => new SkillError('invalid', message);
 type Session = Pick<GitHubApi, 'get' | 'current'>;
 const changedAccount = 'Your GitHub connection changed. Refresh the catalog to continue.';
 
-function catalogError(error: unknown) {
+function catalogError(error: unknown, home: boolean) {
   const message = error instanceof Error ? error.message : '';
   if (error instanceof SignInNeeded || message.includes('GitHub is not connected') || /GitHub answered 401/.test(message)) {
+    if (home) return invalid('Orbit Home needs its own GitHub connection to read private catalogs. Your computer’s connection stays on this device.');
     return invalid('Connect GitHub to browse private skill packs and bot templates.');
   }
   if (/GitHub answered 40[34]/.test(message)) return invalid('GitHub could not open this file. Check that your account and the GitHub app can read the private catalog.');
@@ -78,13 +79,15 @@ export function checkedSource(data: string, item: CatalogItem) {
 export class MarketCatalogs {
   readonly #github: () => Session;
   readonly #repositories: string[];
+  readonly #home: boolean;
   #session: Session | undefined;
   #catalogs: Catalog[] = [];
   #problems: { repository: string; message: string }[] = [];
   #latest = 0;
 
-  constructor(github: () => Session, additional: string[] = []) {
+  constructor(github: () => Session, additional: string[] = [], { home = false } = {}) {
     this.#github = github;
+    this.#home = home;
     this.#repositories = [OFFICIAL_CATALOG, ...additional.map((repo) => CatalogRepository.parse(repo))]
       .filter((repo, index, all) => all.findIndex((other) => other.toLowerCase() === repo.toLowerCase()) === index);
   }
@@ -103,7 +106,7 @@ export class MarketCatalogs {
     try {
       api = this.#github();
     } catch (error) {
-      const { message } = catalogError(error);
+      const { message } = catalogError(error, this.#home);
       this.#session = undefined;
       this.#catalogs = [];
       this.#problems = this.#repositories.map((repository) => ({ repository, message }));
@@ -145,8 +148,9 @@ export class MarketCatalogs {
 
   async #file(api: Session, repository: string, path: string, limit: number, signal: AbortSignal) {
     if (!this.#repositories.includes(repository)) throw invalid('Unknown skill catalog.');
-    const file = await api.get(`/repos/${repository}/contents/${path}`, GitHubFile, signal).catch((error: unknown) => {
-      throw api.current() ? catalogError(error) : invalid(changedAccount);
+    // A GitHub session can last for days. Keep only indexes in the ETag cache, never previewed Markdown.
+    const file = await api.get(`/repos/${repository}/contents/${path}`, GitHubFile, signal, { cache: path === 'catalog.json' }).catch((error: unknown) => {
+      throw api.current() ? catalogError(error, this.#home) : invalid(changedAccount);
     });
     if (!api.current()) throw invalid(changedAccount);
     const bytes = Buffer.from(file.content, 'base64');

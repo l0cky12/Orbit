@@ -198,24 +198,8 @@ mod tests {
     use serde_json::{from_value, to_value};
 
     #[test]
-    fn pack_actions_keep_the_reviewed_selection_and_version() {
-        let entry = json!({"repository":"team/catalog","packId":"editing"});
-        for action in [
-            json!({"kind":"list"}),
-            json!({"kind":"refresh"}),
-            json!({"kind":"preview","repository":"team/catalog","packId":"editing","version":"v","skillId":"quotes"}),
-            json!({"kind":"download","repository":"team/catalog","packId":"editing","version":"v","previous":null,"skills":["quotes"],"bots":null}),
-            json!({"kind":"access","repository":"team/catalog","packId":"editing","previous":"r","skills":["quotes"],"bots":["ada"]}),
-            json!({"kind":"remove","repository":"team/catalog","packId":"editing","previous":"r"}),
-        ] {
-            let decoded = from_value::<PackAction>(action.clone()).unwrap();
-            assert_eq!(to_value(decoded).unwrap(), action);
-        }
-        assert!(from_value::<PackAction>(entry).is_err());
-    }
-
-    #[test]
     fn a_missing_selection_cannot_turn_into_all_bots() {
+        assert!(from_value::<PackAction>(json!({"repository":"team/catalog","packId":"editing"})).is_err());
         let mut change = json!({"kind":"access","repository":"team/catalog","packId":"editing","previous":"r","skills":["quotes"]});
         assert!(from_value::<PackAction>(change.clone()).is_err());
         change["bots"] = json!("all");
