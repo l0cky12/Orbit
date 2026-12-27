@@ -42,7 +42,7 @@ import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
-import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
+import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
@@ -360,8 +360,10 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
+        // In the query, because an older Orbit Home refuses a body with a field it does not know.
+        const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');

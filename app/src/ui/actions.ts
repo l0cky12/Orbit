@@ -1,7 +1,8 @@
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
-import type { BotDraft, Routine } from "../core/types";
+import { skillIn } from "../core/skills/pick";
+import type { BotDraft, Routine, Send } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
@@ -102,13 +103,24 @@ export function startOver() {
   });
 }
 
-export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
+/** Skills picked in a menu, by Bot. The same words typed or pasted do not count, so Orbit reads ahead only what the user picked. */
+const pickedSkills = new Map<string, string>();
+
+export function writeMessage(botId: string, text: string) {
+  if (skillIn(text) !== pickedSkills.get(botId)) pickedSkills.delete(botId);
+  view.set(patchDrafts(botId, text));
+}
+
+export function writeWithSkill(botId: string, text: string, slug: string) {
+  pickedSkills.set(botId, slug);
+  writeMessage(botId, text);
+}
 
 export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
 const ownModelOf = (botId: string) => core.snapshot().bots.find(({ id }) => id === botId)?.selection;
 
-function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
+function send(message: Omit<Send, "selection">) {
   const model = currentChoice(ownModelOf(message.botId));
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
@@ -138,7 +150,9 @@ export function sendMessage(text: string, attached?: { readonly isUnchanged: () 
     const now = view.get();
     if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
     if (attached && !attached.isUnchanged()) return;
-    send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+    const skill = pickedSkills.get(bot.id);
+    send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(skill && skill === skillIn(text) && { skill }) });
+    pickedSkills.delete(bot.id);
     view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
     attached?.onSent();
   });

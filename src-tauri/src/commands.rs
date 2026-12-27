@@ -506,8 +506,10 @@ async fn send_message(
     selection: Option<Selection>,
     instructions: String,
     voice_call: Option<agentd::VoiceCall>,
+    skill: Option<String>,
 ) -> Answer {
-    let message = Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions };
+    let message =
+        Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions, skill: skill.as_deref() };
     match voice_call {
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.send(&bot_id, &bot_name, &message).await,
