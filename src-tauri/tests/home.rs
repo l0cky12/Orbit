@@ -264,7 +264,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert_eq!(json!(client.home_profile().await.unwrap()), profile(1, &[("pip", "s1")]));
     assert_eq!(client.home_revision().await.unwrap(), 2);
     assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
-    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "" };
+    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "", skill: None };
     assert!(client.open_session("new", "New").await.is_err());
     assert!(client.send("new", "New", &message).await.is_err());
     assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
@@ -601,7 +601,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let original = open(desktop.path());
     let quit = start(&original).await;
     original.documents.save("local", "private settings").unwrap();
-    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief." };
+    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief.", skill: None };
     original.client.send("pip", "Pip", &message("first", "Desknotes")).await.unwrap();
     let session = original.client.sessions.get("pip").unwrap();
     timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();

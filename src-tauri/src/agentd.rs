@@ -393,6 +393,8 @@ pub struct Message<'a> {
     pub text: &'a str,
     pub selection: Option<&'a Selection>,
     pub instructions: &'a str,
+    /// The skill picked in a menu, which agentd reads before it asks the model.
+    pub skill: Option<&'a str>,
 }
 
 impl Message<'_> {
@@ -553,7 +555,11 @@ impl Client {
             body["voiceCall"] = json!(mode);
         }
         let post = async |session: &str| {
-            let path = path_of(&["sessions", session, "messages"]);
+            let mut path = path_of(&["sessions", session, "messages"]);
+            if let Some(skill) = message.skill {
+                path.push('?');
+                path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
+            }
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
                 Err(ApiError::Unreachable(_)) if voice.is_none() => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
                 answer => answer,
@@ -911,6 +917,45 @@ mod tests {
         assert!(!served(&[&socket([0; 4], 7717, "0A", 1000, 11)]), "agentd listens on 127.0.0.1 only");
         assert!(!served(&[&socket(local, 7717, "01", 1000, 11)]), "an old connection is not a listener");
         assert!(!served(&[&mine, &socket(local, 7717, "01", 1001, 12)]), "a fake daemon may still hold a connection");
+    }
+
+    #[tokio::test]
+    async fn a_picked_skill_goes_in_the_query_and_not_in_the_body() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let endpoint = Endpoint { url: format!("http://{addr}"), local_port: Some(addr.port()), token: "test".into() };
+        let (_link, linked) = watch::channel(Link::Connected(endpoint));
+        let home = tempfile::tempdir().unwrap();
+        let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+        sessions.set("pip", "s1").unwrap();
+        let client = Client::new(linked, sessions);
+        for (skill, path) in [(Some("weekly-report"), "/v1/sessions/s1/messages?skill=weekly-report"), (None, "/v1/sessions/s1/messages")] {
+            let serve = async {
+                let (mut socket, _) = server.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                tokio::io::AsyncReadExt::read_exact(&mut reader, &mut body).await.unwrap();
+                assert!(serde_json::from_slice::<Value>(&body).unwrap().get("skill").is_none());
+                socket.write_all(b"HTTP/1.1 202 Test\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+            };
+            let message = Message { turn_id: "t", text: "hi", selection: None, instructions: "", skill };
+            let ((), sent) = tokio::join!(serve, client.send("pip", "Pip", &message));
+            sent.unwrap();
+        }
     }
 
     #[tokio::test]

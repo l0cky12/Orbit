@@ -336,7 +336,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
       });
     },
 
-    send({ botId, text, replyTo, selection }) {
+    send({ botId, text, replyTo, selection, skill }) {
       const bot = botOf(botId);
       const md = text.trim();
       if (!bot || !md) return;
@@ -349,7 +349,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
       undelivered.add(turnId);
       const model = selection ?? bot.selection;
       routineSuggestions?.sent(botId, turnId);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }) }).then(
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }), ...(skill && { skill }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;

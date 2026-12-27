@@ -50,7 +50,7 @@ async fn a_draft_card_is_edited_sent_and_discarded_through_agentd() {
     timeout(SOON, linked.clone().wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
     let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
 
-    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "" }).await.unwrap();
+    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "", skill: None }).await.unwrap();
     let id = made_card(&client, "juno").await;
     let card = client.draft_card(&id).await.unwrap();
     assert_eq!((card.state, card.revision), (DraftState::Pending, 0));

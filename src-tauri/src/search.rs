@@ -92,7 +92,7 @@ mod tests {
 
         let bots = ["pip".to_owned(), "fern".to_owned(), "new".to_owned()];
         assert_eq!(client.search_messages("tide", &bots).await.unwrap(), Found::default());
-        let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "" };
+        let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "", skill: None };
         client.send("pip", "Pip", &message("turn-1", "low tide & x=y")).await.unwrap();
         client.send("fern", "Fern", &message("turn-2", "high tide")).await.unwrap();
 

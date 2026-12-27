@@ -101,6 +101,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List files in the workspace | `list_files` | `npm run verify:live -- sessions` |
 | Read a file in the workspace | `read_file` | `npx vitest run test/confinement.test.ts -t "allows ordinary paths, links inside the workspace and URLs"` |
+| Look up exact text in a long file | `read_file` with `containing` | `npx vitest run test/token-use.test.ts -t "returns every matching line"` |
 | Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
 | File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
@@ -254,6 +255,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
+| A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "is in the first request, whole and once"` |
 | Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
 | Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
 | Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |

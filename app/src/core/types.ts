@@ -295,6 +295,8 @@ export interface Send {
   readonly text: string;
   readonly replyTo?: string;
   readonly selection?: Selection;
+  /** The skill the user picked in a menu for this message. */
+  readonly skill?: string;
 }
 
 /**

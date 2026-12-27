@@ -29,7 +29,7 @@ const SOON: Duration = Duration::from_secs(20);
 const LONGER_THAN_THE_FIRST_WAIT: Duration = Duration::from_secs(3);
 
 fn message<'a>(turn_id: &'a str, text: &'a str) -> Message<'a> {
-    Message { turn_id, text, selection: None, instructions: "" }
+    Message { turn_id, text, selection: None, instructions: "", skill: None }
 }
 
 struct Shell {

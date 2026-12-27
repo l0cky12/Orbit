@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { delimiter } from 'node:path';
 import { z } from 'zod';
 import type { Config } from './config.js';
@@ -105,6 +106,26 @@ export class ToolRegistry {
   }
 }
 
+/** Finding every line needs the whole file, so a longer one is refused instead of searched in part. */
+const MAX_SEARCHED_BYTES = 4_000_000;
+
+/** The first line comes along because it often names the columns. The text must be redacted already, or a search could test guesses of a secret. */
+function linesWith(text: string, wanted: string, limitBytes: number): string {
+  const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
+  const found = lines.flatMap((line, at) => (line.includes(wanted) ? [at] : []));
+  if (found.length === 0) {
+    const none = `None of the ${lines.length} lines has this exact text. Upper and lower case count as different.`;
+    // The text can be there in another form. Without the file, the model asks for it in one more call.
+    const whole = `${none} This is the whole file:\n${text}`;
+    return Buffer.byteLength(whole) <= limitBytes ? whole : `${none} Try another form of it before you say that it is missing.`;
+  }
+  const isFirstFound = found[0] === 0;
+  return [
+    `${found.length} of ${lines.length} lines have this exact text.${isFirstFound ? '' : ' Line 1 is here only for context.'}`,
+    ...(isFirstFound ? found : [0, ...found]).map((at) => `${at + 1}: ${lines[at]}`),
+  ].join('\n');
+}
+
 const ADDS_MEMORY = 'adds to long-term memory, which every later session reads';
 
 export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean }): BuiltInTool[] {
@@ -123,11 +144,20 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
   return [
     defineTool({
       name: 'read_file',
-      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes.`,
-      schema: z.strictObject({ path }),
+      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes. To look up a known ID or name, give containing: you get every line that has it, or the whole file if none does and it fits. For totals, comparisons or text that can be written in several ways, read the whole file.`,
+      schema: z.strictObject({
+        path,
+        containing: z.string().trim().min(1).refine((text) => !/[\r\n]/.test(text), 'must be one line').optional().describe('Return only the lines with this exact text'),
+      }),
       access: 'safe',
       check: (input) => void workspace.resolve(input.path),
-      run: async (input) => ({ status: 'ok', output: show(await workspace.read(input.path, captureBytes())) }),
+      run: async ({ path: file, containing }) => {
+        if (containing === undefined) return { status: 'ok', output: show(await workspace.read(file, captureBytes())) };
+        const { bytes, truncated } = await workspace.read(file, MAX_SEARCHED_BYTES);
+        if (truncated) return { status: 'error', output: `${file} is too long to search completely. Read it without containing.` };
+        if (!isUtf8(bytes) || bytes.includes(0)) return { status: 'error', output: `${file} is not plain UTF-8 text, so a search could miss lines. Read it without containing.` };
+        return { status: 'ok', output: renderText(linesWith(secrets.redact(bytes.toString('utf8')), containing, config.outputLimitBytes), config.outputLimitBytes, secrets) };
+      },
     }),
     defineTool({
       name: 'list_files',

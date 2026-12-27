@@ -196,7 +196,7 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 | Tool | Access | Input |
 |---|---|---|
-| `read_file` | safe | `path` |
+| `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
@@ -228,6 +228,8 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
+
+With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
@@ -281,6 +283,7 @@ The folder can also have helper files, such as templates. You add them yourself.
 The daemon does not follow a symbolic link in `skills/`.
 
 The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
+When you pick a skill in the picker or the slash menu, the daemon reads it before the model starts. This saves one model call. If a rule asks about or denies `skill_load`, or the skill cannot be read, the model gets your message without it and can call `skill_load` itself. A message that waits in the queue, or that only names a skill in its text, works that way too.
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
 Changes to a Bot’s pack access refresh its catalog before its next model request. Other changes usually appear after the next summary.
 
@@ -410,7 +413,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
-| `POST /v1/sessions/:id/messages` | `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
+| `POST /v1/sessions/:id/messages` | Optional `?skill=<slug>`, a skill to read before the first model call. `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |

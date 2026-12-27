@@ -238,7 +238,7 @@ export class Routines {
     this.#db
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
       .run(run);
-    this.#engine.post(sessionId, prompt, run.id, undefined, undefined, undefined, undefined, 'routine');
+    this.#engine.post(sessionId, prompt, run.id, undefined, undefined, undefined, undefined, undefined, 'routine');
     return run;
   }
 
