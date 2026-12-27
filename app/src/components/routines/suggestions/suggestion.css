@@ -52,4 +52,3 @@
 .routine-suggestion-details dt { color: var(--text-soft); }
 .routine-suggestion-details dd { margin: 0; overflow-wrap: anywhere; }
 .routine-suggestion-details code { font-family: var(--font-mono); }
-.routine-suggestion-stale button { margin-top: 12px; }

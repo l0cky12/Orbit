@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { troubleOf } from "../../../native/bridge";
 import type { ShownOffer } from "../../../native/routine-suggestions";
 import { whenText } from "../../../native/schedule";
-import { closeDialog, openDialog, toast } from "../../../ui/overlay-state";
+import { openDialog, toast } from "../../../ui/overlay-state";
 import { routineSuggestions } from "../../../ui/session";
 import { Icon } from "../../Icon";
 import { RoutineForm } from "../RoutineForm";
@@ -70,20 +70,14 @@ export function RoutineSuggestion({ shown }: { shown: ShownOffer }) {
 function Review({ shown }: { shown: ShownOffer }) {
   const current = useSyncExternalStore(subscribe, readOffer, none);
   const suggestions = routineSuggestions;
-  if (!suggestions || current !== shown) {
-    return (
-      <div className="routine-suggestion-stale">
-        <p role="status">This routine suggestion is no longer available.</p>
-        <button className="pill is-quiet" type="button" onClick={closeDialog}>Close</button>
-      </div>
-    );
-  }
+  if (!suggestions) return null;
   return (
     <RoutineForm
       botId={shown.botId}
       routine={undefined}
       onSaved={() => toast("Routine created.")}
       review={{
+        current: current === shown,
         offer: shown.offer,
         details: <><p>{REASON[shown.offer.service][shown.offer.kind]}</p><ReadDetails read={shown.offer} /></>,
         create: (draft) => suggestions.create(shown, draft),

@@ -311,6 +311,24 @@ test("the access review shows the fixed Google source and item limit independent
   for (const part of ["planning@example.test", "7 events", "America/Chicago", "without asking"]) assert.ok(agenda.includes(part), part);
 });
 
+test("an expired or withdrawn review keeps the fields but cannot create a routine", async () => {
+  openWindow("");
+  const { RoutineForm } = await load("/src/components/routines/RoutineForm.tsx");
+  const render = (current, expiresAt) => renderToStaticMarkup(createElement(RoutineForm, {
+    botId: "bot",
+    review: { current, offer: { ...offer, expiresAt }, details: "Review access", create: assert.fail },
+  }));
+  const valid = render(true, offer.expiresAt);
+  assert.doesNotMatch(valid, /no longer available/);
+  assert.match(valid, /<button type="submit"[^>]*>Create routine/);
+  for (const html of [render(false, offer.expiresAt), render(true, new Date(0).toISOString())]) {
+    assert.match(html, /no longer available/);
+    assert.match(html, /name="title"/);
+    assert.match(html, /name="prompt"/);
+    assert.match(html, /<button type="submit"[^>]*disabled/);
+  }
+});
+
 test("the Tauri bridge serializes settings, lookup, dismissal and guarded creation", async () => {
   openWindow("");
   const { shell } = await load("/src/native/bridge.ts");

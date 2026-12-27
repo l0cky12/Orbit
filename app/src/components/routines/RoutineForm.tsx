@@ -28,6 +28,7 @@ interface RoutineFormProps {
   routine: Routine | undefined;
   onSaved: ((routineId: string) => void) | undefined;
   review?: {
+    readonly current: boolean;
     readonly offer: RoutineOffer;
     readonly details: ReactNode;
     readonly create: (draft: SuggestionDraft) => Promise<string>;
@@ -51,6 +52,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   const [error, setError] = useState("");
   const [eventDraft, setEventDraft] = useState<EventDraft>(() => draftOfEvent(routine?.event));
   const [now, setNow] = useState(Date.now);
+  const stale = review && (!review.current || Date.parse(review.offer.expiresAt) <= now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -68,7 +70,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   const writtenEvent = shared && routine?.event ? { event: routine.event } : writeEvent(shownEvent);
   const problem = kind === "event" ? "problem" in writtenEvent : "problem" in preview && !kept;
   const save = async (form: HTMLFormElement) => {
-    if (submitted.current || problem || access?.updating) return;
+    if (submitted.current || stale || problem || access?.updating) return;
     const fields = new FormData(form);
     const enteredTitle = textIn(fields, "title");
     const title = enteredTitle === routine?.title ? enteredTitle : enteredTitle.trim();
@@ -165,7 +167,8 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
         Alert only when the result changes
       </label>
       {error && <p role="alert" className="schedule-problem">Not saved. {error}</p>}
-      <FormButtons confirm={saving ? "Saving…" : review ? "Create routine" : routine ? "Save" : "Create"} disabled={problem || saving || !!access?.updating} />
+      {stale && !saving && <p role="status" className="schedule-problem">This suggestion is no longer available. Copy any edits you want to keep before closing.</p>}
+      <FormButtons confirm={saving ? "Saving…" : review ? "Create routine" : routine ? "Save" : "Create"} disabled={stale || problem || saving || !!access?.updating} />
     </form>
   );
 }
