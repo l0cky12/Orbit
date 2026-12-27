@@ -1,10 +1,13 @@
+import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
 import type { SessionView } from '../src/engine.js';
-import type { AgentEvent } from '../src/events.js';
+import { EventLog, type AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, type ModelReply, type ModelRequest } from '../src/provider.js';
-import { call, makeHome, Session, shell, spawnDaemon, startInProcess } from './helpers.js';
+import { Secrets } from '../src/secrets.js';
+import { call, closeLater, makeHome, Session, shell, spawnDaemon, startInProcess } from './helpers.js';
 
 type Point = { seq: number } | { callId: string; started: boolean };
 type Place = { label: string; at: Point };
@@ -75,6 +78,36 @@ describe.concurrent('forking a session', () => {
     const fork = await forkOf(api, source.id, seqOf(await source.events(), 'turn_started', 1));
     expect(shown(await fork.events())).toEqual(['user: first', 'bot: ok', 'user: second']);
     expect((await fork.send('third')).lastTurn).toMatchObject({ status: 'completed' });
+  });
+
+  it('drops signed thinking if a secret is redacted after the fork point', async ({ expect }) => {
+    const secret = 'synthetic-secret-after-the-fork';
+    const home = makeHome({}, { KEY: secret });
+    const source = 'source';
+    const writer = new EventLog(closeLater(openDatabase(join(home.path, 'agentd.sqlite'))), new Secrets({}));
+    const content = [{ type: 'thinking', thinking: 'hm', signature: 'signed' }, { type: 'text', text: 'heron' }] as const;
+    writer.append(source, [
+      { kind: 'session_created', title: 'Source', origin: { kind: 'chat' }, selection: { provider: 'fake' } },
+      { kind: 'segment_started', system: 'Speak plainly.', tools: [], summary: null },
+      { kind: 'turn_started', turnId: 'first', text: 'remember the code word', context: '' },
+      { kind: 'assistant_message', turnId: 'first', content: [...content], stopReason: 'end_turn', model: 'fake', usage: { contextTokens: 8, outputTokens: 4 } },
+      { kind: 'turn_ended', turnId: 'first', status: 'completed', reason: '' },
+      { kind: 'turn_started', turnId: 'second', text: secret, context: '' },
+      { kind: 'turn_ended', turnId: 'second', status: 'completed', reason: '' },
+    ]);
+    const { api } = await startInProcess(home);
+    const history = writer.read(source);
+    const beforeThinking = await forkOf(api, source, seqOf(history, 'turn_started', 0));
+    expect(shown(await beforeThinking.events())).toEqual(['user: remember the code word']);
+
+    const fork = await forkOf(api, source, seqOf(history, 'assistant_message', 0));
+    expect((await fork.events()).find((event) => event.kind === 'assistant_message')?.content).toEqual([content[1]]);
+    expect((await fork.view()).selection).toEqual({ provider: 'fake' });
+    const resumed = await fork.send('recall heron');
+    expect(resumed.lastTurn?.status).toBe('completed');
+    const events = await fork.events();
+    expect(events.findLast((event) => event.kind === 'assistant_message')).toMatchObject({ turnId: resumed.lastTurn?.turnId, content: [content[1]] });
+    expect(JSON.stringify(events)).not.toContain(secret);
   });
 
   it('keeps only the calls up to the chosen one, each with its result', async ({ expect }) => {
@@ -159,6 +192,7 @@ describe.concurrent('forking a session', () => {
   it('refuses while a turn is open, and an unknown session or message', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const source = await Session.create(api);
+    await source.send('first');
     const other = await Session.create(api);
     await other.send('elsewhere');
     await source.post(shell('echo hi'));
@@ -166,6 +200,7 @@ describe.concurrent('forking a session', () => {
     expect(waiting.status).toBe('waiting_approval');
     const first = seqOf(await source.events(), 'turn_started', 0);
     await expect(forkOf(api, source.id, first)).rejects.toThrow('the session is still working on the last message');
+    await expect(forkOf(api, source.id, { seq: 1_000_000 })).rejects.toThrow('the session is still working on the last message');
     await source.approveAll();
 
     await expect(forkOf(api, 'nowhere', first)).rejects.toThrow('there is no such session');
@@ -174,6 +209,23 @@ describe.concurrent('forking a session', () => {
       await expect(forkOf(api, source.id, at)).rejects.toThrow('there is no such message in this session');
     }
     expect((await api.call<{ sessions: SessionView[] }>('GET', '/v1/sessions')).sessions).toHaveLength(2);
+  });
+
+  it('refuses trigger sessions before checking their active turn or fork point', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const writer = new EventLog(closeLater(openDatabase(join(home.path, 'agentd.sqlite'))), new Secrets({}));
+    const source = 'trigger';
+    const finished = { kind: 'turn_ended', turnId: 'first', status: 'completed', reason: '' } as const;
+    writer.append(source, [
+      { kind: 'session_created', title: 'Trigger', origin: { kind: 'trigger', jobId: 'job', source: 'test', receivedAt: '2026-12-20T12:00:00Z' } },
+      { kind: 'turn_started', turnId: 'first', text: 'first', context: '' },
+      finished,
+      { kind: 'turn_started', turnId: 'active', text: 'active', context: '' },
+    ]);
+    await expect(forkOf(api, source, { seq: 1_000_000 })).rejects.toThrow('a run that an event started cannot be forked');
+    writer.append(source, [{ ...finished, turnId: 'active' }]);
+    await expect(forkOf(api, source, { seq: 1_000_000 })).rejects.toThrow('a run that an event started cannot be forked');
   });
 
   it('is still there after the daemon restarts, and goes on with its history', async ({ expect }) => {

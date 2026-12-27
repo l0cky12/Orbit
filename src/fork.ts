@@ -50,9 +50,11 @@ function withoutPersona({ persona, ...turn }: Extract<EventBody, { kind: 'turn_s
 
 export function forkSession(log: EventLog, source: string, point: ForkPoint, title: string): ForkResult {
   return log.transaction((): ForkResult => {
-    const events = log.read(source);
-    if (events.length === 0) return 'unknown_session';
-    const { turn, selection, origin } = fold(events);
+    const prefix = 'seq' in point ? log.readForkPrefix(source, point.seq) : null;
+    const events = prefix?.events ?? log.read(source);
+    const view = prefix?.view ?? events;
+    if (view.length === 0) return 'unknown_session';
+    const { turn, selection, origin } = fold(view);
     if (origin.kind === 'trigger') return 'started_by_event';
     if (turn) return 'busy';
     const history = historyUpTo(events, point);
