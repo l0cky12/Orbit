@@ -1,0 +1,126 @@
+import { useMemo, useState } from "react";
+import type { Decision } from "../../core/decisions";
+import { isNative, shell, troubleOf } from "../../native/bridge";
+import { addEvents, emptyChat, type Chat } from "../../native/events";
+import { openDialog, toast } from "../../ui/overlay-state";
+import { createPolled } from "../../ui/polled";
+import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
+import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
+import { ApprovalCard } from "../chat/cards";
+import { Icon } from "../Icon";
+import { QuestionCardView } from "../question-card/QuestionCardView";
+import "./decisions.css";
+
+const REFRESH_MS = 4_000;
+const ago = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+function ageOf(at: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000));
+  if (minutes < 1) return ago.format(0, "second");
+  if (minutes < 60) return ago.format(-minutes, "minute");
+  if (minutes < 1_440) return ago.format(-Math.floor(minutes / 60), "hour");
+  return ago.format(-Math.floor(minutes / 1_440), "day");
+}
+
+function sourceReader(sessionId: string) {
+  let chat = emptyChat;
+  let after = 0;
+  return async (): Promise<Chat> => {
+    for (;;) {
+      const events = await shell.decisionEvents(sessionId, after);
+      const last = events.at(-1);
+      if (!last || last.seq <= after) return chat;
+      chat = addEvents(chat, events.filter(({ seq }) => seq > after));
+      after = last.seq;
+    }
+  };
+}
+
+function EventCard({ decision, refresh }: { decision: Decision; refresh(): Promise<void> }) {
+  const { sessionId, callId } = decision.source;
+  const reader = useMemo(() => createPolled(sourceReader(sessionId), () => REFRESH_MS), [sessionId]);
+  const chat = reader.useValue((value) => value);
+  const trouble = reader.useTrouble();
+  reader.usePolling();
+  const [deciding, setDeciding] = useState(false);
+
+  const reloadAfter = async (action: Promise<void>) => {
+    try {
+      await action;
+    } finally {
+      await Promise.all([reader.refresh(), refresh()]);
+    }
+  };
+
+  if (trouble) return <p role="status">Source unavailable. Orbit will try again.</p>;
+  if (!chat) return <p role="status">Loading original card…</p>;
+
+  if (decision.kind === "question") {
+    const item = chat.items.find((candidate) => candidate.kind === "question" && candidate.card?.callId === callId);
+    if (item?.kind === "question" && item.card) return (
+      <QuestionCardView botId={sessionId} card={item.card} source={{
+        busy: chat.turnId !== null,
+        settle: (settlement) => reloadAfter(shell.settleQuestionCard({ id: sessionId, isRun: true, callId, settlement })),
+      }} />
+    );
+  } else {
+    const item = chat.items.find((candidate) => candidate.kind === "approval" && candidate.id === callId);
+    if (item?.kind === "approval") {
+      if (item.vaultForm) return (
+        <VaultFormCard botId={sessionId} item={item} form={item.vaultForm} onAnswer={(values) => reloadAfter(shell.answerVaultForm({ conversation: sessionId, isRun: true, callId, values }))} />
+      );
+      return <ApprovalCard botId={sessionId} item={item.state === "open" && deciding ? { ...item, state: "processing" } : item} onDecide={(allow) => {
+        if (deciding) return;
+        setDeciding(true);
+        void reloadAfter(shell.decideRun({ sessionId, callId, allow })).catch((error: unknown) => toast(troubleOf(error))).finally(() => setDeciding(false));
+      }} />;
+    }
+  }
+  return <p role="status">This card is closed.</p>;
+}
+
+function Inbox() {
+  const inbox = useMemo(() => createPolled(shell.decisionInbox, () => REFRESH_MS), []);
+  const decisions = inbox.useValue((value) => value);
+  const trouble = inbox.useTrouble();
+  inbox.usePolling();
+  const [selected, select] = useState<Decision | null>(null);
+
+  if (selected) return (
+    <div className="decision-inbox">
+      <button className="pill is-quiet" onClick={() => { select(null); void inbox.refresh(); }}>Back to inbox</button>
+      <p>{selected.bot.name}</p>
+      {selected.kind === "draft" ? (
+        <DraftSendCard id={selected.source.draftId} fallback={<p role="status">Loading original draft…</p>} />
+      ) : <EventCard decision={selected} refresh={inbox.refresh} />}
+    </div>
+  );
+
+  return (
+    <div className="decision-inbox">
+      {trouble && <p role="status">{decisions ? "Decision list may be out of date. Orbit will try again." : "Decision list unavailable. Orbit will try again."}</p>}
+      {!trouble && decisions === null && <p role="status">Loading decisions…</p>}
+      {!trouble && decisions?.length === 0 && <p role="status">No pending decisions</p>}
+      {decisions && decisions.length > 0 && (
+        <ul>
+          {decisions.map((decision) => (
+            <li key={JSON.stringify([decision.kind, decision.source.sessionId, decision.source.callId])}>
+              <button className="setting-card" onClick={() => select(decision)}>
+                <strong>{decision.reason}</strong>
+                <span>{decision.bot.name} · <time dateTime={decision.openedAt} title={new Date(decision.openedAt).toLocaleString()}>{ageOf(decision.openedAt)}</time></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function DecisionInboxButton({ compact = false }: { compact?: boolean }) {
+  return isNative && (
+    <button className={compact ? "rail-button" : "round"} data-action="decision-inbox" aria-label="Decision inbox" title="Decision inbox" onClick={() => openDialog({ title: "Decision inbox", body: <Inbox /> })}>
+      <Icon name="shield" size={18} />
+    </button>
+  );
+}
