@@ -63,7 +63,7 @@ const HEARTBEAT_MS = 15_000;
 const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
 /* A client sends its token on the connection that passed the identity check. Work that blocks the daemon for the 5 s default would close that connection first. */
 const KEEP_ALIVE_MS = 60_000;
-const VOICE_PREFLIGHT_MS = 15_000;
+const VOICE_PREFLIGHT_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });

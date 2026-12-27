@@ -83,6 +83,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cancel_google_login,
         cancel_install,
         cancel_kokoro,
+        cancel_kokoro_speech,
         cancel_login,
         capture_again,
         captured_picture,
@@ -509,7 +510,12 @@ async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, 
     if let Some(model) = selection {
         body["selection"] = serde_json::json!(model);
     }
-    shell.client.call(reqwest::Method::POST, "/v1/voice/preflight", Some(body)).await.map(drop)
+    // Loading a local model can take the full minute allowed by agentd.
+    let path = "/v1/voice/preflight";
+    if matches!(voice_call, agentd::VoiceCall::Offline) {
+        return shell.client.call_within(std::time::Duration::from_secs(65), reqwest::Method::POST, path, Some(body)).await.map(drop);
+    }
+    shell.client.call(reqwest::Method::POST, path, Some(body)).await.map(drop)
 }
 
 #[tauri::command]
@@ -873,33 +879,52 @@ fn cancel_download(shell: State<'_, Shell>) {
 }
 
 #[tauri::command]
-fn kokoro_installed(shell: State<'_, Shell>) -> bool {
-    shell.kokoro.installed()
+fn kokoro_installed(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> bool {
+    shell.kokoro.pack(pack.unwrap_or_default()).installed()
 }
 
 #[tauri::command]
-async fn prepare_kokoro(shell: State<'_, Shell>) -> Answer {
-    shell.kokoro.prepare().await.map_err(ApiError::Refused)
+async fn prepare_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).prepare().await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn install_kokoro(shell: State<'_, Shell>, progress: Channel<downloads::Progress>) -> Answer {
-    shell.kokoro.install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+async fn install_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>, progress: Channel<downloads::Progress>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-fn cancel_kokoro(shell: State<'_, Shell>) {
-    shell.kokoro.cancel();
+fn cancel_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) {
+    shell.kokoro.pack(pack.unwrap_or_default()).cancel();
 }
 
 #[tauri::command]
-async fn remove_kokoro(shell: State<'_, Shell>) -> Answer {
-    shell.kokoro.remove().await.map_err(ApiError::Refused)
+async fn remove_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).remove().await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn speak_kokoro(shell: State<'_, Shell>, text: String) -> Answer<Response> {
-    shell.kokoro.speak(&text).await.map(Response::new).map_err(ApiError::Refused)
+fn cancel_kokoro_speech(shell: State<'_, Shell>, request: String) {
+    shell.kokoro.interrupt(request);
+}
+
+#[tauri::command]
+async fn speak_kokoro(
+    shell: State<'_, Shell>,
+    text: String,
+    pack: Option<crate::kokoro::Pack>,
+    voice: Option<String>,
+    speed: Option<f32>,
+    request: String,
+) -> Answer<Response> {
+    let installation = shell.kokoro.pack(pack.unwrap_or_default());
+    let work = installation.speak(&text, voice.as_deref(), speed);
+    shell
+        .kokoro
+        .until_stopped(&request, work)
+        .await
+        .map(Response::new)
+        .map_err(|message| if installation.installed() { ApiError::Refused(message) } else { ApiError::Missing(message) })
 }
 
 #[tauri::command]

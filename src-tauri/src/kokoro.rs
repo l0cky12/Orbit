@@ -1,11 +1,11 @@
-//! Installation and local synthesis for the Kokoro Heart voice.
+//! Installation and synthesis for downloadable offline voices.
 
 mod assets;
 mod worker;
 
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::PathBuf, sync::Arc};
 
-use tokio::sync::{Mutex, MutexGuard, watch};
+use tokio::sync::{Mutex, MutexGuard, broadcast, watch};
 
 use crate::voice::downloads::Progress;
 
@@ -13,41 +13,145 @@ use self::{assets::Runtime, worker::Worker};
 
 type Answer<T = ()> = Result<T, String>;
 
+const BF_EMMA: i32 = 21;
+const BM_GEORGE: i32 = 26;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pack {
+    #[default]
+    Kokoro,
+    Piper,
+    Studio,
+    Legacy,
+}
+
+impl Pack {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Kokoro => "kokoro",
+            Self::Piper => "piper",
+            Self::Studio => "studio",
+            Self::Legacy => "legacy",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Kokoro => "Kokoro",
+            Self::Piper => "Piper",
+            Self::Studio => "Kokoro Studio",
+            Self::Legacy => "Kokoro Legacy",
+        }
+    }
+
+    fn speaker(self, voice: Option<&str>) -> Answer<i32> {
+        // The two pinned Kokoro v1.0 releases share their speaker ordering.
+        match (self, voice) {
+            (Self::Legacy, None | Some("af_maple")) => Ok(0),
+            (Self::Legacy, _) | (_, Some("af_maple")) => Err("This voice belongs to a different pack.".into()),
+            (Self::Piper, None | Some("kristin")) => Ok(0),
+            (Self::Piper, _) | (_, Some("kristin")) => Err("This voice belongs to a different pack.".into()),
+            (_, None | Some("af_heart")) => Ok(3),
+            (_, Some("af_bella")) => Ok(2),
+            (_, Some("am_michael")) => Ok(16),
+            (_, Some("bf_emma")) => Ok(BF_EMMA),
+            (_, Some("bm_george")) => Ok(BM_GEORGE),
+            _ => Err("Unknown offline voice.".into()),
+        }
+    }
+}
+
 pub struct Kokoro {
+    packs: [Installation; 4],
+    interruptions: broadcast::Sender<String>,
+}
+
+impl Kokoro {
+    pub fn new(legacy: PathBuf, executable: PathBuf) -> Self {
+        // Keep one model in memory, even when a caller auditions every pack.
+        let worker = Arc::new(Mutex::new(None));
+        let folder = legacy.with_file_name("kokoro");
+        let piper = folder.with_file_name("piper");
+        let studio = folder.with_file_name("kokoro-studio");
+        Self {
+            interruptions: broadcast::channel(16).0,
+            packs: [
+                Installation::new(Pack::Kokoro, folder, executable.clone(), worker.clone()),
+                Installation::new(Pack::Piper, piper, executable.clone(), worker.clone()),
+                Installation::new(Pack::Studio, studio, executable.clone(), worker.clone()),
+                Installation::new(Pack::Legacy, legacy, executable, worker),
+            ],
+        }
+    }
+
+    pub fn interrupt(&self, request: String) {
+        let _ = self.interruptions.send(request);
+    }
+
+    // Dropping a pending synthesis kills the child and releases its lock. A late stop
+    // from another window must never interrupt the next utterance.
+    pub async fn until_stopped<T>(&self, request: &str, work: impl Future<Output = Answer<T>>) -> Answer<T> {
+        let mut stops = self.interruptions.subscribe();
+        tokio::select! {
+            result = work => result,
+            () = async {
+                while let Ok(id) = stops.recv().await {
+                    if id == request { break; }
+                }
+            } => Err("Speech stopped.".into()),
+        }
+    }
+
+    pub fn pack(&self, pack: Pack) -> &Installation {
+        match pack {
+            Pack::Kokoro => &self.packs[0],
+            Pack::Piper => &self.packs[1],
+            Pack::Studio => &self.packs[2],
+            Pack::Legacy => &self.packs[3],
+        }
+    }
+}
+
+pub struct Installation {
+    pack: Pack,
     folder: PathBuf,
     executable: PathBuf,
     writing: Mutex<()>,
     cancelled: watch::Sender<bool>,
-    worker: Mutex<Option<Worker>>,
+    worker: Arc<Mutex<Option<Worker>>>,
 }
 
-impl Kokoro {
-    pub fn new(folder: PathBuf, executable: PathBuf) -> Self {
-        Self { folder, executable, writing: Mutex::default(), cancelled: watch::Sender::default(), worker: Mutex::default() }
+impl Installation {
+    fn new(pack: Pack, folder: PathBuf, executable: PathBuf, worker: Arc<Mutex<Option<Worker>>>) -> Self {
+        Self { pack, folder, executable, writing: Mutex::default(), cancelled: watch::Sender::default(), worker }
     }
 
     pub fn installed(&self) -> bool {
-        Runtime::current().is_ok_and(|runtime| runtime.installed(&self.folder))
+        Runtime::current().is_ok_and(|runtime| runtime.installed(&self.folder, self.pack))
     }
 
     pub async fn install(&self, progress: impl FnMut(Progress)) -> Answer {
+        if self.pack == Pack::Legacy {
+            return Err("The legacy Kokoro pack is only available on existing installations.".into());
+        }
         let _writing = self.only_writer()?;
         self.cancelled.send_replace(false);
         let runtime = Runtime::current()?;
-        if runtime.installed(&self.folder) {
+        if runtime.installed(&self.folder, self.pack) {
             return Ok(());
         }
 
-        let stage = assets::install(&self.folder, runtime, self.cancelled.subscribe(), progress).await?;
+        let stage = assets::install(&self.folder, runtime, self.pack, self.cancelled.subscribe(), progress).await?;
         let mut worker = self.worker.lock().await;
         // Holding the read guard makes the final rename and cancellation mutually exclusive.
         let cancelled = self.cancelled.borrow();
         if *cancelled {
             return Err(assets::CANCELLED.into());
         }
-        worker.take();
+        worker.take_if(|w| w.pack == self.pack);
         self.delete()?;
-        fs::rename(stage.path(), &self.folder).map_err(|error| format!("Could not finish installing Kokoro Heart: {error}"))
+        fs::rename(stage.path(), &self.folder).map_err(|error| format!("Could not finish installing {}: {error}", self.pack.label()))
     }
 
     pub fn cancel(&self) {
@@ -57,21 +161,21 @@ impl Kokoro {
     pub async fn remove(&self) -> Answer {
         let _writing = self.only_writer()?;
         let mut worker = self.worker.lock().await;
-        worker.take();
+        worker.take_if(|w| w.pack == self.pack);
         self.delete()
     }
 
     async fn ready(&self) -> Answer<MutexGuard<'_, Option<Worker>>> {
         let runtime = Runtime::current()?;
         let mut active = self.worker.lock().await;
-        if !runtime.installed(&self.folder) {
-            active.take();
-            return Err("Install Kokoro Heart in Voice settings to use it.".into());
+        if !runtime.installed(&self.folder, self.pack) {
+            active.take_if(|w| w.pack == self.pack);
+            return Err(format!("Install {} in Voice settings to use it.", self.pack.label()));
         }
 
-        *active = match active.take().and_then(Worker::reuse) {
+        *active = match active.take().filter(|w| w.pack == self.pack).and_then(Worker::reuse) {
             Some(worker) => Some(worker),
-            None => Some(Worker::start(&self.executable, &self.folder).await?),
+            None => Some(Worker::start(&self.executable, &self.folder, self.pack).await?),
         };
         Ok(active)
     }
@@ -80,18 +184,23 @@ impl Kokoro {
         self.ready().await.map(drop)
     }
 
-    pub async fn speak(&self, text: &str) -> Answer<Vec<u8>> {
+    pub async fn speak(&self, text: &str, voice: Option<&str>, speed: Option<f32>) -> Answer<Vec<u8>> {
         let text = worker::speech_text(text)?;
+        let speaker = self.pack.speaker(voice)?;
+        let speed = speed.unwrap_or(1.0);
+        if !worker::valid_speed(speed) {
+            return Err("Offline voice speed must be between 0.7 and 1.5.".into());
+        }
         let mut active = self.ready().await?;
         // A failed or dropped request takes the worker with it. Its pipe cannot be reused mid-response.
         let mut worker = active.take().expect("ready worker");
-        let samples = worker.speak(text).await?;
+        let samples = worker.speak(text, speaker, speed).await?;
         *active = Some(worker);
-        samples.ok_or_else(|| "Kokoro Heart could not turn this text into speech.".into())
+        samples.ok_or_else(|| format!("{} could not turn this text into speech.", self.pack.label()))
     }
 
     fn only_writer(&self) -> Answer<MutexGuard<'_, ()>> {
-        self.writing.try_lock().map_err(|_| "Kokoro Heart is already being installed or removed.".into())
+        self.writing.try_lock().map_err(|_| format!("{} is already being installed or removed.", self.pack.label()))
     }
 
     fn delete(&self) -> Answer {
@@ -103,7 +212,7 @@ impl Kokoro {
         match result {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("Could not remove Kokoro Heart: {error}")),
+            Err(error) => Err(format!("Could not remove {}: {error}", self.pack.label())),
         }
     }
 }
