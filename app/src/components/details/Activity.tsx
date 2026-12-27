@@ -1,8 +1,8 @@
 import { activeRun } from "../../core/routines";
 import type { Bot, Routine, Suggestion } from "../../core/types";
-import { sendMessage } from "../../ui/actions";
+import { sendMessage, toggleRoutine } from "../../ui/actions";
 import { useCapture } from "../../ui/capture";
-import { core, useView, useWorld, view } from "../../ui/session";
+import { useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
@@ -54,7 +54,7 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
       <Switch
         on={routine.on}
         label={routine.title}
-        onToggle={() => core.saveRoutine({ botId: bot.id, routine: { ...routine, on: !routine.on } })}
+        onToggle={() => void toggleRoutine(bot.id, routine)}
         data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
       />
     </div>

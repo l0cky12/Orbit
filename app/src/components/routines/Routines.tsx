@@ -3,9 +3,10 @@ import { troubleOf } from "../../native/bridge";
 import { activeRun, historyOf } from "../../core/routines";
 import { clock, timeLabel } from "../../core/text";
 import type { Routine } from "../../core/types";
+import { toggleRoutine } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openDialog, toast } from "../../ui/overlay-state";
-import { core, native, useWorld } from "../../ui/session";
+import { core, useWorld } from "../../ui/session";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
@@ -19,13 +20,13 @@ const NOTICES = {
   busy: "The last run is still going, so Orbit did not start another. Wait for it to end, or stop it, then try again.",
 } satisfies Record<RunNow, string>;
 
-const confirmDeleteRoutine = (botId: string, { id, title }: Routine) =>
+const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) =>
   ask({
     title: `Delete ${title}?`,
     text: "Its run history goes too, and a run in progress is stopped. You can't undo this.",
     confirm: "Delete",
     danger: true,
-    onSubmit: () => core.deleteRoutine({ botId, routineId: id }),
+    onSubmit: () => core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt }),
   });
 
 function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routine; runId: string | undefined }) {
@@ -63,7 +64,7 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         <button
           className="pill is-quiet"
           data-action="pause-routine"
-          onClick={() => core.saveRoutine({ botId, routine: { ...routine, on: !routine.on } })}
+          onClick={() => void toggleRoutine(botId, routine)}
         >
           {routine.on ? "Pause" : "Resume"}
         </button>
@@ -78,7 +79,7 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         {notice && NOTICES[notice]}
       </p>
       <p className="fine">{build.routines.note}</p>
-      {routine.event && <EventPanel routine={{ id: native ? native.routineId(routine.id) : routine.id, event: routine.event }} history={historyOf(runs, routine.id)} onOpenRun={openRun} />}
+      {routine.event && <EventPanel routine={{ id: routine.id, event: routine.event }} history={historyOf(runs, routine.id)} onOpenRun={openRun} />}
       <h3 ref={history} tabIndex={-1}>History</h3>
       <RunHistory history={historyOf(runs, routine.id)} runId={opened.runId} times={opened.times} />
     </>
@@ -91,8 +92,7 @@ function Routines({ botId, first, runId }: { botId: string; first: string | unde
   const [chosen, setChosen] = useState(first);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
-  const wanted = chosen && native ? native.routineId(chosen) : chosen;
-  const shown = routines.find(({ id }) => id === wanted) ?? routines[0];
+  const shown = routines.find(({ id }) => id === chosen) ?? routines[0];
   const state = ({ id, on }: Routine) => {
     const active = activeRun(runs, id);
     const [last] = historyOf(runs, id);

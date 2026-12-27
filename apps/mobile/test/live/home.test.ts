@@ -66,6 +66,11 @@ test('the mobile client signs into a live Home, continues a desktop chat and sav
     await client.addMemory('Remember the mobile meeting.');
     const saved = await saveDraft(client, { ...draftOf(null), botId: 'pip', title: 'Brief', prompt: 'Summary' }, null);
     expect(saved.botId).toBe('pip');
+    const edited = await saveDraft(client, { ...draftOf(saved), title: 'Edited elsewhere' }, saved);
+    await expect(saveDraft(client, { ...draftOf(saved), prompt: 'Stale text' }, saved)).rejects.toThrow(/changed on another device/);
+    await expect(client.pauseRoutine(saved.id, true, saved.updatedAt)).rejects.toThrow(/changed on another device/);
+    await expect(client.removeRoutine(saved.id, saved.updatedAt)).rejects.toThrow(/changed on another device/);
+    expect(await client.routine(saved.id)).toEqual(edited);
     expect(await connection.forget()).toBe(true);
     expect(connection.store.get().current.status).toBe('none');
     const revoked = await fetch(server + '/v1/health', { headers: { authorization: 'Bearer ' + current.token } });

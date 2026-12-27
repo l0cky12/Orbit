@@ -362,8 +362,8 @@ async fn update_routine(shell: State<'_, Shell>, routine_id: String, change: Rou
 }
 
 #[tauri::command]
-async fn delete_routine(shell: State<'_, Shell>, routine_id: String) -> Answer {
-    shell.client.delete_routine(&routine_id).await
+async fn delete_routine(shell: State<'_, Shell>, routine_id: String, base_updated_at: Option<String>) -> Answer {
+    shell.client.delete_routine(&routine_id, base_updated_at.as_deref()).await
 }
 
 #[tauri::command]

@@ -621,7 +621,7 @@ impl Client {
                 }
             }
             for routine in routines {
-                if let Err(error) = self.delete_routine(&routine).await {
+                if let Err(error) = self.delete_routine(&routine, None).await {
                     eprintln!("orbit: cannot delete routine {routine} of a deleted Bot: {error:?}");
                     sleep(CHECK).await;
                 }

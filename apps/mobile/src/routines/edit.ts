@@ -33,6 +33,6 @@ export async function saveDraft(client: Pick<DaemonClient, 'createRoutine' | 'up
   const written = writeSchedule(draft.when);
   if ('problem' in written) throw new Error(written.problem);
   const { schedule } = written;
-  if (routine) return client.updateRoutine(routine.id, changesOf(draft, schedule, routine));
+  if (routine) return client.updateRoutine(routine.id, { ...changesOf(draft, schedule, routine), ...(routine.updatedAt && { baseUpdatedAt: routine.updatedAt }) });
   return client.createRoutine({ title: draft.title.trim(), prompt: draft.prompt.trim(), schedule, ...(draft.botId && { botId: draft.botId }) });
 }

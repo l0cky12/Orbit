@@ -92,7 +92,7 @@ export const RoutineFields = z.strictObject({
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
-const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional() });
+const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
 const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
@@ -296,6 +296,13 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
   const known = <T>(found: T | null): T => {
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
+  };
+  const routineBeforeChange = (request: Request, baseUpdatedAt: string | null | undefined) => {
+    const routine = known(routines.get(param(request, 'id')));
+    if (baseUpdatedAt != null && baseUpdatedAt !== routine.updatedAt) {
+      throw new HttpError(409, 'This routine changed on another device. Reopen it to see the latest version.');
+    }
+    return routine;
   };
   const onEvents = (request: Request) => {
     const routine = known(routines.get(param(request, 'id')));
@@ -589,8 +596,8 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       'PATCH',
       '/v1/routines/:id',
       async (request) => {
-        const change = await request.body(UpdateRoutine);
-        const before = known(routines.get(param(request, 'id')));
+        const { baseUpdatedAt, ...change } = await request.body(UpdateRoutine);
+        const before = routineBeforeChange(request, baseUpdatedAt);
         const after = known(routines.update(before.id, change));
         await hooks.settle(before, after);
         return ok(after);
@@ -600,7 +607,7 @@ function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory,
       'DELETE',
       '/v1/routines/:id',
       async (request) => {
-        const before = known(routines.get(param(request, 'id')));
+        const before = routineBeforeChange(request, request.url.searchParams.get('baseUpdatedAt'));
         const found = await routines.remove(before.id);
         await hooks.settle(before, null);
         return removed(found, 'routine');

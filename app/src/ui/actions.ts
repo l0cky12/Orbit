@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
-import type { Look } from "../core/types";
+import type { Look, Routine } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
@@ -30,6 +30,14 @@ export function selectBot(botId: string) {
 
 export function createBot(look: Look) {
   selectBot(core.createBot(look));
+}
+
+export async function toggleRoutine(botId: string, routine: Routine) {
+  try {
+    await core.saveRoutine({ botId, routine: { ...routine, on: !routine.on } });
+  } catch (error) {
+    toast(troubleOf(error));
+  }
 }
 
 export function deleteBot(botId: string) {

@@ -38,7 +38,7 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule })),
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule, updatedAt: text })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),

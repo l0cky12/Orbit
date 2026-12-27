@@ -139,7 +139,7 @@ export class DaemonClient {
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);
-  pauseRoutine = (id: string, paused: boolean) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: { paused } });
+  pauseRoutine = (id: string, paused: boolean, baseUpdatedAt?: string) => this.updateRoutine(id, { paused, baseUpdatedAt });
   runRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}/run`, Run, { method: 'POST', body: {} });
   runs = async (id: string) => (await this.#call(`/v1/routines/${seg(id)}/runs`, Runs)).runs;
 
@@ -161,8 +161,12 @@ export class DaemonClient {
   discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;
 
   createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
-  updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });
-  removeRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, z.unknown(), { method: 'DELETE' });
+  updateRoutine = (id: string, { baseUpdatedAt, ...change }: Partial<RoutineDraft> & { paused?: boolean; baseUpdatedAt?: string | undefined }) =>
+    this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: { ...change, ...(this.account && { baseUpdatedAt }) } });
+  removeRoutine = (id: string, baseUpdatedAt?: string) => {
+    const version = this.account && baseUpdatedAt ? `?baseUpdatedAt=${seg(baseUpdatedAt)}` : '';
+    return this.#call(`/v1/routines/${seg(id)}${version}`, z.unknown(), { method: 'DELETE' });
+  };
 
   library = () => this.#call('/v1/library', Library);
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
@@ -251,6 +255,9 @@ export class DaemonClient {
     const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
     const reply = await this.#request(path, { ...init, headers });
     if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
+    if (reply.status === 409 && path.startsWith('/v1/routines/') && (init.method === 'PATCH' || init.method === 'DELETE')) {
+      throw new DaemonError('rejected', 'This routine changed on another device. Reopen it to see the latest version.', 409);
+    }
     if (!reply.ok) throw await failureOf(reply, this.account !== undefined);
     return reply;
   }

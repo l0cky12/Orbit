@@ -21,7 +21,9 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused, ...(schedule.kind === "event" && { event: schedule }) })),
+        .map(({ id, title, schedule, paused, updatedAt }) => ({
+          id, title, when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }), ...(schedule.kind === "event" && { event: schedule }),
+        })),
     })),
     runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
       id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome, trigger, reason, reply,
@@ -63,6 +65,7 @@ function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<Rout
 export function changeOf(known: AgentRoutine, wanted: Wanted): RoutineChange {
   const { title, on } = wanted;
   return {
+    ...(wanted.updatedAt && { baseUpdatedAt: wanted.updatedAt }),
     ...(title !== known.title && { title, ...(known.prompt === known.title && { prompt: title }) }),
     ...scheduleChange(known, wanted),
     ...(on === known.paused && { paused: !on }),

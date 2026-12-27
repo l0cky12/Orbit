@@ -85,6 +85,25 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   expect(await separate.api.call('GET', '/v1/routines')).toEqual({ routines: [] });
 });
 
+it('refuses edits, pauses and deletes based on an older copy of a routine', async ({ expect }) => {
+  const shared = await host();
+  const desk = await device(shared.server);
+  const phone = await device(shared.server);
+  const initial = await desk.api.call<Routine>('POST', '/v1/routines', routine);
+  const url = '/v1/routines/' + initial.id;
+  const baseUpdatedAt = initial.updatedAt;
+  const saved = await phone.api.call<Routine>('PATCH', url, { baseUpdatedAt, prompt: 'New on phone' });
+  expect(saved.updatedAt).not.toBe(baseUpdatedAt);
+  await expect(desk.api.call('PATCH', url, { baseUpdatedAt, prompt: 'Older edit' })).rejects.toThrow(/409.*changed on another device/);
+  await expect(desk.api.call('PATCH', url, { baseUpdatedAt, paused: true })).rejects.toThrow(/409/);
+  await expect(desk.api.call('DELETE', url + '?baseUpdatedAt=' + encodeURIComponent(baseUpdatedAt))).rejects.toThrow(/409/);
+  expect(await desk.api.call('GET', url)).toEqual(saved);
+  const paused = await desk.api.call<Routine>('PATCH', url, { baseUpdatedAt: saved.updatedAt, paused: true });
+  expect(paused).toMatchObject({ prompt: 'New on phone', paused: true });
+  await desk.api.call('DELETE', url + '?baseUpdatedAt=' + encodeURIComponent(paused.updatedAt));
+  await expect(phone.api.call('GET', url)).rejects.toThrow(/404/);
+});
+
 const move = '/v1/home/move';
 const empty = { bots: [], byBot: {}, botByRoutine: {} };
 

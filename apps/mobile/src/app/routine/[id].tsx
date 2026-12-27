@@ -57,10 +57,10 @@ export default function RoutineScreen() {
   const openRun = (sessionId: string) => router.push({ pathname: '/chat/[id]', params: { id: sessionId } });
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/routines'));
 
-  const remove = async () => {
+  const remove = async (updatedAt?: string) => {
     setBusy('delete');
     try {
-      await client.removeRoutine(id);
+      await client.removeRoutine(id, updatedAt);
       haptics.good();
       if (navigation.isFocused()) leave();
     } catch (failure) {
@@ -69,10 +69,10 @@ export default function RoutineScreen() {
       setBusy(null);
     }
   };
-  const confirmRemove = ({ title }: Routine) =>
+  const confirmRemove = ({ title, updatedAt }: Routine) =>
     Alert.alert(`Delete ${title}?`, 'This stops the run that is working now and deletes the list of runs. You cannot undo this.', [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove(updatedAt) },
     ]);
 
   return (
@@ -98,7 +98,7 @@ export default function RoutineScreen() {
                 value={!data.routine.paused}
                 disabled={busy !== null}
                 trackColor={{ true: theme.accentFill }}
-                onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn))}
+                onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn, data.routine.updatedAt))}
               />
             </View>
             <Label color="textSoft" selectable>

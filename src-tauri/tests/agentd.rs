@@ -749,7 +749,7 @@ async fn a_routine_keeps_its_bot_and_its_runs_after_a_restart() {
     assert_eq!(after, before);
     let routine = &after.routines[0];
     assert_eq!((routine.bot_id.as_deref(), &*routine.title, &*routine.prompt, routine.paused), (Some("pip"), "Digest", "hello", true));
-    second.client.delete_routine(&id).await.unwrap();
+    second.client.delete_routine(&id, None).await.unwrap();
     assert_eq!(second.client.routines().await.unwrap(), Listing { routines: vec![], runs: vec![] });
     second.quit().await;
 }

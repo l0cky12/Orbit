@@ -91,17 +91,21 @@ export class Routines {
   }
 
   get(id: string): Routine | null {
+    if (this.#removing.has(id)) return null;
     const routine = this.#stored(id);
     return routine && this.#clean(routine);
   }
 
   update(id: string, change: RoutineChange, now = new Date()): Routine | null {
+    if (this.#removing.has(id)) return null;
     const before = this.#stored(id);
     if (!before) return null;
     const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused } = change;
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
-    const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, nextRunAt: paused ? null : planned, updatedAt: now.toISOString() };
+    // An editor uses this timestamp as its version, even if the clock goes backwards.
+    const updatedAt = new Date(Math.max(now.getTime(), Date.parse(before.updatedAt) + 1)).toISOString();
+    const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, nextRunAt: paused ? null : planned, updatedAt };
     const startsAnew = before.paused !== paused || placeOf(schedule) !== placeOf(before.schedule);
     this.#db.transaction(() => {
       this.#db

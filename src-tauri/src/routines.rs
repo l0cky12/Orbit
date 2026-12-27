@@ -42,7 +42,10 @@ fn usual_runs_per_hour() -> u32 {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RoutineChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_updated_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -57,6 +60,8 @@ pub struct RoutineChange {
 #[serde(rename_all = "camelCase")]
 pub struct Routine {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     #[serde(default)]
     pub bot_id: Option<String>,
     pub title: String,
@@ -208,8 +213,13 @@ impl Client {
         Ok(())
     }
 
-    pub async fn delete_routine(&self, routine: &str) -> Result<(), ApiError> {
-        match self.call(Method::DELETE, &path_of(&["routines", routine]), None).await {
+    pub async fn delete_routine(&self, routine: &str, base_updated_at: Option<&str>) -> Result<(), ApiError> {
+        let mut path = path_of(&["routines", routine]);
+        if let Some(base) = base_updated_at {
+            path.push('?');
+            path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("baseUpdatedAt", base).finish());
+        }
+        match self.call(Method::DELETE, &path, None).await {
             Ok(_) | Err(ApiError::Missing(_)) => self.sessions.routine_deleted(routine)?,
             Err(error) => return Err(error),
         }

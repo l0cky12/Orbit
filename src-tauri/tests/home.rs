@@ -517,6 +517,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let memory = NewMemory { text: "Meeting on Tuesday".to_owned(), category: Category::World, subject: None };
     original.client.add_memory(&memory).await.unwrap();
     let plan = RoutineChange {
+        base_updated_at: None,
         title: Some("Summary".into()),
         prompt: Some("Summarize".into()),
         schedule: Some(Schedule::Interval { every_seconds: 86400 }),
@@ -533,7 +534,15 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let received = json!(second.client.home_profile().await.unwrap());
     assert_eq!(received["byBot"]["pip"], session);
     assert_eq!(received["botByRoutine"][&routine], "pip");
-    assert_eq!(second.client.routines().await.unwrap().routines[0].bot_id.as_deref(), Some("pip"));
+    let listing = second.client.routines().await.unwrap();
+    let opened = &listing.routines[0];
+    assert_eq!(opened.bot_id.as_deref(), Some("pip"));
+    let base = opened.updated_at.as_ref().unwrap();
+    let change: RoutineChange = serde_json::from_value(json!({"baseUpdatedAt": base, "paused":true})).unwrap();
+    second.client.update_routine(&routine, &change).await.unwrap();
+    assert!(matches!(second.client.update_routine(&routine, &change).await, Err(ApiError::Busy(_))));
+    assert!(matches!(second.client.delete_routine(&routine, Some(base)).await, Err(ApiError::Busy(_))));
+    assert!(second.client.routines().await.unwrap().routines[0].paused);
     assert_eq!(second.client.memories("").await.unwrap()[0].text, memory.text);
     assert_eq!(second.client.search_messages("Desknotes", &["pip".into()]).await.unwrap().total, 1);
     assert!(second.documents.load().unwrap().is_empty());

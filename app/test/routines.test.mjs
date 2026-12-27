@@ -86,15 +86,13 @@ test("a time that cannot be read is not guessed", () => {
 });
 
 test("an interval of zero is refused before it reaches agentd", async () => {
-  const { bot, core, calls, list, troubles } = await openCore();
+  const { bot, core, calls, list } = await openCore();
   list([routineOf({ botId: bot })]);
   const routine = { title: "Read the news", when: "Every 0 hours", on: true };
-  core.saveRoutine({ botId: bot, routine });
-  core.saveRoutine({ botId: bot, routine: { id: "r1", ...routine } });
-  await settled();
+  const message = /^Orbit can't read "Every 0 hours"\. Write it like .+ or "Every 2 hours"\.$/;
+  await assert.rejects(core.saveRoutine({ botId: bot, routine }), { message });
+  await assert.rejects(core.saveRoutine({ botId: bot, routine: { id: "r1", ...routine } }), { message });
   assert.deepEqual(calls, []);
-  assert.equal(troubles.length, 2);
-  for (const trouble of troubles) assert.match(trouble, /^Orbit can't read "Every 0 hours"\. Write it like .+ or "Every 2 hours"\.$/);
 });
 
 test("each routine shows under its Bot, and one without a Bot shows under the first", async () => {
@@ -177,14 +175,26 @@ test("a listing that arrives before the Bots are read is kept", async () => {
   assert.deepEqual(core.snapshot().bots[0].routines.map(({ id }) => id), ["r1"]);
 });
 
-test("a new routine goes to agentd, and its first id leads to the one agentd gave", async () => {
-  const { bot, core, calls, list } = await openCore({ createRoutine: () => "r7" });
-  const id = core.saveRoutine({ botId: bot, routine: { title: "Read the news", when: "Weekdays at 9:00 AM", on: true } });
-  await settled();
+test("a new routine returns the id agentd gave it after saving", async () => {
+  const { bot, core, calls } = await openCore({ createRoutine: () => "r7" });
+  const id = await core.saveRoutine({ botId: bot, routine: { title: "Read the news", when: "Weekdays at 9:00 AM", on: true } });
   assert.deepEqual(calls, [["createRoutine", bot, { title: "Read the news", prompt: "Read the news", schedule: weekdays }]]);
-  list([routineOf({ id: "r7", botId: bot })]);
-  assert.equal(core.routineId(id), "r7");
-  assert.equal(core.routineId("r1"), "r1");
+  assert.equal(id, "r7");
+});
+
+test("a refresh while the editor is open keeps the original revision for saving and deleting", async () => {
+  const { bot, core, calls, list, routinesOf } = await openCore({
+    updateRoutine: async () => { throw new Error("Routine changed on another device."); },
+  });
+  list([routineOf({ botId: bot, updatedAt: at })]);
+  const [opened] = routinesOf(bot);
+  list([routineOf({ botId: bot, updatedAt: "2026-12-01T09:05:00.000Z" })]);
+  await assert.rejects(core.saveRoutine({ botId: bot, routine: { ...opened, on: false } }), /changed on another device/);
+  core.deleteRoutine({ botId: bot, routineId: opened.id, baseUpdatedAt: opened.updatedAt });
+  assert.deepEqual(calls, [
+    ["updateRoutine", "r1", { paused: true, baseUpdatedAt: at }],
+    ["deleteRoutine", "r1", at],
+  ]);
 });
 
 test("an edit sends only what changed, and keeps a prompt that was written elsewhere", async () => {
@@ -206,12 +216,11 @@ test("a time that cannot be read, or a refusal by agentd, is reported", async ()
   const refuse = async () => { throw new Error("the last run of this routine is still active"); };
   const { bot, core, calls, list, troubles } = await openCore({ runRoutine: refuse });
   list([routineOf({ botId: bot })]);
-  core.saveRoutine({ botId: bot, routine: { title: "News", when: "soon", on: true } });
+  await assert.rejects(core.saveRoutine({ botId: bot, routine: { title: "News", when: "soon", on: true } }), { message: /^Orbit can't read "soon"\. Write it like/ });
   core.runRoutine({ botId: bot, routineId: "r1" });
   await settled();
   assert.deepEqual(calls, [["runRoutine", "r1"]]);
-  assert.match(troubles[0], /^Orbit can't read "soon"\. Write it like/);
-  assert.equal(troubles[1], "the last run of this routine is still active");
+  assert.deepEqual(troubles, ["the last run of this routine is still active"]);
 });
 
 test("a run that waits is followed, decided and stopped in its own session", async () => {

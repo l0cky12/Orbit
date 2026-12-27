@@ -45,6 +45,14 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {
+    const { routines } = makeClockRig();
+    const first = routines.create(brief, at('10:00:00'));
+    const next = routines.update(first.id, { paused: true }, at('10:00:00'));
+    const last = routines.update(first.id, { title: 'Changed' }, at('09:59:59'));
+    expect(new Set([first.updatedAt, next?.updatedAt, last?.updatedAt]).size).toBe(3);
+  });
+
   it('runs a cron slot once, however often it ticks and whoever ticks', async ({ expect }) => {
     const { routines, open, latest, slots } = makeClockRig();
     const routine = routines.create(brief, at('10:02:00'));
@@ -213,6 +221,7 @@ describe('the routine clock', () => {
     const { stopTurn } = engine;
     engine.stopTurn = async (sessionId, turnId) => {
       const result = await stopTurn.call(engine, sessionId, turnId);
+      expect(routines.update(routine.id, { title: 'Too late' })).toBeNull();
       routines.tick(at('10:10:00'));
       expect(routines.runNow(routine.id)).toBe('active');
       expect(slots(routine)).toEqual(['2030-01-01T10:05:00.000Z']);

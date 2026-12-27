@@ -72,6 +72,7 @@ export type SavedSchedule = z.infer<typeof SavedSchedule>;
 
 export const Routine = z.object({
   botId: z.string().optional(),
+  updatedAt: z.string().optional(),
   id: z.string(),
   title: z.string(),
   prompt: z.string(),

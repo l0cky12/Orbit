@@ -75,6 +75,7 @@ export type TimedSchedule =
 export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
+  readonly baseUpdatedAt?: string;
   readonly title?: string;
   readonly prompt?: string;
   readonly schedule?: Schedule;
@@ -83,6 +84,7 @@ export interface RoutineChange {
 
 export interface AgentRoutine {
   readonly id: string;
+  readonly updatedAt?: string;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
@@ -301,7 +303,7 @@ export const shell = {
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
-  deleteRoutine: (routineId: string) => invoke<void>("delete_routine", { routineId }),
+  deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),

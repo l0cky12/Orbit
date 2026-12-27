@@ -37,6 +37,10 @@ function desktop(options) {
     act_on_cloud: () => options.cloud ?? { state: "signed_out" },
     desktop_status: () => ({ agentd: { state: "connected", url: "https://orbit.test" }, shortcut: { state: "off" } }),
     follow: ({ updates }) => callbacks[updates.id]({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+    follow_routines: ({ updates }) => {
+      if (options.routine) callbacks[updates.id]({ index: 0, message: { routines: [options.routine], runs: [] } });
+    },
+    update_routine: () => { throw "This routine changed on another device. Reopen it to see the latest version."; },
     provider_overview: () => options.overview ?? { configured: { provider: "fake" }, cli: [] },
     list_dictionary: () => [],
   };
@@ -73,6 +77,20 @@ check("opening an empty account leaves the move available until the first explic
 }, { query: "theme=dark" });
 
 const openSettings = (t, page) => t.key(",", { ctrl: true }).then(() => t.click(`[data-page="${page}"]`));
+
+check("a refused edit stays in the routine form with an explanation", async (t) => {
+  const updatedAt = "2026-12-01T09:00:00.000Z";
+  const routine = { id: "brief", botId: "ada", title: "Weekly", prompt: "Weekly", paused: false, updatedAt, schedule: { kind: "interval", everySeconds: 3600 } };
+  await launch(t, true, { routine });
+  await t.act("edit-routine");
+  await t.click(".dialog-routine [name=title]");
+  await t.key("a", { ctrl: true });
+  await t.type("My local edit");
+  await t.click(".dialog-routine [type=submit]");
+  await t.see(".dialog-routine [role=alert]", "Not saved. This routine changed on another device");
+  assert.equal(await t.evaluate("document.querySelector('.dialog-routine [name=title]').value"), "My local edit");
+  assert.equal(await t.evaluate("calls.find(c => c.command === 'update_routine').args.change.baseUpdatedAt"), updatedAt);
+}, { query: "theme=dark" });
 
 for (const move of [false, true]) {
   check(move ? "move sends bots after consent" : "joining a home keeps local bots private", async (t) => {

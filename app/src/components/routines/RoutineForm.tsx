@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { eventText } from "../../core/triggers/words";
 import type { Routine } from "../../core/types";
+import { troubleOf } from "../../native/bridge";
 import { build } from "../../ui/build";
-import { core, native } from "../../ui/session";
+import { core } from "../../ui/session";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { useGmailAccounts, withAccount } from "./events/accounts";
 import { draftOfEvent, writeEvent, type EventDraft } from "./events/event-draft";
@@ -33,6 +34,8 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   const usual = timed?.when || "Weekdays at 9:00 AM";
   const [kind, setKind] = useState<Kind>(routine?.event ? "event" : "schedule");
   const [changed, setChanged] = useState<Draft>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [eventDraft, setEventDraft] = useState<EventDraft>(() => draftOfEvent(routine?.event));
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -46,8 +49,9 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   const shownEvent = withAccount(eventDraft, accounts);
   const writtenEvent = writeEvent(shownEvent);
   const problem = kind === "event" ? "problem" in writtenEvent : "problem" in preview && !kept;
-  const save = (form: FormData) => {
-    const title = textIn(form, "title").trim() || routine?.title;
+  const save = async (form: HTMLFormElement) => {
+    if (saving) return;
+    const title = textIn(new FormData(form), "title").trim() || routine?.title;
     if (!title) return;
     const { event: _before, ...rest }: Partial<Routine> = routine ?? {};
     let plan: Pick<Routine, "when" | "event"> | Pick<Routine, "when">;
@@ -58,11 +62,19 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
       if (!("when" in written)) return;
       plan = { when: written.when };
     }
-    const id = core.saveRoutine({ botId, routine: { on: true, ...rest, title, ...plan } });
-    onSaved?.(id);
+    setSaving(true);
+    setError("");
+    try {
+      const id = await core.saveRoutine({ botId, routine: { on: true, ...rest, title, ...plan } });
+      onSaved?.(id);
+      form.closest("dialog")?.close();
+    } catch (failure) {
+      setError(troubleOf(failure));
+      setSaving(false);
+    }
   };
   return (
-    <form method="dialog" onSubmit={(event) => save(new FormData(event.currentTarget))}>
+    <form method="dialog" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
       {!routine && <p>{build.routines.note}</p>}
       <Field label="What should happen" name="title" defaultValue={routine?.title} maxLength={60} required ref={first} />
       <div className="field">
@@ -86,10 +98,11 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
           <EventBuilder draft={shownEvent} accounts={accounts} onChange={setEventDraft} />
           {"problem" in writtenEvent
             ? <p className="schedule-problem" role="status">{writtenEvent.problem}</p>
-            : <TestFilter key={JSON.stringify([writtenEvent.event.source, writtenEvent.event.filter])} event={writtenEvent.event} routineId={routine && (native ? native.routineId(routine.id) : routine.id)} />}
+            : <TestFilter key={JSON.stringify([writtenEvent.event.source, writtenEvent.event.filter])} event={writtenEvent.event} routineId={routine?.id} />}
         </>
       )}
-      <FormButtons confirm={routine ? "Save" : "Create"} disabled={problem} />
+      {error && <p role="alert" className="schedule-problem">Not saved. {error}</p>}
+      <FormButtons confirm={saving ? "Saving…" : routine ? "Save" : "Create"} disabled={problem || saving} />
     </form>
   );
 }

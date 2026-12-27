@@ -56,8 +56,6 @@ export interface NativeCore extends Mock {
   followRoutines(): void;
   /** A finished run is read from agentd only when somebody looks at it. */
   openRun(runId: string): void;
-  /** The id in agentd of a routine that saveRoutine returned an id for. */
-  routineId(id: string): string;
   /** How often Start over has run, because it gives each Bot a new conversation in agentd. */
   resets(): number;
 }
@@ -138,7 +136,6 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
   const forking = new Set<Bot>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
   const listeners = new Set<() => void>();
-  const made = new Map<string, string>();
   const deleted = new Set<string>();
   let listing: Listing | null = null;
   let listingFollower: ((next: Listing) => void) | null = null;
@@ -368,29 +365,20 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     answerVaultForm: ({ botId, itemId, values }) => shell.answerVaultForm({ conversation: botId, isRun: runOf(botId) !== undefined, callId: itemId, values }),
     endVoiceChat() {},
 
-    saveRoutine({ botId, routine: { id, ...wanted } }) {
-      const temporary = id ?? crypto.randomUUID();
-      const save = async () => {
-        if (id === undefined) {
-          made.set(temporary, await shell.createRoutine(botId, newRoutine(wanted)));
-          showListing();
-          return;
-        }
-        const known = listing?.routines.find((routine) => routine.id === id);
-        if (!known) throw new Error("Orbit has not read this routine from agentd yet. Try again when it is connected.");
-        await shell.updateRoutine(id, changeOf(known, wanted));
-      };
-      save().catch(onTrouble);
-      return temporary;
+    async saveRoutine({ botId, routine: { id, ...wanted } }) {
+      if (id === undefined) return shell.createRoutine(botId, newRoutine(wanted));
+      const known = listing?.routines.find((routine) => routine.id === id);
+      if (!known) throw new Error("Orbit could not find this routine. Check your connection and reopen the list.");
+      await shell.updateRoutine(id, changeOf(known, wanted));
+      return id;
     },
-    deleteRoutine: ({ routineId }) => void shell.deleteRoutine(routineId).catch(onTrouble),
+    deleteRoutine: ({ routineId, baseUpdatedAt }) => void shell.deleteRoutine(routineId, baseUpdatedAt).catch(onTrouble),
     runRoutine: ({ routineId }) => void shell.runRoutine(routineId).catch(onTrouble),
     followRoutines,
     followAll,
     openRun(runId) {
       if (runOf(runId)) follow(runId, shell.followRun);
     },
-    routineId: (id) => made.get(id) ?? id,
     resets: () => resets,
 
     createBot: (look) => addBot(freshBot(newBotId(), look)),
