@@ -66,11 +66,12 @@ export class GoogleAccounts {
     this.#log = deps.log;
     this.#changed = deps.changed;
     const { accounts, defaults, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [] };
-    this.#accounts = new Map(accounts.map((account) => [account.id, account]));
+    // A legacy sign-in gets its IDs in memory. The first token renewal saves
+    // them before any Google read, without rewriting account files on startup.
+    this.#accounts = new Map(accounts.map((account) => [
+      account.id, { ...account, connections: connectionIds(account.services, account.connections) },
+    ]));
     this.#defaults = defaultsOf(accounts, { ...(gmailDefault && { gmail: gmailDefault }), ...defaults });
-    if (accounts.some(({ connections }) => connections === undefined)) {
-      this.#save(accounts.map((account) => ({ ...account, connections: connectionIds(account.services, account.connections) })));
-    }
   }
 
   #vaultName(id: string): string {
@@ -263,6 +264,8 @@ export class GoogleAccounts {
   }
 }
 
-function connectionIds(services: ServiceId[], previous?: Partial<Record<ServiceId, string>>): Partial<Record<ServiceId, string>> {
-  return Object.fromEntries(services.map((service) => [service, previous?.[service] ?? randomUUID()]));
+function connectionIds(services: ServiceId[], previous?: GoogleAccount['connections']): GoogleAccount['connections'] {
+  const sources = services.filter((service) => service === 'calendar' || service === 'tasks');
+  if (!sources.length) return undefined;
+  return Object.fromEntries(sources.map((service) => [service, previous?.[service] ?? randomUUID()]));
 }
