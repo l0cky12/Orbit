@@ -232,7 +232,11 @@ export function createHomeSync(
         // Home can refuse a busy Bot with the same 409 as a stale profile.
         const message = troubleOf(error);
         const refused = changedElsewhere.test(message) || /queued messages/i.test(message);
-        if (refused && await api.homeRevision().catch(() => null) === current.revision) {
+        const revision = refused ? await api.homeRevision().catch((reason: unknown) => {
+          failed(reason);
+          throw reason;
+        }) : null;
+        if (revision === current.revision) {
           const queue = await api.chatFollowUps(id, { kind: "read" }).catch(() => null);
           show({ state: "saved" });
           if (queue?.messages.length) throw Object.assign(new Error(id), { kind: "queued" });

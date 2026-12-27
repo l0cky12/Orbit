@@ -182,6 +182,31 @@ test("a queued message cannot hide a stale or unreachable Home profile", async (
   }
 });
 
+test("an offline revision check after a refused removal lets the owner retry edits without removing the Bot", async () => {
+  const calls = [];
+  let bots;
+  const sync = createHomeSync({
+    homeProfile: async () => profile(4, [legacy]),
+    homeRevision: async () => { throw new Error("Offline"); },
+    chatFollowUps: async () => assert.fail("cannot check a chat until the revision is known"),
+    saveHomeProfile: async (revision, next) => {
+      calls.push([revision, next.map((bot) => bot.name)]);
+      if (!next.length) throw new Error("Your bots changed on another device.");
+      return profile(revision + 1, next);
+    },
+  }, (loaded) => { bots = loaded; }, () => {});
+  await sync.refresh();
+  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a Bot while offline")), /Offline/);
+  assert.equal(sync.status.get().state, "offline");
+  assert.equal(sync.knows("ada"), true);
+  sync.edit([{ ...bots[0], name: "Still here" }]);
+  assert.equal(sync.status.get().unsaved, true);
+  await sync.retry();
+  assert.deepEqual(calls, [[4, []], [4, ["Still here"]]]);
+  assert.equal(sync.status.get().state, "saved");
+  assert.equal(sync.status.get().unsaved, false);
+});
+
 test("a busy Home Bot with no queued messages leaves subsequent edits free to save", async () => {
   const calls = [];
   let bots;
