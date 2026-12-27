@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { createBackup, renderBackup, renderRestore, restore } from './cli-backup.js';
 import { completionScript } from './cli-completions.js';
 import { readStatus, renderDoctor, renderStatus, runDoctor } from './cli-health.js';
+import { homeCommand } from './cli-home.js';
 import { findLogFile, readLogLines } from './cli-logs.js';
 import { ApiClient } from './client.js';
 import { defaultHome } from './config.js';
@@ -37,6 +38,9 @@ const USAGE = `Usage: agentctl <command>
   skill review <id>                    print a provider skill before you decide
   skill approve <id> | skill reject <id>
                                        let every Bot use a provider skill, or not
+  home init <email> [port]             set up a private Home on this host
+  home login <server> <email>          sign in using the prompt or standard input
+  home status | home logout            check or end this device's session
   doctor [--json]                      check the setup, and print a fix for each problem
   status [--json]                      show whether the daemon runs, and what it holds
   logs [--follow] [--lines <n>] [--file <path>]
@@ -264,6 +268,7 @@ function lineCount(text: string): number {
 const report = (json: boolean, value: unknown, text: string) => print(json ? JSON.stringify(value, null, 2) : text);
 
 const WITHOUT_DAEMON = new Map<string, WithoutDaemon>([
+  ['home', async (home, args) => print(await homeCommand(home, args))],
   [
     'doctor',
     async (home, _, { json }) => {

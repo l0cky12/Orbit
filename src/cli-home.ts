@@ -1,0 +1,73 @@
+import { unlinkSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import { z } from 'zod';
+import { Account, createPrivate, DeviceToken, homeOrigin, initHome, readSession, sessionPath } from './home/account.js';
+
+async function password(): Promise<string> {
+  const terminal = Boolean(process.stdin.isTTY);
+  const output = new Writable({ write: (_, __, done) => done() });
+  const lines = createInterface({ input: process.stdin, output, terminal });
+  lines.once('SIGINT', () => lines.close());
+  if (terminal) process.stderr.write('Password: ');
+  try {
+    const line = await lines[Symbol.asyncIterator]().next();
+    if (line.done || !line.value) throw new Error('Enter a password at the prompt or on standard input.');
+    return line.value;
+  } finally {
+    lines.close();
+    if (terminal) process.stderr.write('\n');
+  }
+}
+
+const Login = z.object({ account: Account, token: DeviceToken });
+const Identity = z.object({ account: Account });
+const SignedOut = z.object({ ok: z.literal(true) });
+
+async function contact(server: string, path: string, options: RequestInit): Promise<unknown> {
+  const response = await fetch(`${server}/v1/home/${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (response.status === 401 && path === 'session') return { ok: true };
+  if (response.status === 401) throw new Error(path === 'login' ? 'Incorrect email or password.' : 'Run agentctl home logout, then sign in again.');
+  if (response.status === 429) throw new Error('Too many sign-in attempts. Try again later.');
+  if (!response.ok) throw new Error(`Orbit Home returned HTTP ${response.status}.`);
+  return response.json().catch(() => {
+    throw new Error('Orbit Home did not return valid JSON.');
+  });
+}
+
+export async function homeCommand(home: string, args: string[]): Promise<string> {
+  const [command, first, second] = args;
+  if (command === 'init') {
+    if (!first || args.length > 3 || (second !== undefined && !/^\d{1,5}$/.test(second))) throw new Error('Usage: agentctl home init <email> [port]');
+    const { account, port } = await initHome(home, first, await password(), second === undefined ? undefined : Number(second));
+    return `Created Orbit Home for ${account.email}. Restart agentd to listen on 127.0.0.1:${port}.`;
+  }
+  const session = readSession(home);
+  if (command === 'login') {
+    if (!first || !second || args.length !== 3) throw new Error('Usage: agentctl home login <server> <email>');
+    if (session) throw new Error('Run agentctl home logout before signing in again.');
+    const server = homeOrigin(first);
+    const reply = await contact(server, 'login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: second, password: await password() }),
+    });
+    const login = Login.safeParse(reply);
+    if (!login.success || login.data.account.email !== second.trim().toLowerCase()) throw new Error('Unexpected Orbit Home sign-in response.');
+    createPrivate(home, sessionPath(home), { server, token: login.data.token });
+    return `Signed in to ${server} as ${login.data.account.email}.`;
+  }
+  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout>');
+  if (!session) return 'Not signed in to Orbit Home.';
+  const headers = { authorization: `Bearer ${session.token}` };
+  if (command === 'status') {
+    const reply = await contact(session.server, 'account', { method: 'GET', headers });
+    const identity = Identity.safeParse(reply);
+    if (!identity.success) throw new Error('Unexpected Orbit Home account response.');
+    return `Signed in to ${session.server} as ${identity.data.account.email}.`;
+  }
+  unlinkSync(sessionPath(home));
+  const reply = await contact(session.server, 'session', { method: 'DELETE', headers }).catch(() => null);
+  if (!SignedOut.safeParse(reply).success) throw new Error('Signed out locally. Orbit Home did not confirm that it revoked this device.');
+  return 'Signed out of Orbit Home.';
+}
