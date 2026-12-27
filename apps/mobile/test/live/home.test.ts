@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
+import { createChats } from '../../src/state/chat';
 import { createConnection } from '../../src/state/connection';
 import { saveDraft, draftOf } from '../../src/routines/edit';
 import { memoryVault, randomBytes } from '../helpers';
 
-test('the mobile client signs into a live Home, continues a desktop chat and saves a routine for that same Bot', async () => {
+/** Starts a real Orbit Home with one account, runs `scenario` against it, and stops it. */
+async function withHome(scenario: (home: { server: string; email: string; password: string }) => Promise<void>) {
   const home = mkdtempSync(join(tmpdir(), 'orbit-phone-home-'));
   const dist = fileURLToPath(new URL('../../../../dist/', import.meta.url));
   const env = { ...process.env, AGENTD_HOME: home, HOME: home, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/orbit-tests' };
@@ -27,6 +29,15 @@ test('the mobile client signs into a live Home, continues a desktop chat and sav
       if (!address) throw new Error('Waiting for Orbit Home');
       return address;
     }, { timeout: 10_000 });
+    await scenario({ server, email, password });
+  } finally {
+    if (daemon.exitCode === null && daemon.kill()) await once(daemon, 'exit');
+    rmSync(home, { force: true, recursive: true });
+  }
+}
+
+test('the mobile client signs into a live Home, continues a desktop chat and saves a routine for that same Bot', () =>
+  withHome(async ({ server, email, password }) => {
     const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password }) });
     const { token } = await login.json() as { token: string };
     const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
@@ -66,8 +77,56 @@ test('the mobile client signs into a live Home, continues a desktop chat and sav
     expect(await read(chat + '/events')).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({ text: 'From phone' })]) });
     expect(await read(server + '/v1/home/profile')).toMatchObject({ botByRoutine: { [saved.id]: 'pip' } });
     expect(await read(server + '/v1/memories')).toMatchObject({ memories: [{ text: 'Remember the mobile meeting.' }] });
-  } finally {
-    if (daemon.exitCode === null && daemon.kill()) await once(daemon, 'exit');
-    rmSync(home, { force: true, recursive: true });
-  }
-});
+  }));
+
+test('a message that reached a live Home while the phone never heard back is not sent twice when you edit it, and a draft survives a restart', () =>
+  withHome(async ({ server, email, password }) => {
+    const vault = memoryVault();
+    let isLost = true;
+    const lossy: Parameters<typeof createConnection>[0]['fetch'] = async (url, init) => {
+      const reply = await fetch(url, init);
+      // The first message is accepted by Home, and the phone loses the answer.
+      if (isLost && init.method === 'POST' && url.endsWith('/messages')) {
+        isLost = false;
+        throw new Error('connection lost');
+      }
+      return reply;
+    };
+    const connection = createConnection({ vault, fetch: lossy, randomBytes, draftSaveMs: 0 });
+    await connection.signIn(server, email, password);
+    const { current } = connection.store.get();
+    if (current.status !== 'connected') throw new Error('The phone did not sign in');
+    const { id } = await current.client.createSession('Drafts');
+    const chat = createChats(connection.unsent, connection.drafts).open({ client: current.client, sessionId: id });
+
+    chat.type('Plan the trip to Lisbn');
+    await connection.drafts.flush();
+    await chat.send('Plan the trip to Lisbn');
+    expect(chat.store.get().outgoing).toMatchObject({ text: 'Plan the trip to Lisbn', problem: expect.stringContaining('Cannot reach') });
+    await connection.unsent.flush();
+
+    const restarted = createConnection({ vault, fetch: lossy, randomBytes, draftSaveMs: 0 });
+    await restarted.restore();
+    const next = restarted.store.get().current;
+    if (next.status !== 'connected') throw new Error('The phone lost its session');
+    const reopened = createChats(restarted.unsent, restarted.drafts).open({ client: next.client, sessionId: id });
+    expect(reopened.store.get().outgoing).toMatchObject({ text: 'Plan the trip to Lisbn' });
+    expect(await reopened.edit()).toBe('Plan the trip to Lisbn');
+    reopened.type('Plan the trip to Lisbon');
+    await vi.waitFor(async () => expect((await next.client.events(id, 0)).some(({ kind }) => kind === 'turn_ended')).toBe(true));
+
+    await reopened.send('Plan the trip to Lisbon');
+    expect(reopened.store.get().problem).toMatch(/already reached Orbit/);
+    expect(reopened.draft()).toBe('Plan the trip to Lisbon');
+    const before = await next.client.events(id, 0);
+    expect(before.filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);
+
+    await reopened.send('Plan the trip to Lisbon');
+    await vi.waitFor(async () => {
+      const after = await next.client.events(id, 0);
+      expect(after.filter((event) => event.kind === 'turn_started').map((event) => 'text' in event && event.text)).toEqual(['Plan the trip to Lisbn', 'Plan the trip to Lisbon']);
+    });
+    expect(restarted.drafts.store.get().byChat).toEqual({});
+    expect(await restarted.forget()).toBe(true);
+    expect(vault.saved).toEqual({});
+  }));

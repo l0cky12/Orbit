@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
 import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
 import { parseHomeAddress } from './address';
+import { describeCloudFailure, type CloudCode } from './cloud';
 import type { Account } from './home';
 import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
@@ -25,11 +26,14 @@ export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupporte
 export class DaemonError extends Error {
   readonly problem: DaemonProblem;
   readonly status: number | undefined;
-  constructor(problem: DaemonProblem, message: string, status?: number) {
+  /** Set when Orbit Cloud named the failure with a code that this app knows. */
+  readonly code: CloudCode | undefined;
+  constructor(problem: DaemonProblem, message: string, status?: number, code?: CloudCode) {
     super(message);
     this.name = 'DaemonError';
     this.problem = problem;
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -50,8 +54,13 @@ const Failure = z.object({ error: z.string() });
 const NO_ENDPOINT = 'there is no such endpoint';
 const seg = encodeURIComponent;
 
-async function failureOf(reply: Reply): Promise<DaemonError> {
+/** Orbit Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
+async function failureOf(reply: Reply, isCloud = false): Promise<DaemonError> {
   const said = Failure.safeParse(await reply.json().catch(() => null)).data?.error;
+  if (isCloud) {
+    const { problem, message, code } = describeCloudFailure(reply.status, said);
+    return new DaemonError(problem, message, reply.status, code);
+  }
   if (reply.status === 401) return new DaemonError('refused', 'Orbit refused the token. Copy it again from the computer.', 401);
   if (reply.status === 404 && said === NO_ENDPOINT) return new DaemonError('unsupported', 'This version of Orbit on your computer does not have this yet.', 404);
   return new DaemonError('rejected', said ?? `Orbit answered with error ${reply.status}.`, reply.status);
@@ -90,7 +99,7 @@ export class DaemonClient {
   constructor({ url, token, account, fetch, randomBytes }: DaemonOptions) {
     if (account) {
       const home = parseHomeAddress(url);
-      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Orbit Home address.');
+      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Orbit Cloud address.');
     }
     this.url = url;
     this.account = account;
@@ -241,8 +250,8 @@ export class DaemonClient {
     if (this.url.startsWith('http:') && !this.account) await this.#checkIdentity(init.signal);
     const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
     const reply = await this.#request(path, { ...init, headers });
-    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Home session ended. Sign out in Settings and sign in again.', 401);
-    if (!reply.ok) throw await failureOf(reply);
+    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
+    if (!reply.ok) throw await failureOf(reply, this.account !== undefined);
     return reply;
   }
 
@@ -267,7 +276,7 @@ export class DaemonClient {
     try {
       return await work;
     } catch {
-      if (this.account) throw new DaemonError('unreachable', `Cannot reach Orbit Home at ${this.url}. Check your internet connection.`);
+      if (this.account) throw new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check your internet connection.');
       throw new DaemonError('unreachable', `Cannot reach Orbit at ${this.url}. Check that Tailscale is on, and that the computer and the Orbit relay are running.`);
     }
   }

@@ -21,12 +21,15 @@ type Props = {
   status: string | null;
   isStopping: boolean;
   canSend: boolean;
+  /** Says whether the text is kept on the phone, or null. */
+  saved: string | null;
+  isSaveFailing: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
   onPickModel: () => void;
 };
 
-export function Composer({ text, onChangeText, model, status, isStopping, canSend, onSend, onStop, onPickModel }: Props) {
+export function Composer({ text, onChangeText, model, status, isStopping, canSend, saved, isSaveFailing, onSend, onStop, onPickModel }: Props) {
   const theme = useTheme();
   const isReady = canSend && text.trim() !== '';
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -124,6 +127,11 @@ export function Composer({ text, onChangeText, model, status, isStopping, canSen
             </View>
           </View>
         )}
+        {saved !== null && (
+          <Label variant="small" color={isSaveFailing ? 'danger' : 'textFaint'} accessibilityRole={isSaveFailing ? 'alert' : undefined} testID="draft-status" style={styles.saved}>
+            {saved}
+          </Label>
+        )}
         {notice !== null && (
           <Pressable accessibilityRole="alert" accessibilityHint="Hides this message" onPress={dictation?.dismiss} style={styles.notice}>
             <Icon name="mic.slash" size={14} color={theme.textSoft} />
@@ -148,6 +156,7 @@ const styles = StyleSheet.create({
   model: { minHeight: 36, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.m, borderRadius: radius.round },
   modelName: { flexShrink: 1, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: space.s },
+  saved: { paddingHorizontal: space.s, paddingBottom: space.xs },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.s, paddingBottom: space.xs },
   send: { width: TOUCH, height: TOUCH, borderRadius: radius.round, alignItems: 'center', justifyContent: 'center' },
 });

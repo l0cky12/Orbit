@@ -20,6 +20,7 @@ function fakeDaemon() {
   };
   const client = {
     session: vi.fn(async () => session()),
+    events: vi.fn(async (_: string, after: number) => log.filter(({ seq }) => seq > after)),
     createSession: vi.fn(async (title: string) => (say({ kind: 'session_created', title }), session())),
     post: vi.fn(async (_: string, { text, turnId }: { text: string; turnId: string }) => (say({ kind: 'turn_started', text, turnId }), { result: 'started' as const })),
     stop: vi.fn(async (_: string, turnId: string) => (say({ kind: 'turn_ended', turnId, status: 'cancelled', reason: '' }), { result: 'stopped' as const })),

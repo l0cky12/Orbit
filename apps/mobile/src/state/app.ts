@@ -33,7 +33,7 @@ const chatCache = new WeakMap<DaemonClient, ReturnType<typeof createChats>>();
 export function chatsFor(client: DaemonClient) {
   const cached = chatCache.get(client);
   if (cached) return cached;
-  const chats = createChats(connection.unsent);
+  const chats = createChats(connection.unsent, connection.drafts);
   chatCache.set(client, chats);
   return chats;
 }

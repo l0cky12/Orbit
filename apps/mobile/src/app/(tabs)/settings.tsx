@@ -13,6 +13,12 @@ import { Chip, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 
+/** Signing out deletes what the phone keeps for the account, so it says how much that is. */
+function keptText(unsent: number, drafts: number): string {
+  const parts = [unsent && `${unsent} ${unsent === 1 ? 'message' : 'messages'} not sent`, drafts && `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`].filter(Boolean);
+  return parts.length ? ` This also deletes ${parts.join(' and ')} on this iPhone.` : '';
+}
+
 const SOURCE = 'https://github.com/l0cky12/grok-bot-clone';
 
 function Fact({ name, value }: { name: string; value: string }) {
@@ -48,7 +54,7 @@ export default function Settings() {
     setLeaving(true);
     try {
       const revoked = await connection.forget();
-      if (!revoked) Alert.alert('Signed out on this iPhone', 'Orbit Home did not confirm that it revoked this session.');
+      if (!revoked) Alert.alert('Signed out on this iPhone', 'Orbit Cloud did not confirm that it ended this session. It may stay valid until it expires.');
     } catch {
       setLeaving(false);
       Alert.alert('Could not remove the token', 'Unlock the phone and try again.');
@@ -56,9 +62,10 @@ export default function Settings() {
   };
   const confirmForget = () => {
     haptics.attention();
+    const lost = keptText(Object.keys(connection.unsent.store.get().byChat).length, Object.keys(connection.drafts.store.get().byChat).length);
     const message = client.account
-      ? 'This removes the session and unsent messages on this iPhone. Your chats stay on Orbit Home.'
-      : 'The app deletes the address and the token. Your chats stay on the computer.';
+      ? `This removes the session on this iPhone. Your chats stay on Orbit Cloud.${lost}`
+      : `The app deletes the address and the token. Your chats stay on the computer.${lost}`;
     Alert.alert(`${leave} this iPhone?`, message, [
       { text: 'Cancel', style: 'cancel' },
       { text: leave, style: 'destructive', onPress: () => void forget() },
@@ -69,7 +76,7 @@ export default function Settings() {
     <Screen title="Settings">
       <Card style={styles.card}>
         <View style={styles.fact}>
-          <Label variant="heading">{client.account ? 'Orbit Home' : 'Connection'}</Label>
+          <Label variant="heading">{client.account ? 'Orbit Cloud' : 'Connection'}</Label>
           {error ? <Chip text="Not connected" tone="danger" /> : data ? <Chip text="Connected" tone="good" /> : <Chip text="Checking" />}
         </View>
         <Fact name="Address" value={client.url.replace(/^http:\/\//, '')} />
@@ -94,7 +101,7 @@ export default function Settings() {
         <Label variant="heading">About</Label>
         <Fact name="App version" value={Constants.expoConfig?.version ?? 'Unknown'} />
         <Fact name="Expo SDK" value={Constants.expoConfig?.sdkVersion ?? 'Unknown'} />
-        <Fact name={client.account ? 'Orbit Home' : 'Orbit on your computer'} value={data ? (data.version ?? 'Version not reported') : 'Unknown'} />
+        <Fact name={client.account ? 'Orbit Cloud' : 'Orbit on your computer'} value={data ? (data.version ?? 'Version not reported') : 'Unknown'} />
         <Button label="Source code" icon="arrow.up.right" kind="soft" feel="tap" onPress={() => void Linking.openURL(SOURCE).catch(() => {})} />
       </Card>
     </Screen>

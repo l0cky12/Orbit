@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { ConnectForm } from '../connect/ConnectForm';
-import { HomeForm } from '../connect/HomeForm';
+import { HomeForm, suppliedCloudAddress } from '../connect/HomeForm';
+import { connection } from '../state/app';
+import { useStore } from '../state/use-store';
 import { Choices } from '../ui/Choices';
 import { Card } from '../ui/Glass';
 import { Label } from '../ui/Label';
@@ -14,21 +16,27 @@ const STEPS = [
   'Copy the token from the file ~/.agentd/token on the computer.',
 ];
 
-const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Orbit Home' }] as const;
+const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Orbit Cloud' }] as const;
 
 export default function Connect() {
-  const [mode, setMode] = useState<'relay' | 'home'>('relay');
+  const [mode, setMode] = useState<'relay' | 'home'>(suppliedCloudAddress ? 'home' : 'relay');
   const [busy, setBusy] = useState(false);
+  const { ended } = useStore(connection.store);
   return (
     <Screen title="Connect to Orbit">
       <View style={styles.hero}>
         <Image source={require('../../assets/splash.png')} style={styles.face} accessibilityIgnoresInvertColors />
         <Label color="textSoft" style={styles.intro}>
           {mode === 'home'
-            ? 'Use the same Orbit Home address and account as on your computer.'
+            ? 'Sign in to your Orbit Cloud account. Your chats, Bots, memory and routines continue here, even when your computer is off.'
             : 'Connect to Orbit on your computer over your private Tailscale network.'}
         </Label>
       </View>
+      {ended && mode === 'home' && (
+        <Label color="warn" accessibilityRole="alert">
+          Your Orbit Cloud session ended. Sign in again to carry on. Messages and drafts you did not send are still on this iPhone for this account.
+        </Label>
+      )}
       <Choices options={MODES} chosen={[mode]} onPick={setMode} disabled={busy} />
       {mode === 'home' ? <HomeForm busy={busy} setBusy={setBusy} /> : <Relay />}
     </Screen>

@@ -3,21 +3,32 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
 import { parseHomeAddress } from './address';
 import { DaemonError, type DaemonClient, type Fetch } from './client';
+import { describeCloudFailure } from './cloud';
 
 export const Account = z.object({ id: z.string().min(1), email: z.string().min(1) });
 export type Account = z.infer<typeof Account>;
+const Failure = z.object({ error: z.unknown() });
+const LOGIN_MS = 30_000;
 const Session = z.object({ account: Account, token: z.string().regex(/^[\x21-\x7e]+$/) });
 
 export function accountScope(url: string, account?: Account): string {
   return account ? '.' + bytesToHex(sha256(utf8ToBytes(JSON.stringify([url, account.id])))) : '';
 }
 
+/**
+ * Signs in to Orbit Cloud. Cloud may need to start a box for the account first, so it can answer `home_starting`, and then the
+ * same sign-in works again a few minutes later. What Cloud writes in its answers is never shown, only fixed lines for its codes.
+ */
 export async function login(fetch: Fetch, server: string, email: string, password: string) {
   const address = parseHomeAddress(server);
   if (!address.ok) throw new DaemonError('rejected', address.problem);
   if (!email.trim() || !password) throw new DaemonError('rejected', 'Enter your email and password.');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  let isSlow = false;
+  const timer = setTimeout(() => {
+    isSlow = true;
+    controller.abort();
+  }, LOGIN_MS);
   try {
     const reply = await fetch(`${address.url}/v1/home/login`, {
       method: 'POST',
@@ -27,12 +38,18 @@ export async function login(fetch: Fetch, server: string, email: string, passwor
       body: JSON.stringify({ email: email.trim(), password }),
       signal: controller.signal,
     }).catch(() => {
-      throw new DaemonError('unreachable', 'Cannot reach Orbit Home. Check the address and your internet connection.');
+      throw isSlow
+        ? new DaemonError('unreachable', 'Orbit Cloud is taking a long time to answer. It may be starting your box. Wait a minute, then try again.')
+        : new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check the address and your internet connection.');
     });
     if (reply.status === 401) throw new DaemonError('refused', 'Check your email and password and try again.', 401);
-    if (!reply.ok) throw new DaemonError('rejected', `Orbit Home could not sign you in (error ${reply.status}).`, reply.status);
+    if (!reply.ok) {
+      const { error } = Failure.safeParse(await reply.json().catch(() => null)).data ?? {};
+      const { problem, message, code } = describeCloudFailure(reply.status, error);
+      throw new DaemonError(problem, message, reply.status, code);
+    }
     const session = Session.safeParse(await reply.json().catch(() => null));
-    if (!session.success) throw new DaemonError('malformed', 'This address did not return an Orbit Home session.');
+    if (!session.success) throw new DaemonError('malformed', 'This address did not return an Orbit Cloud session.');
     return { url: address.url, ...session.data };
   } finally {
     clearTimeout(timer);
@@ -44,8 +61,8 @@ export async function canRestoreSession(client: DaemonClient): Promise<boolean> 
     const { account } = await client.request('/v1/home/account', z.object({ account: Account }), { timeoutMs: 8_000 });
     return account.id === client.account?.id;
   } catch (error) {
-    // A dropped connection does not revoke the saved session.
-    return error instanceof DaemonError && (error.problem === 'unreachable' || error.status === 429 || (error.status ?? 0) >= 500);
+    // Only Cloud saying that the session is gone ends it. A dropped connection, a busy or starting box, or a plan that lapsed do not.
+    return !(error instanceof DaemonError && error.status === 401);
   }
 }
 

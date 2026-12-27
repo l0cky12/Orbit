@@ -12,10 +12,16 @@ const CHOICE = 'orbit.choice';
 const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional() });
 type Saved = z.infer<typeof Saved>;
 const SavedUnsent = z.record(z.string(), z.object({ turnId: z.string(), text: z.string(), problem: z.string().nullable() }));
+const DRAFTS_AS = 'orbit.drafts';
+const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional() }));
+/** Typing waits this long before the draft goes to the keychain, and the last words go at once when the app leaves the front. */
+const DRAFT_SAVE_MS = 400;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 30_000;
 /** The relay answers with this status when Orbit on the computer does not. */
 const ORBIT_STOPPED = 502;
+/** Answers about the session itself. A 401 there is handled by whoever asked. */
+const ACCOUNT_PATHS = ['/v1/home/account', '/v1/home/session'];
 
 export const NEW_CHAT = 'new';
 
@@ -24,21 +30,36 @@ export type Checked = { ok: true; url: string; token: string; tookMs: number; ve
 export type ConnectionState = { status: 'loading' } | { status: 'none' } | { status: 'connected'; client: DaemonClient; token: string };
 export type Offline = { status: 'offline'; cause: 'unreachable' | 'stopped' | 'home'; isChecking: boolean };
 export type Reach = { status: 'online' } | Offline;
-export type Unsent = {
-  store: Store<{ byChat: Readonly<Record<string, Outgoing>> }>;
-  keep(chat: string, outgoing: Outgoing | null): void;
+/** Whether what is on screen is also in the keychain of the phone. */
+export type Saving = 'saved' | 'saving' | 'failed';
+/**
+ * Text that you typed and did not send. `replaces` names an earlier send of an edited message, which may have reached Orbit.
+ * `id` is the id that a room message got when you tapped Send, so that sending it again after a restart is dropped by Orbit if it arrived.
+ */
+export type Draft = { text: string; replaces?: string; id?: string };
+export type Kept<T> = {
+  store: Store<{ byChat: Readonly<Record<string, T>>; saving: Saving }>;
+  keep(chat: string, value: T | null): void;
   restore(): Promise<void>;
+  /** Writes at once what waits to be written, and tries again after a failure. */
+  flush(): Promise<void>;
   clear(): Promise<void>;
 };
+export type Unsent = Kept<Outgoing>;
+export type Drafts = Kept<Draft>;
 export type Connection = {
-  store: Store<{ current: ConnectionState; reach: Reach }>;
+  store: Store<{ current: ConnectionState; reach: Reach; ended: boolean }>;
   /** Messages that did not reach the computer yet, by conversation, kept on the phone until they do or you delete them. */
   readonly unsent: Unsent;
+  /** What you typed in a conversation and did not send, kept on the phone for this account only. Nothing here goes to Orbit until you send it. */
+  readonly drafts: Drafts;
   restore(): Promise<void>;
   check(address: string, token: string): Promise<Checked>;
   connect(checked: Extract<Checked, { ok: true }>): Promise<void>;
   signIn(server: string, email: string, password: string): Promise<void>;
   forget(): Promise<boolean>;
+  /** Signs out of an Orbit Cloud session that Cloud already ended, and keeps the drafts and unsent messages of the account for the next sign-in. */
+  endSession(): Promise<void>;
   readonly selection: Selection | null;
   rememberChoice(selection: Selection | null): void;
   /** Checks at once whether the computer answers again. */
@@ -65,39 +86,67 @@ function parseSaved<T>(schema: z.ZodType<T>, text: string | null): T | undefined
   }
 }
 
-export function createUnsent(vault: Vault, scope = ''): Unsent {
-  const key = UNSENT_AS + scope;
+/** A map from conversation to a value, saved in the keychain under `key`, with the state of that saving. */
+function createKept<T>(vault: Vault, key: string, schema: z.ZodType<Record<string, T>>, delayMs: number): Kept<T> {
   let closed = false;
-  const store = createStore<{ byChat: Readonly<Record<string, Outgoing>> }>({ byChat: {} });
+  const store = createStore<{ byChat: Readonly<Record<string, T>>; saving: Saving }>({ byChat: {}, saving: 'saved' });
   let saving = Promise.resolve();
-  const save = () => {
-    saving = saving.then(() => vault.write(key, JSON.stringify(store.get().byChat))).catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let waits = false;
+  const write = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    waits = false;
+    const text = JSON.stringify(store.get().byChat);
+    saving = saving.then(async () => {
+      if (closed) return;
+      try {
+        await vault.write(key, text);
+        // Newer text waits for its own write, so only the last write says that all is saved.
+        if (!waits && JSON.stringify(store.get().byChat) === text) store.set({ saving: 'saved' });
+      } catch {
+        store.set({ saving: 'failed' });
+      }
+    });
+    return saving;
   };
   return {
     store,
-    keep(chat, outgoing) {
+    keep(chat, value) {
       if (closed) return;
-      const others = Object.fromEntries(Object.entries(store.get().byChat).filter(([key]) => key !== chat));
-      store.set({ byChat: outgoing ? { ...others, [chat]: outgoing } : others });
-      save();
+      const others = Object.fromEntries(Object.entries(store.get().byChat).filter(([name]) => name !== chat));
+      store.set({ byChat: value ? { ...others, [chat]: value } : others, saving: 'saving' });
+      waits = true;
+      clearTimeout(timer);
+      if (delayMs <= 0) void write();
+      else timer = setTimeout(() => void write(), delayMs);
     },
     async restore() {
-      store.set({ byChat: parseSaved(SavedUnsent, await vault.read(key).catch(() => null)) ?? {} });
+      store.set({ byChat: parseSaved(schema, await vault.read(key).catch(() => null)) ?? {}, saving: 'saved' });
+    },
+    flush() {
+      if (!closed && (waits || store.get().saving === 'failed')) void write();
+      return saving;
     },
     async clear() {
       closed = true;
-      store.set({ byChat: {} });
+      clearTimeout(timer);
+      store.set({ byChat: {}, saving: 'saved' });
       await saving;
       await vault.remove(key);
     },
   };
 }
 
-type Options = Network & { vault: Vault; resetDevice?: () => Promise<void>; now?: () => number; random?: () => number };
+export const createUnsent = (vault: Vault, scope = ''): Unsent => createKept(vault, UNSENT_AS + scope, SavedUnsent, 0);
+export const createDrafts = (vault: Vault, scope = '', delayMs = DRAFT_SAVE_MS): Drafts => createKept(vault, DRAFTS_AS + scope, SavedDrafts, delayMs);
 
-export function createConnection({ vault, resetDevice, now = Date.now, random = Math.random, ...network }: Options): Connection {
-  const store = createStore<{ current: ConnectionState; reach: Reach }>({ current: { status: 'loading' }, reach: ONLINE });
+type Options = Network & { vault: Vault; resetDevice?: () => Promise<void>; now?: () => number; random?: () => number; draftSaveMs?: number };
+
+export function createConnection({ vault, resetDevice, now = Date.now, random = Math.random, draftSaveMs = DRAFT_SAVE_MS, ...network }: Options): Connection {
+  const store = createStore<{ current: ConnectionState; reach: Reach; ended: boolean }>({ current: { status: 'loading' }, reach: ONLINE, ended: false });
   let unsent = createUnsent(vault);
+  let drafts = createDrafts(vault, '', draftSaveMs);
   let choiceKey = CHOICE;
   let selection: Selection | null = null;
   let savingChoice = Promise.resolve();
@@ -107,6 +156,7 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isInFront = true;
   let isChecking = false;
+  let isVerifying = false;
 
   async function change<T>(work: () => Promise<T>): Promise<T> {
     if (changing) throw new DaemonError('rejected', 'A connection change is already in progress.');
@@ -181,17 +231,43 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       if (mine !== era) return reply;
       if (reply.status === ORBIT_STOPPED) lost('stopped');
       else if (new URL(url).pathname !== '/identity') found();
+      if (reply.status === 401 && !changing && !ACCOUNT_PATHS.includes(new URL(url).pathname)) void verifySession(mine);
       return reply;
     };
 
+  /** A 401 may come from a session that Cloud ended, or from one bad moment. Only the account check decides which. */
+  async function verifySession(mine: number) {
+    const { current } = store.get();
+    if (isVerifying || mine !== era || current.status !== 'connected' || !current.client.account) return;
+    isVerifying = true;
+    try {
+      if (!(await canRestoreSession(current.client)) && mine === era) await end();
+    } catch {
+      // A change in progress decides by itself.
+    } finally {
+      isVerifying = false;
+    }
+  }
+
   async function loadLocal(saved: Saved) {
     const scope = accountScope(saved.url, saved.account);
-    const drafts = createUnsent(vault, scope);
+    const kept = createUnsent(vault, scope);
+    const typed = createDrafts(vault, scope, draftSaveMs);
     const key = CHOICE + scope;
-    const [choice] = await Promise.all([vault.read(key).catch(() => null), drafts.restore()]);
+    const [choice] = await Promise.all([vault.read(key).catch(() => null), kept.restore(), typed.restore()]);
     selection = parseSaved(Selection, choice) ?? null;
     choiceKey = key;
-    unsent = drafts;
+    unsent = kept;
+    drafts = typed;
+  }
+
+  /** The phone has no connection, so nothing of the account in use stays in memory, and nothing of it shows to the next sign-in. */
+  async function leaveScope() {
+    await Promise.all([unsent.flush(), drafts.flush()]);
+    selection = null;
+    choiceKey = CHOICE;
+    unsent = createUnsent(vault);
+    drafts = createDrafts(vault, '', draftSaveMs);
   }
 
   function become(saved: Saved | undefined) {
@@ -201,8 +277,19 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
     const current: ConnectionState = saved
       ? { status: 'connected', client: new DaemonClient({ ...saved, randomBytes: network.randomBytes, fetch: watched(era) }), token: saved.token }
       : { status: 'none' };
-    store.set({ current, reach: ONLINE });
+    store.set({ current, reach: ONLINE, ended: saved ? false : store.get().ended });
   }
+
+  const end = () => change(async () => {
+    const { current } = store.get();
+    if (current.status !== 'connected' || !current.client.account) return;
+    await resetDevice?.();
+    await vault.remove(SAVED_AS);
+    await savingChoice;
+    await leaveScope();
+    become(undefined);
+    store.set({ ended: true });
+  });
 
   function reconnect() {
     attempt = 0;
@@ -213,6 +300,9 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
     store,
     get unsent() {
       return unsent;
+    },
+    get drafts() {
+      return drafts;
     },
     get selection() {
       return selection;
@@ -230,7 +320,8 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
           if (!(await canRestoreSession(client))) {
             await resetDevice?.();
             await vault.remove(SAVED_AS);
-            return become(undefined);
+            become(undefined);
+            return store.set({ ended: true });
           }
         } catch {
           return become(undefined);
@@ -258,8 +349,9 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       if (current.status === 'connected' && current.client.account) throw new DaemonError('rejected', 'Sign out first.');
       await vault.write(SAVED_AS, JSON.stringify({ url, token }));
       if (current.status === 'connected' && current.client.url !== url) {
-        await unsent.clear();
+        await Promise.all([unsent.clear(), drafts.clear()]);
         unsent = createUnsent(vault);
+        drafts = createDrafts(vault, '', draftSaveMs);
       }
       become({ url, token });
     }),
@@ -281,20 +373,27 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       await resetDevice?.();
       const revoked = current.status === 'connected' && current.client.account ? await revoke(current.client) : true;
       await savingChoice;
-      await Promise.all([vault.remove(SAVED_AS), vault.remove(choiceKey), unsent.clear()]);
+      await Promise.all([vault.remove(SAVED_AS), vault.remove(choiceKey), unsent.clear(), drafts.clear()]);
       selection = null;
       choiceKey = CHOICE;
       unsent = createUnsent(vault);
+      drafts = createDrafts(vault, '', draftSaveMs);
       become(undefined);
+      store.set({ ended: false });
       return revoked;
     }),
+    endSession: end,
     reconnect,
     pause() {
       isInFront = false;
       stopTimer();
+      void unsent.flush();
+      void drafts.flush();
     },
     resume() {
       isInFront = true;
+      void unsent.flush();
+      void drafts.flush();
       reconnect();
     },
   };

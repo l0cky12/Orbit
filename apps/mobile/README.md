@@ -1,21 +1,30 @@
 # Orbit for iPhone
 
-Connect to Orbit Home or to Orbit on your computer. You can chat, approve or stop work, manage routines and memory, edit skills, open files, and back up chats.
+Connect to Orbit Cloud or to Orbit on your computer. You can chat, approve or stop work, manage routines and memory, edit skills, open files, and back up chats.
 
 You do not need a Mac or a paid Apple Developer account.
 
-## Sign in to Orbit Home
+## Sign in to Orbit Cloud
 
-Use this option if your desktop already connects to Orbit Home. You can skip the relay setup below.
+Orbit Cloud keeps your chats, Bots, memory and scheduled work running on its own box, so you can pick them up on the iPhone, the laptop or the desktop while your other devices are off. You need an Orbit Cloud account with a plan. You choose the plan in Orbit on your computer, under Settings, then Orbit Cloud. You can skip the relay setup below.
 
-1. On the connection screen, choose Orbit Home. If the phone already uses a relay, open Settings and tap Disconnect first.
-2. Enter the same HTTPS address as on your desktop, such as `https://home.example.com`. Leave out paths, query strings, and fragments.
-3. Enter your email and password. Tap Sign in.
-4. In Chats, tap a bot to continue its desktop conversation. Open Memory or Routines to see the same data. When you create a routine, pick the bot that should run it.
+1. On the connection screen, choose Orbit Cloud. If the phone already uses a relay, open Settings and tap Disconnect first.
+2. Enter your email and password. Tap Sign in.
+3. In Chats, tap a bot to continue its desktop conversation. Open Memory or Routines to see the same data. When you create a routine, pick the bot that should run it.
 
-The app saves the address, account details, and a device token in the iPhone keychain. It never saves your password. Each Home address and account has its own unsent messages, model choice, and imported copies.
+The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
 
-To change accounts, open Settings and tap Sign out. Orbit asks Home to revoke this iPhone's session. It removes the local token, unsent messages, and model choice. Your chats stay on Home. Imported copies stay on this phone for the same account. If Home cannot confirm revocation, the app warns you that the session may still be valid on the server.
+**The address of Orbit Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_ORBIT_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_ORBIT_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows an Orbit Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
+
+The app saves the address, account details, and a device token in the iPhone keychain. It never saves your password. The app never shows the text that Orbit Cloud sends with an error, only its own words for the problem. Each Orbit Cloud address and account has its own unsent messages, drafts, model choice, and imported copies.
+
+### Drafts and messages that did not send
+
+What you type in a chat or a room is kept in the iPhone keychain, a moment after you stop typing, for that account only. A line under the message box says "Saving draft", "Draft kept on this iPhone", or "Not saved yet" when the phone cannot write, for example while it is locked. Closing the chat, closing the app and restarting the phone keep the draft. A draft goes to Orbit only when you tap Send.
+
+When a message cannot reach Orbit, it stays in the chat as "Not sent". Send again uses the same id, so a message that did arrive is dropped by Orbit instead of sent twice. Edit moves the text back to the message box. Before the changed text goes out, the app looks in the chat for the earlier version. If it is already there, the app does not send the change and tells you, so you decide. If the app cannot look, it waits and keeps your text.
+
+If Orbit Cloud ends your session, the app signs you out and keeps the drafts and unsent messages of that account. Sign in again with the same account to get them back. Sign out in Settings is different: it deletes the session, the drafts and the unsent messages from this iPhone, after telling you how many there are. Your chats stay in Orbit Cloud. Imported copies stay on this phone for the same account. If Orbit Cloud cannot confirm that it ended the session, the app warns you that the session may still be valid on the server.
 
 ## Connect to your computer with the relay
 
@@ -67,7 +76,7 @@ This is the fastest way to see the app. It runs only while your computer serves 
 	```
 
 3. Scan the QR code with the iPhone camera. The phone and the computer must be on the same Wi-Fi. If they are not, run `REACT_NATIVE_PACKAGER_HOSTNAME=<Tailscale address of the computer> npx expo start`.
-4. Choose Orbit Home and sign in, or keep Relay selected and enter your relay address and token. For the relay, tap Connect.
+4. Choose Orbit Cloud and sign in, or keep Relay selected and enter your relay address and token. For the relay, tap Connect.
 
 ## 2. Install the real app without a Mac
 
@@ -116,7 +125,9 @@ npx eas-cli@latest submit --platform ios --latest
 
 | The app says | What to do |
 |---|---|
-| Cannot reach Orbit Home | Check the HTTPS address and your internet connection. The app refuses redirects. |
+| Cannot reach Orbit Cloud | Check your internet connection, and the HTTPS address if your build asks for one. The app refuses redirects. |
+| Your Orbit Cloud box is starting | A new box can take a few minutes. Wait, then tap Sign in again. |
+| No plan, or no room for another box | Choose a plan or delete a box in Orbit on your computer, under Settings, then Orbit Cloud. |
 | Cannot reach Orbit | Check that Tailscale is on in both places, and that the relay is running. |
 | Orbit is not running on the computer | The relay works, but Orbit does not. Start Orbit. |
 | The token does not match | Check that Tailscale is on, then copy the token again. It is one line of 64 characters. |

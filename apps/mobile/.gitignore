@@ -9,3 +9,4 @@ expo-env.d.ts
 *.p12
 *.mobileprovision
 /e2e-output/
+.env*.local

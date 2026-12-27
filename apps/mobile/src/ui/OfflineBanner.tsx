@@ -8,8 +8,8 @@ import { radius, space, useTheme } from './theme';
 
 const SAYS = {
   home: {
-    title: 'Cannot reach Orbit Home',
-    text: 'Check your internet connection and that Orbit Home is running.',
+    title: 'Cannot reach Orbit Cloud',
+    text: 'Check your internet connection. What you type is kept on this iPhone until it can be sent.',
   },
   unreachable: {
     title: 'Cannot reach your computer',

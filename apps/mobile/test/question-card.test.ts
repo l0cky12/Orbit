@@ -69,7 +69,7 @@ test('two quick taps send one answer', async () => {
   let release = () => {};
   const settleQuestionCard = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
   const unused = vi.fn();
-  const chat = createChat({ client: { session: unused, createSession: unused, post: unused, stop: unused, decide: unused, stream: unused, settleQuestionCard }, sessionId: 's1', unsent: createUnsent(memoryVault()) });
+  const chat = createChat({ client: { session: unused, createSession: unused, events: unused, post: unused, stop: unused, decide: unused, stream: unused, settleQuestionCard }, sessionId: 's1', unsent: createUnsent(memoryVault()) });
   const first = chat.settleQuestionCard('c1', { state: 'answered', answers });
   await chat.settleQuestionCard('c1', { state: 'dismissed' });
   expect(chat.store.get().deciding).toEqual(['c1']);
