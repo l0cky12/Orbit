@@ -744,7 +744,11 @@ async fn start_connector_login(
     attempt: Option<String>,
     account: Option<String>,
 ) -> Answer<Connector> {
-    shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await
+    let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
+    if let Some(page) = started.github_sign_in_url() {
+        windows::open_sign_in(page);
+    }
+    Ok(started)
 }
 
 #[tauri::command]

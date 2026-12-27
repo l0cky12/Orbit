@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { guarded, withTimeLimit } from './fetch.js';
+import { githubAccount } from './github-app.js';
 import { SecretText, type Grant } from './store.js';
 
 const Device = z.object({
@@ -57,13 +58,8 @@ export async function githubLogin(signal: AbortSignal) {
         const token = z.object({ access_token: SecretText }).safeParse(result);
         if (!token.success) throw new Error('GitHub did not return a valid token.');
         const { access_token } = token.data;
-        const profile = await request('https://api.github.com/user', {
-          headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${access_token}` },
-          signal,
-        });
-        const user = z.object({ login: z.string().min(1) }).safeParse(profile);
-        if (!user.success) throw new Error('GitHub did not confirm the account.');
-        return { account: user.data.login, tokens: { access_token, token_type: 'bearer' } };
+        const account = await githubAccount(access_token, signal);
+        return { account, tokens: { access_token, token_type: 'bearer' } };
       }
     },
   };
