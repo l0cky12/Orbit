@@ -47,9 +47,11 @@ export class Turns {
   }
 
   /** How the last turn of a session ended, or null while it runs or before there is one. */
-  lastOutcome(sessionId: string): Outcome | null {
+  lastOutcome(sessionId: string): (Outcome & { turnId: string }) | null {
     const latest = this.#latest(sessionId);
-    return latest?.kind === 'turn_ended' ? this.outcome(sessionId, latest.turnId) : null;
+    if (latest?.kind !== 'turn_ended') return null;
+    const outcome = this.outcome(sessionId, latest.turnId);
+    return outcome && { ...outcome, turnId: latest.turnId };
   }
 
   outcome(sessionId: string, turnId: string): Outcome | null {

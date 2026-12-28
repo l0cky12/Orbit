@@ -137,6 +137,75 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('Escape');
     await hides('.worker-menu');
   });
+  const ask = (prompt) => call('ask_question', { questions: [{ id: 'day', prompt, options: [{ id: 'sat', label: 'Saturday' }, { id: 'sun', label: 'Sunday' }] }] });
+  await step('a question shows in the room, and the answer brings the reply back to it', async () => {
+    await say(ask('Which day suits the swap?'));
+    await says('.room-pane .question-card[data-state="open"]', 'Which day suits the swap?');
+    await says('.room-row', 'Marlow needs you');
+    await shoot('3-room-question');
+    const replies = await tab.evaluate('document.querySelectorAll(".room-pane .byline").length');
+    await tab.click('.room-pane .question-card [data-option="sun"]');
+    await hides('.room-pane .question-card');
+    await becomes(`document.querySelectorAll('.room-pane .msg[data-kind="text"] .byline').length >= ${replies}`);
+  });
+  await step('a worker keeps its question open after it ended, and works on once it has the answer', async () => {
+    await say(call('spawn_subagent', { title: 'Poster', task: ask('Which day goes on the poster?') }));
+    await becomes('[...document.querySelectorAll(".worker-pill")].some((pill) => pill.textContent.includes("PosterNeeds you"))');
+    await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
+    await says('.worker-menu .question-card', 'Which day goes on the poster?');
+    await shoot('3-worker-question');
+    await tab.evaluate('document.querySelector("#composer-input").focus()');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+    await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
+    await tab.click('.worker-menu [data-option="sat"]');
+    await hides('.worker-menu .question-card');
+    await says('.worker-menu', 'Done');
+    await says('.worker-menu .worker-result', 'ok');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+  });
+  await step('a room and a worker can ask for a key, which goes to the Vault and not to the Bot', async () => {
+    const key = (name) => call('request_secret_form', { name, title: `${name} for the test`, fields: [{ name: 'key', label: 'API key' }] });
+    const fill = async (place, value) => {
+      await shows(`${place} .vault-form input`);
+      await tab.evaluate(`document.querySelector('${place} .vault-form').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await tab.click(`${place} .vault-form input`);
+      await tab.type(value);
+      await shoot(`3-vault-${place.slice(1)}`);
+      await tab.click(`${place} [data-action="vault-save"]`);
+      await hides(`${place} .vault-form`);
+    };
+    await say(key('ROOM_KEY'));
+    await fill('.room-pane', 'room-test-value');
+    await say(call('spawn_subagent', { title: 'Keys', task: key('WORKER_KEY') }));
+    await becomes('[...document.querySelectorAll(".worker-pill")].some((pill) => pill.textContent.includes("KeysNeeds approval"))');
+    await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Keys")).click()');
+    await fill('.worker-menu', 'worker-test-value');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+    const { room } = await agent.http('GET', `/v1/rooms/${(await agent.http('GET', '/v1/rooms')).rooms[0].id}`);
+    const worker = room.subagents.find(({ title }) => title === 'Keys');
+    const heard = JSON.stringify([...await agent.events(room.members[0].sessionId), ...await agent.events(worker.sessionId)]);
+    assert.doesNotMatch(heard, /(room|worker)-test-value/);
+    assert.match(heard, /ROOM_KEY/);
+  });
+  await step('a second form for a name that is saved meanwhile says why it was refused', async () => {
+    const form = { name: 'SHARED_KEY', title: 'Shared key', fields: [{ name: 'key', label: 'API key' }] };
+    await say(call('request_secret_form', form));
+    await shows('.room-pane .vault-form input');
+    const other = await agent.cli('new', 'another chat');
+    await agent.cli('send', other, call('request_secret_form', form));
+    const { approvals: [first] } = await agent.session(other);
+    await agent.http('POST', `/v1/sessions/${other}/vault-forms/${first.callId}`, { values: { key: 'first-test-value' } });
+    await tab.evaluate(`document.querySelector('.room-pane .vault-form').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    await tab.click('.room-pane .vault-form input');
+    await tab.type('second-test-value');
+    await tab.click('.room-pane [data-action="vault-save"]');
+    await says('.toast', 'SHARED_KEY');
+    await hides('.room-pane .vault-form');
+    await hides('.toast');
+  });
   await step('two Bots talk through send_to_agent', async () => {
     await say(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
     const turn = await until('the message in the private chat of Pip', async () =>
@@ -148,7 +217,7 @@ async function useTab(tab, { agent, page, step, folder }) {
   });
   await step('a worker that is stopped shows as stopped', async () => {
     await spawn('Draft', 'draft.md');
-    await becomes('document.querySelectorAll(".worker-pill").length === 2 && document.querySelector(\'.worker-pill[data-status="running"]\')');
+    await becomes('document.querySelectorAll(".worker-pill").length === 4 && document.querySelector(\'.worker-pill[data-status="running"]\')');
     await tab.click('.worker-pill[data-status="running"]');
     await tab.click('[data-action="worker-stop"]');
     await shows('.worker-pill[data-status="stopped"]');

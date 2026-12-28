@@ -84,7 +84,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (moveInList(event)) return event.preventDefault();
   if (topDialog()) return;
   if (stepRegion(event)) return event.preventDefault();
-  if (event.key === "Escape" && !menuOpen()) return dismiss();
+  if (event.key === "Escape") return menuOpen() ? closeMenus({ restoreFocus: true }) : dismiss();
   const held = [event.altKey && "Alt", event.metaKey && "Cmd", event.ctrlKey && "Ctrl", event.shiftKey && "Shift"].filter(Boolean).join(" ");
   /* A typed character such as "?" needs Shift on some layouts and not on others, and a field that has the focus takes it as text. */
   const typed = event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey;
