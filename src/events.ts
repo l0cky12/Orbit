@@ -49,6 +49,35 @@ function withoutThinking(event: AgentEvent): AgentEvent {
   return { ...event, content: event.content.filter((block) => block.type === 'text' || block.type === 'tool_use') };
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+/** How many leading events lie at or below the summary that the last segment of an ordinary chat carries. 0 unless that summary ends exactly one finished turn and every turn before it is closed. */
+function summarizedPrefix(events: AgentEvent[]): number {
+  const [created] = events;
+  const at = events.findLastIndex((event) => event.kind === 'segment_started');
+  const segment = events[at];
+  if (created?.kind !== 'session_created' || created.origin?.kind !== 'chat' || segment?.kind !== 'segment_started' || !segment.summary) return 0;
+  const end = events.findIndex((event) => event.seq === segment.summary?.through);
+  if (end < 1 || end > at || events[end]?.kind !== 'turn_ended') return 0;
+  let open: string | null = null;
+  for (const event of events.slice(0, end + 1)) {
+    if (event.kind === 'turn_started') {
+      if (open !== null) return 0;
+      open = event.turnId;
+    } else if (event.kind === 'turn_ended') {
+      if (open !== event.turnId) return 0;
+      open = null;
+    }
+  }
+  return end + 1;
+}
+
 function hasValidViewSuffix(events: AgentEvent[]): boolean {
   const start = events[2];
   if (!start) return true; // Idle.
@@ -128,11 +157,36 @@ export class EventLog {
   }
 
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
-    return this.#load(
-      this.#db
-        .prepare<[string, number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
-        .all(sessionId, after, limit),
-    );
+    return this.#load(this.#rows(sessionId, after, limit));
+  }
+
+  /**
+   * Returns what `read(sessionId)` would, for each step of one advance. The first read takes everything. In an
+   * ordinary chat with a summary, later reads keep the finished turns below it and load only newer rows, but only
+   * while redaction is unchanged and leaves every newer row as stored. Anything else reads the whole log again.
+   * Keep the reader for one advance: the kept events are frozen and shared between its results.
+   */
+  stepReader(sessionId: string): () => AgentEvent[] {
+    let kept: { events: AgentEvent[]; through: number; redaction: object } | undefined;
+    return () => {
+      const redaction = this.#secrets.redactionVersion;
+      if (kept?.redaction === redaction) {
+        const newer = { masked: false };
+        const events = this.#load(this.#rows(sessionId, kept.through), newer);
+        if (!newer.masked) return kept.events.concat(events);
+      }
+      const all = { masked: false };
+      const events = this.#load(this.#rows(sessionId), all);
+      const end = all.masked ? 0 : summarizedPrefix(events);
+      kept = end > 0 ? { events: deepFreeze(events.slice(0, end)), through: events[end - 1]?.seq ?? 0, redaction } : undefined;
+      return events;
+    };
+  }
+
+  #rows(sessionId: string, after = 0, limit = -1): Row[] {
+    return this.#db
+      .prepare<[string, number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
+      .all(sessionId, after, limit);
   }
 
   readAll(after: number, limit: number): AgentEvent[] {
@@ -179,10 +233,11 @@ export class EventLog {
     return this.#load(rows.reverse());
   }
 
-  #load(rows: Row[]): AgentEvent[] {
+  #load(rows: Row[], outcome?: { masked: boolean }): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);
     const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    if (outcome) outcome.masked = events !== stored;
     return events.map((event) => this.#withRestriction(event));
   }
 

@@ -299,10 +299,11 @@ export class Engine {
 
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
     let read: ReadEvidence | undefined;
+    const readEvents = this.#log.stepReader(sessionId);
     try {
       while (!signal.aborted) {
         await untilAborted(signal, this.#ready().catch(() => {}));
-        const events = this.#log.read(sessionId);
+        const events = readEvents();
         const state = fold(events);
         const step = this.#nextStep(sessionId, state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;

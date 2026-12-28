@@ -133,6 +133,7 @@ export class Secrets {
   #forms: Form[] = [];
   #groups: FormGroup[] = [];
   #clues: ReadonlySet<string> = new Set();
+  #redactionVersion: object = {};
   #live: LiveSecrets | null = null;
 
   constructor(injectable: Record<string, string>, redactOnly: Record<string, string> = {}) {
@@ -178,6 +179,7 @@ export class Secrets {
   }
 
   #compile(): void {
+    this.#redactionVersion = {};
     const permanent = [...this.#permanent].flatMap(([value, name]) => formsOf(name, value));
     const rotating = [...this.#rotating].flatMap(([name, values]) => values.flatMap(({ value }) => formsOf(name, value)));
     const byText = new Map<string, Form>();
@@ -195,6 +197,11 @@ export class Secrets {
 
   get longestForm(): number {
     return 2 * (this.#forms[0]?.text.length ?? 0);
+  }
+
+  /** Changes whenever the patterns used by redact are rebuilt. */
+  get redactionVersion(): object {
+    return this.#redactionVersion;
   }
 
   get names(): string[] {
