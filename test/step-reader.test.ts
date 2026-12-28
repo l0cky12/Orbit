@@ -275,6 +275,46 @@ describe('stepReader', () => {
     expect(step()).toEqual(log.read('s'));
   });
 
+  it('keeps nothing from a transaction that rolls back, and does not skip rows that reuse its sequence numbers', ({ expect }) => {
+    const { writer, log, through } = setup();
+    const step = log.stepReader('s');
+    const history = [created(), segment(null), ...finished('t0'), ...finished('t1')];
+    let seen = 0;
+    expect(() =>
+      log.transaction(() => {
+        writer.append('s', history);
+        writer.append('s', [segment({ text: 'so far', through: through('s', 't1') }), started('open')]);
+        seen = step().length;
+        throw new Error('roll back');
+      }),
+    ).toThrow('roll back');
+    expect(seen).toBe(history.length + 2);
+    expect(log.read('s')).toEqual([]);
+    expect(step()).toEqual([]);
+
+    writer.append('s', [created(), segment(null), started('other'), answer('other')]);
+    const rebuilt = step();
+    expect(rebuilt).toEqual(log.read('s'));
+    expect(rebuilt).toHaveLength(4);
+  });
+
+  it('does not retain newer rows from a transaction that rolls back', ({ expect }) => {
+    const { writer, log, summarized } = setup();
+    summarized('s', 4);
+    const step = log.stepReader('s');
+    step();
+    expect(() =>
+      log.transaction(() => {
+        writer.append('s', [answer('open'), ended('open')]);
+        expect(step()).toEqual(log.read('s'));
+        throw new Error('roll back');
+      }),
+    ).toThrow('roll back');
+    expect(step()).toEqual(log.read('s'));
+    writer.append('s', [answer('open', 'other reply')]);
+    expect(step()).toEqual(log.read('s'));
+  });
+
   it('keeps no state between readers', ({ expect }) => {
     const { writer, log, rowsOf, summarized } = setup();
     summarized('s', 4);

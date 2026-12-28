@@ -163,7 +163,8 @@ export class EventLog {
   /**
    * Returns what `read(sessionId)` would, for each step of one advance. The first read takes everything. In an
    * ordinary chat with a summary, later reads keep the finished turns below it and load only newer rows, but only
-   * while redaction is unchanged and leaves every newer row as stored. Anything else reads the whole log again.
+   * while redaction is unchanged and leaves every newer row as stored. Anything else reads the whole log again,
+   * and a read inside a transaction keeps nothing, since its rows may be rolled back.
    * Keep the reader for one advance: the kept events are frozen and shared between its results.
    */
   stepReader(sessionId: string): () => AgentEvent[] {
@@ -177,7 +178,7 @@ export class EventLog {
       }
       const all = { masked: false };
       const events = this.#load(this.#rows(sessionId), all);
-      const end = all.masked ? 0 : summarizedPrefix(events);
+      const end = all.masked || this.#db.inTransaction ? 0 : summarizedPrefix(events);
       kept = end > 0 ? { events: deepFreeze(events.slice(0, end)), through: events[end - 1]?.seq ?? 0, redaction } : undefined;
       return events;
     };
