@@ -1,0 +1,267 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { LiveMeeting, Meetings, PastMeeting } from "../../core/meetings";
+import type { Bot } from "../../core/types";
+import { useStore } from "../../lib/store";
+import { isNative, troubleOf } from "../../native/bridge";
+import { registeredBots } from "../../native/roster";
+import { copyText } from "../../ui/actions";
+import { openDialog, toast } from "../../ui/overlay-state";
+import { changingChat, chatChange } from "../../ui/session";
+import { Field, ask } from "../dialogs/form";
+import { Icon } from "../Icon";
+import { Switch } from "../Switch";
+import { localMeetings, trackMeetings } from "./client";
+import "./meetings.css";
+
+type Tracker = ReturnType<typeof trackMeetings>;
+const Current = createContext<Tracker | null>(null);
+
+/** Not while the Bot is being removed or started over, and not until agentd has its chat. */
+function useReady(botId: string) {
+  const registered = useStore(registeredBots, ({ ids }) => !isNative || ids.has(botId));
+  return !useStore(chatChange, () => changingChat(botId)) && registered;
+}
+
+export function MeetingProvider({ botId, children }: { botId: string; children: ReactNode }) {
+  // The header and an open dialog share this state, so keep it through a refused Start over.
+  const tracker = useMemo(() => localMeetings ? trackMeetings(botId) : null, [botId]);
+  return <Current value={tracker}>{children}</Current>;
+}
+
+export function useOpenMeetings(bot: Bot) {
+  const tracker = useContext(Current);
+  const ready = useReady(bot.id);
+  return () => {
+    if (!tracker) return toast("Google Meet needs a local Bot in Skydocked for Linux.");
+    if (!ready) return toast("Skydocked is still connecting to this Bot. Try again in a moment.");
+    openDialog({
+      className: "dialog-meetings", title: "Google Meet", icon: "calendar",
+      body: <MeetingDialog bot={bot} tracker={tracker} />,
+    });
+  };
+}
+
+export function MeetingButton({ bot }: { bot: Bot }) {
+  const tracker = useContext(Current);
+  const open = useOpenMeetings(bot);
+  return useReady(bot.id) && tracker && <HeaderButton tracker={tracker} open={open} />;
+}
+
+function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void }) {
+  useEffect(tracker.watch, [tracker]);
+  const active = useStore(tracker.state, (state) => !!state.data?.active);
+  const label = active ? "View meeting" : "Add meeting";
+  return (
+    <button className="pill meet-open" data-active={active} aria-label={label} title={label} onClick={open}>
+      <Icon name="calendar" size={16} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** Start over can finish behind an open dialog. */
+function MeetingDialog({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
+  if (useReady(bot.id)) return <MeetingPanel bot={bot} tracker={tracker} />;
+  return <div className="meet-body"><p role="status">Skydocked is getting this Bot ready. This takes a moment.</p></div>;
+}
+
+function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
+  useEffect(tracker.watch, [tracker]);
+  const { data, error, busy } = useStore(tracker.state, (value) => value);
+  const [past, setPast] = useState<PastMeeting | null>(null);
+  if (past && data?.history.some((entry) => entry.id === past.id)) {
+    return <Notes tracker={tracker} past={past} back={() => setPast(null)} />;
+  }
+  return (
+    <div className="meet-body scrolls">
+      {error && (
+        <div role="alert" className="meet-warning">
+          {error} <button onClick={() => void tracker.refresh()} disabled={busy}>Try again</button>
+        </div>
+      )}
+      {!data && !error && <p role="status">Checking meeting settings…</p>}
+      {data?.error && <p role="alert" className="meet-warning">{data.error}</p>}
+      {data && (data.active
+        ? <Live meeting={data.active} tracker={tracker} busy={busy} />
+        : <Join bot={bot} tracker={tracker} data={data} busy={busy} />)}
+      {data && data.history.length > 0 && (
+        <section className="meet-history">
+          <h3>Past meetings</h3>
+          {data.history.map((entry) => (
+            <button className="meet-record" key={entry.id} onClick={() => setPast(entry)} disabled={busy}>
+              <span>
+                <b>{when(entry.startedAt)}</b>
+                <small>{entry.notice || kind(entry)}</small>
+              </span>
+              <Icon name="chevronRight" size={15} />
+            </button>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+const when = (time: string) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const kind = (entry: PastMeeting) => entry.summary ? "Meeting summary" : entry.hasNotes ? "Caption excerpts" : "No notes";
+
+function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: Meetings; busy: boolean }) {
+  const [link, setLink] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [replies, setReplies] = useState(false);
+  const [useModel, setUseModel] = useState(false);
+  const [guest, setGuest] = useState(false);
+  // Only a removed profile ends the choice to join as a guest.
+  if (guest && !data.hasProfile) setGuest(false);
+  const signedIn = data.hasProfile && !guest;
+  const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
+  const disconnect = () => ask({
+    title: "Remove Google profile?",
+    text: "Skydocked will delete this Bot’s saved Chrome profile on this computer. You’ll keep the meeting notes.",
+    danger: true, confirm: "Remove profile",
+    onSubmit: () => void tracker.refresh({ kind: "disconnect" }),
+  });
+  const remove = data.hasProfile && <button type="button" disabled={busy} onClick={disconnect}>Remove profile</button>;
+  if (!data.available) return <>
+    <p role="status">Install Chrome or Chromium on this computer and restart Skydocked to join a meeting.</p>
+    {remove && <div className="meet-links">{remove}</div>}
+  </>;
+  return (
+    <form className="meet-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (!consent || !link.trim() || data.signingIn || busy) return;
+      void tracker.refresh({ kind: "join", options: { link: link.trim(), signedIn, consent, replies, useModel } });
+    }}>
+      <Field label="Google Meet link" name="meeting" placeholder="https://meet.google.com/abc-defg-hij" type="url" autoFocus
+        required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
+      <div className="meet-account">
+        <p>{signedIn
+          ? "Joining with this Bot’s saved Google profile. Meet checks the sign-in when the Bot joins. Ask the host to invite its account."
+          : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with a Google account the host has invited.</>}</p>
+        {data.signingIn ? <p role="status">Sign in with the Bot’s Google account, then close the Chrome window.</p> : (
+          <>
+            {data.hasProfile && (
+              <label className="meet-choice">
+                <input type="checkbox" checked={signedIn} onChange={() => setGuest(signedIn)} />
+                Use this Bot’s saved Google profile
+              </label>
+            )}
+            <div className="meet-links">
+              {data.canSignIn && <button type="button" disabled={busy} onClick={() => void tracker.refresh({ kind: "signIn" })}>
+                {data.hasProfile ? "Open Google sign-in" : "Sign in with Google"}
+              </button>}
+              {remove}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="setting-card">
+        <div className="setting-row">
+          <span><b>Reply in Meet chat</b><small>Anyone can ask @{name} a question. Replies are visible to the group and may stay in Google Chat after the call.</small></span>
+          <Switch type="button" label="Reply in Meet chat" on={replies} onToggle={() => setReplies(!replies)} />
+        </div>
+        <div className="setting-row">
+          <span>
+            <b>Use the Bot’s model</b>
+            <small>{useModel
+              ? `Sends captions${replies ? " and questions" : ""} to the Bot’s model provider for a summary${replies ? " and replies" : ""}.`
+              : "Skydocked groups captions into notes on this computer. It saves no audio or video."}</small>
+          </span>
+          <Switch type="button" label="Use the Bot’s model" on={useModel} onToggle={() => setUseModel(!useModel)} />
+        </div>
+      </div>
+      <label className="meet-choice">
+        <input type="checkbox" required checked={consent} onChange={() => setConsent(!consent)} />
+        I have permission to save captions and notes on this computer.
+      </label>
+      <button className="pill is-solid" type="submit" disabled={!link.trim() || !consent || busy || data.signingIn}>Join meeting</button>
+    </form>
+  );
+}
+
+const progress = {
+  opening: "Opening Google Meet…", waiting: "Waiting for the host to let the Bot in…",
+  captions: "Turning on captions…", listening: "Waiting for the first caption…", taking_notes: "Taking notes",
+  reconnecting: "Waiting for Meet to reconnect…",
+  leaving: "Leaving the meeting…", finishing: "Saving notes…",
+};
+
+function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Tracker; busy: boolean }) {
+  const { status, code, name, chat, warning, recent, count } = meeting;
+  const listening = status === "taking_notes" || status === "listening";
+  const ending = status === "leaving" || status === "finishing";
+  const summarizing = status === "finishing" && meeting.useModel;
+  const finish = (kind: "leave" | "skipSummary") => void tracker.refresh({ kind, id: meeting.id });
+  return (
+    <section className="meet-live">
+      <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : progress[status]}</p>
+      <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
+      {listening && chat === "ready" && <p>In Meet chat, try “@{name} what did we decide?”</p>}
+      {listening && chat === "off" && <p>Chat replies are off.</p>}
+      {listening && chat === "unavailable" && <p>Meet chat is unavailable. The Bot can still take notes.</p>}
+      {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}
+      {count > 0 && (
+        <div className="meet-preview setting-card">
+          <h3>Recent captions · {count} total</h3>
+          {recent.map((line, index) => <p key={index}>{line}</p>)}
+        </div>
+      )}
+      {!ending && <p>You can close this window. Keep Skydocked running and this computer awake.</p>}
+      {summarizing ? <>
+        <p>The Bot has left. Skydocked saved the captions. You can close this window or stop the summary and use the excerpts now.</p>
+        <button className="pill" disabled={busy} onClick={() => finish("skipSummary")}>Use saved excerpts</button>
+      </> : (
+        <button className="pill is-danger" disabled={busy || ending} onClick={() => finish("leave")}>
+          {status === "opening" || status === "waiting" ? "Cancel join" : "Leave meeting"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Notes({ past, tracker, back }: { past: PastMeeting; tracker: Tracker; back: () => void }) {
+  const [notes, setNotes] = useState("");
+  const [captions, setCaptions] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let here = true;
+    if (past.hasNotes) void tracker.notes(past.id).then(
+      (value) => {
+        if (!here) return;
+        setNotes(value.notes);
+        setCaptions(value.captions);
+      },
+      (reason) => { if (here) setError(troubleOf(reason)); },
+    );
+    return () => { here = false; };
+  }, [tracker, past]);
+  const remove = () => ask({
+    title: "Delete meeting notes?", text: "This will remove the meeting, captions and notes from this computer.",
+    danger: true, confirm: "Delete", onSubmit: () => { back(); void tracker.refresh({ kind: "remove", id: past.id }); },
+  });
+  return (
+    <section className="meet-body meet-notes scrolls">
+      <div className="meet-links">
+        <button onClick={back}>Back to meetings</button>
+        {notes && <button onClick={() => void copyText(notes, "Copied meeting notes")}>Copy notes</button>}
+        <button onClick={remove}>Delete</button>
+      </div>
+      <h3>{kind(past)} · {when(past.startedAt)}</h3>
+      {past.notice && <p className="meet-warning">{past.notice}</p>}
+      {past.summary && <p>Check names, dates and commitments against the saved captions.</p>}
+      {error && <p className="meet-warning" role="alert">{error}</p>}
+      {past.hasNotes && !notes && !error && <p role="status">Loading notes…</p>}
+      <p className="meet-text">{notes}</p>
+      {captions && (
+        <div className="meet-links">
+          <button aria-expanded={expanded} aria-controls="meet-captions" onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Hide captions" : "Show captions"}
+          </button>
+          {expanded && <button onClick={() => void copyText(captions, "Copied captions")}>Copy captions</button>}
+        </div>
+      )}
+      <p id="meet-captions" className="meet-text" hidden={!expanded}>{expanded && captions}</p>
+    </section>
+  );
+}

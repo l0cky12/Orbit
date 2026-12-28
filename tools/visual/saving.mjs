@@ -695,12 +695,17 @@ check("the search in Connect apps finds a connected app by the name of its servi
   await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
   equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
 });
+async function connectGmail(t) {
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.see(OPEN_DIALOG, "Share Google data with");
+  await t.click(`${OPEN_DIALOG}:has([data-sharing-consent]) [type="submit"]`);
+}
 check("the search in Connect apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
   await t.act("open-apps");
-  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
-  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await connectGmail(t);
   await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
   await t.type("vercel");
@@ -715,8 +720,7 @@ check("a Google account signs in and is removed in Connect apps", async (t) => {
   await t.type("connectors");
   await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
   await t.key("Enter");
-  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
-  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await connectGmail(t);
   await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [data-google-remove="1001"]`);
   await t.click(`dialog[open] form .is-danger`);
@@ -4891,25 +4895,34 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await t.until("globalThis.replyHere");
   await t.evaluate(`replyHere("The build is **green**.\\n\\n\`\`\`sh\\nnpm test\\n\`\`\`\\n\\nShip it today.")`);
   const reply = '.msg.from-bot:has([data-action="read-aloud"])';
-  await t.evaluate("speechHeld = true");
+  const approvePlayback = async () => {
+    await press(t, `${reply} [data-action="read-aloud"]`);
+    await t.see(OPEN_DIALOG, "Send this reply to xAI?");
+    await submit(t);
+  };
   await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.see(OPEN_DIALOG, "Google");
+  await cancel(t);
+  equal(await t.evaluate("asked"), [], "hosted speech after declining");
+  await t.evaluate("speechHeld = true");
+  await approvePlayback();
   await t.see("#status", "Reading aloud");
   await t.until("CSS.highlights.has('reading')");
   await t.evaluate("speechHeld = false");
   await t.gone('[data-action="read-stop"]');
   equal(await t.evaluate("asked"), [["xai", "The build is green."], ["xai", "Ship it today."]], "what is sent, without the code");
   await t.evaluate(`speechTrouble = "xai has no API key"`);
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await seesToast(t, "xai has no API key");
   await t.gone('[data-action="read-stop"]');
   await t.evaluate("speechTrouble = null; speechHeld = true; asked.length = 0");
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await t.until("CSS.highlights.has('reading')");
   await t.evaluate(HIDE_MAIN);
   await t.until("!CSS.highlights.has('reading')");
   for (let turns = 0; turns < 12; turns += 1) {
     await t.evaluate("asked.length = 0; firstSpeech = new Promise((resolve) => (globalThis.answerSpeech = resolve)); undefined");
-    await press(t, `${reply} [data-action="read-aloud"]`);
+    await approvePlayback();
     await t.until("asked.length === 1");
     const sent = await t.evaluate(`(async () => {
       answerSpeech();
@@ -4921,7 +4934,7 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
     equal(await t.evaluate("asked.length"), sent, `passages sent after the window hides, ${turns} turns after the first answer`);
   }
   await t.evaluate("asked.length = 0; firstSpeech = null");
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await t.until("CSS.highlights.has('reading')");
   await openVoice(t);
   await pickVoice(t, "speech", "This computer");

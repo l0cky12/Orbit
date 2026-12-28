@@ -23,11 +23,12 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::GoogleOverview,
+    google::{GoogleOverview, GoogleSharing},
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
+    meetings::Action as MeetingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -139,6 +140,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         goal_chat_source,
         goal_request,
         google_overview,
+        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -167,6 +169,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        meeting,
         multi_agent,
         mute_voice_call,
         notify,
@@ -211,6 +214,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         chat_follow_ups,
         set_routine_suggestion_settings,
         set_google_default,
+        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -253,6 +257,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_overview,
         voice_preflight,
         voice_status,
+        weekly_usage,
     ]
 }
 
@@ -499,6 +504,7 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
+    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -549,6 +555,7 @@ async fn chat_follow_ups(
 }
 
 client_commands! {
+    weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
@@ -630,6 +637,8 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
+    google_sharing() -> Answer<GoogleSharing> => google_sharing();
+    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]

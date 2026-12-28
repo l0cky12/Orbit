@@ -10,13 +10,15 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
+| `google-sharing.json` | Permission to send built-in Google data to each model provider in this daemon home. Stores opaque recipient IDs and yes or no decisions. A missing or unreadable file grants nothing. |
+| `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your decisions about [provider skills](#skills-from-your-providers), and [downloaded skill packs](#skill-packs-and-bot-templates). |
+| `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your decisions about [provider skills](#skills-from-your-providers), and [downloaded skill packs](#skill-packs-and-bot-templates). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -402,7 +404,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, `GET /share/:token`, and `POST /slack/events`. [Pages](pages.md#http-api) lists the requests for Pages.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, `GET /share/:token`, and `POST /slack/events`. See the separate request tables for [Pages](pages.md#http-api) and [Google Meet](google-meet.md#http-api).
 Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
@@ -508,6 +510,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
+| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. |
+| `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
 | `POST /v1/google/login` | `{service, account?, attempt?}`. Use a service ID or `all` for all nine apps. `account` is the ID of an account to reconnect. Give each attempt a unique ID. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
 | `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |
@@ -777,7 +781,7 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
 | `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
 | `turn_steered` | A background worker gets new instructions while it works. |
-| `assistant_message` | The model replies. |
+| `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
 | `approval_decided` | You approve or deny the call. |

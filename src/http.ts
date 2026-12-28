@@ -52,6 +52,7 @@ import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
 import { EventSchedule } from './triggers/event.js';
+import { UsageWindow, type UsageHistory } from './usage.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
 import { TestFilter, type Triggers } from './triggers/triggers.js';
@@ -125,6 +126,7 @@ export type ApiDeps = {
   memory: MemoryStore;
   dictionary: Dictionary;
   search: MessageSearch;
+  usage: UsageHistory;
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
@@ -265,7 +267,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
+function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -430,6 +432,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
       },
     ],
+    ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
       'PUT',

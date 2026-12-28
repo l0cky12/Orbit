@@ -61,6 +61,10 @@ Remove one app and verify the others still work.
 Revoke access in the Google account and restart the daemon. Try another search and check that Skydocked offers **Reconnect**.
 Reconnect and remove the account. Check that Skydocked no longer offers that mailbox.
 
+Check [Google data sharing and verification](google-data-review.md) before a public release.
+Use a local recording provider and fictional data to test refusal, approval and withdrawal.
+Check requests after a restart and after switching providers in a conversation that already contains Google results.
+
 Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).
 For public distribution, complete [restricted scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes).
 Review [Google's data use rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) for every model provider that receives Google data.

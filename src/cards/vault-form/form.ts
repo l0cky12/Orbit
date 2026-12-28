@@ -53,7 +53,7 @@ export const secretName = ({ name, fields }: VaultForm, field: string): string =
 const WORDS_IN_EVENTS = [
   'session_created segment_started turn_started assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended',
   'sessionId turnId callId created_at stopReason stopDetail contextTokens outputTokens selection provider instructions decision inputSchema scheduledFor memory context content',
-  'userStarted assisted restrictedRead',
+  'userStarted assisted restrictedRead summaryCall failedCall estimated',
   'completed cancelled interrupted needs_approval rejected max_tokens end_turn tool_use unsupported tool_use_id is_error thinking redacted_thinking signature',
   'description properties additionalProperties required minLength maxLength maximum exclusiveMinimum propertyNames',
   'password username passphrase optional remember redacted',

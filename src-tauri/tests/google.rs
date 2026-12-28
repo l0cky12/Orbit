@@ -61,3 +61,47 @@ async fn no_token_and_no_unsafe_page_reaches_the_window() {
     expected["login"]["url"] = Value::Null;
     assert_eq!(serde_json::to_value(shown).unwrap(), expected);
 }
+
+fn sharing(allowed: bool) -> Value {
+    json!({
+        "recipients": [{ "id": "claude", "label": "Claude (Anthropic)", "allowed": allowed }, { "id": "codex", "label": "Codex (OpenAI)", "allowed": false }],
+        "defaultId": "claude",
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_is_read_and_changed_on_its_own_route() {
+    let daemon = Daemon::answering(|line| match line {
+        line if line.starts_with("PUT") => (200, sharing(true)),
+        _ => (200, sharing(false)),
+    })
+    .await;
+    let client = &daemon.client;
+    assert_eq!(serde_json::to_value(client.google_sharing().await.unwrap()).unwrap(), sharing(false));
+    assert_eq!(serde_json::to_value(client.set_google_sharing("claude", true).await.unwrap()).unwrap(), sharing(true));
+    client.set_google_sharing("claude", false).await.unwrap();
+    let expected = [
+        ("GET /v1/google/sharing", Value::Null),
+        ("PUT /v1/google/sharing", json!({ "recipient": "claude", "allowed": true })),
+        ("PUT /v1/google/sharing", json!({ "recipient": "claude", "allowed": false })),
+    ];
+    assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_named_sharing_fields_reach_the_window() {
+    let daemon = Daemon::answering(|_| {
+        let mut leaking = sharing(true);
+        leaking["token"] = json!(TOKEN);
+        leaking["recipients"][0]["secret"] = json!(TOKEN);
+        (200, leaking)
+    })
+    .await;
+    assert_eq!(serde_json::to_value(daemon.client.google_sharing().await.unwrap()).unwrap(), sharing(true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sharing_answer_that_is_not_understood_is_refused_not_guessed() {
+    let daemon = Daemon::answering(|_| (200, json!({ "recipients": [{ "id": "claude", "label": "Claude" }], "defaultId": null }))).await;
+    assert!(daemon.client.google_sharing().await.is_err());
+}

@@ -10,10 +10,11 @@ import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
 import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
+import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -22,6 +23,7 @@ import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
+import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -39,6 +41,7 @@ import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, Sugges
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 export const isSimulated = !isNative && !params.agentd;
+export const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
   if (isNative) return desktop;
@@ -357,6 +360,7 @@ export const shell = {
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
+  weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
@@ -464,9 +468,12 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
+  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
+  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
   startGoogleLogin: (service: GoogleLoginTarget, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),

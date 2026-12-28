@@ -97,6 +97,12 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - Downloads are refused.
 - You can watch the page of a Bot in Skydocked and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
 
+### Google Meet
+
+**Add meeting** starts a separate, receive-only Chrome participant on this computer. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
+
+Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Bot conversations, Pages and Skydocked Home transfers. Replies and model use start off. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
+
 ### Secrets
 
 The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.

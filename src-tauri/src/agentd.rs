@@ -670,6 +670,11 @@ impl Client {
         self.call(method, &target, body).await.map(Some)
     }
 
+    pub async fn weekly_usage(&self, start: &str, end: &str) -> Result<Value, ApiError> {
+        let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("start", start).append_pair("end", end).finish();
+        self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
+    }
+
     pub async fn providers(&self) -> Result<Overview, ApiError> {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
     }

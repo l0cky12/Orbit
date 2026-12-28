@@ -1,7 +1,8 @@
 import { localSpeech } from "../../core/voice/local-speech";
+import { ask } from "../dialogs/form";
 import { openLocalVoices } from "../dialogs/local-voices";
 import { useEffect } from "react";
-import { firstSpeech, readingPassages } from "../../core/voice/read-aloud";
+import { firstSpeech, readingPassages, speechNames } from "../../core/voice/read-aloud";
 import { isNative } from "../../native/bridge";
 import { NO_VOICES, speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
@@ -59,7 +60,7 @@ export function stopReading() {
 }
 
 export function readAloud(id: string) {
-  silence();
+  stopReading();
   const provider = chosenSpeech();
   const bubble = document.querySelector(`[data-id="${CSS.escape(id)}"] .bubble`);
   const passages = bubble ? passagesIn(bubble) : [];
@@ -68,6 +69,20 @@ export function readAloud(id: string) {
     toast("This message has no text to read aloud");
     return;
   }
+  const play = () => {
+    if (!bubble.isConnected || chosenSpeech() !== provider) return;
+    playReply(id, bubble, passages, provider);
+  };
+  if (provider === "system" || provider === "kokoro") return play();
+  ask({
+    title: `Send this reply to ${speechNames[provider]}?`,
+    text: "To read it aloud, the voice service needs the reply text, including any Google data it contains. This permission applies only to this reply.",
+    confirm: "Send and read aloud",
+    onSubmit: play,
+  });
+}
+
+function playReply(id: string, bubble: Element, passages: readonly Passage[], provider: Exclude<ReturnType<typeof chosenSpeech>, "off">) {
   view.set({ reading: { id, paused: false, started: false } });
   speaking = speak(provider, passages.map(({ text }) => text), currentBot()?.voice.speed ?? 1, {
     onPassage(index) {

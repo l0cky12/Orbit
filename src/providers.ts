@@ -27,13 +27,65 @@ type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[] 
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
+
+/** Who receives what a model call sends. The id names the provider kind and the server it sends to, without a key. */
+export type Recipient = { id: string; label: string; unavailable?: true };
+
+const API_NAMES: Record<ApiProviderConfig['kind'], string> = {
+  anthropic: 'Anthropic API',
+  openai: 'OpenAI API',
+  xai: 'xAI API',
+  openrouter: 'OpenRouter',
+  ollama: 'Ollama',
+  'openai-compatible': 'OpenAI-compatible server',
+  gemini: 'Google Gemini API',
+};
+const CLI_SERVICES: Record<Exclude<CliKind, 'opencode-cli'>, string> = {
+  'claude-cli': 'which sends to Anthropic',
+  'codex-cli': 'which sends to OpenAI',
+  'grok-cli': 'which sends to xAI',
+};
+
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return 'an address that is not valid';
+  }
+}
+
+const recipientId = (kind: string, endpoint: string) => `${kind}:${hash('sha256', `${kind}\n${endpoint}`).slice(0, 16)}`;
+
+/** Null when nothing leaves this computer: the built-in fake provider, or a server that is not set up. */
+function recipientOf(config: ProviderConfig): Recipient | null {
+  if (config.kind === 'fake') return null;
+  if (!isApiProvider(config)) {
+    if (config.kind === 'opencode-cli') {
+      const upstream = /^([\w.-]+)\/.+/.exec(config.model ?? '')?.[1];
+      if (!upstream) return { id: 'opencode-cli:unknown', label: 'OpenCode without a named service', unavailable: true };
+      return { id: recipientId(config.kind, upstream), label: `${upstream} through OpenCode` };
+    }
+    const tool = CLI_TOOLS[config.kind];
+    return { id: recipientId(config.kind, 'cli'), label: `${tool.name} on this computer, ${CLI_SERVICES[config.kind]}` };
+  }
+  const endpoint = config.kind === 'anthropic' ? (config.baseURL ?? process.env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com') : config.baseURL;
+  if (endpoint === undefined) return null;
+  return { id: recipientId(config.kind, endpoint), label: `${API_NAMES[config.kind]} at ${hostOf(endpoint)}` };
+}
+
+/** A provider handed to the daemon in place of the configured one. Only the plain fake provider sends nothing. */
+function recipientOfOverride(provider: Provider): Recipient | null {
+  if (provider.constructor === FakeProvider) return null;
+  const name = provider.constructor.name || 'unnamed';
+  return { id: recipientId('in-process', name), label: `In-process test provider ${name}` };
+}
+
 /** Every provider that can supply skills, whichever of them is configured. */
 export const skillProviders = Object.values(CLI_TOOLS).map(({ skills }) => skills);
 
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
 export const cliPackage = (program: string) => Object.values(CLI_TOOLS).find((tool) => tool.program === program)?.package;
-
-const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
 function selectionOf(config: ProviderConfig): Selection {
   const { kind, model, effort } = { model: undefined, effort: undefined, ...config };
@@ -50,6 +102,8 @@ export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
   readonly selection;
+  /** The provider of a turn that chose none. */
+  readonly configured: string;
   readonly #config: ProviderConfig;
   readonly #configs: ProviderConfig[];
   readonly #keys: ApiKeys;
@@ -62,11 +116,26 @@ export class Providers {
     this.logins = new CliLogins(runner);
     this.installs = new CliInstalls(runner);
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
+    this.configured = config.kind;
     this.#config = config;
     this.#configs = configs;
     this.#keys = keys;
     this.#runner = runner;
     this.#override = override;
+  }
+
+  /** Whom `resolve` with the same arguments sends to. */
+  recipient(selection: Selection | null, voiceCall?: VoiceCall): Recipient | null {
+    if (voiceCall === 'offline') return recipientOf(selection ? this.#selected(selection) : this.#config);
+    if (selection) return recipientOf(this.#selected(selection));
+    return this.#override ? recipientOfOverride(this.#override) : recipientOf(this.#config);
+  }
+
+  /** The default recipient first, then every other provider that can be chosen for a turn. */
+  recipients(): { list: Recipient[]; defaultId: string | null } {
+    const first = this.recipient(null);
+    const all = [first, ...this.#configs.map(recipientOf)].filter((recipient): recipient is Recipient => recipient !== null && !recipient.unavailable);
+    return { list: [...new Map(all.map((recipient) => [recipient.id, recipient])).values()], defaultId: first?.unavailable ? null : first?.id ?? null };
   }
 
   resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider {

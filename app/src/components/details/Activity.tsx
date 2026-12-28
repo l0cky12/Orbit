@@ -7,6 +7,7 @@ import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
 import { Icon } from "../Icon";
+import { useOpenMeetings } from "../meetings/Meetings";
 import { outcomeLabels } from "../routines/outcome-labels";
 import { openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
@@ -64,8 +65,13 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
 
 function Suggestions({ bot }: { bot: Bot }) {
   const hidden = useView((v) => v.hiddenSuggestions.includes(bot.id));
+  const openMeetings = useOpenMeetings(bot);
   if (hidden || !bot.suggestions.length) return null;
-  const use = ({ label }: Suggestion) => (label === "Create a routine" ? askRoutine(bot.id) : sendMessage(label));
+  const use = ({ label }: Suggestion) => {
+    if (label === "Create a routine") return askRoutine(bot.id);
+    if (label === "Add to meeting") return openMeetings();
+    return sendMessage(label);
+  };
   const hide = () => view.set({ hiddenSuggestions: [...view.get().hiddenSuggestions, bot.id] });
   return (
     <Section

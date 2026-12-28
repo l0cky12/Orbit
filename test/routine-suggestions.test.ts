@@ -11,6 +11,7 @@ import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
 import type { ModelReply, ModelRequest, Provider, ToolUseBlock } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { askedFor, isToday, localSlot, midnight, readDraft, readToolName, repeatCron } from '../src/routines/suggestion-recipes.js';
+import type { UsageCall } from '../src/usage.js';
 
 const SETTINGS = '/v1/routines/suggestions/settings';
 const TASKS = readToolName('tasks');
@@ -59,6 +60,9 @@ async function rig(config: Record<string, unknown> = {}) {
   const home = makeHome({ googleKeepAliveDays: 0, ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
   const reader = new Reader();
   const { daemon, api } = await startInProcess(home, reader, { google: { urls: google.urls } });
+  // Reader stands in for a real provider, so it needs the grant that a user gives in Connect apps.
+  const { recipients } = await api.call<{ recipients: Array<{ id: string }> }>('GET', '/v1/google/sharing');
+  for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
   const session = await Session.create(api);
   const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Skydocked Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
@@ -347,6 +351,9 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
   expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
   expect(home.read('unreviewed.txt')).toBeNull();
+  const week = new URLSearchParams({ start: new Date(Date.now() - 3_600_000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString() });
+  const { calls } = await api.call<{ calls: UsageCall[] }>('GET', `/v1/usage?${week}`);
+  expect(calls.filter(({ source }) => source === 'routine')).toEqual([expect.objectContaining({ tokens: 2, routineId: routine.id, routineName: routine.title, botId: 'orbit-bot' })]);
   await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
 
   const another = await run(routine);
@@ -592,4 +599,20 @@ it('still revokes a removed Google grant when its history cannot be cleared', as
   db.exec('DROP TABLE routine_suggestion_reads');
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
   expect(google.revoked).toHaveLength(1);
+});
+
+it('runs no reviewed Google read and sends nothing once the default provider loses its Google grant', async ({ expect }) => {
+  const { api, google, reader, connect, optIn, read, offer, save, rule, run } = await rig();
+  await connect('tasks');
+  await optIn();
+  await rule(TASKS, 'allow');
+  const routine = await save((await offer(await read()))!);
+  const { recipients, defaultId } = await api.call<{ recipients: Array<{ id: string; label: string }>; defaultId: string }>('GET', '/v1/google/sharing');
+  expect(recipients.find(({ id }) => id === defaultId)?.label).toBe('In-process test provider Reader');
+  await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
+  const requested = google.requests.length;
+  const view = await (await run(routine)).settled();
+  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Connect apps/) });
+  expect(google.requests).toHaveLength(requested);
+  expect(reader.restricted).toHaveLength(0);
 });

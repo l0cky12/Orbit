@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp } from "./helpers";
+import { allowGoogleSharing, openApp } from "./helpers";
 
 test("Gmail lets people cancel, connect two accounts, change the default and remove it", async ({ page }, info) => {
   await openApp(page);
@@ -9,6 +9,7 @@ test("Gmail lets people cancel, connect two accounts, change the default and rem
   await expect(connect).toBeEnabled();
   await gmail.screenshot({ path: info.outputPath("gmail-connect.png") });
   await connect.click();
+  await allowGoogleSharing(page);
   await expect(gmail.getByText("Connecting...")).toBeVisible();
   await gmail.getByRole("button", { name: "Cancel" }).click();
   await expect(connect).toBeEnabled();

@@ -204,6 +204,12 @@ const openGoals = (entry?: EntryPoint) =>
 
 export function GoalsButton({ entry, label, compact }: { entry?: EntryPoint; label: string; compact?: boolean }) {
   if (!isNative) return null;
+  if (entry && "botId" in entry) return (
+    <button className="pill track-goal" aria-label={label} title={label} onClick={() => openGoals(entry)}>
+      <Icon name="star" size={16} />
+      <span>{label}</span>
+    </button>
+  );
   return entry ? <button className="pill" onClick={() => openGoals(entry)}>{label}</button>
     : <button className={compact ? "rail-button" : "round"} data-action="open-goals" aria-label={label} title={label} onClick={() => openGoals()}><Icon name="star" size={18} /></button>;
 }
