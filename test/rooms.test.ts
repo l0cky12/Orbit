@@ -13,6 +13,8 @@ import { closeLater, makeHome, startInProcess, until, type Home } from './helper
 const say = (api: ApiClient, room: RoomView, text: string, id?: string) => api.call<{ result: string }>('POST', `/v1/rooms/${room.id}/messages`, { text, ...(id && { id }) });
 const lines = ({ messages }: RoomView) => messages.map(({ kind, authorName, text }) => (kind === 'note' ? `* ${text}` : `${authorName}: ${text}`));
 
+const question = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }, { id: 'bus', label: 'Bus' }] }] };
+
 async function openRoom(provider: Provider, home: Home = makeHome()) {
   const { api, daemon } = await startInProcess(home, provider);
   const bots = await enlist(api, 'Pip', 'Quill', 'Marlow');
@@ -285,6 +287,48 @@ describe.concurrent('a group room', () => {
     await until('the note', async () => lines(await readRoom(api, room.id)).at(-1) === '* Pip was stopped.');
     await say(api, room, 'hello');
     await until('an answer', async () => lines(await readRoom(api, room.id)).at(-1) === 'Pip: fine');
+  });
+
+  it('shows a question, and posts what the Bot says after the answer', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ who, heard }) => {
+      if (heard.includes('I picked')) return who === 'Pip' ? '@Quill book the train' : 'fine';
+      return who === 'Pip' ? { tool: 'ask_question', input: question } : 'booked';
+    }));
+    await say(api, room, 'plan the trip');
+    const asking = await until('the question', async () => {
+      const now = await readRoom(api, room.id);
+      return now.messages.at(-1)?.kind === 'note' && now;
+    });
+    expect(lines(asking).at(-1)).toBe('* Pip asked you a question.');
+    expect(asking.cards).toMatchObject([{ kind: 'question', agentId: 'bot-pip', sessionId: asking.members[0]!.sessionId, questions: [{ prompt: 'Which way?' }] }]);
+    expect(asking.members.map(({ asks }) => asks)).toEqual([true, undefined, undefined]);
+    const { rooms } = await api.call<{ rooms: RoomSummary[] }>('GET', '/v1/rooms');
+    expect(rooms[0]?.members[0]?.asks).toBe(true);
+
+    const [card] = asking.cards;
+    const answer = { state: 'answered', answers: [{ questionId: 'way', optionIds: ['train'] }] };
+    const path = `/v1/sessions/${card!.sessionId}/question-cards/${card!.callId}`;
+    await api.call('POST', path, answer);
+    await until('the exchange to end', async () => lines(await readRoom(api, room.id)).at(-1) === 'Quill: booked');
+    expect(await api.call('POST', path, answer)).toMatchObject({ result: 'already_settled' });
+    const done = await quietRoom(api, room.id);
+    expect(done && lines(done).slice(-2)).toEqual(['Pip: @Quill book the train', 'Quill: booked']);
+    expect(done && done.cards).toEqual([]);
+    const asked = asking.messages.find(({ kind }) => kind === 'user');
+    expect(done && done.messages.at(-1)?.requestId).toBe(asked?.id);
+  });
+
+  it('shows a message draft until somebody discards it', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ results }) => (results.length === 0 ? { tool: 'draft_external_message', input: { slack: { target: '#trip', body: 'We leave at nine' } } } : '')));
+    await say(api, room, 'tell the others');
+    const { cards } = await until('the draft', async () => {
+      const now = await readRoom(api, room.id);
+      return now.cards.length === 1 && now.members.every(({ status }) => status === 'idle') && now;
+    });
+    expect(cards).toMatchObject([{ kind: 'draft', agentId: 'bot-pip', draftId: expect.any(String) }]);
+    const draftId = cards[0]!.kind === 'draft' ? cards[0]!.draftId : '';
+    await api.call('POST', `/v1/draft-cards/${draftId}/discard`, {});
+    expect((await readRoom(api, room.id)).cards).toEqual([]);
   });
 
   it('stops the workers of its Bots too, which report at the next turn and wake nobody', async ({ expect }) => {

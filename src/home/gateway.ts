@@ -5,10 +5,10 @@ import { isHomeEgress } from '../home-route.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
 
-const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'decisions', 'decision-counts', 'usage']);
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
-  'library', 'attachments', 'pages', 'goals', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
+  'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
 const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 

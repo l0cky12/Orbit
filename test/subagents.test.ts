@@ -1,8 +1,10 @@
+import { join } from 'node:path';
 import { describe, it } from 'vitest';
+import { openDatabase } from '../src/db.js';
 import { FakeProvider } from '../src/fake.js';
 import { alertFor } from '../src/notifications/alerts.js';
 import { Cast, enlist, gate, rejoin, syncBots, turnsOf, turnWith, workersOf } from './cast.js';
-import { call, makeHome, Session, startInProcess, until } from './helpers.js';
+import { call, closeLater, makeHome, Session, startInProcess, until } from './helpers.js';
 
 const spawn = (title: string, task: string) => call('spawn_subagent', { title, task });
 const isWorker = (heard: string, request: { messages: unknown[] }) => JSON.stringify(request.messages[0]).includes('You are a background worker') || heard.includes('You are a background worker');
@@ -215,6 +217,55 @@ describe.concurrent('a background worker', () => {
     expect(await kindsOf(session)).toEqual(['approval']);
     expect(await kindsOf(Pip!)).toEqual(['reply', 'reply']);
     expect((await link()).sessionId).toBe(Pip!.id);
+  });
+
+  it('stays listed while its question waits, and tells its parent what came of the answer', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const { Pip } = await enlist(api, 'Pip', 'Quill');
+    const input = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }] }] };
+    await Pip!.send(spawn('Asker', call('ask_question', input)));
+    const waiting = await until('the question', async () => {
+      const [worker] = await workersOf(api, Pip!);
+      return worker?.status === 'completed' && worker.cards.length === 1 && worker;
+    });
+    expect(waiting.cards).toMatchObject([{ kind: 'question', sessionId: waiting.sessionId, questions: input.questions }]);
+    const reports = async () => (await turnsOf(Pip!)).filter(({ from }) => from?.kind === 'subagent' && from.id === waiting.id);
+    await until('the first report', async () => (await reports()).length === 1);
+    const add = closeLater(openDatabase(join(home.path, 'agentd.sqlite'))).prepare(`INSERT INTO subagents (id, parent_session, call_id, session_id, title, chain_id, status, created_at, finished_at)
+      VALUES (@id, @parent, @id, @id, 'Later', 'chain', 'completed', '2026-01-01', '2026-01-01')`);
+    for (let index = 0; index < 20; index++) add.run({ id: `later-${index}`, parent: Pip!.id });
+    expect((await workersOf(api, Pip!)).map(({ id }) => id)).toContain(waiting.id);
+
+    await Pip!.settled();
+    await api.call('POST', `/v1/sessions/${waiting.sessionId}/question-cards/${waiting.cards[0]!.callId}`, { state: 'answered', answers: [{ questionId: 'way', optionIds: ['train'] }] });
+    const [, answered] = await until('the second report', async () => {
+      const all = await reports();
+      return all.length === 2 && all;
+    });
+    expect(answered?.text).toContain('ok');
+    expect((await workersOf(api, Pip!)).flatMap(({ cards }) => cards)).toEqual([]);
+  });
+
+  it('does not wake a deleted Bot when somebody still answers its worker', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const bots = await enlist(api, 'Pip', 'Quill');
+    const input = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }] }] };
+    await bots.Pip!.send(spawn('Asker', call('ask_question', input)));
+    const waiting = await until('the question', async () => {
+      const [worker] = await workersOf(api, bots.Pip!);
+      return worker?.status === 'completed' && worker.cards.length === 1 && worker;
+    });
+    await turnWith(bots.Pip!, 'The background worker "Asker"');
+    await bots.Pip!.settled();
+    await syncBots(api, { Quill: bots.Quill! });
+    expect((await workersOf(api, bots.Pip!))[0]?.cards).toEqual([]);
+
+    const turns = (await turnsOf(bots.Pip!)).length;
+    await api.call('POST', `/v1/sessions/${waiting.sessionId}/question-cards/${waiting.cards[0]!.callId}`, { state: 'dismissed' });
+    await new Session(api, waiting.sessionId).settled();
+    await bots.Quill!.send('hello');
+    expect((await turnsOf(bots.Pip!)).length).toBe(turns);
   });
 
   it('shows the approval it waits for', async () => {

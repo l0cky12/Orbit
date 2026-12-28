@@ -152,6 +152,8 @@ test("a pill shows for a worker that runs and for one that ended in the last fiv
   const now = Date.parse(at(10));
   const shown = state.shownWorkers([worker("running", null), worker("completed", at(6)), worker("failed", at(4)), worker("stopped", at(9))], now);
   assert.deepEqual(shown.map(({ id }) => id), ["running", "completed", "stopped"]);
+  const asking = { ...worker("completed", at(1)), cards: [{ kind: "draft", sessionId: "s", callId: "c", draftId: "d" }] };
+  assert.deepEqual(state.shownWorkers([asking, { ...asking, cards: [] }], now), [asking]);
 });
 
 test("a room says who works", () => {

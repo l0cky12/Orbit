@@ -37,9 +37,17 @@ describe('schemas', () => {
     expect(Subagents.parse({ subagents: [{ ...worker, status: 'paused' }] }).subagents[0]?.status).toBe('stopped');
   });
 
+  test('read the cards that wait, and leave out one of a kind that is new', () => {
+    const question = { kind: 'question', sessionId: 's1', callId: 'c1', questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }] }] };
+    const draft = { kind: 'draft', sessionId: 's1', callId: 'c2', draftId: 'd1' };
+    const { room } = RoomReply.parse({ room: { ...view, cards: [question, { kind: 'poll' }, draft], subagents: [{ ...worker, cards: [draft] }] } });
+    expect(room.cards).toMatchObject([question, draft]);
+    expect(room.subagents[0]?.cards).toEqual([draft]);
+  });
+
   test('accept a room view of an older daemon without workers or approvals', () => {
     const { approvals: _a, subagents: _s, ...older } = view;
-    expect(RoomReply.parse({ room: older }).room).toMatchObject({ approvals: [], subagents: [] });
+    expect(RoomReply.parse({ room: older }).room).toMatchObject({ approvals: [], cards: [], subagents: [] });
   });
 });
 
@@ -161,6 +169,7 @@ describe('what the room shows', () => {
     expect(chipOf({ members: members('running', 'waiting_approval') })).toEqual({ text: 'Needs you', tone: 'warn' });
     expect(chipOf({ members: members('running') })).toEqual({ text: 'Working', tone: 'accent' });
     expect(chipOf({ members: members('idle') })).toBeNull();
+    expect(chipOf({ members: members('idle').map((one) => ({ ...one, asks: true })) })).toEqual({ text: 'Needs you', tone: 'warn' });
   });
 
   test('keeps the preview to one short line and the tint stable', () => {
@@ -192,6 +201,9 @@ describe('worker pills', () => {
   test('shows the running workers first, then those that ended in the last five minutes', () => {
     const workers = [make('old', 'completed', ago(5 * 60_000 + 1)), make('done', 'completed', ago(60_000)), make('run', 'running', null), make('bad', 'failed', ago(5 * 60_000)), make('odd', 'stopped', 'not a date')];
     expect(pillsOf(workers, now).map(({ id }) => id)).toEqual(['run', 'done', 'bad']);
+    const asking = { ...make('ask', 'completed', '2020-01-01T00:00:00.000Z'), cards: [{ kind: 'draft' as const, sessionId: 's', callId: 'c', draftId: 'd' }] };
+    expect(pillsOf([asking], now)).toEqual([asking]);
+    expect(lookOf(asking).text).toBe('Needs you');
   });
 
   test('tells the states apart without colour', () => {

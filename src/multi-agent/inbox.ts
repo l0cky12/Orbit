@@ -70,6 +70,16 @@ export class Inbox {
     return this.#db.prepare<[], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state != 'done' AND state = 'running' ORDER BY seq`).all().map(toItem);
   }
 
+  /** A turn that answers a question card stays in the chain of the turn that asked, and its reply goes to the same room. */
+  adopt(turnId: string, sessionId: string, askedInTurn: string): void {
+    this.#db
+      .prepare(
+        `INSERT INTO agent_inbox (id, dedupe_key, session_id, kind, text, wakes, chain_id, state, turn_id, created_at)
+         VALUES (@turnId, 'answer:' || @turnId, @sessionId, 'room', '', 0, @chainId, 'running', @turnId, @at)`,
+      )
+      .run({ turnId, sessionId, chainId: this.chainOf(askedInTurn), at: new Date().toISOString() });
+  }
+
   start(id: string): void {
     this.#db.prepare(`UPDATE agent_inbox SET state = 'running', turn_id = id WHERE id = ?`).run(id);
   }

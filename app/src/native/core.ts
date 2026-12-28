@@ -8,7 +8,6 @@ import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
 import { INSTRUCTIONS_LIMIT, type Bot, type Conversation, type Item, type Routine, type World } from "../core/types";
 import type { AgentdState, AgentRun, FollowUpdate, Listing, Shell } from "./bridge";
-import type { decisionReminders } from "./decision-reminders";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
 import type { RoutineSuggestions } from "./routine-suggestions";
 import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
@@ -42,7 +41,6 @@ export interface NativeOptions {
   readonly saved: SavedCopy;
   readonly hasSession?: (id: string) => boolean;
   readonly routineSuggestions?: RoutineSuggestions;
-  readonly reminders?: Pick<typeof decisionReminders, "observe" | "reset" | "refresh">;
   onRefused(message: Outgoing, error: unknown): void;
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
@@ -129,7 +127,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, routineSuggestions, reminders, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const streams = new Map<string, (event: AgentEvent) => void>();
   const undelivered = new Set<string>();
@@ -212,7 +210,6 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
         link.chat = emptyChat;
         finishHistory(link);
         link.deciding.clear();
-        reminders?.refresh();
         break;
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
@@ -235,7 +232,6 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
           routineSuggestions?.update(botId, update);
           return;
         }
-        reminders?.observe(update.events, link.chat.items);
         const news = newsIn(update.events, link.chat);
         show(botId, link, news !== null && viewing !== botId);
         routineSuggestions?.update(botId, update);
@@ -287,7 +283,6 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
       const news = listing ? changedRuns(listing, next) : [];
       listing = next;
       showListing();
-      if (news.length > 0) reminders?.refresh();
       news.toReversed().forEach(tellRun);
     };
     listingFollower = onListing;
@@ -327,7 +322,6 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
         refused.clear();
         links.clear();
         resets++;
-        reminders?.reset();
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
         mock.replace({ ...freshWorld(), runs: [] });

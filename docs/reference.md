@@ -427,18 +427,16 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
 | `PUT /v1/permissions` | The full settings object returned by GET. Set `mode` to `auto` or `run`. Use string arrays for `askFirst`, `neverAsk` and PEM `certs`. Set `computer` and each `groups` entry to `allow`, `ask`, `deny` or `auto`. Group keys look like `mcp__orbit-gmail:reads` and `mcp__orbit-gmail:writes`. Set `routeThroughComputer` to a boolean. | Returns the saved settings. The daemon supplies `cloud` and `routeActive`. |
 | `GET /v1/approvals` | | `{approvals}` |
-| `GET /v1/decision-counts` | | `{counts}` groups pending decisions by `botId` or `routineId`. Each group has a `count`. The desktop filters groups against its visible Bots. |
-| `GET /v1/decisions` | | `{decisions}` lists pending approvals, questions and drafts with references to their original cards. |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
-| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every running worker of one conversation, and then the 20 newest that ended |
+| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
 | `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
 | `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
-| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, and the `subagents` of its Bots. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
 | `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
@@ -657,11 +655,9 @@ Positions are fractions of the image, from 0 to 1, so they fit at every display 
 A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
 A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
-### Decision reminders
+### Uncertain Gmail sends
 
-When you return to Skydocked on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
-
-If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Skydocked asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
+If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Skydocked asks you to confirm the message is missing before you can retry on desktop.
 
 ### Routines
 

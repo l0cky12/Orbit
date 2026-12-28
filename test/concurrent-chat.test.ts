@@ -62,7 +62,6 @@ it('merges by arrival, binds quoted and natural replies, and never mixes model h
 });
 
 const write = (path: string, content: string) => call('write_file', { path, content });
-const approvals = (api: ApiClient) => api.call<{ decisions: { source: { sessionId: string; callId: string } }[] }>('GET', '/v1/decisions');
 const started = (e: AgentEvent) => e.kind === 'turn_started';
 
 it('keeps both approvals, detects stale writes, and restores a busy continuation after restart', async () => {
@@ -72,7 +71,7 @@ it('keeps both approvals, detects stale writes, and restores a busy continuation
   const { send, done } = client(first.api, root);
   await send('a', write('note.md', 'first'));
   await send('b', write('note.md', 'second'));
-  await until('two approvals', async () => (await approvals(first.api)).decisions.length === 2);
+  await until('two approvals', async () => (await root.view()).approvals.length === 2);
   await send('fast', 'Weather');
   await done('fast');
   const starts = (await root.events()).filter(started);
@@ -82,15 +81,15 @@ it('keeps both approvals, detects stale writes, and restores a busy continuation
   const restored = new Session(api, root.id);
   const after = client(api, restored);
   expect(await after.send('a', write('note.md', 'first'))).toEqual({ result: 'duplicate' });
-  const cards = (await approvals(api)).decisions;
+  const cards = (await restored.view()).approvals;
   expect(cards).toHaveLength(2);
-  expect(cards.every((card) => card.source.sessionId === root.id)).toBe(true);
+  expect(cards.every((card) => card.sessionId === root.id)).toBe(true);
   const calls = (await restored.events()).filter((e) => e.kind === 'tool_call');
   const forTurn = (id: string) => calls.find((c) => c.turnId === id)!.callId;
   await restored.decide(forTurn('a'), 'approve');
   await after.done('after');
   expect(home.read('note.md')).toBe('first');
-  expect((await approvals(api)).decisions).toHaveLength(1);
+  expect((await restored.view()).approvals).toHaveLength(1);
   await restored.decide(forTurn('b'), 'approve');
   await after.done('b');
   expect(home.read('note.md')).toBe('first');
@@ -103,13 +102,13 @@ it('stops only the targeted request and rejects stale Stop while other approvals
   const root = (await enlist(api, 'Ember')).Ember!;
   const { send, done } = client(api, root);
   for (const id of ['a', 'b', 'c', 'd']) await send(id, write(id, id));
-  await until('four approvals', async () => (await approvals(api)).decisions.length === 4);
+  await until('four approvals', async () => (await root.view()).approvals.length === 4);
   await send('stop', 'Stop');
-  expect((await approvals(api)).decisions).toHaveLength(4);
+  expect((await root.view()).approvals).toHaveLength(4);
   await api.stopTurn(root.id, 'a');
   await done('a');
   await api.stopTurn(root.id, 'a');
-  expect((await approvals(api)).decisions).toHaveLength(3);
+  expect((await root.view()).approvals).toHaveLength(3);
   const calls = (await root.events()).filter((e) => e.kind === 'tool_call');
   for (const c of calls) if (c.turnId !== 'a') await root.decide(c.callId, c.turnId === 'b' ? 'deny' : 'approve');
   await Promise.all(['b', 'c', 'd'].map(done));
@@ -166,7 +165,7 @@ it('resolves a clarification by name and keeps Stop scoped to the original reque
   const { send, done } = client(api, root);
   await send('first', write('apples', 'red'));
   await send('second', write('pears', 'green'));
-  await until('two cards', async () => (await approvals(api)).decisions.length === 2);
+  await until('two cards', async () => (await root.view()).approvals.length === 2);
   const start = (await root.events()).find((e) => e.kind === 'turn_started' && e.turnId === 'first')!;
   await send('later', 'Do more', start.seq);
   await send('stop', 'Stop');
@@ -175,7 +174,7 @@ it('resolves a clarification by name and keeps Stop scoped to the original reque
   const events = await root.events();
   expect(events).toContainEqual(expect.objectContaining({ kind: 'chat_cancel', turnId: 'later' }));
   expect(events.some((e) => e.kind === 'turn_started' && e.turnId === 'later')).toBe(false);
-  expect((await approvals(api)).decisions).toHaveLength(1);
+  expect((await root.view()).approvals).toHaveLength(1);
   await api.stopTurn(root.id, 'second');
 });
 
@@ -198,8 +197,8 @@ it('does not retry an uncertain external write after the MCP server loses its co
   const root = await Session.create(api);
   const { send, done } = client(api, root);
   await send('send', call('mcp__sample__write', {}));
-  const card = await until('approval', async () => (await approvals(api)).decisions[0]);
-  await root.decide(card.source.callId, 'approve');
+  const card = await until('approval', async () => (await root.view()).approvals[0]);
+  await root.decide(card.callId, 'approve');
   expect(await done('send')).toMatchObject({ status: 'failed', reason: expect.stringContaining('uncertain') });
   expect(readFileSync(join(mcpFolder(home.path), 'sent.txt'), 'utf8')).toEqual('sent');
   await daemon.stop();
@@ -214,7 +213,7 @@ it('detects stale memory proposals after another task commits a shared update', 
   const { send, done } = client(api, root);
   await send('tea', call('memory_write', { fact: 'I prefer tea.', subject: 'Drinks' }));
   await send('coffee', call('memory_write', { fact: 'I prefer coffee.', subject: 'Drinks' }));
-  await until('memory cards', async () => (await approvals(api)).decisions.length === 2);
+  await until('memory cards', async () => (await root.view()).approvals.length === 2);
   const calls = (await root.events()).filter((e) => e.kind === 'tool_call');
   for (const id of ['tea', 'coffee']) {
     await root.decide(calls.find((c) => c.turnId === id)!.callId, 'approve');
@@ -228,11 +227,11 @@ it('keeps a first approval visible while the desktop is still registering the Bo
   const root = await Session.create(api);
   const path = '/v1/sessions/' + root.id + '/messages?concurrent=1';
   await api.call('POST', path, { text: write('hello', 'one'), turnId: 'first', persona: { id: 'fern', instructions: 'You are Fern.' } });
-  const decision = await until('first card', async () => (await approvals(api)).decisions[0]);
-  expect(decision.source.sessionId).toBe(root.id);
+  const decision = await until('first card', async () => (await root.view()).approvals[0]);
+  expect(decision.sessionId).toBe(root.id);
   await expect(
     api.call('POST', path, { text: 'Hello', turnId: 'wrong', persona: { id: 'other', instructions: 'You are Other.' } }),
   ).rejects.toThrow(/another Bot/);
-  await root.decide(decision.source.callId, 'deny');
+  await root.decide(decision.callId, 'deny');
   await client(api, root).done('first');
 });

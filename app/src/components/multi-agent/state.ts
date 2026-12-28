@@ -27,9 +27,9 @@ export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, sele
 const RECENT_MS = 5 * 60_000;
 export const tell = (error: unknown) => toast(troubleOf(error));
 
-/** Workers that run, and those that ended in the last five minutes. */
+/** Workers that run or wait for an answer, and those that ended in the last five minutes. */
 export const shownWorkers = (workers: readonly Subagent[], now: number): Subagent[] =>
-  workers.filter(({ status, finishedAt }) => status === "running" || (finishedAt !== null && now - Date.parse(finishedAt) < RECENT_MS));
+  workers.filter(({ status, finishedAt, cards }) => status === "running" || !!cards?.length || (finishedAt !== null && now - Date.parse(finishedAt) < RECENT_MS));
 
 export function itemOf({ id, kind, authorId, text }: RoomMessage): TextItem | NoteItem {
   if (kind === "note") return { id, kind, label: text };
@@ -81,7 +81,7 @@ export async function refreshRooms() {
   }
 }
 
-const summaryOf = ({ messages: _messages, approvals: _approvals, subagents: _subagents, ...summary }: RoomView): RoomSummary => summary;
+const summaryOf = ({ messages: _messages, approvals: _approvals, cards: _cards, subagents: _subagents, ...summary }: RoomView): RoomSummary => summary;
 
 let newestRoom = 0;
 export async function refreshRoom() {

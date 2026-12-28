@@ -16,6 +16,7 @@ import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
 import { client, type Approval, type RoomMember, type RoomView } from "./client";
 import { openRoomMenu } from "./RoomDialogs";
 import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, tell, useTeam, usePolling, withMention, workingLine, type Mention } from "./state";
+import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 import { WorkerPills } from "./Workers";
 
 const POLL_MS = 1_500;
@@ -82,6 +83,15 @@ function RoomApproval({ approval, name }: { approval: Approval; name: string }) 
       void refreshRoom();
     });
   };
+  const form = vaultFormOf(approval);
+  if (form) return (
+    <article className="msg from-bot" data-kind="approval" data-gap="center">
+      <div className="msg-body">
+        <span className="byline">{name}</span>
+        <VaultApproval approval={approval} form={form} onChange={refreshRoom} />
+      </div>
+    </article>
+  );
   return (
     <article className="msg from-bot" data-kind="approval" data-gap="stack">
       <div className="msg-body">
@@ -116,6 +126,14 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
       {items.length === 0 && <p className="room-empty">Use @ to ask different Bots at the same time. Without a mention, the lead Bot answers.</p>}
       {items.map((item, at) => (
         <Entry item={item} gap={gapBefore(item, items[at - 1])} botId={room.id} key={item.id} />
+      ))}
+      {room.cards?.map((card) => (
+        <article className="msg from-bot" data-kind="question" data-gap="center" key={`${card.sessionId}:${card.callId}`}>
+          <div className="msg-body">
+            <span className="byline">{room.members.find(({ id }) => id === card.agentId)?.name ?? "A Bot"}</span>
+            <WaitingCardView card={card} busy={room.members.some(({ sessionId, status }) => sessionId === card.sessionId && status !== "idle")} onChange={refreshRoom} />
+          </div>
+        </article>
       ))}
       {room.approvals.map((approval) => (
         <RoomApproval approval={approval} name={room.members.find(({ id }) => id === approval.agentId)?.name ?? "A Bot"} key={`${approval.sessionId}:${approval.callId}`} />
@@ -293,7 +311,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
     });
   }, [room?.messages]);
   const working = room ? workingLine(room.members) : "";
-  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.subagents.length ?? 0}` });
+  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0}` });
   const fill = useFill(bot);
   return (
     <main className="chat room-pane" id="chat" style={fill}>
@@ -307,7 +325,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
         <div className="dock" id="dock">
           <Outbox room={room} />
           <Working room={room} />
-          <WorkerPills workers={room.subagents} onChange={() => void refreshRoom()} />
+          <WorkerPills workers={room.subagents} onChange={refreshRoom} />
           <RoomComposer room={room} key={room.id} />
         </div>
       )}

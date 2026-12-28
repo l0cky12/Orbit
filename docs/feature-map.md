@@ -61,8 +61,6 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
-| Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
-| Count pending decisions for visible Bots and their routines on return | Desktop sidebar, `GET /v1/decision-counts` | `npx vitest run test/decision-inbox.test.ts -t "groups completed runs by routine"` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -348,6 +346,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
 | Stop every Bot in a room | `POST /v1/rooms/:id/stop` | `npx vitest run test/rooms.test.ts -t "shows an approval, stops on request"` |
 | Rooms and worker pills in the app | Sidebar, New room, and the pills above the composer | `npm run verify:live -- rooms` |
+| Answer a question of a Bot in its room, and read the reply there | Room, question card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a question, and posts what the Bot says after the answer"` |
+| Review a message draft in a room | Room, draft card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a message draft until somebody discards it"` |
+| Fill in a Vault form that a Bot in a room or a worker asks for | Room, worker pill, `POST /v1/sessions/:id/vault-forms/:callId` | `npm run verify:live -- rooms` |
+| Answer a worker that ended with a question | Worker pill, `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "stays listed while its question waits"` |
 
 ### Providers
 

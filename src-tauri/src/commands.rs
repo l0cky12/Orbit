@@ -4,8 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use reqwest::Method;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
@@ -106,8 +105,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         decide,
         decide_pulled_skill,
         decide_run,
-        decision_events,
-        decision_inbox,
         delete_cloud_token,
         delete_library_file,
         delete_memory,
@@ -137,8 +134,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
-        goal_chat_source,
-        goal_request,
         google_overview,
         google_sharing,
         hide_quick_chat,
@@ -391,39 +386,6 @@ client_commands! {
     delete_site_login(site: String) -> Answer => delete_site_login(&site);
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
-enum GoalRequest {
-    List,
-    Read { id: String },
-    Create { draft: Value },
-    Close { id: String, pause_schedule: bool },
-}
-
-#[tauri::command]
-async fn goal_request(shell: State<'_, Shell>, request: GoalRequest) -> Answer<Value> {
-    use agentd::path_of;
-    let closes = matches!(request, GoalRequest::Close { .. });
-    let (method, path, body) = match request {
-        GoalRequest::List => (Method::GET, path_of(&["goals"]), None),
-        GoalRequest::Read { id } => (Method::GET, path_of(&["goals", &id]), None),
-        GoalRequest::Create { draft } => (Method::POST, path_of(&["goals"]), Some(draft)),
-        GoalRequest::Close { id, pause_schedule } => {
-            (Method::POST, path_of(&["goals", &id, "close"]), Some(json!({ "pauseSchedule": pause_schedule })))
-        }
-    };
-    let answer = shell.client.call(method, &path, body).await?;
-    if closes {
-        shell.client.routines_changed.notify_one();
-    }
-    Ok(answer)
-}
-
-#[tauri::command]
-fn goal_chat_source(shell: State<'_, Shell>, bot_id: String) -> Answer<String> {
-    shell.client.session_of(&bot_id)
-}
-
 #[tauri::command]
 async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: String, updates: Channel<Update>) -> Answer {
     let client = shell.client.clone();
@@ -480,13 +442,6 @@ client_commands! {
     open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
     export_page(page_id: String, version: u32, format: Format) -> Answer<PageFile> => export_page(&page_id, version, format);
     share_page(page_id: String, is_shared: bool) -> Answer<Option<Share>> => share_page(&page_id, is_shared);
-    decision_inbox(counts_only: Option<bool>) -> Answer<Value> => decision_inbox(counts_only.unwrap_or_default());
-}
-
-#[tauri::command]
-async fn decision_events(shell: State<'_, Shell>, session_id: String, after: u64) -> Answer<Value> {
-    let path = agentd::path_of(&["sessions", &session_id, "events"]);
-    shell.client.call(reqwest::Method::GET, &format!("{path}?after={after}"), None).await
 }
 
 client_commands! {

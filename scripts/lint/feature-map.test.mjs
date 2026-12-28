@@ -25,7 +25,7 @@ const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Fe
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
 const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
-const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
+const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent)?|it(?:\.for[^'\n]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
   const titles = matches(read(file), /\bcheck\(["`](.+?)["`],/g);
   return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));

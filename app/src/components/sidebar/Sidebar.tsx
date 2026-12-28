@@ -5,11 +5,9 @@ import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
-import { DecisionInboxButton, DecisionReminder } from "../decisions/DecisionInbox";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
-import { GoalsButton } from "../goals/Goals";
 import { Icon } from "../Icon";
 import { Rooms } from "../multi-agent/Rooms";
 import { openAccountMenu, openBotMenu } from "./menus";
@@ -140,7 +138,6 @@ function Bots() {
           <Pin key={bot.id} bot={bot} selected={bot.id === selected} index={index} />
         ))}
       </div>
-      {!compact && <DecisionReminder />}
       <nav className="roster" id="roster" aria-label="All Bots">
         {roster.flatMap((bot, index) => [
           bot.section && bot.section !== roster[index - 1]?.section && (
@@ -182,8 +179,6 @@ export const Sidebar = () => (
     <Toggle />
     <div className="sidebar-top">
       <div className="only-full">
-        <DecisionInboxButton />
-        <GoalsButton label="Goals" />
         <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
           <Icon name="search" size={18} />
         </button>
@@ -195,8 +190,6 @@ export const Sidebar = () => (
     <Bots />
     <div className="sidebar-foot">
       <div className="only-compact">
-        <DecisionInboxButton compact />
-        <GoalsButton label="Goals" compact />
         <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
           <Icon name="plus" size={20} />
         </button>

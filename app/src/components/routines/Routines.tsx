@@ -9,7 +9,6 @@ import { openDialog, toast } from "../../ui/overlay-state";
 import { core, mode, useWorld } from "../../ui/session";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
-import { GoalsButton } from "../goals/Goals";
 import { Icon } from "../Icon";
 import { EventPanel } from "./events/EventPanel";
 import { outcomeLabels } from "./outcome-labels";
@@ -80,7 +79,6 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         >
           {routine.on ? "Pause" : "Resume"}
         </button>}
-        <GoalsButton label="Track goal" entry={{ kind: "routine", id: routine.id }} />
         <button className="pill is-quiet" data-action="edit-this-routine" onClick={() => askRoutine(botId, routine)}>
           Edit
         </button>

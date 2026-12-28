@@ -12,13 +12,12 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "node scripts/tauri.mjs",
-    "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form && npm run test:home && npm run test:decisions",
+    "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form && npm run test:home",
     "test:unit": "node --test --test-concurrency=4 test/*.test.mjs",
     "test:interact": "node -e \"process.env.ORBIT_PAGE='dist/index.html'; import('../tools/visual/interact.mjs')\"",
     "test:saving": "node ../tools/visual/saving.mjs",
     "test:home": "node ../tools/visual/home-settings.mjs",
-    "test:vault-form": "node ../tools/visual/vault-form.mjs",
-    "test:decisions": "node ../tools/visual/decisions.mjs"
+    "test:vault-form": "node ../tools/visual/vault-form.mjs"
   },
   "dependencies": {
     "@peculiar/x509": "^3.1.0",

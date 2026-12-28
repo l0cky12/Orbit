@@ -3,6 +3,7 @@ import type { Db } from '../db.js';
 import type { Engine, PendingApproval, SessionView } from '../engine.js';
 import type { EventLog } from '../events.js';
 import { cut } from '../output.js';
+import type { PendingCard, PendingCards } from '../pending-cards.js';
 import type { Secrets } from '../secrets.js';
 import { HOP_BUDGET, WAITING, type Inbox, type InboxItem } from './inbox.js';
 import { mentioned } from './mentions.js';
@@ -20,13 +21,13 @@ type ShownMessage = Omit<Message, 'chainId'> & { requestId?: string };
 type Member = Agent & { seat: string; seenSeq: number };
 type SummaryMember = Pick<Member, 'id' | 'name' | 'seat'>;
 type RoomRow = { id: string; title: string; createdAt: string };
-type MemberView = { id: string; name: string; sessionId: string; turnId?: string; status: SessionView['status'] };
+type MemberView = { id: string; name: string; sessionId: string; turnId?: string; status: SessionView['status']; asks?: true };
 export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: ShownMessage | null };
-export type RoomView = RoomSummary & { messages: ShownMessage[]; approvals: (PendingApproval & { agentId: string })[]; subagents: SubagentView[] };
+export type RoomView = RoomSummary & { messages: ShownMessage[]; approvals: (PendingApproval & { agentId: string })[]; cards: (PendingCard & { agentId: string })[]; subagents: SubagentView[] };
 
 const MESSAGE = 'seq, id, kind, author_id AS authorId, author_name AS authorName, text, chain_id AS chainId, created_at AS at';
 
-type Deps = { turns: Turns; db: Db; log: EventLog; engine: Engine; secrets: Secrets; inbox: Inbox; roster: Roster; subagents: Subagents; dropSession(sessionId: string): void; settleTurns(): void };
+type Deps = { cards: PendingCards; turns: Turns; db: Db; log: EventLog; engine: Engine; secrets: Secrets; inbox: Inbox; roster: Roster; subagents: Subagents; dropSession(sessionId: string): void; settleTurns(): void };
 
 export class Rooms {
   readonly #deps: Deps;
@@ -66,6 +67,10 @@ export class Rooms {
     });
   }
 
+  isSeat(sessionId: string): boolean {
+    return this.#deps.db.prepare('SELECT 1 FROM room_members WHERE session_id = ?').get(sessionId) !== undefined;
+  }
+
   forgetAgent(agentId: string): void {
     const { db, dropSession } = this.#deps;
     for (const { sessionId } of db.prepare<[string], { sessionId: string }>('SELECT session_id AS sessionId FROM room_members WHERE agent_id = ?').all(agentId)) dropSession(sessionId);
@@ -86,18 +91,21 @@ export class Rooms {
       if (roomMembers) roomMembers.push(member);
       else byRoom.set(roomId, [member]);
     }
-    return rooms.map((room) => this.#summary(room, byRoom.get(room.id) ?? []));
+    const asking = this.#deps.cards().sessions;
+    return rooms.map((room) => this.#summary(room, byRoom.get(room.id) ?? [], asking));
   }
 
   view(id: string): RoomView {
     const { db, engine, subagents } = this.#deps;
+    const cards = this.#deps.cards();
     const room = this.#room(id);
     const messages = db.prepare<[string, number], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT ?`).all(id, SHOWN).reverse();
     const members = this.#members(id);
     return {
-      ...this.#summary(room),
+      ...this.#summary(room, members, cards.sessions),
       messages: messages.map((message) => this.#shown(message)),
       approvals: members.flatMap(({ id: agentId, seat }) => (engine.view(seat)?.approvals ?? []).map((approval) => ({ ...approval, agentId }))),
+      cards: members.flatMap(({ id: agentId, seat }) => cards.of(seat).map((card) => ({ ...card, agentId }))),
       subagents: subagents.list(members.map(({ seat }) => seat)),
     };
   }
@@ -149,7 +157,11 @@ export class Rooms {
     const note = (id: string, text: string) => void this.#insert({ id, roomId: seat.roomId, kind: 'note', authorId: author.id, authorName: author.name, text, chainId });
     if (outcome.status === 'cancelled') return note(turnId, `${author.name} was stopped.`);
     if (outcome.status === 'failed') return note(turnId, `${author.name} could not answer. ${outcome.reason}`);
-    if (outcome.reply === '') return note(turnId, `${author.name} had nothing to add.`);
+    if (outcome.reply === '') {
+      const [card] = this.#deps.cards().of(sessionId);
+      const did = card === undefined ? 'had nothing to add' : card.kind === 'question' ? 'asked you a question' : 'wrote a draft for you to review';
+      return note(turnId, `${author.name} ${did}.`);
+    }
     if (this.#insert({ id: turnId, roomId: seat.roomId, kind: 'agent', authorId: author.id, authorName: author.name, text: outcome.reply, chainId }) === null) return;
     for (const member of mentioned(outcome.reply, members)) {
       if (member.id === author.id) continue;
@@ -246,13 +258,13 @@ export class Rooms {
       });
   }
 
-  #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id)): RoomSummary {
+  #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id), asking = this.#deps.cards().sessions): RoomSummary {
     const { db, engine, inbox, secrets } = this.#deps;
     const last = db.prepare<[string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1`).get(room.id);
     const members = seats.map(({ id, name, seat }): MemberView => {
       const status = engine.view(seat)?.status ?? 'idle';
       const turnId = status === 'idle' ? null : this.#deps.turns.currentTurn(seat);
-      return { id, name, sessionId: seat, ...(turnId && { turnId }), status: status === 'idle' && inbox.isWaiting(seat) ? 'running' : status };
+      return { id, name, sessionId: seat, ...(turnId && { turnId }), status: status === 'idle' && inbox.isWaiting(seat) ? 'running' : status, ...(asking.has(seat) && { asks: true }) };
     });
     return { ...room, title: secrets.redact(room.title), members, lastMessage: last ? this.#shown(last) : null };
   }

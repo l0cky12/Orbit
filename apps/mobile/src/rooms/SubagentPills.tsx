@@ -15,11 +15,12 @@ import { lookOf, pillsOf } from './pills';
 import { callOf } from './room';
 import type { Subagent } from './schema';
 import { useActions } from './use-actions';
+import { WaitingCardView } from './WaitingCards';
 
 const REFRESH_MS = 3_000;
 
 function WorkerSheet({ worker, onChanged, onClose }: { worker: Subagent | undefined; onChanged: () => Promise<void>; onClose: () => void }) {
-  const { busy, problem, decide, stopWorker } = useActions(onChanged);
+  const { busy, problem, decide, settle, stopWorker } = useActions(onChanged);
   const look = worker && lookOf(worker);
   return (
     <Sheet title={worker?.title ?? 'Worker'} isOpen={worker !== undefined} onClose={onClose}>
@@ -29,12 +30,15 @@ function WorkerSheet({ worker, onChanged, onClose }: { worker: Subagent | undefi
           {worker.status === 'running' ? (
             <Label color="textSoft">{worker.approvals.length > 0 ? 'Waiting for your approval' : worker.activity || 'Starting'}</Label>
           ) : worker.result.trim() === '' ? (
-            <Label color="textSoft">It left no result.</Label>
+            worker.cards.length === 0 && <Label color="textSoft">It left no result.</Label>
           ) : (
             <LongMarkdown text={worker.result} />
           )}
           {worker.approvals.map((approval) => (
             <ApprovalCard key={approval.callId} call={callOf(approval)} isDeciding={busy.includes(approval.callId)} onDecide={(callId, decision) => decide(approval.sessionId, callId, decision)} />
+          ))}
+          {worker.cards.map((card) => (
+            <WaitingCardView key={card.callId} card={card} isBusy={worker.status === 'running' || busy.includes(card.callId)} onSettle={settle} />
           ))}
           {problem && (
             <Label variant="small" color="danger" accessibilityRole="alert">

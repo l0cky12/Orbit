@@ -141,7 +141,6 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
-  decisions: ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -271,7 +270,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
+function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -419,8 +418,6 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', () => ok({ decisions: decisions.list() })],
-    ['GET', '/v1/decision-counts', () => ok({ counts: decisions.counts() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
@@ -1079,7 +1076,7 @@ export function createApi(deps: ApiDeps): Server {
       if (!params) continue;
       if (params.id && params.callId && path.startsWith('/v1/sessions/:id/')) {
         params.id = deps.tasks.call(params.id, params.callId);
-        if (!params.id) throw new HttpError(409, 'Select the exact request in the decision inbox.');
+        if (!params.id) throw new HttpError(409, 'More than one request in this chat has the same call ID.');
       }
       const gone = new AbortController();
       response.on('close', () => gone.abort());

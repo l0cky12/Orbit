@@ -4,7 +4,7 @@ import type { Item } from '../backup/items';
 import type { Entry } from '../state/transcript';
 
 const Option = z.object({ id: z.string(), label: z.string(), style: z.enum(['default', 'primary', 'danger']).catch('default') });
-const Question = z.object({
+export const Question = z.object({
   id: z.string(),
   prompt: z.string(),
   options: z.array(Option).min(1),
