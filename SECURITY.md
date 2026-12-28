@@ -10,7 +10,7 @@ Do not report a vulnerability in a public issue or a pull request.
 
 Include these points in the private report:
 
-- The version or commit of Orbit, and how you installed it
+- The version or commit of Skydocked, and how you installed it
 - Your distribution and its version
 - What an attacker can do, and what they need first
 - The steps that show the problem
@@ -25,7 +25,7 @@ Version 1.0 is not released yet. Until then, fixes go to the `main` branch only.
 
 ## The security model
 
-Orbit runs on your computer as your user. The design assumes that the model can be wrong, and that text in a file, on a web page, or in the output of a tool can mislead it. For that reason, `agentd` decides what needs your approval. The model does not.
+Skydocked runs on your computer as your user. The design assumes that the model can be wrong, and that text in a file, on a web page, or in the output of a tool can mislead it. For that reason, `agentd` decides what needs your approval. The model does not.
 
 ### The local daemon
 
@@ -34,14 +34,14 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 - Every request needs a random token, except one that reads a Page you shared. The token is in `~/.agentd/token`, which only your user can read. A share link has a random part of its own, and [Pages](docs/pages.md#safety) says what it shows.
 - `POST /slack/events` needs no token either. It needs the signature of your Slack app instead, because Slack calls it from the internet if you set up the Events API. The [HTTP API](docs/reference.md#http-api) lists every request without a token.
 - `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
-- The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
+- The page inside the Skydocked window never gets the token. The native part of Skydocked holds it, and gives each window only the commands that the window needs.
 
-Every program that runs as your user can read the token. Orbit does not protect you from other programs in your own account.
+Every program that runs as your user can read the token. Skydocked does not protect you from other programs in your own account.
 
 ### Boxes
 
 A box has its own `agentd`, with its own token and keys. Its port is open on its host and, if you set up Tailscale, to the devices in your tailnet. [How a box is isolated](docs/architecture.md#how-a-box-is-isolated) lists the limits.
-The SSH key that Orbit uses for a host can control Docker there, and so the whole machine. Use a VM that does nothing else.
+The SSH key that Skydocked uses for a host can control Docker there, and so the whole machine. Use a VM that does nothing else.
 
 ### Approvals
 
@@ -74,9 +74,17 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 - See its own processes only
 
 It has no capabilities. Your other files, the token, the saved keys, and the database do not exist inside the sandbox. When the command ends or runs out of time, everything it started ends too.
-If bubblewrap cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+On Windows, the program runs in an [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) instead, with a drive, a desktop, and named pipes of its own. It can:
 
-The file tools do not use bubblewrap. They run in `agentd`, and refuse every path that leads out of the workspace.
+- Change files in the workspace folder, which it sees as the drive `W:`, and in a `TEMP` folder that is deleted afterwards
+- Read Windows and most of `Program Files`
+- Read your settings in the registry, which include the environment variables that you saved for your account
+
+It cannot open your other files, reach other programs, use the clipboard, or take pictures of your screen. Do not save API keys as environment variables of your Windows account if a Bot may run commands with network access.
+
+If the sandbox cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+
+The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
 
 ### The browser
 
@@ -87,18 +95,24 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - A click names the site and the label of the control. `agentd` refuses it if the open page no longer matches what you approved. Typing works the same way, and stops if the page moves the focus to another field.
 - Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
 - Downloads are refused.
-- You can watch the page of a Bot in Orbit and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
+- You can watch the page of a Bot in Skydocked and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
+
+### Google Meet
+
+**Add meeting** starts a separate, receive-only Chrome participant on this computer. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
+
+Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Bot conversations, Pages and Skydocked Home transfers. Replies and model use start off. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
 
 ### Secrets
 
 The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM. The key is in the keyring of your desktop. Without a keyring, the key is in `~/.agentd/keychain/`, which protects a copy of `vault.enc` but not a copy of the whole folder.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
-Orbit saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
+Skydocked saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 
 The separate Website logins section for `browser_sign_in` saves its entries in the desktop keyring. Vault backups omit those entries. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
 
-- You type the password in the Vault of Orbit. It cannot be shown again.
+- You type the password in the Vault of Skydocked. It cannot be shown again.
 - The Bot names the fields to fill in, and gets neither the user name nor the password. If a page shows the password, `agentd` removes it from the text.
 - `agentd` fills in a login only on the exact `https` site that it belongs to, and the password only in a password field.
 

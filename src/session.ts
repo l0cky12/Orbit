@@ -149,7 +149,7 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
   const outdated = state.contextTokens >= limits.compactAtTokens || (!offline && !segmentTools.every(toolExists));
   if (turn.modelCalls === 0 && outdated) return { kind: 'start_segment', summarizeThrough: state.lastTurn ? turn.precededBy : null };
-  if (turn.modelCalls === 0 && !offline && (state.offlineSegment || !expectedTools.every((name) => segmentTools.includes(name)))) return { kind: 'start_segment', summarizeThrough: null };
+  if (turn.modelCalls === 0 && (state.offlineSegment !== offline || (!offline && !expectedTools.every((name) => segmentTools.includes(name))))) return { kind: 'start_segment', summarizeThrough: null };
   return { kind: 'call_model' };
 }
 
@@ -183,6 +183,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   const withoutLegacyFacts = (text: string) => (memory ? text.replace(LEGACY_FACTS, '') : text);
   const persona = events.findLast((event) => event.kind === 'turn_started' && event.persona !== undefined);
   const instructions = withInstructions && persona?.kind === 'turn_started' ? persona.persona?.instructions.trim() : undefined;
+  const asked = new Set(events.flatMap((event) => (event.kind === 'assistant_message' ? event.content.filter(isToolUse).map(({ id }) => id) : [])));
   const messages: Message[] = [];
   const pushUser = (block: UserBlock) => {
     const last = messages.at(-1);
@@ -198,6 +199,10 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') {
       const withheld = event.packRevision !== undefined && (!withInstructions || event.packRevision !== segment.packRevision);
+      if (!asked.has(event.callId)) {
+        if (!withheld && event.status === 'ok') pushUser({ type: 'text', text: pickedSkill(event.output) });
+        continue;
+      }
       const content = withheld ? 'Previous skill result omitted. Use skill_list to check current access.' : event.output;
       pushUser({ type: 'tool_result', tool_use_id: event.callId, content, is_error: withheld || event.status !== 'ok' });
     }
@@ -210,6 +215,10 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   ];
   return { system: system.join('\n\n'), tools: segment.tools, messages };
 }
+
+/* The model did not ask for this result, and providers refuse a result without its call. The last line keeps a skill from ending in an attachment line. */
+const pickedSkill = (output: string) =>
+  `The user picked this skill for the message above, and Skydocked already read it with skill_load. You do not need to load it again.\n\n${output}\n\n[end of the skill]`;
 
 const USEFUL_ENTRY_BYTES = 200;
 

@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import type { GoogleLogin, GoogleLoginTarget, GoogleOverview } from "../../../core/google/types";
+import type { GoogleLogin, GoogleLoginTarget, GoogleOverview, GoogleRecipient, GoogleSharing } from "../../../core/google/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
+import { routineSuggestions } from "../../../ui/session";
 import { google, type GoogleClient } from "./client";
 
 const WAITING_POLL_MS = 1_000;
@@ -11,8 +12,11 @@ const IDLE_POLL_MS = 5_000;
 interface Shown {
   readonly overview: GoogleOverview | null;
   readonly trouble: string | null;
+  /** Who may receive Google data. Null until agentd has answered, and a null never counts as a yes. */
+  readonly sharing: GoogleSharing | null;
+  readonly sharingTrouble: string | null;
 }
-const shown = createStore<Shown>({ overview: null, trouble: null });
+const shown = createStore<Shown>({ overview: null, trouble: null, sharing: null, sharingTrouble: null });
 
 let newest: Promise<unknown> = Promise.resolve();
 /** Only the newest answer is shown, so a slow poll cannot undo a change on the page. */
@@ -24,12 +28,52 @@ function show(asked: Promise<GoogleOverview>): Promise<void> {
   );
 }
 
+let newestSharing: Promise<unknown> = Promise.resolve();
+function showSharing(asked: Promise<GoogleSharing>): Promise<void> {
+  newestSharing = asked;
+  return asked.then(
+    (sharing) => void (asked === newestSharing && shown.set({ sharing, sharingTrouble: null })),
+    (error: unknown) => void (asked === newestSharing && shown.set({ sharing: null, sharingTrouble: troubleOf(error) })),
+  );
+}
+
 let starting: Promise<void> | null = null;
-const refresh = () => starting ?? show(google.overview());
+const refresh = () => starting ?? Promise.all([show(google.overview()), showSharing(google.sharing())]).then(() => undefined);
+
+/** Reads who may receive Google data right now. Rejects when agentd cannot say, so nothing is assumed. */
+export async function readSharing(): Promise<GoogleSharing> {
+  const asked = google.sharing();
+  void showSharing(asked);
+  return asked;
+}
+
+export const chosenRecipient = ({ recipients, defaultId }: GoogleSharing): GoogleRecipient | undefined =>
+  recipients.find(({ id }) => id === defaultId);
+
+async function putSharing(recipient: string, allowed: boolean): Promise<void> {
+  routineSuggestions?.invalidate();
+  const sharing = await google.setSharing(recipient, allowed);
+  if (sharing.recipients.find(({ id }) => id === recipient)?.allowed !== allowed) {
+    throw new Error("Skydocked could not confirm the change. Check sharing in Connect apps.");
+  }
+  await showSharing(Promise.resolve(sharing));
+}
+
+/** `consented` is what the person read. A changed or missing provider fails instead of granting someone else. */
+export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "label">, options?: { requireDefault: boolean; active(): boolean }): Promise<void> {
+  const sharing = await readSharing();
+  if (options && !options.active()) return;
+  const current = sharing.recipients.find(({ id }) => id === consented.id);
+  if ((options?.requireDefault && sharing.defaultId !== consented.id) || current?.label !== consented.label) throw new Error("The AI provider changed while you were reading this. Nothing was shared. Close this and try again.");
+  if (!current.allowed) await putSharing(consented.id, true);
+}
+
+export const stopSharing = (recipient: string) => putSharing(recipient, false);
 
 export function signIn(service: GoogleLoginTarget, account?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;
+  routineSuggestions?.invalidate();
   const attempt = crypto.getRandomValues(new Uint32Array(4)).join("-");
   const login: GoogleLogin = { service, attempt, account: account ?? null, state: "pending", url: null, error: null };
   shown.set({ overview: { ...overview, login } });
@@ -50,6 +94,7 @@ export function cancelSignIn(login: GoogleLogin) {
 }
 
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {
+  routineSuggestions?.invalidate();
   await run(google).catch((error: unknown) => toast(troubleOf(error)));
   await refresh();
 }

@@ -2,6 +2,8 @@ import { ACCURACIES, MODELS, SPEEDS, type Speed, type VoiceModel } from "./catal
 
 /** The computer as src-tauri/src/hardware.rs describes it. Memory is in MiB, and a zero was not found. */
 export interface Hardware {
+  readonly arch?: string;
+  readonly physicalCores?: number;
   readonly cpu: string;
   readonly cores: number;
   readonly memory: number;

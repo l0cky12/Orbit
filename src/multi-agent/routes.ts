@@ -39,7 +39,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
       async (request) => {
         await request.canStoreText();
         const { agents: replacement } = await request.body(SyncAgents);
-        if (shared()) throw new HttpError(409, 'Save Bots through the Orbit Home profile so another device cannot overwrite them.');
+        if (shared()) throw new HttpError(409, 'Save Bots through the Skydocked Home profile so another device cannot overwrite them.');
         team.syncRoster(replacement);
         return agents();
       },

@@ -6,7 +6,9 @@ import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js'
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { addSuggestionTables } from './routines/suggestion-tables.js';
 import { recordTriggerEvents } from './triggers/tables.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 export type Db = Database.Database;
 
@@ -154,6 +156,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
       ) STRICT;
     `);
   },
+  addSuggestionTables,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));
@@ -196,7 +199,9 @@ export function openDatabase(path: string): Db {
   try {
     const version = versionOf(db);
     if (version > MIGRATIONS.length) refuseNewer(db, path, version);
-    for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
+    const files = [path, `${path}-wal`, `${path}-shm`].filter(existsSync);
+    if (process.platform === 'win32') windowsPrivateStorage(files, { action: 'secureFiles' });
+    else for (const file of files) chmodSync(file, 0o600);
     db.pragma('synchronous = FULL');
     if (version < MIGRATIONS.length) migrate(db, path, version);
     db.pragma('journal_mode = WAL');

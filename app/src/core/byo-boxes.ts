@@ -63,5 +63,5 @@ export function costOf({ sizes, stoppedCost }: Cloud, { state, size }: CloudBox)
   const price = sizes.find(({ id }) => id === size)?.price;
   if (state === "stopped") return stoppedCost;
   if (state === "unhealthy") return "It can still cost money. Destroy it if it does not recover.";
-  return price ?? "Orbit does not know the price of this size.";
+  return price ?? "Skydocked does not know the price of this size.";
 }

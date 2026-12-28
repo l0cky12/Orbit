@@ -1,0 +1,98 @@
+.usage {
+  container-type: inline-size;
+  padding: 15px 14px 18px;
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.usage-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.usage-heading strong { display: block; font-size: 23px; font-weight: var(--weight-regular); line-height: 29px; letter-spacing: -0.02em; }
+.usage-heading p, .usage-note { color: var(--text-soft); }
+.usage-heading .select {
+  flex: none;
+  gap: 6px;
+  height: 32px;
+  margin: 0 0 0 auto;
+  padding: 0 10px;
+  border-radius: 16px;
+  border-color: transparent;
+  background: var(--menu-hover);
+}
+.usage-heading .select:hover { background: var(--control-hover); }
+.usage-filter.pill { gap: 6px; max-width: 100%; margin-top: 8px; height: auto; min-height: 30px; white-space: normal; font-size: inherit; }
+.usage-note { margin: 7px 0 15px; }
+.usage-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; }
+.usage-bar span + span { box-shadow: inset 1px 0 var(--surface); }
+.usage-legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 12px -4px 0;
+  padding: 2px 4px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.usage-legend[data-expanded="true"] { max-height: 220px; }
+.usage-expand { display: flex; align-items: center; gap: 4px; margin-top: 8px; color: var(--text-soft); }
+.usage-expand:hover { color: var(--text); }
+.usage-legend li > * {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 0 6px;
+  width: 100%;
+  align-items: start;
+}
+.usage-legend button { border-radius: 6px; }
+.usage-legend button:hover { background: var(--row-hover); }
+.usage-legend .icon { grid-area: 1 / 3; margin-top: 3px; color: var(--text-soft); }
+.usage i { display: block; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+.usage-legend bdi { color: var(--text-soft); }
+.usage-legend span { grid-column: 2 / -1; }
+.usage-legend em { margin-left: 4px; color: var(--text-soft); font-style: normal; white-space: nowrap; }
+.usage-chart { display: flex; gap: 8px; margin: 23px 8px 0; font-size: var(--small-size); line-height: var(--small-line); color: var(--text-faint); }
+.usage-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; margin: -8px 0 18px; }
+.usage-plot { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: 1; min-width: 0; height: 154px; }
+.usage-plot svg { position: absolute; width: 100%; height: calc(100% - 26px); pointer-events: none; }
+.usage-plot svg * { vector-effect: non-scaling-stroke; }
+.usage-plot button { position: relative; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; }
+.usage-plot button span + span { display: none; }
+.usage-plot button[aria-pressed="true"] { color: var(--text); }
+.usage-plot button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 50% 26px auto;
+  border-right: 1px dashed var(--text-soft);
+}
+.usage-readout {
+  position: absolute;
+  bottom: 100%;
+  width: min(100%, 290px);
+  max-height: 236px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  box-shadow: var(--shadow-menu);
+  background: var(--menu);
+  color: var(--text);
+  overflow-y: auto;
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+}
+.usage-readout b { display: block; margin-bottom: 4px; font-weight: var(--weight-medium); }
+.usage-readout div { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 6px; }
+.usage-readout bdi { color: var(--text-soft); }
+@container (max-width: 390px) {
+  .usage-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usage-plot button span:first-child { display: none; }
+  .usage-plot button span + span { display: inline; }
+  .usage-chart { margin-inline: 0; }
+}
+@container (max-width: 300px) {
+  .usage-legend { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .usage-legend li > * { grid-template-columns: 8px minmax(0, 1fr) auto; }
+  .usage-legend span { grid-row: 1; grid-column: 3; text-align: right; }
+  .usage-legend button span { grid-row: 2; grid-column: 2; text-align: left; }
+  .usage-readout div { grid-template-columns: 8px minmax(0, 1fr); gap: 0 6px; }
+  .usage-readout span { grid-column: 2; }
+}

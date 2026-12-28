@@ -4,7 +4,7 @@ import { ApiClient } from '../client.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
 
-const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'decisions']);
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'decisions', 'decision-counts', 'usage']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
   'library', 'attachments', 'pages', 'goals', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
@@ -75,7 +75,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
 
 export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Orbit Home requires a loopback daemon.');
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Skydocked Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);
   const stopped = new AbortController();
   const active = new Map<ServerResponse, string>();
@@ -101,7 +101,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       }
     }
     const device = owner.authenticate(request.headers.authorization);
-    if (!device) return answer(response, 401, { error: 'Sign in to Orbit Home.' });
+    if (!device) return answer(response, 401, { error: 'Sign in to Skydocked Home.' });
     if (method === 'GET' && url === '/v1/home/account') return answer(response, 200, { account: owner.account });
     if (method === 'DELETE' && url === '/v1/home/session') {
       owner.revoke(device.id);
@@ -124,7 +124,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     response.setHeader('connection', 'close');
     handle(request, response).catch(() => {
       if (response.headersSent || response.destroyed) response.destroy();
-      else answer(response, 502, { error: 'Orbit Home is unavailable.' });
+      else answer(response, 502, { error: 'Skydocked Home is unavailable.' });
     });
   });
   const url = await listen(server, owner.port);

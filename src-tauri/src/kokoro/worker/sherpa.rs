@@ -1,34 +1,30 @@
-//! The Kokoro subset of the sherpa-onnx v1.13.8 C API.
+//! The offline TTS subset of the sherpa-onnx v1.13.8 C API.
 
 use std::{
     ffi::{CString, c_char, c_void},
-    os::unix::ffi::OsStrExt,
     path::Path,
-    ptr::NonNull,
-    slice,
+    ptr::{self, NonNull},
+    slice, thread,
 };
 
 use libloading::Library;
 
-use crate::kokoro::{
-    Answer,
-    assets::{MODEL_FOLDER, Runtime},
-};
+use crate::kokoro::{Answer, BF_EMMA, BM_GEORGE, Pack, assets::Runtime};
 
 use super::MAX_PCM_BYTES;
-
-const SAMPLE_RATE: i32 = 24_000;
-// Speaker order for the pinned Kokoro v1.1 pack.
-const AF_HEART: i32 = 3;
 
 type Create = unsafe extern "C" fn(*const Config) -> *mut c_void;
 type Destroy = unsafe extern "C" fn(*const c_void);
 type SampleRate = unsafe extern "C" fn(*const c_void) -> i32;
-type Generate = unsafe extern "C" fn(*const c_void, *const c_char, i32, f32) -> *const Audio;
+type ProgressCallback = unsafe extern "C" fn(*const f32, i32, f32, *mut c_void) -> i32;
+type Generate =
+    unsafe extern "C" fn(*const c_void, *const c_char, *const GenerationConfig, Option<ProgressCallback>, *mut c_void) -> *const Audio;
 type FreeAudio = unsafe extern "C" fn(*const Audio);
 
 pub struct Engine {
     handle: NonNull<c_void>,
+    sample_rate: i32,
+    pauses: f32,
     destroy: Destroy,
     generate: Generate,
     free_audio: FreeAudio,
@@ -36,25 +32,43 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn load(folder: &Path) -> Answer<Self> {
-        let library = Runtime::current()?.checked_library(folder)?;
-        let model = folder.join(MODEL_FOLDER);
-        let path = |name| CString::new(model.join(name).as_os_str().as_bytes()).map_err(|error| error.to_string());
-        let (weights, voices, tokens, phonemizer) =
-            (path("model.int8.onnx")?, path("voices.bin")?, path("tokens.txt")?, path("espeak-ng-data")?);
+    pub fn load(folder: &Path, pack: Pack) -> Answer<Self> {
+        let library = Runtime::current()?.checked_library(folder, pack)?;
+        let model = folder.join(pack.model_folder());
+        let path = |name| CString::new(model.join(name).as_os_str().as_encoded_bytes()).map_err(|error| error.to_string());
+        let weights = path(pack.weights().0)?;
+        let tokens = path("tokens.txt")?;
+        let phonemizer = path("espeak-ng-data")?;
+        let voices = path("voices.bin")?;
         let mut config = Config::default();
-        config.model.num_threads = 2;
+        // Only full-precision Kokoro gains enough from more than two threads to be worth the extra CPU time.
+        let threads = thread::available_parallelism().map_or(2, |threads| (threads.get() / 2).clamp(2, 4));
+        config.model.num_threads = if pack == Pack::Kokoro { threads as i32 } else { 2 };
         config.model.provider = c"cpu".as_ptr();
-        config.model.kokoro = KokoroConfig {
-            model: weights.as_ptr(),
-            voices: voices.as_ptr(),
-            tokens: tokens.as_ptr(),
-            data_dir: phonemizer.as_ptr(),
-            lang: c"en-us".as_ptr(),
-            ..KokoroConfig::default()
-        };
+        let expected_rate = pack.sample_rate() as i32;
+        if pack == Pack::Piper {
+            config.model.vits =
+                VitsConfig { model: weights.as_ptr(), tokens: tokens.as_ptr(), data_dir: phonemizer.as_ptr(), ..VitsConfig::default() };
+        } else if pack == Pack::Kitten {
+            config.model.kitten = KittenConfig {
+                model: weights.as_ptr(),
+                voices: voices.as_ptr(),
+                tokens: tokens.as_ptr(),
+                data_dir: phonemizer.as_ptr(),
+                ..KittenConfig::default()
+            };
+        } else {
+            config.model.kokoro = KokoroConfig {
+                model: weights.as_ptr(),
+                voices: voices.as_ptr(),
+                tokens: tokens.as_ptr(),
+                data_dir: phonemizer.as_ptr(),
+                lang: c"en-us".as_ptr(),
+                ..KokoroConfig::default()
+            };
+        }
 
-        let load_error = |error| format!("Could not load the Kokoro Heart runtime: {error}");
+        let load_error = |error| format!("Could not load the offline voice runtime: {error}");
         // SAFETY: checked_library verifies the pinned C API and its ONNX dependency. These
         // signatures match that release's header. The handle is destroyed before unloading.
         unsafe {
@@ -62,25 +76,38 @@ impl Engine {
             let create = *library.get::<Create>(b"SherpaOnnxCreateOfflineTts").map_err(load_error)?;
             let destroy = *library.get::<Destroy>(b"SherpaOnnxDestroyOfflineTts").map_err(load_error)?;
             let sample_rate = *library.get::<SampleRate>(b"SherpaOnnxOfflineTtsSampleRate").map_err(load_error)?;
-            let generate = *library.get::<Generate>(b"SherpaOnnxOfflineTtsGenerate").map_err(load_error)?;
+            let generate = *library.get::<Generate>(b"SherpaOnnxOfflineTtsGenerateWithConfig").map_err(load_error)?;
             let free_audio = *library.get::<FreeAudio>(b"SherpaOnnxDestroyOfflineTtsGeneratedAudio").map_err(load_error)?;
-            let handle = NonNull::new(create(&config)).ok_or("Kokoro Heart could not load its voice model.")?;
-            let engine = Self { handle, destroy, generate, free_audio, _library: library };
-            if sample_rate(engine.handle.as_ptr()) != SAMPLE_RATE {
-                return Err("Kokoro Heart did not load a 24 kHz voice model.".into());
+            let handle = NonNull::new(create(&config)).ok_or_else(|| format!("Could not load the {} model.", pack.label()))?;
+            let engine = Self {
+                handle,
+                sample_rate: sample_rate(handle.as_ptr()),
+                pauses: pack.pauses(),
+                destroy,
+                generate,
+                free_audio,
+                _library: library,
+            };
+            if engine.sample_rate != expected_rate {
+                return Err(format!("{} did not load a {expected_rate} Hz model.", pack.label()));
             }
             Ok(engine)
         }
     }
 
-    pub fn speak(&self, text: &str) -> Option<Vec<u8>> {
+    pub fn speak(&self, text: &str, speaker: i32, speed: f32) -> Option<Vec<u8>> {
         let text = CString::new(text).ok()?;
+        let extra = match speaker {
+            BF_EMMA | BM_GEORGE => c"{\"lang\":\"en\"}".as_ptr(),
+            _ => ptr::null(),
+        };
+        let config = GenerationConfig { silence_scale: self.pauses, sid: speaker, speed, extra, ..GenerationConfig::default() };
         // SAFETY: the engine owns a live handle and the library. The API owns and describes
         // the returned buffer, which stays live until free_audio below.
         unsafe {
-            let audio = (self.generate)(self.handle.as_ptr(), text.as_ptr(), AF_HEART, 1.0);
+            let audio = (self.generate)(self.handle.as_ptr(), text.as_ptr(), &config, None, ptr::null_mut());
             let description = audio.as_ref()?;
-            let pcm = if description.sample_rate == SAMPLE_RATE
+            let pcm = if description.sample_rate == self.sample_rate
                 && !description.samples.is_null()
                 && (1..=MAX_PCM_BYTES / 2).contains(&(description.n as usize))
             {
@@ -103,6 +130,20 @@ impl Drop for Engine {
 }
 
 #[repr(C)]
+#[derive(Default)]
+struct GenerationConfig {
+    silence_scale: f32,
+    speed: f32,
+    sid: i32,
+    reference_audio: *const f32,
+    reference_audio_len: i32,
+    reference_sample_rate: i32,
+    reference_text: *const c_char,
+    num_steps: i32,
+    extra: *const c_char,
+}
+
+#[repr(C)]
 struct Audio {
     samples: *const f32,
     n: i32,
@@ -110,6 +151,11 @@ struct Audio {
 }
 
 // Layouts from sherpa-onnx/c-api/c-api.h at v1.13.8. Inactive model configs stay zeroed.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(size_of::<Config>() == 448);
+    assert!(size_of::<GenerationConfig>() == 56);
+};
 #[repr(C)]
 #[derive(Default)]
 struct Config {
@@ -182,7 +228,6 @@ struct KittenConfig {
     tokens: *const c_char,
     data_dir: *const c_char,
     length_scale: f32,
-    lexicon: *const c_char,
 }
 
 #[repr(C)]

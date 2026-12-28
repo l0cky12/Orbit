@@ -108,8 +108,8 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
   const routes: Readonly<Record<string, Open>> = {
     'GET /healthz': () => ({ body: { status: 'ok' } }),
     'GET /.well-known/jwks.json': () => ({ body: tokens.jwks }),
-    'GET /billing/done': () => ({ page: 'Your billing is up to date. You can close this page and go back to Orbit.' }),
-    'GET /billing/canceled': () => ({ page: 'Nothing was charged. You can close this page and go back to Orbit.' }),
+    'GET /billing/done': () => ({ page: 'Your billing is up to date. You can close this page and go back to Skydocked.' }),
+    'GET /billing/canceled': () => ({ page: 'Nothing was charged. You can close this page and go back to Skydocked.' }),
     'POST /v1/accounts': enter(NewCredentials, (email, password) => accounts.signUp(email, password)),
     'POST /v1/sessions': enter(Credentials, (email, password) => accounts.signIn(email, password)),
     'DELETE /v1/sessions/current': signedIn((_, { token }) => {
@@ -177,7 +177,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     const common = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' };
     if ('page' in answer) {
       response.writeHead(200, { ...common, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'" });
-      response.end(`<!doctype html><title>Orbit Cloud</title><p>${answer.page}</p>`);
+      response.end(`<!doctype html><title>Skydocked Cloud</title><p>${answer.page}</p>`);
       return;
     }
     response.writeHead(answer.status ?? 200, { ...common, 'content-type': 'application/json' });
@@ -191,7 +191,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
       (error: unknown) => {
         const known = error instanceof ApiError ? error : null;
         if (!known) log('request_failed', { method: request.method, error: nameOf(error) });
-        const { status, code, message } = known ?? new ApiError(500, 'internal_error', 'Orbit Cloud could not do this. Try again later.');
+        const { status, code, message } = known ?? new ApiError(500, 'internal_error', 'Skydocked Cloud could not do this. Try again later.');
         send(response, { status, body: { error: code, message } });
       },
     );

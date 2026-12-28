@@ -1,11 +1,13 @@
 pub mod agentd;
 pub mod attachments;
+#[cfg_attr(windows, path = "autostart_windows.rs")]
 mod autostart;
 pub mod boxes;
 pub mod browser;
 pub mod byo_boxes;
 pub mod cloud;
 mod commands;
+mod computer_use;
 pub mod connectors;
 mod desktop;
 pub mod draft_cards;
@@ -13,12 +15,15 @@ pub mod follow;
 pub mod google;
 pub mod hardware;
 pub mod home;
+#[cfg(not(windows))]
 mod hyprland;
 pub mod kokoro;
 pub mod library;
 pub mod link_preview;
+pub mod meetings;
 pub mod memories;
 pub mod multi_agent;
+#[cfg_attr(windows, path = "notify_windows.rs")]
 mod notify;
 pub mod pages;
 mod point_and_chat;
@@ -27,9 +32,11 @@ pub mod providers;
 mod question_card;
 mod quick_chat;
 pub mod reports;
+mod routine_suggestions;
 pub mod routines;
 pub mod search;
 pub mod settings_vault;
+#[cfg_attr(windows, path = "shortcut_windows.rs")]
 mod shortcut;
 pub mod skills;
 pub mod slack;
@@ -37,6 +44,9 @@ pub mod speech;
 pub mod spoken;
 mod sse;
 pub mod store;
+#[cfg(not(windows))]
+mod template_links;
+#[cfg_attr(windows, path = "tray_windows.rs")]
 mod tray;
 pub mod triggers;
 pub mod updater;
@@ -58,7 +68,6 @@ use tauri::{
     webview::{PageLoadEvent, PageLoadPayload},
 };
 use tokio::{
-    signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
     time::{sleep, timeout},
 };
@@ -68,7 +77,6 @@ use crate::{
     attachments::send_drop,
     autostart::Autostart,
     desktop::{Action, Desktop},
-    hyprland::Hyprland,
     kokoro::Kokoro,
     notify::Notifier,
     point_and_chat::PointAndChat,
@@ -99,7 +107,8 @@ struct Shell {
     tray: watch::Receiver<bool>,
     shortcut: watch::Receiver<Shortcut>,
     notifier: Notifier,
-    hyprland: Option<Hyprland>,
+    #[cfg(not(windows))]
+    hyprland: Option<hyprland::Hyprland>,
     point_and_chat: PointAndChat,
     voice: Voice,
     kokoro: Kokoro,
@@ -125,20 +134,23 @@ pub fn run() {
     if kokoro::worker_requested() {
         return;
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-            let action = asked_for(arguments).unwrap_or(Action::Main(None));
-            if let Some(shell) = app.try_state::<Shell>() {
-                let _ = shell.actions.send(action);
-            }
-        }))
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+        let action = asked_for(arguments).unwrap_or(Action::Main(None));
+        if let Some(shell) = app.try_state::<Shell>() {
+            let _ = shell.actions.send(action);
+        }
+    }));
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
         .on_page_load(on_page_load)
         .on_window_event(on_window_event)
         .build(tauri::generate_context!())
-        .expect("Orbit could not start")
+        .expect("Skydocked could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event
                 && let Some(supervisor) = app.try_state::<Supervisor>()
@@ -159,19 +171,35 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
 
 fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
+    #[cfg(windows)]
+    let data = env::var_os("ORBIT_DATA_DIR").map(PathBuf::from).unwrap_or(data);
     let connection = Arc::new(home::Connection::open(data.clone(), agentd::home())?);
     if connection.data != data {
         app.manage(windows::WebviewData(connection.data.join("webview")));
     }
     let app_id = app.config().identifier.clone();
-    let env = app.env();
     let executable = tauri::utils::platform::current_exe()?;
-    let program = autostart::program(executable.clone(), env.appimage, env.appdir);
-    let autostart = Autostart::new(&app.path().config_dir()?, &app_id, program);
+    #[cfg(windows)]
+    let autostart = Autostart::new(&app_id, executable.clone());
+    #[cfg(not(windows))]
+    let autostart = {
+        let env = app.env();
+        let program = autostart::program(executable.clone(), env.appimage, env.appdir);
+        if program.is_appimage(&executable) {
+            let (program, data) = (program.clone(), app.path().data_dir()?);
+            async_runtime::spawn_blocking(move || {
+                if let Err(error) = template_links::register(&program, &data) {
+                    eprintln!("orbit: could not register bot template links: {error}");
+                }
+            });
+        }
+        Autostart::new(&app.path().config_dir()?, &app_id, program)
+    };
     if let Err(error) = autostart.follow_update() {
         eprintln!("orbit: {error}");
     }
-    let hyprland = Hyprland::detect();
+    #[cfg(not(windows))]
+    let hyprland = hyprland::Hyprland::detect();
     let first = asked_for(env::args());
     let main_first = first.is_none();
 
@@ -185,8 +213,23 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 
     let launch = connection.local_daemon.as_ref().and_then(|_| Launch::find());
     let supervisor = async_runtime::spawn(connection.clone().supervise(launch.clone(), quitting));
-    async_runtime::spawn(tray::run(desktop.subscribe(), linked.clone(), actions.clone(), tray_shown));
-    async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
+    async_runtime::spawn(tray::run(
+        #[cfg(windows)]
+        app.handle().clone(),
+        desktop.subscribe(),
+        linked.clone(),
+        actions.clone(),
+        tray_shown,
+    ));
+    async_runtime::spawn(shortcut::run(
+        #[cfg(not(windows))]
+        app_id.clone(),
+        #[cfg(windows)]
+        app.handle().clone(),
+        desktop.subscribe(),
+        actions.clone(),
+        shortcut_state,
+    ));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
     async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));
     async_runtime::spawn(quit_on_signal(app.handle().clone()));
@@ -198,7 +241,10 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         let cleaning = client.clone();
         async_runtime::spawn(async move { cleaning.clean_up().await });
     }
+    #[cfg(not(windows))]
     let decorated = hyprland.is_none();
+    #[cfg(windows)]
+    let decorated = true;
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
     let voice = Voice::new(connection.data.join("voice-models"), Catalog::of_the_page(), search_path(), client.clone());
     app.manage(connection);
@@ -211,6 +257,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         actions,
         tray,
         shortcut,
+        #[cfg(not(windows))]
         hyprland,
         point_and_chat: PointAndChat::default(),
         voice,
@@ -254,7 +301,7 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
     }
 }
 
-/// At login the bar can start after Orbit. Without a tray the window has to appear, or nothing would lead to Orbit.
+/// At login the bar can start after Skydocked. Without a tray the window has to appear, or nothing would lead to Skydocked.
 async fn stay_in_tray(app: AppHandle) {
     sleep(TRAY_WITHIN).await;
     if *app.state::<Shell>().tray.borrow() {
@@ -284,7 +331,16 @@ async fn report_changes(
     }
 }
 
+#[cfg(windows)]
 async fn quit_on_signal(app: AppHandle) {
+    if tokio::signal::ctrl_c().await.is_ok() {
+        app.exit(0);
+    }
+}
+
+#[cfg(not(windows))]
+async fn quit_on_signal(app: AppHandle) {
+    use tokio::signal::unix::{SignalKind, signal};
     let listen = |kind| signal(kind).inspect_err(|error| eprintln!("orbit: cannot listen for a signal: {error}"));
     let (Ok(mut terminate), Ok(mut interrupt)) = (listen(SignalKind::terminate()), listen(SignalKind::interrupt())) else {
         return;

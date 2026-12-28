@@ -58,7 +58,7 @@ export const codexCli: CliTool = {
     const version = /^codex-cli (\d+\.\d+\.\d+\S*)$/.exec(stdout.bytes.toString().trim())?.[1];
     const tested = `agentd works only with the versions it was tested with (${TESTED_VERSIONS.join(', ')})`;
     if (outcome.kind !== 'exited' || outcome.code !== 0 || version === undefined) return `it did not report its version, and ${tested}`;
-    return TESTED_VERSIONS.includes(version) ? null : `this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Orbit`;
+    return TESTED_VERSIONS.includes(version) ? null : `this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Skydocked`;
   },
   statusArgs: ['login', 'status'],
   isSignedIn: ({ outcome }) => (outcome.kind === 'exited' ? outcome.code === 0 : null),

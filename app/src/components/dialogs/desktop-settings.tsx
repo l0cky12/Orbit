@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
 import { refreshStatus, setOpenAtLogin, useDesktopStatus } from "../../native/desktop";
 import { copyDiagnostics, copyText } from "../../ui/actions";
+import { openComputerUse } from "../../ui/computer-use";
 import { currentBot, useView, view } from "../../ui/session";
 import { withTelemetry } from "../../ui/state";
 import { Switch } from "../Switch";
@@ -99,6 +100,11 @@ export function DesktopSections() {
         </Row>
         <ToggleRow label="Start a voice chat when Quick Chat opens" name="voiceOnPoint" note={NOT_YET} />
       </Section>
+      <Section title="Computer Use">
+        <Row label="Control this computer" note="Choose a Chrome tab, an application window or the desktop. Each session needs your permission. Screenshots go to the selected model.">
+          <button className="pill is-quiet" onClick={() => void openComputerUse()}>Open Computer Use</button>
+        </Row>
+      </Section>
       <Section title="Notifications">
         <ToggleRow
           label="Desktop notifications" name="notify"
@@ -110,7 +116,7 @@ export function DesktopSections() {
         <Section title="Hyprland">
           <Fact label="Version" value={status.hyprland.version ?? "Unknown"} />
           <Fact label="Monitor scale" value={status.hyprland.scales.join(", ") || "Unknown"} />
-          <Row label="Example" note="Orbit never changes your Hyprland configuration. Quick Chat works best as a floating, pinned window.">
+          <Row label="Example" note="Skydocked never changes your Hyprland configuration. Quick Chat works best as a floating, pinned window.">
             <button className="pill is-quiet" onClick={() => void copyText(status.hyprland?.example ?? "", "Copied example")}>Copy</button>
           </Row>
           <pre className="setting-example">{status.hyprland.example}</pre>

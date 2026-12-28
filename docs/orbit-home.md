@@ -1,21 +1,21 @@
-# Orbit Home
+# Skydocked Home
 
-Orbit Home keeps one working copy of your Bots on a private Orbit Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
+Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
 
-Local Orbit still works without an account. To use Home, your operator must [deploy Orbit Cloud and the matching box image](../packages/cloud-control-plane/README.md#managed-orbit-home). Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
+Local Skydocked still works without an account. To use Home, your operator must [deploy Skydocked Cloud and the matching box image](../packages/cloud-control-plane/README.md#managed-skydocked-home). Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
 
 ## Move an existing installation
 
-1. On the computer with your work, open Settings > Orbit Cloud. Create an account or sign in and choose a plan. If an operator has configured `cloudUrl`, Orbit uses that service. Otherwise enter the trusted HTTPS service address in Orbit Home.
+1. On the computer with your work, open Settings > Skydocked Cloud. Create an account or sign in and choose a plan. If an operator has configured `cloudUrl`, Skydocked uses that service. Otherwise enter the trusted HTTPS service address in Skydocked Home.
 2. Finish active work and answer pending approvals. Wait for any Bot and routine deletions to finish. Review [what moves](#what-moves), including the contents of your messages.
-3. In Settings > Orbit Home, enter the same email and password. Check “Move this installation to an empty Orbit Home”. Choose “Sign in, move and restart”. The first sign-in can take a few minutes to provision the box. Retry if Orbit says it is starting.
+3. In Settings > Skydocked Home, enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in, move and restart”. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
 4. After restart, check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
-5. Wait for “Bots saved to Orbit Home” in Settings > Orbit Home. Check for unsent messages too. Quit the desktop and turn it off.
-6. On the laptop, open Orbit Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Orbit. Reopen the first computer and check both changes.
+5. Wait for “Bots saved to Skydocked Home” in Settings > Skydocked Home. Check for unsent messages too. Quit the desktop and turn it off.
+6. On the laptop, open Skydocked Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
 
-You can sign in on a new device before the move. Reading an empty account leaves it empty. Once you create work in it, Orbit refuses to replace it. There is no automatic merge of two existing installations.
+You can sign in on a new device before the move. Reading an empty account leaves it empty. Once you create work in it, Skydocked refuses to replace it. There is no automatic merge of two existing installations.
 
-To join on an [iPhone](../apps/mobile/README.md#sign-in-to-orbit-cloud), choose Orbit Cloud on the connection screen. To join on a Linux server with no desktop, use the CLI. The password prompt reads without echo. Use your operator's service address in place of the example.
+To join on an [iPhone](../apps/mobile/README.md#sign-in-to-skydocked-cloud), choose Skydocked Cloud on the connection screen. To join on a Linux server with no desktop, use the CLI. The password prompt reads without echo. Use your operator's service address in place of the example.
 
 ```sh
 agentctl home login https://cloud.example.com me@example.com
@@ -25,7 +25,7 @@ agentctl approvals
 agentctl home logout
 ```
 
-The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works without a local daemon. If Cloud says the workspace is starting, retry the login in a minute. `agentctl home init` creates a separate, single-account loopback host for development. Skip it when using managed Orbit Cloud.
+The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works without a local daemon. If Cloud says the workspace is starting, retry the login in a minute. `agentctl home init` creates a separate, single-account loopback host for development. Skip it when using managed Skydocked Cloud.
 
 ## What moves
 
@@ -34,22 +34,23 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 | Bots, their tasks and preferences, and the chat ID for each Bot | The Home profile. A new device reads the profile before it can save changes. |
 | Chat and tool history, rooms, memories, shared dictionary, pages, background work and run history | SQLite on the Cloud box. Work started there can wait for approval on another device. |
 | Timed routines and cron jobs | The box owns the schedule. The original copy stops scheduling before the import. |
+| Routines saved from a Google Tasks or Calendar suggestion | The routine arrives paused with its run history. Google access and suggestion history stay on the original computer. To replace it, save any history you need, remove the old routine, then connect Google on Home and review a new suggestion. If Home needs an update, Skydocked stops the move before uploading the workspace. |
 | Email, GitHub and webhook routines | The routine and its history arrive paused. The connection and webhook secret stay on the original computer. Use Run now or choose a timed schedule on desktop and resume it. |
 | [Skill packs](reference.md#skill-packs-and-bot-templates) and Bot access | Downloads and approvals stay in the original workspace. Home needs its own GitHub connection to read private catalogs. Earlier tool results may still contain skill text. |
 | Device settings, message drafts, permissions, local workspaces, attachment files, Vault, provider keys and connector logins | Stay on the original device. A file referenced in an old chat may be unavailable on the box. Files created on the box belong to that workspace. |
-| Device sessions | The desktop shell and CLI keep private files. The iPhone uses Keychain. Orbit Cloud stores hashes of device tokens. |
+| Device sessions | The desktop shell and CLI keep private files. The iPhone uses Keychain. Skydocked Cloud stores hashes of device tokens. |
 
 The move selects records by table and column. It excludes retired Bot chats and provider reasoning blocks and redacts known secrets. Content you put in a chat, tool result, memory or page can still include private information, such as a file path or quoted text. Review it before moving. The move accepts up to 128 MiB of JSON, including up to 8 MiB of desktop profile input. A refusal leaves the original work in place.
 
 ## When a connection drops
 
-- A message draft stays on that device until you send it. On desktop, Settings > Orbit Home shows the number of drafts and the status of Bot changes. “Try again” reconnects. “Save now” retries a local edit. A disconnected device cannot run work on behalf of the account.
+- A message draft stays on that device until you send it. On desktop, Settings > Skydocked Home shows the number of drafts and the status of Bot changes. “Try again” reconnects. “Save now” retries a local edit. A disconnected device cannot run work on behalf of the account.
 - If another device changed the Bot list first, the desktop keeps your unsaved version. Copy the change you want to keep before choosing “Reload saved bots”. Confirming that action discards the local Bot edits. You can then apply the change to the latest version. Message drafts stay put.
 - A conflicting routine edit stays in its form. Copy your text before closing the form and reopening the latest routine. The form is not a durable offline queue.
 - On iPhone, “Draft kept on this iPhone” confirms local storage. “Not sent” leaves a message available to edit or retry. An expired session keeps those drafts for the same account. Explicit sign-out warns before deleting them on the phone.
 - Signing out on desktop leaves that account's drafts on the device. After a move, sign-out opens a new, separate local workspace. The original installation stays paused. Joining without a move returns to the previous local workspace on sign-out.
 
-If the move loses its reply, sign in to the same account and choose the move again. Orbit records an operation ID and freezes the original before the upload. The box commits the import and its receipt together. A retry gets the same result. A confirmed cancellation lets the source work again and blocks a late upload. Without a receipt the source stays paused, including after restart.
+If the move loses its reply, sign in to the same account and choose the move again. Skydocked records an operation ID and freezes the original before the upload. The box commits the import and its receipt together. A retry gets the same result. A confirmed cancellation lets the source work again and blocks a late upload. Without a receipt the source stays paused, including after restart.
 
 ## Rollback
 
@@ -57,10 +58,10 @@ For ordinary use, sign out. The Cloud box continues to run. You can return by si
 
 To go back to the snapshot taken at the move, first have the operator permanently retire the Cloud workspace and prevent its scheduler from restarting. A suspended subscription or a disconnected computer can come back online. Neither retires the workspace. Preserve a separate copy of newer Cloud work before retirement. Restoring the original does not bring those changes back.
 
-1. Sign out on the original desktop and quit Orbit. Stop any independent local `agentd` service. Back up the original daemon directory and desktop data folder together. Keep each pair together if you have made several moves.
+1. Sign out on the original desktop and quit Skydocked. Stop any independent local `agentd` service. Back up the original daemon directory and desktop data folder together. Keep each pair together if you have made several moves.
 2. On the original machine run `agentctl home restore --server-retired` with `AGENTD_HOME` pointing at the paused source. The first installation normally uses `~/.agentd`. The command requires exclusive access. The flag records your confirmation. It cannot retire a remote box for you.
-3. For the first move, with Orbit still closed, rename the signed-out `home.json` in `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.l0cky12.Orbit` to an unused backup name. Without a selection file the desktop opens the original documents and session map. Keep the separate `local-1` folder. Later local generations use `local-N/agentd` and their matching `local-N` documents. For a later move, restore the signed-out selection for that generation together with its directories.
-4. Reopen Orbit and check the expected Bot and chat before enabling routines. The restore pauses routines and advances cron jobs to their next future occurrence. It skips work that the old server may already have run.
+3. For the first move, with Skydocked still closed, rename the signed-out `home.json` in `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.l0cky12.Orbit` to an unused backup name. Without a selection file the desktop opens the original documents and session map. Keep the separate `local-1` folder. Later local generations use `local-N/agentd` and their matching `local-N` documents. For a later move, restore the signed-out selection for that generation together with its directories.
+4. Reopen Skydocked and check the expected Bot and chat before enabling routines. The restore pauses routines and advances cron jobs to their next future occurrence. It skips work that the old server may already have run.
 
 ## Try the round trip without a Cloud account
 
@@ -115,7 +116,7 @@ One running daemon needs one persistent volume and one active compute instance p
 
 ### How the shared copy works
 
-The desktop shell checks the selected account at startup and keeps the device token out of the webview. The phone and CLI connect separately. The [control plane](../packages/cloud-control-plane/README.md#managed-orbit-home) resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
+The desktop shell checks the selected account at startup and keeps the device token out of the webview. The phone and CLI connect separately. The [control plane](../packages/cloud-control-plane/README.md#managed-skydocked-home) resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
 
 Saving a Bot list compares the account revision inside the same transaction that stores the Bot preferences and chat IDs. The visible desktop checks for a new revision every 15 seconds and on focus. It leaves dirty changes alone. Chat events stream separately. Routine edits use the version read by the editor. A stale update, pause or delete returns a conflict. Timed runs record the routine and scheduled time in a transaction and skip a slot already recorded. The existing scheduler can skip slots when the previous run is busy. External services can still fail after receiving a request. A single recorded run cannot guarantee exactly one external side effect.
 

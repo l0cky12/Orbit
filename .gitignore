@@ -23,3 +23,6 @@ e2e/playwright-report/
 e2e/blob-report/
 playwright-report/
 test-results/
+
+# Local observations only
+/replica/screens/

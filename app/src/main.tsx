@@ -21,6 +21,7 @@ import "./styles/models.css";
 import "./components/point-and-chat/point-and-chat.css";
 import { isNative } from "./native/bridge";
 import { runMainWindow } from "./native/desktop";
+import { watchTemplates } from "./native/templates";
 import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
 import { onKeyDown } from "./ui/keyboard";
@@ -42,7 +43,10 @@ else if (mode.kind !== "error") {
   document.addEventListener("pointermove", followPointer);
   const started = start();
   if (isQuickChat) void runQuickChat(started);
-  else if (isNative) void runMainWindow();
+  else if (isNative) {
+    void runMainWindow();
+    void started.then(watchTemplates);
+  }
 }
 
 function Root() {

@@ -1,6 +1,6 @@
 # Security audit before v1
 
-This audit looked for ways that Orbit can leak a secret, accept a request that is not from its own app, run a tool the user did not allow, or escape its sandbox.
+This audit looked for ways that Skydocked can leak a secret, accept a request that is not from its own app, run a tool the user did not allow, or escape its sandbox.
 It covers the code on `main` at `98a7417`, which includes PR #23 and PR #24. File and line numbers are from that commit, also for the fixed findings.
 The states were checked again on `main` at `e56d3a7`, which includes PR #62. [Changes since the audit](#changes-since-the-audit) lists new code that this audit does not cover.
 
@@ -46,10 +46,10 @@ npm --prefix app ci && npm --prefix app run build
 (cd src-tauri && cargo test --locked --test security -- --ignored)
 ```
 
-The last command is the old reproduction of H2. It still passes, although Orbit is fixed. Its fake daemon runs as your own user, and the fix in Orbit refuses only other users.
+The last command is the old reproduction of H2. It still passes, although Skydocked is fixed. Its fake daemon runs as your own user, and the fix in Skydocked refuses only other users.
 
 The tests for the fixes must always pass. `npm test` runs the first line. The second line belongs to the app.
-The third line checks L5, and the fourth checks the Orbit part of H2. The fourth runs the fake daemon as the user `nobody` through `sudo -n`, and skips the check when that is not possible. In CI, the test fails if `sudo` cannot run a program as that user.
+The third line checks L5, and the fourth checks the Skydocked part of H2. The fourth runs the fake daemon as the user `nobody` through `sudo -n`, and skips the check when that is not possible. In CI, the test fails if `sudo` cannot run a program as that user.
 
 ```sh
 npx vitest run test/security-anthropic-redirect.test.ts test/security-findings.test.ts test/sandbox.test.ts test/client-auth.test.ts test/identity.test.ts test/codex-cli.test.ts
@@ -100,14 +100,14 @@ A command that the user approves this way has the problem described here again. 
 **Place:** `probe` in `src-tauri/src/agentd.rs:253`, `ApiClient` in `src/client.ts:50`, and `writeEndpoint` in `src/config.ts:142`.
 
 **Impact at the audited commit:** `endpoint.json` stays on disk after `agentd` stops, and the default port is always 7717.
-Another user of the same computer can listen on that port while `agentd` is not running. When Orbit starts, it sends the token there before it starts its own daemon.
+Another user of the same computer can listen on that port while `agentd` is not running. When Skydocked starts, it sends the token there before it starts its own daemon.
 The token never changes, so that user can keep it and use it when the real daemon runs again. The token gives access to every conversation and can approve any call.
-Orbit also shows the fake daemon as connected. An API key that the user saves then goes to the fake daemon.
+Skydocked also shows the fake daemon as connected. An API key that the user saves then goes to the fake daemon.
 An attacker needs an account on the same computer, so a computer with one user is not affected.
 
-**How it was checked:** During the audit, one test showed that `agentctl` sent the token to a fake daemon. The test in `src-tauri/tests/security.rs` covers Orbit, and shows that both the token and a new API key arrive at the fake daemon.
+**How it was checked:** During the audit, one test showed that `agentctl` sent the token to a fake daemon. The test in `src-tauri/tests/security.rs` covers Skydocked, and shows that both the token and a new API key arrive at the fake daemon.
 
-**Fix in Orbit (PR #46):** Before each request, Orbit reads the owners of the port from `/proc/net/tcp`. It sends the token only if the same user listens there and no other user holds a socket on that address. Two tests in `src-tauri/tests/agentd.rs` run a fake daemon as another user. It gets neither the token nor a new API key.
+**Fix in Skydocked (PR #46):** Before each request, Skydocked reads the owners of the port from `/proc/net/tcp`. It sends the token only if the same user listens there and no other user holds a socket on that address. Two tests in `src-tauri/tests/agentd.rs` run a fake daemon as another user. It gets neither the token nor a new API key.
 
 **Fix in `agentctl` (PR #49):** `agentctl` first sends a random number to `GET /identity`, a route that needs no token. The daemon answers with an HMAC-SHA256 of that number and its port, with the token as the key.
 `agentctl` sends the token only if the answer is right, and only on the connection that gave it. `test/client-auth.test.ts` runs fake daemons that answer in many wrong ways, and none gets the token or a new API key. `test/identity.test.ts` covers the route.
@@ -283,7 +283,7 @@ Sound:
 - A fake API key did not appear in the log or in the answer of `/v1/providers`. The token did not appear in the log.
 - Known secrets are removed from events before they are saved, and again when they are loaded. `test/secret-redaction.test.ts` covers this. `docs/design.md` lists the forms that it cannot find.
 - The key dialog sends a key once and gets back only its name and state.
-- Errors from the daemon client in Orbit do not contain the token.
+- Errors from the daemon client in Skydocked do not contain the token.
 
 ### 4. Sandbox
 
@@ -327,9 +327,9 @@ These changes landed on `main` after the audited commit. Only the states above w
 | PR | Change | What to know |
 |---|---|---|
 | #28 | Conversation export | The window can open `blob:` pages now. The check that [the next section](#branches-that-were-compared) asks for is not recorded here. |
-| #36, #40, #47 | Three Cloudflare Workers for updates, OAuth sign-in and telemetry | The repository does not deploy them, and Orbit does not use them yet. Audit each one before its first deploy. |
+| #36, #40, #47 | Three Cloudflare Workers for updates, OAuth sign-in and telemetry | The repository does not deploy them, and Skydocked does not use them yet. Audit each one before its first deploy. |
 | #42 | MCP connectors | Adds servers over HTTP, OAuth and routes in `agentd`. Audit it before v1. |
-| #38 | Signed updates and Linux packages | Orbit contains the Tauri updater, but the app does not look for updates or install them yet. The public key in `src-tauri/tauri.conf.json` is still a placeholder. PR #62 tests the updater. Audit it before v1. |
+| #38 | Signed updates and Linux packages | Skydocked contains the Tauri updater, but the app does not look for updates or install them yet. The public key in `src-tauri/tauri.conf.json` is still a placeholder. PR #62 tests the updater. Audit it before v1. |
 | #41, #52, #61 | Memory and skills | Saved text from earlier chats and from skill files reaches the model in later chats. |
 | #45, #56 | Keychain | `SecretStore` in `src/secrets.ts` can move keys from `secrets.json` to the keychain, but only its tests use it. `src/daemon.ts` still reads `secrets.json`, so the keys of providers stay there unencrypted. The other names move to the encrypted Vault. | Logins for websites, from `src/browser/logins.ts`, and the refresh tokens of Google accounts use the keychain.
 | #50 | Point & Chat | A new window and a new daemon route send a picture of the screen to the model. Audit it before v1. |

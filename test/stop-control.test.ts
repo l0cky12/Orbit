@@ -4,7 +4,7 @@ import type { PendingApproval } from '../src/engine.js';
 import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { call, everythingServer, makeHome, onFileFinished, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { call, everythingServer, makeHome, onFileFinished, processesNaming, Session, shell, sleepTwice, spawnDaemon, startInProcess, uniqueNap, until, writeLine } from './helpers.js';
 
 class StallingProvider extends FakeProvider {
   stalled = false;
@@ -22,7 +22,7 @@ class StallingProvider extends FakeProvider {
 
 const kinds = (events: AgentEvent[]) => events.map((event) => event.kind);
 const endings = (events: AgentEvent[]) => events.flatMap((event) => (event.kind === 'turn_ended' ? [event.status] : []));
-const commandGone = (nap: string) => until('the command to be gone', () => processesNaming(nap).length === 0);
+const commandGone = (nap: string) => until('the command to be gone', async () => (await processesNaming(nap)).length === 0);
 
 function record(api: ApiClient, sessionId: string | null, after = 0): AgentEvent[] {
   const events: AgentEvent[] = [];
@@ -36,10 +36,10 @@ function record(api: ApiClient, sessionId: string | null, after = 0): AgentEvent
 
 async function startNap(session: Session, turnId?: string): Promise<string> {
   const nap = uniqueNap();
-  await session.post([shell(`sleep ${nap} & sleep ${nap}; true`), shell('echo later > later.txt')].join('\n'), turnId);
+  await session.post([shell(sleepTwice(nap)), shell(writeLine('later.txt', 'later'))].join('\n'), turnId);
   const [pending] = (await session.settled()).approvals;
   await session.decide(pending?.callId ?? '', 'approve');
-  await until('the command to start', () => processesNaming(nap).length > 0);
+  await until('the command to start', async () => (await processesNaming(nap)).length > 0);
   return nap;
 }
 
@@ -104,7 +104,7 @@ describe.concurrent('stopping a turn', () => {
     expect(await session.view()).toMatchObject({ status: 'idle', approvals: [], lastTurn: { status: 'cancelled' } });
     expect(home.read('later.txt')).toBeNull();
 
-    await session.post(shell('echo new > new.txt'));
+    await session.post(shell(writeLine('new.txt', 'new')));
     expect(await session.approveAll()).toMatchObject({ lastTurn: { status: 'completed' } });
     expect(home.read('new.txt')).toBe('new\n');
   });
@@ -117,7 +117,7 @@ describe.concurrent('stopping a turn', () => {
     await api.stopTurn(stopped.id);
     await commandGone(stoppedNap);
 
-    expect(processesNaming(otherNap)).not.toEqual([]);
+    expect(await processesNaming(otherNap)).not.toEqual([]);
     expect((await other.view()).status).toBe('running');
     await api.stopTurn(other.id);
     await commandGone(otherNap);
@@ -216,7 +216,7 @@ describe.concurrent('stopping while a call waits for approval', () => {
   it('records one outcome when an approval and a stop arrive together', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
-    await session.post(shell(`sleep ${uniqueNap()}`));
+    await session.post(shell(sleepTwice(uniqueNap())));
     const [approval] = (await session.settled()).approvals;
     const [, stopped] = await Promise.allSettled([session.decide(approval?.callId ?? '', 'approve'), api.stopTurn(session.id)]);
     expect(stopped).toEqual({ status: 'fulfilled', value: 'stopped' });

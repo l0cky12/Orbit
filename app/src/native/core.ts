@@ -8,7 +8,9 @@ import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
 import { INSTRUCTIONS_LIMIT, type Bot, type Conversation, type Item, type Routine, type World } from "../core/types";
 import type { AgentdState, AgentRun, FollowUpdate, Listing, Shell } from "./bridge";
+import type { decisionReminders } from "./decision-reminders";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
+import type { RoutineSuggestions } from "./routine-suggestions";
 import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
 
 export interface News {
@@ -39,6 +41,8 @@ export interface NativeOptions {
   >;
   readonly saved: SavedCopy;
   readonly hasSession?: (id: string) => boolean;
+  readonly routineSuggestions?: RoutineSuggestions;
+  readonly reminders?: Pick<typeof decisionReminders, "observe" | "reset" | "refresh">;
   onRefused(message: Outgoing, error: unknown): void;
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
@@ -124,7 +128,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, reminders, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const streams = new Map<string, (event: AgentEvent) => void>();
   const undelivered = new Set<string>();
@@ -199,10 +203,15 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
         break;
+      case "disconnected":
+        routineSuggestions?.update(botId, update);
+        return;
       case "cleared":
+        routineSuggestions?.update(botId, update);
         link.chat = emptyChat;
         finishHistory(link);
         link.deciding.clear();
+        reminders?.refresh();
         break;
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
@@ -218,11 +227,17 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
           }
         }
         if (history) {
-          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) finishHistory(link);
-          break;
+          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) {
+            finishHistory(link);
+            show(botId, link, false);
+          }
+          routineSuggestions?.update(botId, update);
+          return;
         }
+        reminders?.observe(update.events, link.chat.items);
         const news = newsIn(update.events, link.chat);
         show(botId, link, news !== null && viewing !== botId);
+        routineSuggestions?.update(botId, update);
         const bot = botOf(botId);
         if (news && bot) onNews({ ...news, bot });
         return;
@@ -238,10 +253,15 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
   }
 
+  function unfollow(id: string) {
+    routineSuggestions?.invalidate(id);
+    links.delete(id);
+  }
+
   function followAll() {
     const { bots, runs } = mock.inspect();
     const known = new Set([...bots, ...runs].map(({ id }) => id));
-    for (const id of links.keys()) if (!known.has(id)) links.delete(id);
+    for (const id of links.keys()) if (!known.has(id)) unfollow(id);
     for (const { id } of bots) if (!hasSession || hasSession(id)) follow(id, shell.follow);
     for (const run of runs) if (isActive(run)) follow(run.id, shell.followRun);
     publish();
@@ -266,6 +286,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       const news = listing ? changedRuns(listing, next) : [];
       listing = next;
       showListing();
+      if (news.length > 0) reminders?.refresh();
       news.toReversed().forEach(tellRun);
     };
     listingFollower = onListing;
@@ -300,10 +321,12 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     reset() {
       if (hasSession) return;
       return shell.resetConversations(view.bots.map(({ id }) => id)).then(() => {
+        routineSuggestions?.invalidate();
         undelivered.clear();
         refused.clear();
         links.clear();
         resets++;
+        reminders?.reset();
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
         mock.replace({ ...freshWorld(), runs: [] });
@@ -313,7 +336,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       });
     },
 
-    send({ botId, text, replyTo, selection }) {
+    send({ botId, text, replyTo, selection, skill }) {
       const bot = botOf(botId);
       const md = text.trim();
       if (!bot || !md) return;
@@ -325,10 +348,12 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       refused.delete(turnId);
       undelivered.add(turnId);
       const model = selection ?? bot.selection;
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }) }).then(
+      routineSuggestions?.sent(botId, turnId);
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }), ...(skill && { skill }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
+          routineSuggestions?.refused(turnId);
           const message = { botId, text: md, ...(replyTo && { replyTo }) };
           refused.set(turnId, { message, full });
           onRefused(message, error);
@@ -360,7 +385,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     async saveRoutine({ botId, routine: { id, ...wanted } }) {
       if (id === undefined) return shell.createRoutine(botId, newRoutine(wanted));
       const known = listing?.routines.find((routine) => routine.id === id);
-      if (!known) throw new Error("Orbit could not find this routine. Check your connection and reopen the list.");
+      if (!known) throw new Error("Skydocked could not find this routine. Check your connection and reopen the list.");
       await shell.updateRoutine(id, changeOf(known, wanted));
       return id;
     },
@@ -382,7 +407,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     },
     deleteBot(botId) {
       const remove = () => {
-        links.delete(botId);
+        unfollow(botId);
         deleted.add(botId);
         mock.deleteBot(botId);
         showListing();
@@ -393,14 +418,14 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     settleQuestionCard: ({ botId, callId, settlement }) => shell.settleQuestionCard({ id: botId, isRun: runOf(botId) !== undefined, callId, settlement }),
     isWaiting: (botId) => links.get(botId)?.chat.waiting ?? false,
     setAgentd(state) {
-      const label = state.state === "unavailable" ? `Orbit is not connected. ${state.reason}` : null;
+      const label = state.state === "unavailable" ? `Skydocked is not connected. ${state.reason}` : null;
       const shown = offline?.phase === "ready" ? offline.items[0] : undefined;
       if (label === (shown?.kind === "note" ? shown.label : null)) return;
       offline = label === null ? null : { phase: "ready", items: [{ id: OFFLINE_NOTE, kind: "note", label }] };
       publish();
     },
     adopt({ bots, apps }, replaced = []) {
-      for (const id of replaced) links.delete(id);
+      for (const id of replaced) unfollow(id);
       for (const { id } of bots) deleted.delete(id);
       const { conversations, bots: known } = mock.inspect();
       const previews = new Map(known.filter(({ id }) => !replaced.includes(id)).map(({ id, preview }) => [id, preview]));

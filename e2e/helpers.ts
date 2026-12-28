@@ -10,7 +10,7 @@ export async function openApp(page: Page, path = "/?demo") {
 
 export async function openOnboarding(page: Page) {
   await page.goto("/?onboarding");
-  await expect(page.getByRole("dialog", { name: "Set up Orbit" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Set up Skydocked" })).toBeVisible();
 }
 
 export async function openSettingsPage(page: Page, name: string) {
@@ -96,4 +96,13 @@ export function contrastRatio(foreground: [number, number, number], background: 
   const second = luminance(background);
   const [hi, lo] = first > second ? [first, second] : [second, first];
   return (hi + 0.05) / (lo + 0.05);
+}
+
+export const CLAUDE = "Claude (Anthropic)";
+
+/** The yes that sign-in to Google waits for. Asked once, so later connects do not show it. */
+export async function allowGoogleSharing(page: Page, label = CLAUDE) {
+  const consent = page.getByRole("dialog", { name: `Share Google data with ${label}?` });
+  await consent.getByRole("button", { name: `Allow ${label} and continue to Google` }).click();
+  await expect(consent).toHaveCount(0);
 }

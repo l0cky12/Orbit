@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
-import { call, makeHome, onFileFinished, Session, shell, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { call, makeHome, onFileFinished, scripted, Session, shell, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 
 const SECRET = 'dummy"s3cret/value+1';
 const API_KEY = 'dummy-anthropic-key-0123456789';
@@ -66,11 +66,14 @@ async function startStubAnthropic(replies: Reply[]) {
   return { bodies, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
+/* As text, as base64 and as hexadecimal on stdout, and once more on stderr. */
+const PRINT_DEMO = 'printf %s "$DEMO" > received.txt; printf "%s\\n" "$DEMO"; printf %s "$DEMO" | base64; printf %s "$DEMO" | od -An -tx1 | tr -d " \\n"; echo "$DEMO" >&2';
+
 describe.concurrent('secret redaction', () => {
   it('keeps secrets out of the database, the wire, the API and the logs while tools receive them', async ({ expect }) => {
     const env = { DEMO: '{{secret:DEMO}}' };
     const stub = await startStubAnthropic([
-      { tool: 'run_command', input: { program: 'sh', args: ['-c', 'printf %s "$DEMO" > received.txt; printf "%s\\n" "$DEMO"; printf %s "$DEMO" | base64; printf %s "$DEMO" | od -An -tx1 | tr -d " \\n"; echo "$DEMO" >&2'], env } },
+      { tool: 'run_command', input: { ...scripted({ sh: PRINT_DEMO, js: "const demo = process.env.DEMO; fs.writeFileSync('received.txt', demo); console.log([demo, Buffer.from(demo).toString('base64'), Buffer.from(demo).toString('hex')].join('\\n')); console.error(demo);" }), env } },
       { tool: 'write_file', input: { path: 'config.ini', content: 'key={{secret:DEMO}}' } },
       { tool: 'read_file', input: { path: 'config.ini' } },
       { tool: 'run_command', input: { program: '{{secret:DEMO}}' } },
@@ -158,7 +161,12 @@ describe.concurrent('secret redaction', () => {
     writeFileSync(home.file('raw'), daemon.token);
     writeFileSync(home.file('wrapped'), Buffer.from(daemon.token).toString('base64').replace(/.{20}/g, '$&\r\n'));
     const session = await Session.create(api);
-    await session.post([shell('cat raw'), shell('base64 raw'), shell("od -An -v -tx1 raw | tr -d ' '"), call('read_file', { path: 'wrapped' })].join('\n'));
+    await session.post([
+      shell({ sh: 'cat raw', js: "process.stdout.write(fs.readFileSync('raw'));" }),
+      shell({ sh: 'base64 raw', js: "console.log(fs.readFileSync('raw', 'base64').replace(/.{76}/g, '$&\\n'));" }),
+      shell({ sh: "od -An -v -tx1 raw | tr -d ' '", js: "console.log(fs.readFileSync('raw', 'hex').replace(/.{32}/g, '$&\\n'));" }),
+      call('read_file', { path: 'wrapped' }),
+    ].join('\n'));
     await session.approveAll();
     const results = await session.results();
     expect(results).toHaveLength(4);
@@ -237,7 +245,7 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome();
     const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY } });
     const session = await Session.create(daemon.api);
-    await session.post(shell('env'));
+    await session.post(shell({ sh: 'env', js: "for (const variable of Object.entries(process.env)) console.log(variable.join('='));" }));
     await session.approveAll();
     const [result] = await session.results();
     expect(result?.output).toContain('LANG=C.UTF-8');

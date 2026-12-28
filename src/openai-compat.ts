@@ -158,17 +158,22 @@ export class OpenAICompatibleProvider implements Provider {
       usage: {
         contextTokens: usage?.prompt_tokens ?? estimateTokens(JSON.stringify(body)),
         outputTokens: usage?.completion_tokens ?? estimateTokens(JSON.stringify(content)),
+        ...((usage?.prompt_tokens == null || usage.completion_tokens == null) && { estimated: true as const }),
       },
       model: answeredBy,
     };
   }
 
-  #body({ system, tools, messages, allowTools }: ModelRequest) {
+  #body({ system, tools, messages, allowTools, outputSchema }: ModelRequest) {
     const { kind, model, effort } = this.#options;
     const offered = kind === 'ollama' && !allowTools ? [] : tools;
     return {
       model,
       stream: true,
+      ...(kind === 'ollama' && outputSchema && {
+        temperature: 0,
+        response_format: { type: 'json_schema', json_schema: { name: 'action', schema: outputSchema } },
+      }),
       stream_options: { include_usage: true },
       ...(effort !== undefined && { reasoning_effort: effort }),
       ...(offered.length > 0 && { tools: offered.map(toolToWire), ...(!allowTools && { tool_choice: 'none' }) }),

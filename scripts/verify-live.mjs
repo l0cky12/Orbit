@@ -17,9 +17,10 @@ import { root, runFlow } from './verify/harness.mjs';
 import { questionCardsFlow } from './verify/question-cards-flow.mjs';
 import { slackFlow } from './verify/slack-flow.mjs';
 import { controlServer, tailscaleFlow } from './verify/tailscale-flow.mjs';
+import { usageFlow } from './verify/usage-flow.mjs';
 import { vaultFlow } from './verify/vault-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow];
+const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow];
 const flows = [...daemonFlows, homeFlow, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
@@ -38,7 +39,8 @@ function readArguments() {
 
 async function npm(...args) {
   console.log(`> npm ${args.join(' ')}`);
-  const [code] = await once(spawn('npm', ['--silent', ...args], { cwd: root, stdio: 'inherit' }), 'close');
+  const [file, ...prefix] = process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ['npm'];
+  const [code] = await once(spawn(file, [...prefix, '--silent', ...args], { cwd: root, stdio: 'inherit' }), 'close');
   if (code !== 0) throw new Error(`npm ${args.join(' ')} exited with ${code}`);
 }
 
@@ -48,7 +50,7 @@ async function buildApp() {
 }
 
 async function buildTailnet() {
-  await npm('run', 'build:tailnet');
+  await npm('run', process.platform === 'win32' ? 'build:tailnet:windows' : 'build:tailnet');
   execFileSync('go', ['build', '-o', controlServer, './testnet/serve'], { cwd: join(root, 'sidecar/tailnet'), stdio: 'inherit' });
 }
 

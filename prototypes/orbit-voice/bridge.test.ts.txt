@@ -1,4 +1,4 @@
-// Run only inside the disposable Orbit export described in README.md.
+// Run only inside the disposable Skydocked export described in README.md.
 import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { FakeProvider } from '../src/fake.js';

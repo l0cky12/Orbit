@@ -1,16 +1,16 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { openDatabase, SCHEMA, type Db } from '../src/db.js';
-import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
+import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinished, root } from './helpers.js';
 
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
-const modeOf = (path: string) => statSync(path).mode & 0o777;
+const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 9;
+const CURRENT = 10;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -93,10 +93,19 @@ describe('an upgrade', () => {
     { version: 7, alerts: true, followUps: false },
     { version: 7, alerts: false, followUps: true },
     { version: 8, alerts: true, followUps: true },
+    { version: 9, alerts: true, followUps: true },
   ])('keeps saved data upgrading version $version with alerts $alerts and queues $followUps', ({ version, alerts, followUps }, { expect }) => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
+      DROP TABLE routine_suggestion_settings;
+      DROP TABLE routine_suggestion_reads;
+      DROP TABLE routine_suggestion_starters;
+      DROP TABLE routine_suggestion_dismissals;
+      DROP TABLE routine_suggestion_days;
+      DROP TABLE routine_suggestion_offers;
+      DROP INDEX timed_routines_by_google_prompt;
+      DROP TABLE routine_read_bindings;
       INSERT INTO routines VALUES ('routine', 'Check the report', 'Count rows', '{}', 1, NULL, '2026-01-01', '2026-01-01');
       INSERT INTO routine_runs (id, routine_id, trigger, started_at, session_id)
         VALUES ('run', 'routine', 'manual', '2026-01-01', 'session');
@@ -119,13 +128,18 @@ describe('an upgrade', () => {
     } else {
       old.exec('DROP TABLE chat_follow_ups; DROP TABLE chat_follow_up_queues;');
     }
-    old.exec('DROP TABLE retired_chat_queues');
+    if (version < 9) old.exec('DROP TABLE retired_chat_queues');
+    else old.exec("INSERT INTO retired_chat_queues VALUES ('local', 'retired', NULL)");
     old.pragma(`user_version = ${version}`);
     old.close();
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
-    expect(db.prepare('SELECT * FROM retired_chat_queues').all()).toEqual([]);
+    expect(db.prepare('SELECT owner, session_id FROM retired_chat_queues').all()).toEqual(
+      version < 9 ? [] : [{ owner: 'local', session_id: 'retired' }],
+    );
+    expect(db.prepare('SELECT consent FROM routine_suggestion_settings').all()).toEqual([]);
+    expect(db.prepare('SELECT * FROM routine_read_bindings').all()).toEqual([]);
     expect(db.prepare('SELECT alert_generation FROM routine_runs WHERE id = ?').pluck().get('run')).toBe(alerts ? 'generation' : null);
     expect(db.prepare('SELECT routine_id, value, generation FROM routine_alerts').all()).toEqual(
       alerts ? [{ routine_id: 'routine', value: '17', generation: 'generation' }] : [],
@@ -186,7 +200,7 @@ describe('an upgrade', () => {
     const [backup, ...others] = backupsOf(path);
     expect(others).toEqual([]);
     expect(backup).toMatch(/agentd\.sqlite\.v0-\d{8}T\d{9}Z\.bak$/);
-    expect(modeOf(backup!)).toBe(0o600);
+    expectPrivateFile(backup!);
     const saved = closeLater(new Database(backup!, { readonly: true }));
     expect(saved.pragma('integrity_check', { simple: true })).toBe('ok');
     expect(versionOf(saved)).toBe(0);
@@ -295,11 +309,12 @@ describe('an upgrade', () => {
     const path = makePath();
     const old = makeOldDatabase(path);
     const before = contentOf(old);
-    chmodSync(dirname(path), 0o500);
+    if (process.platform === 'win32') mkdirSync(path + '.bak.partial');
+    else chmodSync(dirname(path), 0o500);
     try {
       expect(() => openDatabase(path)).toThrow(/so it was left unchanged: the backup failed: /);
     } finally {
-      chmodSync(dirname(path), 0o700);
+      if (process.platform !== 'win32') chmodSync(dirname(path), 0o700);
     }
     expect(versionOf(old)).toBe(0);
     expect(contentOf(old)).toEqual(before);
@@ -325,11 +340,13 @@ describe('an upgrade', () => {
     const files = [path, `${path}-wal`];
     copyFileSync(running, path);
     copyFileSync(`${running}-wal`, `${path}-wal`);
-    for (const file of files) chmodSync(file, 0o640);
+    for (const file of files) allowOtherReaders(file, 0o640);
+    const access = files.map(permissions);
+    if (process.platform !== 'win32') expect(access).toEqual([0o640, 0o640]);
     const before = files.map((file) => readFileSync(file, 'base64'));
     expect(() => openDatabase(path)).toThrow('the database has version 99');
     expect(files.map((file) => readFileSync(file, 'base64'))).toEqual(before);
-    expect(files.map(modeOf)).toEqual([0o640, 0o640]);
+    expect(files.map(permissions)).toEqual(access);
     expect(backupsOf(path)).toEqual([]);
   });
 });
@@ -338,10 +355,12 @@ it('keeps the database and its write-ahead log private', ({ expect }) => {
   const path = makePath();
   const db = closeLater(openDatabase(path));
   db.exec(addJob('job'));
-  const modes = () => filesOf(path).map((name) => [name, modeOf(join(dirname(path), name))]);
-  const allPrivate = [['agentd.sqlite', 0o600], ['agentd.sqlite-shm', 0o600], ['agentd.sqlite-wal', 0o600]];
-  expect(modes()).toEqual(allPrivate);
-  for (const name of filesOf(path)) chmodSync(join(dirname(path), name), 0o644);
+  const checkFiles = () => {
+    expect(filesOf(path)).toEqual(['agentd.sqlite', 'agentd.sqlite-shm', 'agentd.sqlite-wal']);
+    for (const name of filesOf(path)) expectPrivateFile(join(dirname(path), name));
+  };
+  checkFiles();
+  for (const name of filesOf(path)) allowOtherReaders(join(dirname(path), name));
   closeLater(openDatabase(path));
-  expect(modes()).toEqual(allPrivate);
+  checkFiles();
 });

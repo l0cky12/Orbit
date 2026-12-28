@@ -62,13 +62,29 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shows('[data-action="new-room"]');
     assert.equal(await tab.evaluate('document.querySelectorAll(".room-row").length'), 0);
   });
-  await step('a room is made from two Bots, and the first one picked leads', async () => {
+  await step('the room shortcut finds Bots and keeps the lead while filtering', async () => {
     await tab.click('[data-action="new-room"]');
+    await shows('dialog[open] .room-picks');
+    await tab.click('dialog[open] .dialog-close');
+    await hides('dialog[open]');
+    await tab.key('n', { ctrl: true, shift: true });
     await tab.click('dialog[open] input[name="title"]');
     await tab.type('Launch plan');
     assert.equal(await tab.evaluate('document.querySelector("dialog[open] [type=submit]").disabled'), true);
     await tab.click('dialog[open] [data-pick="marlow"]');
+    assert.equal(await tab.evaluate('getComputedStyle(document.querySelector(".room-picks input:checked")).appearance'), 'auto');
+    const filter = 'dialog[open] .room-picks .field input';
+    await tab.click(filter);
+    await tab.type('missing');
+    await says('.room-picks [role="status"]', 'No matching Bots. 1 selected');
+    await tab.key('Escape');
+    await tab.type('PIP');
+    await hides('dialog[open] [data-pick="marlow"]');
     await tab.click('dialog[open] [data-pick="pip"]');
+    await tab.click(filter);
+    await tab.key('Enter');
+    await says('.room-picks [role="status"]', '2 selected');
+    await tab.key('Escape');
     await says('dialog[open] .room-picks', 'Lead');
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
@@ -83,6 +99,16 @@ async function useTab(tab, { agent, page, step, folder }) {
     await bubbles('hello team');
     await bubbles('ok');
     await says('.room-pane .byline', 'Marlow');
+  });
+  await step('selected room text becomes an editable draft and submits from the sidebar', async () => {
+    await tab.evaluate('getSelection().selectAllChildren(document.querySelector(".room-pane .bubble"))');
+    await tab.key('l', { ctrl: true });
+    assert.equal(await tab.evaluate('document.activeElement.value.trim()'), 'hello team');
+    await tab.type(' again');
+    await tab.evaluate('document.querySelector(".room-row[aria-current]").focus()');
+    await tab.key('Enter', { ctrl: true });
+    await bubbles('hello team again');
+    await becomes('document.querySelectorAll(".room-pane .byline").length >= 2');
   });
   await step('typing @ offers the Bots, and a pick names one of them', async () => {
     await tab.click('#composer-input');
@@ -160,8 +186,9 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shows('.room-row');
     await shoot('6-rail');
     await tab.resize(500, 912);
+    await shows('#menu-button');
     await tab.click('#menu-button');
-    await shows('.room-row');
+    await shows('.has-drawer .room-row');
     await shoot('7-drawer');
     await tab.click('#sidebar [data-bot="pip"]');
     await hides('.room-pane');

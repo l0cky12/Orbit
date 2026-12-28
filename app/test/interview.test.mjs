@@ -117,7 +117,7 @@ test("a Bot name that agentd refuses is given back, and its question stays open"
   assert.equal(interview.get().question, 1);
 });
 
-test("a Bot name that was on its way when Orbit closed is given again at the next launch", async () => {
+test("a Bot name that was on its way when Skydocked closed is given again at the next launch", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true, nameBot: () => new Promise(() => {}) });
   interview.skipQuestion();
@@ -126,7 +126,7 @@ test("a Bot name that was on its way when Orbit closed is given again at the nex
   assert.deepEqual([reopened.get().question, disk.names], [null, [ANSWERS[1]]]);
 });
 
-test("an answer to a question of an older Orbit never becomes the name of the Bot", async () => {
+test("an answer to a question of an older Skydocked never becomes the name of the Bot", async () => {
   for (const [settled, open] of [[0, 0], [1, 1], [2, null], [3, null]]) {
     const disk = computer();
     openDocument({ storage: () => disk.storage, key: "interview", version: 1, parse: (value) => value, onTrouble() {} })
@@ -185,7 +185,7 @@ test("an answer is shown at once, and nothing else counts until it is saved", as
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
-test("an answer that was saved just before Orbit closed is not asked for again", async () => {
+test("an answer that was saved just before Skydocked closed is not asked for again", async () => {
   const disk = computer();
   const savedThenClosed = async (fact) => {
     await disk.memory.addMemory(fact);
@@ -201,7 +201,7 @@ test("an answer that was saved just before Orbit closed is not asked for again",
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
-test("an answer that is still on its way when Orbit opens again is saved once, and the next question is open", async () => {
+test("an answer that is still on its way when Skydocked opens again is saved once, and the next question is open", async () => {
   const disk = computer();
   const slow = slowMemory(disk);
   void (await launch(disk, { isNew: true, addMemory: slow.addMemory })).answer(ANSWERS[0]);
@@ -244,7 +244,7 @@ test("an answer that the disk refuses is given back and does not reach the memor
   let works = false;
   const interview = await launch(disk, { isNew: true, written: async () => works, onRefused: (answer, error) => refused.push([answer, error.message]) });
   await interview.answer(ANSWERS[0]);
-  assert.deepEqual(refused, [[ANSWERS[0], "Orbit could not save your answer on this computer"]]);
+  assert.deepEqual(refused, [[ANSWERS[0], "Skydocked could not save your answer on this computer"]]);
   assert.equal(interview.get().question, 0);
   assert.equal(lastLine(interview), QUESTIONS[0].ask);
   assert.deepEqual(await factsIn(disk), []);
@@ -416,7 +416,7 @@ test("an answer on its way outlives whatever another tab does, and never holds t
   }
 });
 
-test("an interview that was skipped while an answer was saved does not return when Orbit closes before the answer lands", async () => {
+test("an interview that was skipped while an answer was saved does not return when Skydocked closes before the answer lands", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });
   void interview.answer(ANSWERS[0]);
@@ -535,7 +535,7 @@ test("a skipped interview does not come back", async () => {
   assert.deepEqual(await factsIn(disk), []);
 });
 
-test("an Orbit that was used before is not interviewed", async () => {
+test("a Skydocked that was used before is not interviewed", async () => {
   const interview = await launch(computer());
   assert.equal(interview.get().question, null);
   assert.deepEqual(interview.get().items, []);

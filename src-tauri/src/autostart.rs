@@ -16,9 +16,34 @@ pub struct Autostart {
     program: Program,
 }
 
+#[derive(Clone)]
 pub struct Program {
     file: PathBuf,
     flags: &'static str,
+}
+
+impl Program {
+    pub fn is_appimage(&self, running: &Path) -> bool {
+        self.file != running
+    }
+
+    /// The desktop entry that opens links of this scheme in Skydocked.
+    /// Outside GNOME and KDE, `xdg-open` takes quotes as part of the path, so only a path that needs them gets them.
+    pub fn link_entry(&self, scheme: &str) -> io::Result<String> {
+        let quoted = quoted(&self.file)?;
+        let is_plain = quoted.chars().all(|c| c.is_alphanumeric() || "/._-+@,".contains(c));
+        let program = if is_plain { quoted } else { format!("\"{quoted}\"") };
+        Ok(format!(
+            "[Desktop Entry]\n\
+            Type=Application\n\
+            Name=Skydocked\n\
+            Exec={program} {}%u\n\
+            MimeType=x-scheme-handler/{scheme};\n\
+            Terminal=false\n\
+            NoDisplay=true\n",
+            self.flags
+        ))
+    }
 }
 
 impl Autostart {
@@ -54,7 +79,7 @@ impl Autostart {
 
     fn register(&self) -> io::Result<()> {
         if !can_run(&self.program.file) {
-            let gone = format!("Orbit is no longer at {}. Quit Orbit and start it again first.", self.program.file.display());
+            let gone = format!("Skydocked is no longer at {}. Quit Skydocked and start it again first.", self.program.file.display());
             return Err(io::Error::new(io::ErrorKind::NotFound, gone));
         }
         let text = entry(&self.app_id, &self.program)?;
@@ -73,13 +98,13 @@ impl Autostart {
     }
 
     fn explain(&self, verb: &str, error: &io::Error) -> io::Error {
-        io::Error::new(error.kind(), format!("Orbit cannot {verb} {}: {}", self.entry.display(), error.kind()))
+        io::Error::new(error.kind(), format!("Skydocked cannot {verb} {}: {}", self.entry.display(), error.kind()))
     }
 }
 
 /// An AppImage runs from a mount that is gone after it quits, so its file has to be started instead.
-/// Programs started by another AppImage inherit its variables, so they count only when Orbit runs from that mount.
-/// Without FUSE there is no mount. The user then starts the file with a flag that it does not pass on to Orbit.
+/// Programs started by another AppImage inherit its variables, so they count only when Skydocked runs from that mount.
+/// Without FUSE there is no mount. The user then starts the file with a flag that it does not pass on to Skydocked.
 pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsString>) -> Program {
     let mount = appdir.and_then(|folder| fs::canonicalize(folder).ok());
     match (appimage, mount) {
@@ -92,16 +117,21 @@ pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsSt
 }
 
 /// GNOME does not start a program with a percent sign in its path, even when the entry escapes it.
-fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
+fn quoted(file: &Path) -> io::Result<String> {
     let plain = |path: &&str| !path.contains(|c: char| matches!(c, '\\' | '%' | '=') || c.is_control());
     let program = file.to_str().filter(plain).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Orbit need a simpler name: {}", file.display()))
+        io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Skydocked need a simpler name: {}", file.display()))
     })?;
-    let quoted = program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$");
+    Ok(program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$"))
+}
+
+fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
+    let quoted = quoted(file)?;
+    let program = file.display();
     Ok(format!(
         "[Desktop Entry]\n\
         Type=Application\n\
-        Name=Orbit\n\
+        Name=Skydocked\n\
         Comment=Chat with your Bots\n\
         TryExec={program}\n\
         Exec=\"{quoted}\" {flags}{AT_LOGIN}\n\
@@ -181,16 +211,16 @@ mod tests {
     fn the_entry_starts_the_program_with_the_login_flag() {
         assert_eq!(
             entry(APP_ID, &at("/usr/bin/orbit")).unwrap(),
-            "[Desktop Entry]\nType=Application\nName=Orbit\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
+            "[Desktop Entry]\nType=Application\nName=Skydocked\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
             Exec=\"/usr/bin/orbit\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
         );
     }
 
     #[test]
     fn a_path_with_special_characters_is_escaped() {
-        let text = entry(APP_ID, &at("/home/me/My \"$Apps\"/`Orbit`.AppImage")).unwrap();
-        assert!(text.contains("TryExec=/home/me/My \"$Apps\"/`Orbit`.AppImage\n"), "{text}");
-        assert!(text.contains(r#"Exec="/home/me/My \\"\\$Apps\\"/\\`Orbit\\`.AppImage" --at-login"#), "{text}");
+        let text = entry(APP_ID, &at("/home/me/My \"$Apps\"/`Skydocked`.AppImage")).unwrap();
+        assert!(text.contains("TryExec=/home/me/My \"$Apps\"/`Skydocked`.AppImage\n"), "{text}");
+        assert!(text.contains(r#"Exec="/home/me/My \\"\\$Apps\\"/\\`Skydocked\\`.AppImage" --at-login"#), "{text}");
     }
 
     #[test]
@@ -220,7 +250,7 @@ mod tests {
         assert!(!autostart.is_on().unwrap(), "the program may not run");
         fs::remove_file(home.path().join("orbit")).unwrap();
         assert!(!autostart.is_on().unwrap(), "the program is gone");
-        assert!(autostart.set(true).unwrap_err().to_string().starts_with("Orbit is no longer at "));
+        assert!(autostart.set(true).unwrap_err().to_string().starts_with("Skydocked is no longer at "));
         fs::remove_file(&autostart.entry).unwrap();
         assert!(!autostart.is_on().unwrap(), "the entry is gone");
     }
@@ -261,12 +291,12 @@ mod tests {
         let (home, autostart) = installed();
         fs::write(home.path().join("config"), "a file in the way").unwrap();
         let error = autostart.set(true).unwrap_err().to_string();
-        assert!(error.starts_with("Orbit cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
+        assert!(error.starts_with("Skydocked cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
 
         fs::remove_file(home.path().join("config")).unwrap();
         fs::create_dir_all(&autostart.entry).unwrap();
-        assert!(autostart.is_on().unwrap_err().to_string().starts_with("Orbit cannot read "));
-        assert!(autostart.set(false).unwrap_err().to_string().starts_with("Orbit cannot remove "));
+        assert!(autostart.is_on().unwrap_err().to_string().starts_with("Skydocked cannot read "));
+        assert!(autostart.set(false).unwrap_err().to_string().starts_with("Skydocked cannot remove "));
     }
 
     #[test]
@@ -301,5 +331,19 @@ mod tests {
             assert_eq!(exec("/usr/bin/orbit".into(), &appdir), r#""/usr/bin/orbit" --at-login"#, "started by another AppImage");
         }
         assert_eq!(program("/usr/bin/orbit".into(), None, None).file, Path::new("/usr/bin/orbit"));
+    }
+
+    #[test]
+    fn a_link_entry_quotes_only_a_path_that_needs_it() {
+        let exec = |file: &str, flags| {
+            let text = Program { file: file.into(), flags }.link_entry("orbit-bot").unwrap();
+            assert!(text.contains("MimeType=x-scheme-handler/orbit-bot;\n"), "{text}");
+            text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
+        };
+        assert_eq!(exec("/home/me/Orbit_1.0-x.AppImage", ""), "/home/me/Orbit_1.0-x.AppImage %u");
+        assert_eq!(exec("/home/me/Téléchargements/Orbit.AppImage", ""), "/home/me/Téléchargements/Orbit.AppImage %u");
+        assert_eq!(exec("/home/me/My Apps/Orbit.AppImage", ""), r#""/home/me/My Apps/Orbit.AppImage" %u"#);
+        assert_eq!(exec("/home/me/Orbit.AppImage", "--appimage-extract-and-run "), "/home/me/Orbit.AppImage --appimage-extract-and-run %u");
+        assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry("orbit-bot").is_err());
     }
 }

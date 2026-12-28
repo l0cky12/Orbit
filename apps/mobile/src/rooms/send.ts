@@ -9,7 +9,7 @@ export type RoomSend = { store: Store<RoomDraft>; type(text: string): void; ment
 const randomId = () => `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /**
- * The message id stays with the text, so a retry of a message that did arrive is dropped by Orbit. Changing the text starts a new
+ * The message id stays with the text, so a retry of a message that did arrive is dropped by Skydocked. Changing the text starts a new
  * message. A failed send keeps the text.
  */
 type Kept = Pick<Drafts, 'store' | 'keep'>;

@@ -7,7 +7,7 @@ const currentMatchText = (page: Page) =>
     return range?.toString() ?? "";
   });
 
-test.describe("Orbit search", () => {
+test.describe("Skydocked search", () => {
   test("Find in chat counts matches, steps through them both ways and closes", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+f");

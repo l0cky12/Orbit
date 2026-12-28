@@ -70,6 +70,8 @@ pub struct Routine {
     pub prompt: String,
     pub schedule: Schedule,
     pub paused: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted_read: bool,
     #[serde(default)]
     pub change_alerts: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,7 +156,7 @@ impl Client {
                 }
             }
             for owners in missing.chunks(200) {
-                // A move to Orbit Home can pause writes. Keep the listing and retry missing owners on the next refresh.
+                // A move to Skydocked Home can pause writes. Keep the listing and retry missing owners on the next refresh.
                 if self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await.is_err() {
                     break;
                 }
@@ -228,6 +230,10 @@ impl Client {
             other => other?,
         };
         let made: Routine = understood(created)?;
+        self.bind_created_routine(bot, made).await
+    }
+
+    pub(crate) async fn bind_created_routine(&self, bot: &str, made: Routine) -> Result<String, ApiError> {
         if let Err(error) = self.sessions.set_routine(&made.id, bot) {
             self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
             return Err(error.into());

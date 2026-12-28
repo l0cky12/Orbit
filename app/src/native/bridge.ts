@@ -1,3 +1,4 @@
+import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -8,11 +9,12 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
-import type { Decision as InboxDecision } from "../core/decisions";
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
+import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
+import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -21,6 +23,7 @@ import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
+import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -32,11 +35,13 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
+import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 export const isSimulated = !isNative && !params.agentd;
+export const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
   if (isNative) return desktop;
@@ -82,8 +87,14 @@ export type FoundMessages = {
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
-  | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
+  | { readonly kind: "events"; readonly events: readonly AgentEvent[]; readonly live?: LiveEvents }
+  | { readonly kind: "disconnected" }
   | { readonly kind: "cleared" };
+
+export interface LiveEvents {
+  readonly sessionId: string;
+  readonly after: number;
+}
 
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
@@ -102,7 +113,8 @@ export interface RoutineChange {
 export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
-  /** Null for a routine that was made outside Orbit. */
+  readonly restrictedRead?: boolean;
+  /** Null for a routine that was made outside Skydocked. */
   readonly botId: string | null;
   readonly title: string;
   readonly prompt: string;
@@ -303,7 +315,7 @@ export const shell = {
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
   /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string }) =>
     invoke<void>("send_message", message),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
     invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
@@ -327,17 +339,28 @@ export const shell = {
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
+  routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
+  setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
+    invoke<SuggestionSettings>("set_routine_suggestion_settings", { enabled, resetDismissals }),
+  suggestRoutine: (turn: SuggestionTurn) => invoke<RoutineOffer | null>("suggest_routine", { ...turn }),
+  dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
+  createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
+    invoke<string>("create_suggested_routine", { ...offer, draft }),
+  routineReadAccess: (routineId: string, review?: string) =>
+    invoke<RoutineReadAccess>("routine_read_access", { routineId, ...(review !== undefined && { review }) }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
   deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
   decisionInbox: async () => (await invoke<{ decisions: InboxDecision[] }>("decision_inbox")).decisions,
+  decisionCounts: async () => (await invoke<{ counts?: DecisionCount[] }>("decision_inbox", { countsOnly: true }))?.counts ?? [],
   decisionEvents: async (sessionId: string, after: number) => (await invoke<{ events: AgentEvent[] }>("decision_events", { sessionId, after })).events,
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
+  weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
@@ -371,12 +394,13 @@ export const shell = {
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
-  prepareKokoro: () => invoke<void>("prepare_kokoro"),
-  kokoroInstalled: () => invoke<boolean>("kokoro_installed"),
-  installKokoro: (progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { progress: channelTo(progress) }),
-  cancelKokoro: () => invoke<void>("cancel_kokoro"),
-  removeKokoro: () => invoke<void>("remove_kokoro"),
-  speakKokoro: (text: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text }).then(bytesOf),
+  prepareKokoro: (pack: VoicePack) => invoke<void>("prepare_kokoro", { pack }),
+  kokoroInstalled: (pack: VoicePack) => invoke<boolean>("kokoro_installed", { pack }),
+  installKokoro: (pack: VoicePack, progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { pack, progress: channelTo(progress) }),
+  cancelKokoro: (pack: VoicePack) => invoke<void>("cancel_kokoro", { pack }),
+  removeKokoro: (pack: VoicePack) => invoke<void>("remove_kokoro", { pack }),
+  cancelKokoroSpeech: (request: string) => invoke<void>("cancel_kokoro_speech", { request }),
+  speakKokoro: (text: string, local: LocalSpeech, speed: number, request: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text, ...local, speed, request }).then(bytesOf),
   voicePreflight: (voiceCall: CallMode, selection?: Selection) => invoke<void>("voice_preflight", { voiceCall, selection }),
   startVoiceCall: (id: number, engine: SpeechEngine, microphones: readonly string[], input: (event: CallInput) => void) =>
     invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
@@ -444,9 +468,12 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
+  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
+  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
   startGoogleLogin: (service: GoogleLoginTarget, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
@@ -509,6 +536,7 @@ export const shell = {
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
+  startComputerUse: (draft: string, selection: Selection) => invoke<string>("start_computer_use", { draft, selection }),
   showPointAndChat: () => invoke<void>("show_point_and_chat"),
   askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
     invoke<unknown>("ask_about_screen", { question }),

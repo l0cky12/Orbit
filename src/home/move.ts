@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { z } from 'zod';
 import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
+import { hasGoogleHistory } from '../google/sharing.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
 import { localLinks, pack, type Storage } from './snapshot.js';
@@ -15,7 +16,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.literal(true) });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -49,7 +50,7 @@ export class Moves {
 
   async writing(method: string, url: string, handle: () => Promise<void>): Promise<void> {
     if (method === 'GET' || (method === 'POST' && url === MOVE)) return handle();
-    if (this.#frozen) throw new HttpError(409, 'This copy is paused for Orbit Home. Sign in to the same Home and retry the move.');
+    if (this.#frozen) throw new HttpError(409, 'This copy is paused for Skydocked Home. Sign in to the same Home and retry the move.');
     this.#writers++;
     try {
       return await handle();
@@ -86,9 +87,9 @@ export class Moves {
         try {
           origin = homeOrigin(server);
         } catch {
-          throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
+          throw new HttpError(400, 'Enter the HTTPS address of your Skydocked Home.');
         }
-        this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
+        this.#moving = this.#move(origin, token, accountId, background, (transfer, supported) => pack(storage, local, transfer, supported));
         try {
           await this.#moving;
           return ok({ ok: true });
@@ -99,7 +100,7 @@ export class Moves {
     ]);
   }
 
-  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, changeAlerts: boolean) => string) {
+  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, supported: z.infer<typeof ImportCapabilities>) => string) {
     const db = this.#db;
     const previous = db.prepare<[], Departure>('SELECT * FROM home_departure').get();
     if (previous && (previous.server !== server || previous.accountId !== accountId)) throw new HttpError(409, 'Retry the move using the same server and account.');
@@ -112,7 +113,7 @@ export class Moves {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new HttpError(response.status, 'Orbit Home refused the move.');
+        throw new HttpError(response.status, 'Skydocked Home refused the move.');
       }
       return response.json();
     };
@@ -126,22 +127,30 @@ export class Moves {
       const blocker = this.#followUps.moveBlocker();
       if (blocker === 'unavailable') throw new HttpError(409, 'This copy has queued messages outside the current profile. Keep this copy and check the original profile before moving.');
       if (blocker === 'review') {
-        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Orbit Home settings.');
+        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Skydocked Home settings.');
       }
       this.#frozen = true;
       try {
         await background.settle();
         this.#closing.signal.throwIfAborted();
-        let changeAlerts = false;
-        if (db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+        let supported: z.infer<typeof ImportCapabilities> = {};
+        const protectedChats = hasGoogleHistory(db);
+        const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
+        if (protectedChats || hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
           const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
             if (error instanceof HttpError && error.status === 404) return null;
             throw error;
           });
-          changeAlerts = ImportCapabilities.safeParse(capabilities).success;
+          supported = ImportCapabilities.safeParse(capabilities).data ?? {};
+          if (hasRestrictedReads && !supported.restrictedRoutines) {
+            throw new HttpError(409, 'Update Skydocked Home before moving routines with reviewed Google access. Your work is still on this device.');
+          }
+          if (protectedChats && !supported.googleSessions) {
+            throw new HttpError(409, 'Update Skydocked Home before moving chats with Google data. Your work is still on this device.');
+          }
         }
         payload = db.transaction(() => {
-          const text = prepare(transfer, changeAlerts);
+          const text = prepare(transfer, supported);
           db.prepare('INSERT INTO home_departure VALUES (1, ?, ?, ?, ?)').run(transfer.operationId, accountId, server, text);
           return text;
         }).immediate();
@@ -177,6 +186,6 @@ export class Moves {
     db.prepare('DELETE FROM home_departure').run();
     this.#frozen = false;
     if (!this.#closing.signal.aborted) background.resume();
-    throw new HttpError(409, conflict ? 'Move to an empty Orbit Home. This account already has saved work.' : 'The move was cancelled. This device is still local. Check the server and try again.');
+    throw new HttpError(409, conflict ? 'Move to an empty Skydocked Home. This account already has saved work.' : 'The move was cancelled. This device is still local. Check the server and try again.');
   }
 }

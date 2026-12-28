@@ -77,7 +77,7 @@ export function EntryEditor({ entry, category, preset }: Props) {
         {hasTotp && <Button label={draft.dropsTotp ? 'Keep the 2FA key' : 'Remove the 2FA key'} kind="soft" feel="tap" disabled={isSaving} onPress={() => change({ dropsTotp: !draft.dropsTotp, values: { ...draft.values, totp: '' } })} />}
         {category === 'card' && (
           <Label variant="small" color="textSoft">
-            Orbit does not ask for the 3-digit security code.
+            Skydocked does not ask for the 3-digit security code.
           </Label>
         )}
       </Card>

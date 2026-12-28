@@ -27,7 +27,7 @@ async function openSignIn(client: ConnectorsClient, isOn: boolean, attempt: Atte
 const confirmRemove = ({ id, login, tailnet }: TailnetAccount) =>
   ask({
     title: `Remove ${login}?`,
-    text: `Orbit signs out of ${tailnet} and deletes its sign-in from this computer.`,
+    text: `Skydocked signs out of ${tailnet} and deletes its sign-in from this computer.`,
     confirm: "Remove",
     danger: true,
     onSubmit: () => changeOrTell((client) => client.removeAccount(TAILNET, id)),

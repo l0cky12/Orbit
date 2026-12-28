@@ -75,7 +75,7 @@ note "kernel.apparmor_restrict_unprivileged_userns: $apparmor"
 note "kernel.unprivileged_userns_clone: $userns_clone"
 note "user.max_user_namespaces: $max_namespaces"
 if ((EUID == 0)); then
-  note 'this is root, which can pass where a normal user fails; run it as a normal user to test what Orbit gets'
+  note 'this is root, which can pass where a normal user fails; run it as a normal user to test what Skydocked gets'
 fi
 
 probe 'bwrap runs a command in a user namespace' --ro-bind / / --unshare-user true

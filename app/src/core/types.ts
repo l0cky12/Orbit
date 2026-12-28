@@ -21,6 +21,9 @@ export interface Routine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
+  readonly restrictedRead?: boolean;
+  /** Saved separately for reviewed reads and whenever the instructions differ from the title. */
+  readonly prompt?: string;
   /** Readable text. For a routine that events start it describes the event, and `event` holds the schedule. */
   readonly when: string;
   readonly on: boolean;
@@ -72,10 +75,12 @@ export interface Look {
 }
 
 export const BOT_NAME_LIMIT = 40;
+export const ABOUT_LIMIT = 400;
 /** The limit that `agentd` sets. */
 export const INSTRUCTIONS_LIMIT = 4000;
 
 export interface Bot extends Look {
+  readonly templateId?: string;
   readonly id: string;
   readonly preview: string;
   readonly about: string;
@@ -99,7 +104,7 @@ export interface Bot extends Look {
   readonly hidden?: boolean;
 }
 
-export type BotDraft = Look & Pick<Bot, "instructions">;
+export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions">>;
 
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
@@ -292,6 +297,8 @@ export interface Send {
   readonly text: string;
   readonly replyTo?: string;
   readonly selection?: Selection;
+  /** The skill the user picked in a menu for this message. */
+  readonly skill?: string;
 }
 
 /**

@@ -1,20 +1,22 @@
-# Orbit
+# Skydocked
 
-Orbit is a Linux desktop app for personal AI Bots. They run on your computer by default.
+Skydocked is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
-Three programs make up Orbit:
+Three programs make up Skydocked:
 
 - `orbit` is the desktop app.
 - `agentd` is the daemon. It keeps the conversations in SQLite, calls the model, and runs the tools. It is a normal process, without Docker or a virtual machine.
 - `agentctl` is a command-line client for the daemon.
 
 > [!NOTE]
-> Version 1.0 is not released yet. Today you build Orbit from this repository. The [changelog](CHANGELOG.md) lists what is done and what is still in progress.
+> Version 1.0 is not released yet. Today you build Skydocked from this repository. The [changelog](CHANGELOG.md) lists what is done and what is still in progress.
 
 ## Install
 
-Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+For the Windows 11 desktop preview, see [Build and run Skydocked on Windows](docs/windows.md).
+
+These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|
@@ -30,7 +32,7 @@ On Ubuntu 24.04, Bots cannot run commands until an administrator allows bubblewr
 
 You need an Anthropic API key, or the Claude Code or Codex program with a subscription.
 
-1. Open Orbit from your application launcher, or run `orbit`. Orbit starts `agentd` for you.
+1. Open Skydocked from your application launcher, or run `orbit`. Skydocked starts `agentd` for you.
 
 2. Press **Ctrl+,** to open the settings, and choose **Providers**.
 
@@ -53,39 +55,63 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 	{ "provider": { "kind": "ollama", "model": "<model>" } }
 	```
 
-3. Quit Orbit from its tray menu, and open it again.
+3. Quit Skydocked from its tray menu, and open it again.
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Control a local Linux desktop
+
+Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
+Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
+before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
+
+## Get a Bot template
+
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
+
+Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
+
+Skydocked loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Skydocked, start it once and try again. An AppImage registers itself for these links each time it starts.
+
+To browse templates from your configured GitHub catalogs without leaving Skydocked, open **More** and choose **Browse in Skydocked**. You can still start with a blank bot there.
+
 ## Call a Bot
 
-In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, download Kokoro Heart and press Preview. The same voice reads messages and speaks during calls.
+In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices and download the pack that Skydocked recommends for your computer. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has five US and UK voices for a computer with four or more cores. All of them run on the processor and speak English. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the Offline voices button beside Mute to change the next reply.
 
-Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. Speak again to interrupt. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Orbit reports that echo cancellation is unavailable.
+Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. Speak again to interrupt. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Skydocked reports that echo cancellation is unavailable.
 
-For a fully local call, download both speech models, select an installed Ollama model on this computer and enable Offline calls only. Orbit disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. The transcript stays in the same conversation, so switching that chat to a hosted model later can send it the history.
+For a fully local call, download both speech models, select an installed Ollama model on this computer and enable Offline calls only. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. The transcript stays in the same conversation, so switching that chat to a hosted model later can send it the history.
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
+## Send a Bot to Google Meet
+
+Open a local Bot’s chat, choose **Add meeting** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
+
+The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
+
+[Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
+
 ## Continue on another device
 
-[Orbit Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Orbit Cloud. The box runs even when both computers are off. It needs a deployed Orbit Cloud service and one free box on your plan.
+[Skydocked Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Skydocked Cloud. The box runs even when both computers are off. It needs a deployed Skydocked Cloud service and one free box on your plan.
 
-In Settings > Orbit Home, choose “Move this installation to an empty Orbit Home” on the computer that has your work. After the move, set up a model provider on the box. On your other computer, sign in to the same account with the move box unchecked. The [iPhone client](apps/mobile/README.md#sign-in-to-orbit-cloud) and `agentctl home login` can join too.
+In Settings > Skydocked Home, choose “Move this installation to an empty Skydocked Home” on the computer that has your work. After the move, set up a model provider on the box. On your other computer, sign in to the same account with the move box unchecked. The [iPhone client](apps/mobile/README.md#sign-in-to-skydocked-cloud) and `agentctl home login` can join too.
 
 ## Common questions
 
-**Where do my conversations go?** Local Orbit keeps them in `~/.agentd` on your computer. Orbit Home keeps them on your account's Cloud box. In both cases, `agentd` sends the conversation to your chosen model service so it can answer.
+**Where do my conversations go?** Local Skydocked keeps them in `~/.agentd` on your computer. Skydocked Home keeps them on your account's Cloud box. In both cases, `agentd` sends the conversation to your chosen model service so it can answer.
 
-**Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Orbit Home goes to your Cloud box.
+**Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
 
 **Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
 
-**Do routines run while Orbit is closed?** Orbit Home runs scheduled routines while your devices are off. In local mode, [run agentd as a service](docs/install.md#choose-how-agentd-runs) and leave that computer on.
+**Do routines run while Skydocked is closed?** Skydocked Home runs scheduled routines while your devices are off. In local mode, [run agentd as a service](docs/install.md#choose-how-agentd-runs) and leave that computer on.
 
-**Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
+**Does Skydocked update itself?** Not yet. You install each new version yourself, as [Update Skydocked](docs/install.md#update-skydocked) explains. The app already contains an updater that refuses unsigned packages. [How Skydocked checks an update](docs/install.md#how-skydocked-checks-an-update) lists its checks.
 
-**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+**Does Skydocked run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 
 ## Run the daemon from source
 
@@ -93,7 +119,7 @@ You need Linux and Node 24.
 If you use nvm, run `nvm install` in the repository root to select Node 24 before running `npm ci`.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
-The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet`. The packages include it.
+The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet:windows` on Windows or `npm run build:tailnet` on other platforms. The packages include it.
 
 ### Try it without an API key
 
@@ -197,7 +223,7 @@ When Node reports more than eight available CPUs, `npm test` runs up to four tes
 
 ## Read more
 
-- [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
+- [Install Skydocked on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
 - [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
 - [Run Bots on a computer that stays on](docs/boxes.md) covers boxes on a Proxmox VM or another Docker host.
 - [Set up a connector](docs/connectors.md) covers GitHub, Google, Slack, Vercel, and Tailscale.

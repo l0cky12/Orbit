@@ -65,9 +65,9 @@ export interface SavedCopy {
   write(world: SavedWorld): void;
 }
 
-export const freshBot = (id: string, { name, shape, color, instructions }: BotDraft): Bot => ({
-  id, name, shape, color, ...(instructions && { instructions }), preview: "", about: "", routines: [], tasks: [],
-  suggestions: [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
+export const freshBot = (id: string, { name, shape, color, instructions, templateId, about = "", suggestions }: BotDraft): Bot => ({
+  id, name, shape, color, ...(instructions && { instructions }), ...(templateId && { templateId }), preview: "", about, routines: [], tasks: [],
+  suggestions: suggestions ?? [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
   voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
 });
 
@@ -293,7 +293,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     reset() {
       startWith(resetWorld());
       save();
-      forgetFiles().catch((error) => console.warn("Orbit could not delete the attached files.", error));
+      forgetFiles().catch((error) => console.warn("Skydocked could not delete the attached files.", error));
     },
 
     send({ botId, text, replyTo: quotedId }) {

@@ -300,7 +300,7 @@ check("the schedule builder shows the next runs, and a routine opens on its own 
   await repeats(t, "advanced");
   await writes("Tuesdays and Thursdays at 6:15 PM");
   await fill(t, "when", "whenever");
-  await shows("Orbit can't read this.", 0);
+  await shows("Skydocked can't read this.", 0);
   await fill(t, "when", "   ");
   await shows("Write when it should run.", 0);
   await fill(t, "when", "0 9 1 * *");
@@ -563,6 +563,31 @@ check("arrow keys move through the accent swatches", async (t) => {
   await t.key("ArrowLeft");
   equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
 });
+check("Computer Use reviews the draft locally without posting a message", async (t) => {
+  await openDesktop(t, function computerUse() {
+    const { invoke } = globalThis.__TAURI_INTERNALS__;
+    globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command !== "start_computer_use") return invoke(command, args);
+      globalThis.review = args;
+      return "Computer Use stopped.";
+    };
+  });
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.click("#composer-input");
+  await t.type("Open the editor");
+  await t.act("composer-menu");
+  await t.pick("Computer Use");
+  await seesToast(t, "Computer Use stopped.");
+  equal(await t.evaluate("review.draft"), "Open the editor", "reviewed task");
+  equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
+  equal(await t.evaluate("sent"), [], "messages");
+  equal(await composer(t), "Open the editor", "unsent draft");
+  await t.key(",", { ctrl: true });
+  await t.see("dialog", "Open Computer Use");
+});
+
 check("the desktop app keeps density and accent after a restart", async (t) => {
   await desktopApp(t);
   await chooseCompactTeal(t);
@@ -691,12 +716,17 @@ check("the search in Connect apps finds a connected app by the name of its servi
   await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
   equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
 });
+async function connectGmail(t) {
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.see(OPEN_DIALOG, "Share Google data with");
+  await t.click(`${OPEN_DIALOG}:has([data-sharing-consent]) [type="submit"]`);
+}
 check("the search in Connect apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
   await t.act("open-apps");
-  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
-  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await connectGmail(t);
   await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
   await t.type("vercel");
@@ -711,8 +741,7 @@ check("a Google account signs in and is removed in Connect apps", async (t) => {
   await t.type("connectors");
   await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
   await t.key("Enter");
-  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
-  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await connectGmail(t);
   await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [data-google-remove="1001"]`);
   await t.click(`dialog[open] form .is-danger`);
@@ -1171,7 +1200,7 @@ check("messages, Bots and routines can be made over plain HTTP from another comp
   await submit(t);
   await t.see(".routine", "Morning check");
 });
-check("opening Orbit and looking around saves nothing", async (t) => {
+check("opening Skydocked and looking around saves nothing", async (t) => {
   await t.key("f", { ctrl: true });
   await t.key("Escape");
   await t.resize(700, 900);
@@ -1214,14 +1243,14 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
 
 const SLOW = { query: "theme=dark&demo&slow=800" };
 check("opening shows a loading state, then the conversation, then its messages", async (t) => {
-  await t.see('[role="status"]', "Opening Orbit");
+  await t.see('[role="status"]', "Opening Skydocked");
   await t.see('#chat [role="status"]', "Loading conversation");
   await t.see("#sidebar", "Marlow");
   await t.see(".msg", "A3 it is");
   await t.gone(".loading");
 }, SLOW);
-check("shortcuts do nothing until Orbit has opened", async (t) => {
-  await t.see('[role="status"]', "Opening Orbit");
+check("shortcuts do nothing until Skydocked has opened", async (t) => {
+  await t.see('[role="status"]', "Opening Skydocked");
   for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });
   await t.until(`document.querySelector(".msg")`);
   equal(await has(t, "dialog[open]"), false, "dialog");
@@ -1388,7 +1417,7 @@ check("code inside the label of a link is shown", async (t) => {
   await t.until(`document.querySelector('.bubble a[href="https://example.com/plan"]')`);
   equal(await t.evaluate(`document.querySelector('.bubble a[href="https://example.com/plan"]').innerHTML`), "<code>plan.md</code> today", "link");
 });
-check("a character that Orbit uses to hold code in place is shown", async (t) => {
+check("a character that Skydocked uses to hold code in place is shown", async (t) => {
   await t.send("Mark \uE0000\uE000 and `x\uE0001\uE000` stay");
   await t.see(".chat", "Mark");
   equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user .bubble")].at(-1).innerText`), "Mark \uE0000\uE000 and x\uE0001\uE000 stay", "message");
@@ -2046,11 +2075,11 @@ function heldSkills() {
 async function openDesktop(t, ...parts) {
   await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
   await t.open(installed);
-  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.see(".dialog-onboarding[open]", "Welcome to Skydocked");
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
-/** Saves the sample world as an Orbit from before the Chief of Staff did. */
+/** Saves the sample world as a Skydocked from before the Chief of Staff did. */
 async function useOrbit(t) {
   await botMenu(t, "pip", "Mark as unread");
   await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
@@ -2704,14 +2733,14 @@ check("Run now says so when a run is still going, and a paused routine says it w
   await openTimeline(t);
   await t.act("run-routine");
   await t.see('.routine-notice[data-notice="busy"]', "The last run is still going");
-  equal(await t.evaluate("runAsked"), [], "runs asked of agentd while Orbit knows one is active");
+  equal(await t.evaluate("runAsked"), [], "runs asked of agentd while Skydocked knows one is active");
   await t.click('.dialog-routines [data-page="weekly"]');
   await t.see(".routine-when", "Paused · Every 7 days");
   await t.see(".routine-paused", "It does not run on its schedule until you resume it");
   equal(await has(t, ".routine-notice:not(:empty)"), false, "a notice from the other routine");
   await shoot(t, "3-paused-routine");
   await t.act("run-routine");
-  await t.see('.routine-notice[data-notice="busy"]', "so Orbit did not start another");
+  await t.see('.routine-notice[data-notice="busy"]', "so Skydocked did not start another");
   equal(await has(t, ".toast"), false, "a toast for the refused run");
   await shoot(t, "4-run-now-refused");
   await t.act("run-routine");
@@ -2725,12 +2754,12 @@ check("the Activity log says when it cannot read activity", async (t) => {
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
-  await t.see(".log-none", "Orbit is not connected");
+  await t.see(".log-none", "Skydocked is not connected");
   await t.click('#sidebar [data-bot="pip"]');
   await t.act("toggle-activity");
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.click(kindChip("approval"));
-  await t.see('.log-summary [role="status"]', "Orbit is not connected, so some activity is missing");
+  await t.see('.log-summary [role="status"]', "Skydocked is not connected, so some activity is missing");
   await t.click(kindChip("run"));
   await t.see('.log-summary [role="status"]', "Showing 6 entries");
   await t.click(kindChip("approval"));
@@ -3025,11 +3054,11 @@ function standInWorkspace() {
 async function openWorkspaceLibrary(t) {
   await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
   await t.open(installed);
-  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.see(".dialog-onboarding[open]", "Welcome to Skydocked");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await t.click('[data-tab="library"]');
-  await t.see('.library [role="alert"]', "Orbit cannot reach agentd");
+  await t.see('.library [role="alert"]', "Skydocked cannot reach agentd");
 }
 const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
 
@@ -3049,7 +3078,7 @@ check("the desktop Library lists, previews, saves and deletes workspace files", 
   await t.key("Escape");
   await t.gone("dialog[open]");
   await t.click('.library-open[data-name="cost.png"]');
-  await t.see(".dialog-file .file-note", "Orbit cannot show this image");
+  await t.see(".dialog-file .file-note", "Skydocked cannot show this image");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await t.click('.library-more[data-name="old/plan.md"]');
@@ -3068,7 +3097,7 @@ check("the desktop Library keeps a long reason inside its pane", async (t) => {
   await openWorkspaceLibrary(t);
   await t.evaluate(`Object.assign(workspace, { files: [], refusal: "cannot read /" + "folder".repeat(40) })`);
   await t.act("library-retry");
-  await t.see('.library [role="alert"]', "Orbit cannot read the workspace");
+  await t.see('.library [role="alert"]', "Skydocked cannot read the workspace");
   equal(await t.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector(".library .empty p"))`), 0, "the text past the edge");
   equal(await t.evaluate(`document.querySelector(".library .empty p").getBoundingClientRect().right <= document.querySelector("#details").getBoundingClientRect().right`), true, "the reason ends inside the pane");
 });
@@ -3189,7 +3218,7 @@ async function withoutProvider(t) {
   await firstLaunch(t);
 }
 async function closeWizard(t) {
-  await t.see(WIZARD, "Welcome to Orbit");
+  await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
   await t.gone(WIZARD);
 }
@@ -3225,24 +3254,24 @@ const settledWithoutWizard = async (t, what) => {
 
 check("the desktop app opens the setup wizard until it is closed once", async (t) => {
   await firstLaunch(t);
-  await t.see(WIZARD, "Welcome to Orbit");
-  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
+  await t.see(WIZARD, "Welcome to Skydocked");
+  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Skydocked", "focus");
   await t.open(installed);
-  await t.see(WIZARD, "Welcome to Orbit");
+  await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
   await t.gone(WIZARD);
   await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after it was closed");
 });
-check("the setup wizard stays away from an Orbit that was used before", async (t) => {
+check("the setup wizard stays away from a Skydocked that was used before", async (t) => {
   await t.evaluate(`Orbit.set({ compact: true })`);
   await t.until(`localStorage.getItem("orbit")`);
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
 });
-check("an Orbit from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
+check("a Skydocked from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
   await useOrbit(t);
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   const before = await savedBots(t, "orbit");
@@ -3255,7 +3284,7 @@ check("an Orbit from before the Chief of Staff keeps every Bot and is not interv
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
   equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
 });
-check("a new Orbit has one Bot, which asks for the user's name and then for its own", async (t) => {
+check("a new Skydocked has one Bot, which asks for the user's name and then for its own", async (t) => {
   await withoutProvider(t);
   equal(await listedBots(t), ["chief-of-staff"], "the Bots");
   await t.see("#pinned", "Chief of Staff");
@@ -3316,7 +3345,7 @@ check("a skipped interview gives the composer back and does not return", async (
   await settledWithoutWizard(t, "wizard after a skipped interview");
   equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
 });
-check("an answer that was on its way when Orbit closed is saved once and leaves the composer empty", async (t) => {
+check("an answer that was on its way when Skydocked closed is saved once and leaves the composer empty", async (t) => {
   await firstLaunch(t);
   await closeWizard(t);
   await t.evaluate("keepsQuiet = true");
@@ -3361,7 +3390,7 @@ check("a notice leads to Provider settings until a provider is set up", async (t
   await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
   await t.gone(NOTICE);
 });
-check("the notice comes when the user returns to an Orbit whose CLI signed out", async (t) => {
+check("the notice comes when the user returns to a Skydocked whose CLI signed out", async (t) => {
   await firstLaunch(t);
   await closeWizard(t);
   await t.wait(300);
@@ -3375,7 +3404,7 @@ check("an answer that the disk refuses goes back to the composer and not to the 
   await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate("refusesDocuments = true");
   await t.send("Ada Example");
-  await seesToast(t, "Orbit could not save your answer on this computer");
+  await seesToast(t, "Skydocked could not save your answer on this computer");
   equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
   await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate("refusesDocuments = false");
@@ -3393,7 +3422,7 @@ check("a name that the disk refuses goes back to the composer, and agentd gets o
   await askedForBotName(t);
   await t.evaluate(`refusesDocument = "orbit"`);
   await t.send("Pip");
-  await seesToast(t, "Orbit could not save the name on this computer");
+  await seesToast(t, "Skydocked could not save the name on this computer");
   equal([await composer(t), await stored(t, "test:session")], ["Pip", null], "the composer and the session in agentd");
   await t.see(INTERVIEW, "Question 2 of 2");
   await t.see("#pinned", "Chief of Staff");
@@ -3437,7 +3466,7 @@ check("a user who skips the name after agentd refused it keeps the Chief of Staf
   await t.see("#pinned", "Chief of Staff");
   equal(await stored(t, "test:session"), null, "the session in agentd");
 });
-check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
+check("a new Skydocked in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
   const plain = new URL("/", t.url).href;
   await t.evaluate(`localStorage.clear()`);
   await t.open(plain);
@@ -3466,7 +3495,7 @@ check("a signed-in CLI that lists no model leaves the notice", async (t) => {
   await closeWizard(t);
   await t.see(NOTICE, "No provider set up");
 });
-check("a new Orbit follows the providers until the user picks a model", async (t) => {
+check("a new Skydocked follows the providers until the user picks a model", async (t) => {
   await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
   await firstLaunch(t);
   await closeWizard(t);
@@ -3486,7 +3515,7 @@ check("a new Orbit follows the providers until the user picks a model", async (t
   await settledWithoutWizard(t, "wizard after a choice");
   await sendsWith(t, "And now", "claude-cli");
 });
-check("a Bot's own model comes before the one that a new Orbit picks, and after the one that the user picks", async (t) => {
+check("a Bot's own model comes before the one that a new Skydocked picks, and after the one that the user picks", async (t) => {
   await firstLaunch(t);
   await closeWizard(t);
   await t.act("skip-interview");
@@ -3504,7 +3533,7 @@ check("a Bot's own model comes before the one that a new Orbit picks, and after 
   await press(t, model("claude-cli:sonnet"));
   await sendsWith(t, "And now", "claude-cli");
 });
-check("Start over in an Orbit from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
+check("Start over in a Skydocked from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
   await useOrbit(t);
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   await firstLaunch(t);
@@ -3557,13 +3586,13 @@ check("a message from another window ends the interview, and the next text goes 
   await settledWithoutWizard(t, "wizard after a restart");
   equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
 });
-check("the interview goes on after Orbit lost and found its connection", async (t) => {
+check("the interview goes on after Skydocked lost and found its connection", async (t) => {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${agentdSwitch})();`);
   await t.open(installed);
   await closeWizard(t);
   await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate(`setAgentd({ state: "unavailable", reason: "agentd stopped." })`);
-  await t.see("#chat", "Orbit is not connected");
+  await t.see("#chat", "Skydocked is not connected");
   await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
   await t.send("Ada Example");
   await t.see(INTERVIEW, "Question 2 of 2");
@@ -3595,7 +3624,7 @@ check("a message that waits for the providers never takes a reply that was chose
   await t.key("Enter");
   await t.until("sent.length === 1");
 });
-check("Send again twice while Orbit looks at the providers sends once", async (t) => {
+check("Send again twice while Skydocked looks at the providers sends once", async (t) => {
   await waitsForProviders(t);
   for (let times = 0; times < 2; times++) {
     await t.click(FIRST, "right");
@@ -3643,7 +3672,7 @@ check("Send again without a provider sends nothing", async (t) => {
   await seesToast(t, HELD);
   equal(await t.evaluate("sent"), [], "messages that reached agentd");
 });
-check("a message goes out when Orbit can no longer look at the providers", async (t) => {
+check("a message goes out when Skydocked can no longer look at the providers", async (t) => {
   await waitsForProviders(t);
   await t.evaluate("releaseOverview()");
   await t.evaluate("failsOverview = true");
@@ -3666,7 +3695,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
     await t.evaluate(`document.getElementById("composer-input").select()`);
   }
 });
-check("a new Orbit in a browser gives no simulated reply without a provider", async (t) => {
+check("a new Skydocked in a browser gives no simulated reply without a provider", async (t) => {
   await t.evaluate(`localStorage.clear()`);
   await t.open(new URL("/", t.url).href);
   await t.see(NOTICE, "No provider set up");
@@ -3705,7 +3734,7 @@ check("Point & Chat asks nothing until a provider is set up", async (t) => {
   await t.until("asked.length > 0");
   equal(await t.evaluate("asked[0].selection.provider"), "claude-cli", "the provider");
 });
-check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
+check("coming back to Skydocked looks at the providers again after the first look failed", async (t) => {
   await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
   await withoutProvider(t);
   await closeWizard(t);
@@ -3790,7 +3819,7 @@ check("the setup wizard says so when no model is ready", async (t) => {
 });
 check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
   await firstLaunch(t);
-  await t.see(WIZARD, "Welcome to Orbit");
+  await t.see(WIZARD, "Welcome to Skydocked");
   await goes(t, "start-demo", ".demo-bar");
   equal(await has(t, WIZARD), false, "wizard over the demo");
   const saved = await stored(t, "shell:orbit");
@@ -3799,7 +3828,7 @@ check("one click opens the offline demo, which answers without agentd and leads 
   equal(await t.evaluate("sent"), [], "messages that reached agentd");
   equal(await stored(t, "shell:orbit"), saved, "the conversations outside the demo");
   await goes(t, "leave-demo", WIZARD);
-  await t.see(WIZARD, "Welcome to Orbit");
+  await t.see(WIZARD, "Welcome to Skydocked");
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
   equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
 });
@@ -3921,16 +3950,16 @@ check("the desktop Updates section shows the installed version and keeps the cho
   equal(await channelShown(t), "Nightly", "the channel after a restart");
   await t.evaluate(`release = ${js(RELEASE)}`);
   await t.act("check-for-update");
-  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   equal(await t.evaluate("checked"), ["nightly"], "the channels that were checked");
 });
 check("an available update shows its notes as text and installs with progress, and a refused one says why", async (t) => {
   await updatesApp(t);
   await t.act("check-for-update");
-  await t.see(OPEN_DIALOG, "Orbit is up to date");
+  await t.see(OPEN_DIALOG, "Skydocked is up to date");
   await t.evaluate(`release = ${js(RELEASE)}`);
   await t.act("check-for-update");
-  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   await t.see(".update-notes", "<img src=x onerror=alert(1)> stays text");
   equal(await has(t, ".update-notes img"), false, "markup in the notes");
   await t.act("install-update");
@@ -3947,7 +3976,7 @@ check("an update check that fails says why", async (t) => {
   await t.see('.update-trouble[role="alert"]', "No nightly release has been published yet.");
   await t.evaluate(`refusal = { kind: "offline", message: "error sending request" }`);
   await t.act("check-for-update");
-  await t.see(".update-trouble", "Orbit cannot reach the release server.");
+  await t.see(".update-trouble", "Skydocked cannot reach the release server.");
   await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
   await t.act("check-for-update");
   await t.see(".update-trouble", "without the key that verifies them");
@@ -4014,7 +4043,7 @@ function reportShell(enabled, slow, unavailable) {
 async function openAbout(t) {
   await t.act("account-menu");
   await t.pick("More");
-  await t.pick("About Orbit");
+  await t.pick("About Skydocked");
   await t.see(".dialog-about", "Report a bug");
 }
 
@@ -4207,7 +4236,7 @@ check("the computer view says when agentd is stopped, and when diagnostics fail"
   await t.evaluate(`trouble = "agentd was not found on this computer"`);
   await t.act("refresh-computer");
   await t.see(`${COMPUTER} [role=alert]`, "Diagnostics could not be collected: agentd was not found on this computer");
-  await t.see(`${COMPUTER} [role=status]`, "Orbit cannot tell whether agentd is running");
+  await t.see(`${COMPUTER} [role=status]`, "Skydocked cannot tell whether agentd is running");
   equal(await has(t, `${COMPUTER} h3`), false, "facts without a report");
 });
 check("the computer view in the browser preview says that live status needs the desktop app", async (t) => {
@@ -4262,6 +4291,24 @@ function localVoice() {
       const missing = missingOf(engine);
       return { engine: { state: missing ? "missing" : "ready", detail: missing ?? "Ready" }, installed: voice.installed };
     },
+    kokoro_installed: ({ pack }) => !!localStorage.getItem("pack:" + pack),
+    install_kokoro: ({ pack, progress }) => new Promise((resolve, reject) => {
+      let index = 0;
+      globalThis.packDownload = {
+        tell: (done, total) => globalThis.shellCallbacks.get(progress.id)({ index: index++, message: { done, total } }),
+        finish: () => { localStorage.setItem("pack:" + pack, "installed"); resolve(); },
+        cancel: () => reject({ kind: "refused", message: "Download cancelled" }),
+      };
+    }),
+    prepare_kokoro: () => globalThis.voiceLoading,
+    cancel_kokoro: () => globalThis.packDownload.cancel(),
+    remove_kokoro: ({ pack }) => localStorage.removeItem("pack:" + pack),
+    speak_kokoro: ({ text, pack, voice: speaker, speed }) => {
+      voice.spokenLocally = { text, pack, voice: speaker, speed };
+      const data = new ArrayBuffer(4 + 4_800);
+      new DataView(data).setUint32(0, pack === "piper" ? 22_050 : 24_000, true);
+      return data;
+    },
     detect_hardware: () => voice.hardware ?? refuse("The processor could not be read"),
     download_model: ({ id, progress }) => new Promise((resolve, reject) => {
       if (voice.installed.includes(id)) return void resolve();
@@ -4276,7 +4323,7 @@ function localVoice() {
     cancel_download: () => download.fail("The download was cancelled"),
     adopt_model: ({ path }) => {
       if (path.endsWith(".bin")) return { file: path };
-      if (!path.includes("moonshine-base")) refuse("No speech model that Orbit knows is in this folder");
+      if (!path.includes("moonshine-base")) refuse("No speech model that Skydocked knows is in this folder");
       voice.installed = [...voice.installed, "moonshine-base"];
       return { model: "moonshine-base" };
     },
@@ -4345,7 +4392,7 @@ check("the Voice page opens on Local with the best model for this computer first
   await t.see(OPEN_DIALOG, "Press Use on a model below");
   await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U, 8 cores, 16 GB of memory");
   equal((await listedModels(t))[0], "parakeet-v3", "the first model");
-  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
+  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row:has([data-use-model])")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
   for (const old of ["Hardware", "Setup Moonshine Tiny", "Set up"]) equal((await textOf(t, OPEN_DIALOG)).includes(old), false, old);
   await shoot(t, "voice-local");
 });
@@ -4420,7 +4467,7 @@ check("a model that was downloaded elsewhere is used from its path", async (t) =
     await t.act("use-existing");
   };
   await adopt("/tmp/holiday");
-  await t.see(`${OPEN_DIALOG} [role="alert"]`, "No speech model that Orbit knows is in this folder");
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "No speech model that Skydocked knows is in this folder");
   await adopt("/models/moonshine-base");
   await usesModel(t, "moonshine-base");
   await voiceIs(t, "Ready");
@@ -4694,15 +4741,15 @@ check("both dictionaries take words and drop them, and a dictation is written wi
   await addWords(t, "personal", "TypeScript, Kubernetes, ");
   await hasWords(t, "Your dictionary", ["Kubernetes", "TypeScript"]);
   equal(await t.evaluate(`document.querySelector('[data-words="personal"] input').value`), "", "the field after an add");
-  await addWords(t, "shared", "Orbit");
-  await hasWords(t, "Shared dictionary", ["Orbit", "agentd"]);
+  await addWords(t, "shared", "Skydocked");
+  await hasWords(t, "Shared dictionary", ["Skydocked", "agentd"]);
   await press(t, '[aria-label="Remove Kubernetes"]');
   await hasWords(t, "Your dictionary", ["TypeScript"]);
-  equal(await t.evaluate("shared"), ["Orbit", "agentd"], "personal words stay on this device");
+  equal(await t.evaluate("shared"), ["Skydocked", "agentd"], "personal words stay on this device");
   await addWords(t, "personal", "x".repeat(61));
   await t.see(`${OPEN_DIALOG} [role=alert]`, "is longer than 60 characters");
   await t.evaluate(`dictionaryTrouble = "agentd is stopped"`);
-  await press(t, '[aria-label="Remove Orbit"]');
+  await press(t, '[aria-label="Remove Skydocked"]');
   await t.see(`${OPEN_DIALOG} [role=alert]`, "agentd is stopped");
   await t.evaluate("dictionaryTrouble = null");
   await closeSettings(t);
@@ -4770,13 +4817,97 @@ check("Copy and Play sit on a reply, and Play turns into Stop until the reply is
   equal(squash((await t.evaluate("voiceOf.said")).join("")), squash(shown), "what is said");
   await t.evaluate("voiceOf.voices = []");
   await press(t, `${reply} [data-action="read-aloud"]`);
-  await seesToast(t, "Orbit found no voice on this computer");
+  await seesToast(t, "Skydocked found no voice on this computer");
   await openVoice(t);
   await pickVoice(t, "speech", "Off");
   await t.see(OPEN_DIALOG, "Replies have no Play button.");
   await closeSettings(t);
   equal(await has(t, '[data-action="read-aloud"]'), false, "Play while reading aloud is off");
   equal(await has(t, `${reply} [data-action="copy-message"]`), true, "Copy");
+});
+check("a missing desktop system voice opens offline downloads and retries locally", async (t) => {
+  await useSpokenWords(t);
+  await pickVoice(t, "speech", "This computer");
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate(`${standInSpeech}; voiceOf.voices = []; replyHere("What a relief!")`);
+  const play = ".msg.from-bot [data-action=read-aloud]";
+  await press(t, play);
+  await t.see(OPEN_DIALOG, "No system voice is available");
+  await t.until('document.querySelector("[data-download-pack=kokoro]:enabled")');
+  await shoot(t, "missing");
+  await press(t, "[data-download-pack=kokoro]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await closeSettings(t);
+  await press(t, play);
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally.voice"), "af_heart", "local voice");
+  equal(await t.evaluate("asked"), [], "cloud requests");
+});
+check("offline voices install, cancel, retry and keep the chosen speaker after a restart", async (t) => {
+  await useSpokenWords(t);
+  await t.until('document.querySelector("[data-download-pack=kokoro]:enabled")');
+  await t.evaluate('document.querySelector("[data-pick=speech]").scrollIntoView({ block: "start" })');
+  await shoot(t, "library");
+  await press(t, "[data-download-pack=piper]");
+  await t.until("globalThis.packDownload");
+  await t.evaluate("packDownload.tell(25, 100)");
+  await t.see('[role="progressbar"][aria-label="Piper"]', "25%");
+  await t.evaluate("packDownload.tell(100, 100)");
+  await t.see('[role="progressbar"][aria-label="Piper"]', "Installing");
+  await press(t, '[aria-label="Cancel Piper"]');
+  await t.see("[data-download-pack=piper]", "Retry");
+  await press(t, "[data-download-pack=piper]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, "[data-download-pack=kokoro]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await pickVoice(t, "speaker", "Emma · UK");
+  await t.see('[data-pick="speaker"]', "Emma");
+  await shoot(t, "installed");
+  await t.evaluate("voiceLoading = new Promise((resolve) => { globalThis.voiceLoaded = resolve; }); 0");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see(OPEN_DIALOG, "Preparing the voice");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see('[data-action="preview-voice"]', "Preview");
+  await t.evaluate("voiceLoaded(), voiceLoading = undefined");
+  equal(await t.evaluate("voice.spokenLocally ?? null"), null, "speech after Stop while the model loads");
+  await press(t, '[data-action="preview-voice"]');
+  await t.until('voice.spokenLocally?.voice === "bf_emma"');
+  equal(await t.evaluate("voice.spokenLocally.pack"), "kokoro", "preview uses local voice");
+  await t.see('[data-action="preview-voice"]', "Preview");
+  await t.until('document.body.innerText.includes("Ready in")');
+  await press(t, "[data-download-pack=kitten]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kitten]");
+  await pickVoice(t, "kittenSpeaker", "Luna");
+  await press(t, '[data-action="preview-voice"]');
+  await t.until('voice.spokenLocally?.voice === "Luna"');
+  equal(await t.evaluate("voice.spokenLocally.pack"), "kitten", "preview uses KittenTTS");
+  await closeSettings(t);
+  await t.open(installed);
+  await openVoice(t);
+  await pressed(t, "[data-use-pack=kitten]");
+  await t.see('[data-pick="kittenSpeaker"]', "Luna");
+  await press(t, '[aria-label="Remove KittenTTS"]');
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, "[data-use-pack=kokoro]");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await t.see('[data-pick="speaker"]', "Emma");
+  await press(t, "[data-use-pack=piper]");
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, '[aria-label="Remove Piper"]');
+  await pressed(t, "[data-use-pack=kokoro]");
+  await t.until('document.querySelector("[data-download-pack=piper]:enabled")');
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate('replyHere("Nice to meet you.")');
+  await press(t, '.msg.from-bot [data-action="read-aloud"]');
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally"), { text: "Nice to meet you.", pack: "kokoro", voice: "bf_emma", speed: 1 }, "local speech after reload");
+  equal(await t.evaluate("asked"), [], "hosted requests");
 });
 check("a hosted voice gets the text of the reply only, and says why it fails", async (t) => {
   await useSpokenWords(t);
@@ -4786,25 +4917,34 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await t.until("globalThis.replyHere");
   await t.evaluate(`replyHere("The build is **green**.\\n\\n\`\`\`sh\\nnpm test\\n\`\`\`\\n\\nShip it today.")`);
   const reply = '.msg.from-bot:has([data-action="read-aloud"])';
-  await t.evaluate("speechHeld = true");
+  const approvePlayback = async () => {
+    await press(t, `${reply} [data-action="read-aloud"]`);
+    await t.see(OPEN_DIALOG, "Send this reply to xAI?");
+    await submit(t);
+  };
   await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.see(OPEN_DIALOG, "Google");
+  await cancel(t);
+  equal(await t.evaluate("asked"), [], "hosted speech after declining");
+  await t.evaluate("speechHeld = true");
+  await approvePlayback();
   await t.see("#status", "Reading aloud");
   await t.until("CSS.highlights.has('reading')");
   await t.evaluate("speechHeld = false");
   await t.gone('[data-action="read-stop"]');
   equal(await t.evaluate("asked"), [["xai", "The build is green."], ["xai", "Ship it today."]], "what is sent, without the code");
   await t.evaluate(`speechTrouble = "xai has no API key"`);
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await seesToast(t, "xai has no API key");
   await t.gone('[data-action="read-stop"]');
   await t.evaluate("speechTrouble = null; speechHeld = true; asked.length = 0");
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await t.until("CSS.highlights.has('reading')");
   await t.evaluate(HIDE_MAIN);
   await t.until("!CSS.highlights.has('reading')");
   for (let turns = 0; turns < 12; turns += 1) {
     await t.evaluate("asked.length = 0; firstSpeech = new Promise((resolve) => (globalThis.answerSpeech = resolve)); undefined");
-    await press(t, `${reply} [data-action="read-aloud"]`);
+    await approvePlayback();
     await t.until("asked.length === 1");
     const sent = await t.evaluate(`(async () => {
       answerSpeech();
@@ -4816,7 +4956,7 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
     equal(await t.evaluate("asked.length"), sent, `passages sent after the window hides, ${turns} turns after the first answer`);
   }
   await t.evaluate("asked.length = 0; firstSpeech = null");
-  await press(t, `${reply} [data-action="read-aloud"]`);
+  await approvePlayback();
   await t.until("CSS.highlights.has('reading')");
   await openVoice(t);
   await pickVoice(t, "speech", "This computer");
@@ -4825,7 +4965,7 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
 
 const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;
 const loginIs = (t, on) => t.until(`document.querySelector(${js(LOGIN)})?.ariaChecked === "${on}"`);
-check("Open at login shows the entry of the desktop, also when it changes outside Orbit", async (t) => {
+check("Open at login shows the entry of the desktop, also when it changes outside Skydocked", async (t) => {
   await desktopApp(t);
   await loginIs(t, false);
   await press(t, LOGIN);
@@ -4851,9 +4991,9 @@ check("Open at login keeps its position and says why when the entry cannot be ch
     await t.evaluate(`localStorage.setItem("login-entry", "${on}")`);
     await openDesktopSettings(t);
     await loginIs(t, on);
-    await t.evaluate(`trouble = "Orbit cannot change the entry while it is ${on}"`);
+    await t.evaluate(`trouble = "Skydocked cannot change the entry while it is ${on}"`);
     await press(t, LOGIN);
-    await seesToast(t, `Orbit cannot change the entry while it is ${on}`);
+    await seesToast(t, `Skydocked cannot change the entry while it is ${on}`);
     await loginIs(t, on);
   }
   await t.evaluate(`localStorage.setItem("login-entry", "null")`);
@@ -4962,7 +5102,7 @@ const conversationFile = (name, ...texts) => ({
   items: texts.map((md, i) => ({ id: `m${i}`, kind: "text", from: "bot", md })),
 });
 
-check("a backup of this Orbit is all duplicates, and importing a changed one replaces nothing", async (t) => {
+check("a backup of this Skydocked is all duplicates, and importing a changed one replaces nothing", async (t) => {
   await t.send("Hello there");
   await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
   await keepLastFile(t);
@@ -4973,7 +5113,7 @@ check("a backup of this Orbit is all duplicates, and importing a changed one rep
   await chooseFile(t, "backup.json", backup);
   await t.see(".import-preview", "There is nothing new to add.");
   const states = await previewStates(t);
-  equal([states.length, states.filter((state) => !["Already in Orbit", "No messages"].includes(state))], [backup.conversations.length, []], "states");
+  equal([states.length, states.filter((state) => !["Already in Skydocked", "No messages"].includes(state))], [backup.conversations.length, []], "states");
   equal(await has(t, '[data-action="confirm-import"]:disabled'), true, "import is disabled");
 
   const world = await currentWorld(t);
@@ -5039,7 +5179,7 @@ check("a file that is not a good export is refused and says why", async (t) => {
   await openBackup(t);
   for (const [content, reason] of [
     ["{", "not complete JSON"],
-    [{ hello: 1 }, "not an Orbit conversation or backup"],
+    [{ hello: 1 }, "not a Skydocked conversation or backup"],
     [{ ...conversationFile("Pip", "Hi"), version: 9 }, "version 9"],
     [conversationFile("Pip", 4), "file.items[0].md is not"],
     ["x".repeat(2 * 1024 * 1024 + 1), "larger than 2 MB"],
@@ -5147,7 +5287,7 @@ function heldConversations() {
 async function openDesktopBackup(t, shell) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${shell})();`);
   await t.open(installed);
-  await t.see(WIZARD, "Welcome to Orbit");
+  await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await openBackup(t);
@@ -5206,7 +5346,7 @@ check("the import preview follows a conversation that changes while it is open",
   await chooseFile(t, "pip.json", { ...file, bot: { id, name: "Pip" }, items: [{ ...file.items[0], id: "t1" }] });
   await t.see(".import-preview", "1 will be added.");
   await t.evaluate(`sayTo(followed, "Hi")`);
-  await t.see(".import-preview", "Already in Orbit");
+  await t.see(".import-preview", "Already in Skydocked");
   equal(await has(t, '[data-action="confirm-import"]:disabled'), true, "import is disabled");
 });
 
@@ -5609,14 +5749,14 @@ check("the desktop app says that it cannot read copied files", async (t) => {
     clipboardData.setData("text/uri-list", "");
     document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   })()`);
-  await seesToast(t, "Orbit can't read copied files here. Drop them on the chat instead.");
+  await seesToast(t, "Skydocked can't read copied files here. Drop them on the chat instead.");
 });
 check("Quick Chat refuses a file and says where to attach it", async (t) => {
   await beforeLoad(t, `(${standInShell})()`);
   await t.open(`${page}?quick=panel`);
   await t.until(`document.querySelector(".quick.is-panel")`);
   await drop(t, ["main.rs"]);
-  await seesToast(t, "Attach them in the main Orbit window.");
+  await seesToast(t, "Attach them in the main Skydocked window.");
   await t.until(`shellEvents.has("files-dropped")`);
   equal(await t.evaluate(`shellEvents.has("file-read")`), false, "Quick Chat gets the content of files that were dropped on the main window");
   equal(await waiting(t), [], "the waiting files");

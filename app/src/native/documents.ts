@@ -24,7 +24,7 @@ export async function openShellStorage(onLost: () => void): Promise<ShellStorage
     writes.set(key, queue);
   };
   const loaded = () => {
-    if (!texts) throw new Error("Orbit could not read its saved data");
+    if (!texts) throw new Error("Skydocked could not read its saved data");
     return texts;
   };
   return {

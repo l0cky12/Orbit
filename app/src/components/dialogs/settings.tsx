@@ -1,16 +1,16 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { account } from "../../core/sample";
-import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { mode, useView, useWorld, view } from "../../ui/session";
+import { mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
+import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
 import { VaultPage } from "../vault/VaultPage";
 import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
@@ -23,6 +23,7 @@ import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Updates } from "./updates";
+import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
 export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "boxes" | "byo-cloud" | "permissions" | "vault";
@@ -111,6 +112,7 @@ function General() {
           </button>
         </Row>
       </Section>
+      {routineSuggestions && <RoutineSuggestionSettings suggestions={routineSuggestions} />}
       {build.desktopSettings ? (
         <>
           <DesktopSections />
@@ -139,23 +141,6 @@ const Account = () => (
   </>
 );
 
-const countMessages = ({ bots, conversations }: World) =>
-  bots
-    .map(({ id }) => conversations[id])
-    .flatMap((conversation) => (conversation?.phase === "ready" ? conversation.items : []))
-    .filter(({ kind }) => kind === "text").length;
-
-function Usage() {
-  const messages = useWorld(countMessages);
-  const { usage } = build;
-  return (
-    <Section title={usage.title}>
-      <Fact label="Messages" value={String(messages)} note={usage.messages} />
-      {usage.modelCalls && <Fact label="Model calls" value="0" note="No model is connected" />}
-    </Section>
-  );
-}
-
 function Roster() {
   const bots = useWorld((world) => world.bots);
   return (
@@ -177,7 +162,7 @@ interface PageProps {
   readonly go: (page: SettingsPage) => void;
 }
 
-/** Orbit Home keeps its own plan and billing out of reach, because only a local Orbit can change them. */
+/** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
 const OrbitCloud = ({ go }: PageProps) =>
   mode.kind === "home" ? <HomeCloud go={go} /> : (
     <>
@@ -191,8 +176,8 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
-  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: OrbitCloud },
-  ...(build.desktopSettings ? [{ id: "home", label: "Orbit Home", title: "Orbit Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
+  { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },
+  ...(build.desktopSettings ? [{ id: "home", label: "Skydocked Home", title: "Skydocked Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },

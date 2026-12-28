@@ -14,6 +14,7 @@ import { root } from '../verify/harness.mjs';
 import { pagesFlow } from '../verify/pages-flow.mjs';
 import { tailscaleFlow } from '../verify/tailscale-flow.mjs';
 import { questionCardsFlow } from '../verify/question-cards-flow.mjs';
+import { usageFlow } from '../verify/usage-flow.mjs';
 import { vaultFlow } from '../verify/vault-flow.mjs';
 
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -22,7 +23,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
@@ -30,8 +31,10 @@ const checksExist = (file, names) => {
   return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));
 };
 const commands = [
+  { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
+  { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
   { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
@@ -45,9 +48,11 @@ const shipped = {
   'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
+  'routine suggestion route': routesIn(read('src/routines/suggestion-routes.ts')),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'multi-agent route': matches(read('src/multi-agent/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'call route': routesIn(read('src/live-call/routes.ts')),
+  'Google Meet route': routesIn(read('src/meet/routes.ts')),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'Vault route': matches(read('src/vault/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),

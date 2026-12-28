@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allowGoogleSharing } from "./helpers";
 
 async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
@@ -39,13 +40,21 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
 test("connect and remove a simulated account, then start a bot from a template", async ({ page }) => {
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
+  await allowGoogleSharing(page);
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
   await dialog.getByRole("button", { name: "1 connected" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Remove ana@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
+  await page.context().route("https://orbital-bot-templates.vercel.app/**", (route) => route.fulfill({ body: "Catalog" }));
+  const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Bot templates" }).click();
+  const catalog = await opened;
+  await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
+  await catalog.close();
+  await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
+  await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();
   await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
   const draft = page.getByRole("dialog", { name: "Create new Bot" });
   await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");
@@ -90,6 +99,7 @@ test("search, preview, approve a subset and remove a skill pack", async ({ page 
   await pack.getByRole("button", { name: "Preview Sharpen" }).click();
   await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
   await page.keyboard.press("Escape");
+  await expect(page.locator("dialog:has([data-pack-skill])")).toHaveCount(0);
   await open.click();
   const approve = pack.getByRole("button", { name: "Approve & download" });
   await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
@@ -119,6 +129,8 @@ for (const width of [390, 1280, 1766, 2048]) {
     const positions = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
     expect(new Set(positions).size).toBe(width < 950 ? 1 : 2);
     if (width === 1766) {
+      const searchWidth = process.platform === "win32" ? 1018 : 1016;
+      const pillWidth = process.platform === "win32" ? 99 : 98;
       await expect.poll(() => dialog.evaluate((el) => {
         const boxes = el.querySelectorAll(".apps-tools label, .apps-group:first-child .app-tile, .apps-group:first-child .pill");
         return [el, ...boxes].map((item) => {
@@ -126,10 +138,10 @@ for (const width of [390, 1280, 1766, 2048]) {
           return [x, y, width, height].map(Math.round);
         });
       })).toEqual([
-        [110, 71, 1352, 938], [159, 223, 1016, 48],
+        [110, 71, 1352, 938], [159, 223, searchWidth, 48],
         ...[442, 541, 640, 739, 838].flatMap((y) => [
-          [159, y, 60, 60], [664, y + 12, 98, 36],
-          [810, y, 60, 60], [1315, y + 12, 98, 36],
+          [159, y, 60, 60], [762 - pillWidth, y + 12, pillWidth, 36],
+          [810, y, 60, 60], [1413 - pillWidth, y + 12, pillWidth, 36],
         ]),
       ]);
     }
@@ -163,3 +175,28 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
   });
 }
+
+test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ page }) => {
+  await page.goto("/?demo");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.evaluate(() => {
+    const orbit = window.Orbit!;
+    const id = orbit.current()!.id;
+    orbit.data.bots = orbit.data.bots.map((bot) => bot.id === id ? { ...bot, templateId: "dr-eggbot", name: "Dr. Eggbot" } : bot);
+    orbit.data.conversations = {
+      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````orbit-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
+    };
+  });
+  await page.getByRole("button", { name: "Review bot: Notes bot" }).click();
+  const form = page.getByRole("dialog", { name: "Review bot" });
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Notes bot");
+  await expect(form.getByLabel("Description")).toHaveValue("Summarizes notes.");
+  await expect(form.getByLabel("Instructions")).toHaveValue("Report tasks and owners.\n```\nTask: owner\n```\nNever guess.");
+  await form.getByLabel("Instructions").fill("List open tasks. Never assign an owner.");
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(form).not.toBeVisible();
+  const created = await page.evaluate(() => window.Orbit!.current());
+  expect(created?.name).toBe("Notes bot");
+  expect(created?.instructions).toBe("List open tasks. Never assign an owner.");
+  expect(created?.templateId).toBeUndefined();
+});

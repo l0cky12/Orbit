@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
-import { openMenu } from "../../ui/overlay-state";
+import { openTemplates } from "../../native/templates";
+import { closeDialog, menuOpen, openMenu } from "../../ui/overlay-state";
 import { pulledSkills, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
 import { matchesCatalog } from "../../core/skills/packs";
@@ -20,6 +21,7 @@ import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
 import { CONNECT_ALL, ConnectAllGoogle, GoogleServices, GoogleTrouble, LOGOS } from "./google/GoogleSection";
+import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { SlackRow } from "./slack/SlackSection";
@@ -63,9 +65,9 @@ const extra = ["Recommended for you", "Custom servers", "Connector presets", "Co
 const builtIn = new Set<string>([...categories, ...extra, "Bot templates"]);
 type Category = typeof categories[number] | typeof extra[number] | "Bot templates" | `category:${string}`;
 
-function BotTemplates({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+function BotTemplates() {
   return (
-    <button className="apps-templates" aria-pressed={selected} onClick={onSelect}>
+    <button className="apps-templates" title="Opens in your browser" onClick={openTemplates}>
       <Avatar bot={{ id: "templates", shape: "pebble", color: "white" }} size="26px" />
       Bot templates
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -137,6 +139,8 @@ export function ConnectorsPage({ initial, skill }: Props) {
   );
   const showAllGoogle = recommended && services.length > 0 && (shownServices.length > 0 || hit(CONNECT_ALL));
   const showGoogle = !catalogOnly && (showAllGoogle || shownServices.length > 0 || login?.service === "all");
+  const showSharing = !catalogOnly && !!google.overview && !!(google.sharing || google.sharingTrouble) && (recommended || (connected && services.some(({ accounts }) => accounts.length > 0)) || category === "Productivity") &&
+    hit("Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
   const showsSlack = !!slack.overview && (recommended || category === "Communication" || (connected && workspaces.length > 0)) &&
     hit("Slack", ...workspaces.flatMap(({ name, host }) => [name, host]));
   const shownPresets = presets.filter(({ id, label, description }) =>
@@ -148,9 +152,9 @@ export function ConnectorsPage({ initial, skill }: Props) {
   const shownSkills = (library.list?.skills ?? []).filter(({ name, slug, description, provider, pack }) =>
     all && provider !== "Obsidian" && !pack && matchesCatalog(query, name, slug, description, provider ?? ""),
   );
-  const hasResults = showObsidian || catalog.hasResults || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
+  const hasResults = showSharing || showObsidian || catalog.hasResults || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
-  const more = category.startsWith("category:") ? category.slice("category:".length) : appSection;
+  const more = category.startsWith("category:") ? category.slice("category:".length) : category === "Bot templates" ? "Browse in Skydocked" : appSection;
   const otherTopics = catalog.topics.filter((topic) => !builtIn.has(topic));
   const viewAll = (group: Category) => all && !needle ? () => select(group) : undefined;
   return (
@@ -168,9 +172,16 @@ export function ConnectorsPage({ initial, skill }: Props) {
         <label>
           <Icon name="search" size={22} />
           <input ref={input} type="search" placeholder="Search across apps and skills" aria-label="Search apps"
+            onKeyDown={(event) => {
+              // WebKit consumes Escape even when a search field is empty.
+              if (event.key !== "Escape" || event.nativeEvent.isComposing || menuOpen()) return;
+              event.preventDefault();
+              if (query) setQuery("");
+              else if (!event.repeat) closeDialog();
+            }}
             value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <BotTemplates selected={category === "Bot templates"} onSelect={() => select(category === "Bot templates" ? "All" : "Bot templates")} />
+        <BotTemplates />
       </div>
       <div className="apps-categories" role="group" aria-label="Categories">
         {categories.map((item) => (
@@ -180,6 +191,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
         ))}
         <button aria-pressed={!!more} aria-haspopup="menu" onClick={(event) =>
           openMenu(event.currentTarget, [
+            { label: "Browse in Skydocked", run: () => select("Bot templates") },
             ...otherTopics.map((topic) => ({ label: topic, run: () => select(`category:${topic}`) })),
             ...extra.map((item) => ({ label: item, run: () => select(item) })),
           ])}>
@@ -205,6 +217,11 @@ export function ConnectorsPage({ initial, skill }: Props) {
             action={google.overview && showAllGoogle && <ConnectAllGoogle overview={google.overview} />}>
             {google.overview && showGoogle && <GoogleServices overview={{ ...google.overview, services: shownServices }} />}
             {showsSlack && slack.overview && <SlackRow overview={slack.overview} />}
+          </Group>
+        )}
+        {showSharing && (
+          <Group title="Google data and AI">
+            <GoogleSharingCard sharing={google.sharing} trouble={google.sharingTrouble} />
           </Group>
         )}
         {catalogFirst && catalog.rows}

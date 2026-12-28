@@ -1,6 +1,6 @@
 import type { AgentEvent } from "../agent-event";
 import type { SpeechEngine } from "./config";
-import { passagesOf, type SpeechProvider } from "./read-aloud";
+import { passagesOf, speechText, type SpeechProvider } from "./read-aloud";
 
 export type CallMode = "offline" | "standard";
 export type CallInput =
@@ -11,15 +11,22 @@ export type CallInput =
 export function checkRoute(mode: CallMode, engine: SpeechEngine, speech: SpeechProvider) {
   if (speech === "off") throw new Error("Choose a speech provider in Settings › Voice › Read aloud first.");
   if (mode === "offline" && (engine.runtime !== "model" || speech !== "kokoro")) {
-    throw new Error("Offline calls need a downloaded recognition model and Kokoro. Check Settings › Voice.");
+    throw new Error("Offline calls need a downloaded recognition model and a downloaded voice. Check Settings › Voice.");
   }
 }
 
 export function spokenSentences(markdown: string) {
-  const text = markdown.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/[*_`#>|]/g, "").trim();
-  return [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)]
-    .flatMap(({ segment }) => passagesOf(segment).map(({ start, end }) => segment.slice(start, end).trim()));
+  const text = speechText(markdown.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/^\s*(?:[-+*]|#{1,6}|>+)\s+/gm, "")
+    .replace(/[*_`]/g, "").replace(/\s*\|\s*/g, ", ").trim());
+  const sentences: string[] = [];
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
+    // A period in a title is not a pause. Leave the pronunciation to the voice.
+    const last = sentences.at(-1);
+    if (last && /\b(?:Dr|Mr|Mrs|Ms|Prof|St)\.\s*$/i.test(last)) sentences[sentences.length - 1] += segment;
+    else sentences.push(segment);
+  }
+  return sentences.flatMap((line) => passagesOf(line).map(({ start, end }) => line.slice(start, end).trim()));
 }
 
 interface CallIO {

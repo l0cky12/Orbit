@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createHttp2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -18,7 +18,7 @@ import { isQuiet, Registration } from '../src/notifications/registration.js';
 import { Secrets } from '../src/secrets.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { call, closeLater, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
+import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
 type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
@@ -131,7 +131,7 @@ describe.concurrent('device registration', () => {
     const overview = await second.api.call('GET', '/v1/notifications');
     expect(overview).toEqual({ devices: [device] });
     expect(JSON.stringify(overview)).not.toContain(APNS_TOKEN);
-    expect(statSync(join(home.path, 'notifications.json')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'notifications.json'));
   });
 
   it('changes the same device when it registers again, and replaces another one with the same target', async ({ expect }) => {
@@ -220,15 +220,15 @@ describe.concurrent('dispatch', () => {
     const chat = await Session.create(api);
     await chat.send('the wifi code is tulip');
     await until('the reply', () => ntfy.published.length === 1);
-    expect(ntfy.published[0]).toEqual({ topic: TOPIC, title: 'Orbit', message: 'A Bot replied', click: `orbit://chat/${chat.id}`, priority: 3 });
+    expect(ntfy.published[0]).toEqual({ topic: TOPIC, title: 'Skydocked', message: 'A Bot replied', click: `orbit://chat/${chat.id}`, priority: 3 });
 
     const routine = await api.call<{ id: string }>('POST', '/v1/routines', { title: 'Water the plants', prompt: call('write_file', { path: 'a.md', content: 'a' }), schedule: { kind: 'interval', everySeconds: 3_600 } });
     const run = await api.call<{ sessionId: string }>('POST', `/v1/routines/${routine.id}/run`, {});
     await until('the wake and the approval', () => ntfy.published.length === 3);
     const card = `${run.sessionId}.${(await new Session(api, run.sessionId).settled()).approvals[0]?.callId}`;
     expect(ntfy.published.slice(1)).toEqual([
-      { topic: TOPIC, title: 'Orbit', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
-      { topic: TOPIC, title: 'Orbit', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
+      { topic: TOPIC, title: 'Skydocked', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
+      { topic: TOPIC, title: 'Skydocked', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
     ]);
     expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId });
   });
@@ -312,7 +312,7 @@ describe.concurrent('dispatch', () => {
     say(chat);
     const [push] = await until('the push', () => pushed.length > 0 && pushed);
     await until('the local message', () => notifications.collect(withoutToken.id)?.length);
-    expect(push?.body).toEqual({ aps: { alert: { title: 'Orbit', body: 'A Bot replied' }, sound: 'default' }, body: { link: `orbit://chat/${chat}`, sessionId: chat } });
+    expect(push?.body).toEqual({ aps: { alert: { title: 'Skydocked', body: 'A Bot replied' }, sound: 'default' }, body: { link: `orbit://chat/${chat}`, sessionId: chat } });
     expect(push?.headers).toMatchObject({ ':path': `/3/device/${APNS_TOKEN}`, 'apns-topic': 'dev.l0cky12.orbit', 'apns-push-type': 'alert' });
     const [header = '', claims = '', signature = ''] = String(push?.headers.authorization).replace('bearer ', '').split('.');
     expect(verify('sha256', Buffer.from(`${header}.${claims}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true);

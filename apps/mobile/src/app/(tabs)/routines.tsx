@@ -69,9 +69,9 @@ export default function Routines() {
 
   return (
     <Screen title="Routines" resource={resource} action={data && !isTooOld && <IconButton icon="plus" label="New routine" onPress={() => setAdding(true)} />}>
-      {isTooOld && <Notice icon="arrow.down.circle" title="Update Orbit to use routines" text="The version on your computer does not have routines yet. Chats still work." />}
+      {isTooOld && <Notice icon="arrow.down.circle" title="Update Skydocked to use routines" text="The version on your computer does not have routines yet. Chats still work." />}
       {error && !isTooOld ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      {data?.length === 0 && <Notice icon="clock" title="No routines yet" text="A routine is a task that Orbit does on a schedule. Tap + to make one." />}
+      {data?.length === 0 && <Notice icon="clock" title="No routines yet" text="A routine is a task that Skydocked does on a schedule. Tap + to make one." />}
       {data?.map((routine) => <RoutineCard key={routine.id} routine={routine} />)}
       {isAdding && <RoutineEditor routine={null} onClose={() => setAdding(false)} onSaved={openNew} />}
     </Screen>

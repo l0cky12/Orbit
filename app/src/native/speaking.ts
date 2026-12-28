@@ -1,3 +1,4 @@
+import { localSpeech, localSpeed, type LocalSpeech } from "../core/voice/local-speech";
 import type { HostedSpeech, SpeechProvider } from "../core/voice/read-aloud";
 import { shell, troubleOf } from "./bridge";
 
@@ -9,13 +10,14 @@ export interface Speaking {
 
 interface SpeakingEvents {
   onPassage(index: number): void;
+  onReady?(seconds: number, audioSeconds: number): void;
   onEnd(): void;
-  onTrouble(trouble: string): void;
+  onTrouble(trouble: string, missingPack?: boolean): void;
 }
 
 const VOICES_MS = 1_500;
-const NO_VOICES = "Orbit found no voice on this computer. Install a system voice, or choose another speech provider in Voice settings.";
-const NO_SOUND = "Orbit could not start the sound. Check the sound output of this computer.";
+export const NO_VOICES = "Skydocked found no voice on this computer. Install a system voice, or choose another speech provider in Voice settings.";
+const NO_SOUND = "Skydocked could not start the sound. Check the sound output of this computer.";
 
 /** WebKitGTK only has voices of this computer, but reports `localService: false` for each of them. */
 const isWebKitGtk = () => /Linux.*AppleWebKit(?!.*Chrome)/.test(navigator.userAgent);
@@ -35,6 +37,10 @@ async function findVoice(): Promise<SpeechSynthesisVoice | undefined> {
     setTimeout(resolve, VOICES_MS);
   });
   return localVoice();
+}
+
+export async function hasSystemVoice() {
+  return "speechSynthesis" in window && !!await findVoice();
 }
 
 function createHold() {
@@ -103,12 +109,15 @@ function speakHere(passages: readonly string[], speed: number, { onPassage, onEn
   };
 }
 
-const SAMPLE_RATE = 24_000;
-
-function bufferOf(context: AudioContext, pcm: ArrayBuffer): AudioBuffer {
-  const view = new DataView(pcm);
-  const samples = Float32Array.from({ length: Math.floor(pcm.byteLength / 2) }, (_, at) => view.getInt16(at * 2, true) / 32_768);
-  const buffer = context.createBuffer(1, Math.max(samples.length, 1), SAMPLE_RATE);
+// speak_kokoro prefixes its mono PCM with the native sample rate. Hosted PCM is raw 24 kHz.
+function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean): AudioBuffer {
+  const offset = local ? 4 : 0;
+  if (pcm.byteLength <= offset || pcm.byteLength % 2) throw new Error("Skydocked received an incomplete audio clip.");
+  const rate = local ? new DataView(pcm).getUint32(0, true) : 24_000;
+  if (rate < 8_000 || rate > 96_000) throw new Error("Skydocked received an invalid audio sample rate.");
+  const view = new DataView(pcm, offset);
+  const samples = Float32Array.from({ length: view.byteLength / 2 }, (_, at) => view.getInt16(at * 2, true) / 32_768);
+  const buffer = context.createBuffer(1, samples.length, rate);
   buffer.copyToChannel(samples, 0);
   return buffer;
 }
@@ -123,18 +132,26 @@ const play = (context: AudioContext, buffer: AudioBuffer, speed: number) =>
 
 const START_MS = 3_000;
 
-function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onEnd, onTrouble }: SpeakingEvents): Speaking {
+function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onReady, onEnd, onTrouble }: SpeakingEvents, local: LocalSpeech): Speaking {
   const context = new AudioContext();
   let isOver = false;
   const hold = createHold();
   const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
 
+  let pending: string | null = null;
   const ask = (index: number) => {
     const text = passages[index];
-    return text === undefined ? null : (provider === "kokoro" ? shell.speakKokoro(text) : shell.synthesizeSpeech(provider, text)).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
+    if (text === undefined) return null;
+    let audio: Promise<ArrayBuffer>;
+    if (provider === "kokoro") {
+      pending = crypto.randomUUID();
+      audio = shell.speakKokoro(text, local, localSpeed(speed), pending);
+    } else audio = shell.synthesizeSpeech(provider, text);
+    return audio.finally(() => { pending = null; }).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
   };
 
   async function run() {
+    const start = performance.now();
     let next = ask(0);
     await started;
     if (context.state !== "running" && !hold.isOn && !isOver) throw new Error(NO_SOUND);
@@ -143,9 +160,11 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
       await hold.released;
       if (isOver) return;
       if ("error" in answer) throw answer.error;
+      const buffer = bufferOf(context, answer.pcm, provider === "kokoro");
+      if (index === 0) onReady?.((performance.now() - start) / 1000, buffer.length / buffer.sampleRate);
       next = ask(index + 1);
       onPassage(index);
-      await play(context, bufferOf(context, answer.pcm), speed);
+      await play(context, buffer, provider === "kokoro" ? 1 : speed);
     }
   }
 
@@ -153,9 +172,13 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
     if (isOver) return;
     isOver = true;
     void context.close();
+    if (pending) void shell.cancelKokoroSpeech(pending).catch(() => {});
     say();
   };
-  run().then(() => finish(onEnd), (error: unknown) => finish(() => onTrouble(troubleOf(error))));
+  run().then(() => finish(onEnd), (error: unknown) => finish(() => {
+    const missing = provider === "kokoro" && typeof error === "object" && error !== null && "kind" in error && error.kind === "missing";
+    onTrouble(troubleOf(error), missing);
+  }));
   return {
     pause: () => {
       hold.start();
@@ -172,5 +195,5 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
   };
 }
 
-export const speak = (provider: Exclude<SpeechProvider, "off">, passages: readonly string[], speed: number, events: SpeakingEvents): Speaking =>
-  provider === "system" ? speakHere(passages, speed, events) : speakPcm(provider, passages, speed, events);
+export const speak = (provider: Exclude<SpeechProvider, "off">, passages: readonly string[], speed: number, events: SpeakingEvents, local = localSpeech({})): Speaking =>
+  provider === "system" ? speakHere(passages, speed, events) : speakPcm(provider, passages, speed, events, local);

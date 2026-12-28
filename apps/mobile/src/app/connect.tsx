@@ -11,30 +11,30 @@ import { Screen } from '../ui/Screen';
 import { space } from '../ui/theme';
 
 const STEPS = [
-  'Turn on Tailscale on this iPhone and on the computer that runs Orbit.',
-  'On the computer, start the Orbit relay. It prints the address to type here.',
+  'Turn on Tailscale on this iPhone and on the computer that runs Skydocked.',
+  'On the computer, start the Skydocked relay. It prints the address to type here.',
   'Copy the token from the file ~/.agentd/token on the computer.',
 ];
 
-const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Orbit Cloud' }] as const;
+const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Skydocked Cloud' }] as const;
 
 export default function Connect() {
   const [mode, setMode] = useState<'relay' | 'home'>(suppliedCloudAddress ? 'home' : 'relay');
   const [busy, setBusy] = useState(false);
   const { ended } = useStore(connection.store);
   return (
-    <Screen title="Connect to Orbit">
+    <Screen title="Connect to Skydocked">
       <View style={styles.hero}>
         <Image source={require('../../assets/splash.png')} style={styles.face} accessibilityIgnoresInvertColors />
         <Label color="textSoft" style={styles.intro}>
           {mode === 'home'
-            ? 'Sign in to your Orbit Cloud account. Your chats, Bots, memory and routines continue here, even when your computer is off.'
-            : 'Connect to Orbit on your computer over your private Tailscale network.'}
+            ? 'Sign in to your Skydocked Cloud account. Your chats, Bots, memory and routines continue here, even when your computer is off.'
+            : 'Connect to Skydocked on your computer over your private Tailscale network.'}
         </Label>
       </View>
       {ended && mode === 'home' && (
         <Label color="warn" accessibilityRole="alert">
-          Your Orbit Cloud session ended. Sign in again to carry on. Messages and drafts you did not send are still on this iPhone for this account.
+          Your Skydocked Cloud session ended. Sign in again to carry on. Messages and drafts you did not send are still on this iPhone for this account.
         </Label>
       )}
       <Choices options={MODES} chosen={[mode]} onPick={setMode} disabled={busy} />

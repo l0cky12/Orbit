@@ -1,7 +1,7 @@
-# Release Orbit
+# Release Skydocked
 
-This page is for maintainers. It shows how to release Orbit v1.0, check it, and undo it.
-To install Orbit, see [Install Orbit on Linux](install.md). For problems on a user's computer, see [Troubleshooting](troubleshooting.md).
+This page is for maintainers. It shows how to release Skydocked v1.0, check it, and undo it.
+To install Skydocked, see [Install Skydocked on Linux](install.md). For problems on a user's computer, see [Troubleshooting](troubleshooting.md).
 
 The facts here were checked against `main` at `95c658f`. At that commit, the repository has no tag and no GitHub release.
 
@@ -20,7 +20,7 @@ Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
 
 The README of each Worker has its deploy steps: [update](../infra/update-worker/README.md), [OAuth broker](../infra/oauth-broker/README.md), and [telemetry](../infra/telemetry-worker/README.md). The [GitHub App connector](connectors.md#configure-github-for-a-distribution) requires the OAuth broker. Builds without it can use device sign-in, GitHub CLI, or a token.
 
-## Build Orbit with Google sign-in
+## Build Skydocked with Google sign-in
 
 Use one Desktop client for all nine apps. Existing Gmail builds can keep the same client.
 Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/library). Under **Google Auth Platform > Data Access**, add `openid`, `email`, and the scopes below. Prefix each scope with `https://www.googleapis.com/auth/`.
@@ -36,11 +36,11 @@ Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/librar
 | Tasks | `tasks.googleapis.com` | `tasks` |
 | Contacts | `people.googleapis.com` | `contacts.readonly` |
 
-1. Use a dedicated project for Orbit. Removing the last app can revoke access for other clients in that project.
-2. In Google Auth Platform, set the app name to Orbit and enter the support and developer contact addresses.
+1. Use a dedicated project for Skydocked. Removing the last app can revoke access for other clients in that project.
+2. In Google Auth Platform, set the app name to Skydocked and enter the support and developer contact addresses.
 3. Select **External** and **Testing**. Add a disposable Gmail account under **Audience**.
 4. Check that the consent screen describes the apps and permissions in the table.
-5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Orbit uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
+5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Skydocked uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
 6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
 7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`.
 8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. Builds with neither value omit the file. A manually configured Google client takes precedence.
@@ -48,18 +48,22 @@ Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/librar
 ### Check the package before release
 
 Start the installed app with an empty test profile and no Google environment variables.
-Cancel a Gmail sign-in and check that Orbit saved no account. Connect the test account and approve all requested scopes.
+Cancel a Gmail sign-in and check that Skydocked saved no account. Connect the test account and approve all requested scopes.
 If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
-Restart Orbit and its daemon. Search for a unique test message to check that Google accepts the refresh request.
+Restart Skydocked and its daemon. Search for a unique test message to check that Google accepts the refresh request.
 Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
-Connect all Google apps with the test account. Restart Orbit and check each app with test data.
+Connect all Google apps with the test account. Restart Skydocked and check each app with test data.
 Create a calendar event without guests. Create a spreadsheet, document, and presentation. Write a unique value to each and read it back.
 Find the files in Drive. List Sites, look up a contact, and create and complete a task.
 Change the default Calendar account and confirm Gmail still uses the original account.
 Remove one app and verify the others still work.
 
-Revoke access in the Google account and restart the daemon. Try another search and check that Orbit offers **Reconnect**.
-Reconnect and remove the account. Check that Orbit no longer offers that mailbox.
+Revoke access in the Google account and restart the daemon. Try another search and check that Skydocked offers **Reconnect**.
+Reconnect and remove the account. Check that Skydocked no longer offers that mailbox.
+
+Check [Google data sharing and verification](google-data-review.md) before a public release.
+Use a local recording provider and fictional data to test refusal, approval and withdrawal.
+Check requests after a restart and after switching providers in a conversation that already contains Google results.
 
 Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).
 For public distribution, complete [restricted scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes).
@@ -145,15 +149,15 @@ Use a disposable virtual machine with a desktop for each package. Test the file 
 	ORBIT_AGENTD=/usr/bin/agentd scripts/smoke-deb/verify-agentd-health.sh
 	```
 
-4. Start Orbit, and check these points by hand:
+4. Start Skydocked, and check these points by hand:
 
 	- **General**, **About this build** in the settings shows that `agentd` is connected.
 	- A Bot answers a message.
 	- A file write and a command each wait for your approval, and run after it.
 	- A command cannot open a network connection. `curl https://example.com` fails with `Could not resolve host`.
-	- **Quit Orbit** in the tray menu also ends the `agentd` that Orbit started.
+	- **Quit Skydocked** in the tray menu also ends the `agentd` that Skydocked started.
 
-5. Start `agentd` as a [user service](install.md#choose-how-agentd-runs), and open Orbit again. The same conversation is there. Skip this step for an `AppImage`, because it has no service.
+5. Start `agentd` as a [user service](install.md#choose-how-agentd-runs), and open Skydocked again. The same conversation is there. Skip this step for an `AppImage`, because it has no service.
 
 6. Remove the package. `~/.agentd` must still exist.
 
@@ -183,7 +187,7 @@ A published tag is final. If you find a mistake after you publish, release a new
 3. Push the tag. This starts the `Package` workflow.
 
 	```sh
-	git tag -a "v$VERSION" -m "Orbit $VERSION"
+	git tag -a "v$VERSION" -m "Skydocked $VERSION"
 	git push origin "v$VERSION"
 	```
 
@@ -212,7 +216,7 @@ A published tag is final. If you find a mistake after you publish, release a new
 9. Make a draft release. Name the signature file, the public key, and the command that checks the signature in the notes, because [Install](install.md#check-your-download) promises them.
 
 	```sh
-	gh release create "v$VERSION" --verify-tag --draft --title "Orbit $VERSION" --notes-file <notes> release/*
+	gh release create "v$VERSION" --verify-tag --draft --title "Skydocked $VERSION" --notes-file <notes> release/*
 	```
 
 10. If the packages have the updater, also upload the signed `latest.json` from the artifact `updater`. Do not upload `latest.unsigned.json`, because it has no signatures.
@@ -260,7 +264,7 @@ Nobody has tested an older `agentd` with the data of a newer one. Restore a copy
 
 Tell people to make that copy before they update. It contains API keys, so they must keep it private.
 
-1. Quit Orbit from its tray menu. If `agentd` runs as a service, stop it.
+1. Quit Skydocked from its tray menu. If `agentd` runs as a service, stop it.
 
 	```sh
 	systemctl --user stop agentd
@@ -301,7 +305,7 @@ These problems are in [Troubleshooting](troubleshooting.md):
 
 - [Bots cannot run commands on Ubuntu](troubleshooting.md#bots-cannot-run-commands-on-ubuntu)
 - [A command cannot use the network](troubleshooting.md#a-command-cannot-use-the-network)
-- [Orbit does not connect to agentd](troubleshooting.md#orbit-does-not-connect-to-agentd), which includes a port that is in use and a second daemon
+- [Skydocked does not connect to agentd](troubleshooting.md#skydocked-does-not-connect-to-agentd), which includes a port that is in use and a second daemon
 - [The window is blank or flickers](troubleshooting.md#the-window-is-blank-or-flickers)
 
 If a new release causes a problem that is not there, add it to that page, and link it from the release notes.

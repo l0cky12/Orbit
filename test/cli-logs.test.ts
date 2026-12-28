@@ -66,7 +66,7 @@ describe('agentctl logs', () => {
     expect(stdout).not.toContain('f'.repeat(64));
   });
 
-  it('reads the log of the Orbit app when the daemon home has none', async ({ expect }) => {
+  it('reads the log of the Skydocked app when the daemon home has none', async ({ expect }) => {
     const home = logHome();
     const data = dataFolder();
     mkdirSync(join(data, 'io.github.l0cky12.Orbit'));
@@ -76,7 +76,7 @@ describe('agentctl logs', () => {
     expect(stdout).toBe('2026-01-02T03:04:05.000Z info from the app\n');
   });
 
-  it('reads the newest log when the daemon home and the Orbit app both have one', async ({ expect }) => {
+  it('reads the newest log when the daemon home and the Skydocked app both have one', async ({ expect }) => {
     const home = logHome();
     const data = dataFolder();
     writeFileSync(logPath(home), entry('left behind'));

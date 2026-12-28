@@ -35,13 +35,14 @@ import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
+import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
-import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
+import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
@@ -51,6 +52,7 @@ import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
 import { EventSchedule } from './triggers/event.js';
+import { UsageWindow, type UsageHistory } from './usage.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
 import { TestFilter, type Triggers } from './triggers/triggers.js';
@@ -62,7 +64,7 @@ const HEARTBEAT_MS = 15_000;
 const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
 /* A client sends its token on the connection that passed the identity check. Work that blocks the daemon for the 5 s default would close that connection first. */
 const KEEP_ALIVE_MS = 60_000;
-const VOICE_PREFLIGHT_MS = 15_000;
+const VOICE_PREFLIGHT_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
@@ -124,6 +126,7 @@ export type ApiDeps = {
   memory: MemoryStore;
   dictionary: Dictionary;
   search: MessageSearch;
+  usage: UsageHistory;
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
@@ -134,7 +137,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
-  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
+  decisions: ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -264,12 +267,13 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
+function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
+  const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
@@ -278,7 +282,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
-  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Orbit does not know this cloud');
+  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Skydocked does not know this cloud');
   const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
   const googleService = (request: Request) => knownParam(request, 'service', ServiceId, 'there is no such Google service');
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
@@ -312,7 +316,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     return found;
   };
   const requireLocalEvents = () => {
-    if (home) throw new HttpError(409, 'Event triggers need a local connection. Choose a schedule or use Run now in Orbit Home.');
+    if (home) throw new HttpError(409, 'Event triggers need a local connection. Choose a schedule or use Run now in Skydocked Home.');
   };
   const routineBeforeChange = (request: Request, baseUpdatedAt: string | null | undefined) => {
     const routine = known(routines.get(param(request, 'id')));
@@ -358,11 +362,14 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
+        // In the query, because an older Skydocked Home refuses a body with a field it does not know.
+        const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
+        if (result === 'restricted_run') throw new HttpError(409, 'Start a Bot chat to send a new message after this routine.');
         if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
       },
@@ -397,7 +404,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions.list() })],
+    ['GET', '/v1/decision-counts', () => ok({ counts: decisions.counts() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
@@ -424,6 +432,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
       },
     ],
+    ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
       'PUT',
@@ -576,7 +585,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       'POST',
       '/v1/routine-owners',
       async (request) => {
-        if (home) throw new HttpError(409, 'Orbit Home already manages routine owners.');
+        if (home) throw new HttpError(409, 'Skydocked Home already manages routine owners.');
         const owners = await request.body(RoutineOwners);
         return ok({ restored: routines.restoreOwners(owners.filter(({ botId }) => hasBot(botId))) });
       },
@@ -659,6 +668,14 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    [
+      'POST',
+      '/v1/computer-use/plan',
+      async (request) => {
+        const { selection: chosen, ...frame } = await request.body(Plan, MAX_QUESTION_BYTES);
+        return ok(await orBadGateway(() => propose(providers.resolve(chosen ?? null), frame, request.signal)));
+      },
+    ],
     [
       'POST',
       '/v1/point-and-chat',
@@ -958,8 +975,8 @@ type SignInAnswer = { status: number; text: string; location?: string };
 
 async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
   const { status, text, location } = await finished.then(
-    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Continue in your browser.', location: next }),
-    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Skydocked.' } : { status: 302, text: 'Continue in your browser.', location: next }),
+    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' }),
   );
   response.writeHead(status, {
     ...(location !== undefined && { location }),
@@ -968,7 +985,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
     'content-security-policy': "default-src 'none'",
     'referrer-policy': 'no-referrer',
   });
-  response.end(`<!doctype html><title>Orbit</title><p>${text}</p>`);
+  response.end(`<!doctype html><title>Skydocked</title><p>${text}</p>`);
 }
 
 export function createApi(deps: ApiDeps): Server {

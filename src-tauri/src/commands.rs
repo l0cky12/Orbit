@@ -23,12 +23,12 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::GoogleOverview,
+    google::{GoogleOverview, GoogleSharing},
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
-    hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
+    meetings::Action as MeetingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -37,6 +37,7 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
+    routine_suggestions::{Offer as RoutineOffer, ReadAccess, Settings as SuggestionSettings, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
@@ -82,6 +83,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cancel_google_login,
         cancel_install,
         cancel_kokoro,
+        cancel_kokoro_speech,
         cancel_login,
         capture_again,
         captured_picture,
@@ -99,6 +101,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_box,
         create_cloud_box,
         create_routine,
+        create_suggested_routine,
         create_skill,
         decide,
         decide_pulled_skill,
@@ -110,6 +113,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_memory,
         delete_provider_key,
         delete_routine,
+        dismiss_routine_suggestion,
         delete_site_login,
         delete_skill,
         delete_speech_key,
@@ -136,6 +140,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         goal_chat_source,
         goal_request,
         google_overview,
+        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -164,6 +169,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        meeting,
         multi_agent,
         mute_voice_call,
         notify,
@@ -188,6 +194,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reset_conversations,
         restore_vault,
         rotate_hook_secret,
+        routine_read_access,
+        routine_suggestion_settings,
         run_routine,
         save_attachment,
         save_cloud_token,
@@ -204,7 +212,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_draft_card,
         send_message,
         chat_follow_ups,
+        set_routine_suggestion_settings,
         set_google_default,
+        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -218,6 +228,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         speech_providers,
         start_box,
         start_cloud_box,
+        start_computer_use,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -237,6 +248,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         test_trigger,
         test_vault_key,
         trigger_events,
+        suggest_routine,
         update_connector,
         update_routine,
         update_slack_trigger,
@@ -245,6 +257,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_overview,
         voice_preflight,
         voice_status,
+        weekly_usage,
     ]
 }
 
@@ -272,7 +285,7 @@ async fn home_move_follow_ups<R: tauri::Runtime>(
     cancel: Option<crate::home::ReviewedMessage>,
 ) -> Result<Value, String> {
     if window.label() != windows::MAIN {
-        return Err("Review queued messages in the main Orbit window.".into());
+        return Err("Review queued messages in the main Skydocked window.".into());
     }
     connection.move_follow_ups(cancel).await
 }
@@ -420,6 +433,16 @@ async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: 
 
 client_commands! {
     create_routine(bot_id: String, routine: RoutineChange) -> Answer<String> => create_routine(&bot_id, &routine);
+    routine_read_access(routine_id: String, review: Option<String>) -> Answer<ReadAccess> => routine_read_access(&routine_id, review.as_deref());
+    routine_suggestion_settings() -> Answer<Option<SuggestionSettings>> => routine_suggestion_settings();
+    set_routine_suggestion_settings(enabled: bool, reset_dismissals: Option<bool>) -> Answer<SuggestionSettings> =>
+        set_routine_suggestion_settings(enabled, reset_dismissals.unwrap_or(false));
+    suggest_routine(bot_id: String, session_id: String, turn_id: String, timezone: String) -> Answer<Option<RoutineOffer>> =>
+        suggest_routine(&bot_id, &session_id, &turn_id, &timezone);
+    dismiss_routine_suggestion(bot_id: String, session_id: String, offer_id: String) -> Answer =>
+        dismiss_routine_suggestion(&bot_id, &session_id, &offer_id);
+    create_suggested_routine(bot_id: String, session_id: String, offer_id: String, draft: SuggestionDraft) -> Answer<String> =>
+        create_suggested_routine(&bot_id, &session_id, &offer_id, &draft);
     update_routine(routine_id: String, change: RoutineChange) -> Answer => update_routine(&routine_id, &change);
     delete_routine(routine_id: String, base_updated_at: Option<String>) -> Answer =>
         delete_routine(&routine_id, base_updated_at.as_deref());
@@ -453,7 +476,7 @@ client_commands! {
     open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
     export_page(page_id: String, version: u32, format: Format) -> Answer<PageFile> => export_page(&page_id, version, format);
     share_page(page_id: String, is_shared: bool) -> Answer<Option<Share>> => share_page(&page_id, is_shared);
-    decision_inbox() -> Answer<Value> => call(reqwest::Method::GET, "/v1/decisions", None);
+    decision_inbox(counts_only: Option<bool>) -> Answer<Value> => decision_inbox(counts_only.unwrap_or_default());
 }
 
 #[tauri::command]
@@ -481,6 +504,7 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
+    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -491,7 +515,12 @@ async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, 
     if let Some(model) = selection {
         body["selection"] = serde_json::json!(model);
     }
-    shell.client.call(reqwest::Method::POST, "/v1/voice/preflight", Some(body)).await.map(drop)
+    // Loading a local model can take the full minute allowed by agentd.
+    let path = "/v1/voice/preflight";
+    if matches!(voice_call, agentd::VoiceCall::Offline) {
+        return shell.client.call_within(std::time::Duration::from_secs(65), reqwest::Method::POST, path, Some(body)).await.map(drop);
+    }
+    shell.client.call(reqwest::Method::POST, path, Some(body)).await.map(drop)
 }
 
 #[tauri::command]
@@ -505,8 +534,10 @@ async fn send_message(
     selection: Option<Selection>,
     instructions: String,
     voice_call: Option<agentd::VoiceCall>,
+    skill: Option<String>,
 ) -> Answer {
-    let message = Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions };
+    let message =
+        Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions, skill: skill.as_deref() };
     match voice_call {
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.send(&bot_id, &bot_name, &message).await,
@@ -524,6 +555,7 @@ async fn chat_follow_ups(
 }
 
 client_commands! {
+    weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
@@ -605,6 +637,8 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
+    google_sharing() -> Answer<GoogleSharing> => google_sharing();
+    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]
@@ -639,7 +673,7 @@ client_commands! {
 #[tauri::command]
 async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
     let local =
-        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Orbit Home.".into()))?;
+        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
     launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }
@@ -714,6 +748,11 @@ async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
 }
 
 #[tauri::command]
+async fn start_computer_use(shell: State<'_, Shell>, draft: String, selection: Selection) -> Answer<String> {
+    crate::computer_use::start(&shell.client, draft, selection).await
+}
+
+#[tauri::command]
 async fn ask_about_screen(shell: State<'_, Shell>, question: Question) -> Answer<Value> {
     shell.point_and_chat.ask(&shell.client, &question).await
 }
@@ -766,7 +805,10 @@ struct Status {
     shortcut: Shortcut,
     tray_shown: bool,
     notifications: Option<String>,
-    hyprland: Option<Report>,
+    #[cfg(not(windows))]
+    hyprland: Option<crate::hyprland::Report>,
+    #[cfg(windows)]
+    hyprland: Option<()>,
     open_at_login: Option<bool>,
 }
 
@@ -777,14 +819,19 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
         Link::Connected(endpoint) => Agentd::Connected { url: endpoint.url.clone() },
         Link::Unavailable(reason) => Agentd::Unavailable { reason: reason.clone() },
     };
-    let layout = shell.desktop.borrow().layout;
-    let hyprland = async {
-        match &shell.hyprland {
-            Some(hyprland) => Some(hyprland.report(layout).await),
-            None => None,
-        }
+    #[cfg(windows)]
+    let (notifications, hyprland) = (shell.notifier.server().await, None);
+    #[cfg(not(windows))]
+    let (notifications, hyprland) = {
+        let layout = shell.desktop.borrow().layout;
+        let hyprland = async {
+            match &shell.hyprland {
+                Some(hyprland) => Some(hyprland.report(layout).await),
+                None => None,
+            }
+        };
+        tokio::join!(shell.notifier.server(), hyprland)
     };
-    let (notifications, hyprland) = tokio::join!(shell.notifier.server(), hyprland);
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
     let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
@@ -848,33 +895,57 @@ fn cancel_download(shell: State<'_, Shell>) {
 }
 
 #[tauri::command]
-fn kokoro_installed(shell: State<'_, Shell>) -> bool {
-    shell.kokoro.installed()
+fn kokoro_installed(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> bool {
+    shell.kokoro.pack(pack.unwrap_or_default()).installed()
 }
 
 #[tauri::command]
-async fn prepare_kokoro(shell: State<'_, Shell>) -> Answer {
-    shell.kokoro.prepare().await.map_err(ApiError::Refused)
+async fn prepare_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).prepare().await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn install_kokoro(shell: State<'_, Shell>, progress: Channel<downloads::Progress>) -> Answer {
-    shell.kokoro.install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+async fn install_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>, progress: Channel<downloads::Progress>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-fn cancel_kokoro(shell: State<'_, Shell>) {
-    shell.kokoro.cancel();
+fn cancel_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) {
+    shell.kokoro.pack(pack.unwrap_or_default()).cancel();
 }
 
 #[tauri::command]
-async fn remove_kokoro(shell: State<'_, Shell>) -> Answer {
-    shell.kokoro.remove().await.map_err(ApiError::Refused)
+async fn remove_kokoro(shell: State<'_, Shell>, pack: Option<crate::kokoro::Pack>) -> Answer {
+    shell.kokoro.pack(pack.unwrap_or_default()).remove().await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn speak_kokoro(shell: State<'_, Shell>, text: String) -> Answer<Response> {
-    shell.kokoro.speak(&text).await.map(Response::new).map_err(ApiError::Refused)
+fn cancel_kokoro_speech(shell: State<'_, Shell>, request: String) {
+    shell.kokoro.interrupt(request);
+}
+
+#[tauri::command]
+async fn speak_kokoro(
+    shell: State<'_, Shell>,
+    text: String,
+    pack: Option<crate::kokoro::Pack>,
+    voice: Option<String>,
+    speed: Option<f32>,
+    request: String,
+) -> Answer<Response> {
+    let pack = pack.unwrap_or_default();
+    let installation = shell.kokoro.pack(pack);
+    let work = installation.speak(&text, voice.as_deref(), speed);
+    let pcm = shell
+        .kokoro
+        .until_stopped(&request, work)
+        .await
+        .map_err(|message| if installation.installed() { ApiError::Refused(message) } else { ApiError::Missing(message) })?;
+    // Keep raw IPC binary. The native sample rate (u32 LE) precedes mono signed 16-bit PCM.
+    let mut audio = Vec::with_capacity(4 + pcm.len());
+    audio.extend_from_slice(&pack.sample_rate().to_le_bytes());
+    audio.extend_from_slice(&pcm);
+    Ok(Response::new(audio))
 }
 
 #[tauri::command]
@@ -974,7 +1045,7 @@ mod home_commands {
                         cmd: command.into(),
                         callback: CallbackFn(0),
                         error: CallbackFn(1),
-                        url: "tauri://localhost".parse().unwrap(),
+                        url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
                         body: InvokeBody::Json(args),
                         headers: Default::default(),
                         invoke_key: INVOKE_KEY.to_owned(),
@@ -987,7 +1058,7 @@ mod home_commands {
                 let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
-                crate::store::replace_file(&root.path().join("home.json"), &home.to_string()).unwrap();
+                crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
                 let error = call("home_move_follow_ups", json!({})).unwrap_err();
                 assert!(error.as_str().unwrap().contains("only on the local installation"), "{error}");
                 std::fs::remove_file(root.path().join("home.json")).unwrap();

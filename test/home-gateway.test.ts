@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -7,7 +7,7 @@ import { it, vi } from 'vitest';
 import { initHome, loadAccount } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
-import { call as toolCall, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
+import { call as toolCall, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
 
 const email = 'owner@example.net';
 const password = 'a test password for home';
@@ -47,7 +47,7 @@ it('keeps accounts separate and persists only expiring device hashes across rest
   expect((await call(first.url, daemon.token, '/v1/health')).status).toBe(401);
   expect((await call(daemon.url, token, '/v1/health')).status).toBe(401);
   const path = join(a.path, 'home-account.json');
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expectPrivateFile(path);
   for (const secret of [token, password, daemon.token]) expect(readFileSync(path, 'utf8')).not.toContain(secret);
 
   first.close();
@@ -103,7 +103,7 @@ it('uses Home’s own GitHub connection for catalogs without exposing connector 
   const response = await call(url, token, '/v1/skill-packs/refresh', 'POST');
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({
-    catalogs: [], downloads: [], problems: [{ message: expect.stringContaining('Orbit Home') }],
+    catalogs: [], downloads: [], problems: [{ message: expect.stringContaining('Skydocked Home') }],
   });
 });
 

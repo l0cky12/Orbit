@@ -1,3 +1,5 @@
+import { openLocalVoices } from "../dialogs/local-voices";
+import { isNative } from "../../native/bridge";
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
@@ -15,6 +17,7 @@ import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
 import { PendingFiles } from "./AttachmentViews";
 import { ChatFollowUpList, useChatFollowUps } from "./ChatFollowUps";
+import { useSelection } from "./use-selection";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
 import { SlashMenu, useSlashMenu } from "./SlashMenu";
@@ -44,6 +47,8 @@ function DictationWave() {
 
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
+  useSelection(draft, (value) => writeMessage(bot.id, value));
+  const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const muted = useView((v) => v.voiceMuted);
   const replyTo = useView((v) => v.replyTo);
@@ -73,7 +78,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
       >
         {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : (
           <Writing
-            dictating={mode === "dictate"} bot={bot} draft={draft} wordWrap={wordWrap}
+            dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
             canSend={!followUps.isRetry && !followUps.busy}
             sendNext={followUps.queue && files.length === 0 && draft.trim() && !replyTo ? () => void followUps.change("enqueue") : undefined}
             sendingNext={followUps.busy}
@@ -84,8 +89,8 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   );
 }
 
-function Writing({ bot, draft, wordWrap, dictating, canSend, sendNext, sendingNext }: {
-  dictating: boolean; bot: Bot; draft: string; wordWrap: boolean; canSend: boolean; sendNext?: (() => void) | undefined; sendingNext: boolean;
+function Writing({ bot, draft, spelling, wordWrap, dictating, canSend, sendNext, sendingNext }: {
+  dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean; sendNext?: (() => void) | undefined; sendingNext: boolean;
 }) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
@@ -113,6 +118,7 @@ function Writing({ bot, draft, wordWrap, dictating, canSend, sendNext, sendingNe
         id="composer-input"
         readOnly={dictating}
         rows={1}
+        spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
         placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
@@ -189,13 +195,18 @@ const DictationControls = () => {
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
   const status = useView((v) => v.callStatus);
+  const local = useView((v) => (v.prefs.speech ?? "kokoro") === "kokoro");
+  const offline = useView((v) => v.prefs.offlineCalls);
   return (
     <>
       <span className="voice-face">
         <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
       </span>
       <Wave />
-      <small className="composer-note" role="status">{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      <small className="composer-note" role="status">{offline && isNative && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      {isNative && local && <button type="button" className="composer-button" aria-label="Offline voices" title="Offline voices" onClick={() => openLocalVoices()}>
+        <Icon name="gear" size={17} />
+      </button>}
       <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
         <Icon name="mic" size={17} />
       </button>

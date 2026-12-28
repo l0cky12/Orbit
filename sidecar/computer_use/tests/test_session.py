@@ -1,0 +1,83 @@
+"""The real supervisor in a disposable desktop with a scripted model and reviewer."""
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+from test_x11_support import Server, tools_available
+
+
+@unittest.skipUnless(tools_available(), "needs Xvfb, Openbox and xdotool")
+class SessionTest(unittest.TestCase):
+    def test_review_perform_verify_and_stop(self):
+        self.exercise("900x740x24")
+
+    def test_fullscreen_player_cannot_hide_controls(self):
+        self.exercise("640x640x24", hidden=True)
+
+    def exercise(self, size, hidden=False):
+        with Server(size) as server:
+            player = subprocess.Popen([sys.executable, str(Path(__file__).with_name("player.py"))],
+                                      env=server.env, stdout=subprocess.PIPE, text=True)
+            try:
+                from demo import read
+                self.assertEqual(read(player.stdout), "ready")
+                env = dict(server.env, PYTHONPATH=os.pathsep.join(sys.path))
+                result = subprocess.run([sys.executable, __file__], env=env, timeout=20,
+                                        capture_output=True, text=True)
+                if hidden:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Computer Use controls are covered", result.stderr)
+                    return
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Stop observed", result.stdout, result.stderr)
+                print(result.stdout.strip())
+                self.assertEqual(read(player.stdout), "playing")
+                self.assertEqual(player.stdout.readline().strip(), "paused")
+            finally:
+                player.terminate()
+                player.wait(timeout=4)
+                player.stdout.close()
+
+
+if __name__ == "__main__":
+    from computer_use.controller import run, Stopped
+    from computer_use.session import GLib, Gtk, Monitor
+    from computer_use.x11 import X11
+
+    def allow():
+        for w in Gtk.Window.list_toplevels():
+            if w.get_title() == "Review Skydocked input":
+                button = next(b for b in w.get_child().get_children()
+                              if isinstance(b, Gtk.Button) and b.get_label() == "Allow once")
+                _, x, y = w.get_window().get_origin()
+                left, top = button.translate_coordinates(w, 0, 0)
+                subprocess.Popen(["xdotool", "mousemove", str(x + left + 15), str(y + top + button.get_allocated_height() // 2), "click", "1"])
+                return False
+        return True
+
+    surface = X11(None)
+    ui = Monitor(surface, "desktop")
+    ui.wait(0.5)
+    actions = iter([dict(kind="click", x=0.355, y=0.432), dict(kind="key", keys=["space"])])
+    def plan(observation):
+        if len(observation['history']) == 2:
+            start = time.monotonic()
+            subprocess.Popen(["xdotool", "key", "ctrl+alt+Escape"])
+            try:
+                ui.wait(2)
+            except Stopped:
+                print("Stop observed after %.3fs" % (time.monotonic() - start))
+                raise
+            raise AssertionError("Stop missed")
+        GLib.timeout_add(300, allow)
+        return dict(action=next(actions))
+
+    try:
+        run(surface, ui, "Play and pause", "desktop", plan, lambda _: [])
+    except Stopped:
+        pass
+    else:
+        raise AssertionError("Did not stop")

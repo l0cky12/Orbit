@@ -61,7 +61,7 @@ export async function testConnectors(load) {
   test("an answer that agentd did not write says so in words", async () => {
     const page = agentdClient(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
     await assert.rejects(page.reconnect("notes"), /agentd gave no usable answer \(HTTP 502\)/);
-    const wrongServer = agentdClient(async () => new Response("<html>Orbit</html>"));
+    const wrongServer = agentdClient(async () => new Response("<html>Skydocked</html>"));
     await assert.rejects(wrongServer.overview(), /agentd gave no usable answer \(HTTP 200\)/);
   });
 

@@ -59,7 +59,7 @@ export class Goals {
 
   create({ source, ...given }: GoalDraft): Goal {
     const { db, owner } = this.deps;
-    if (!this.#source(source)) throw new HttpError(404, 'The goal source is unavailable on this Orbit profile.');
+    if (!this.#source(source)) throw new HttpError(404, 'The goal source is unavailable on this Skydocked profile.');
     const { outcome, nextStep, trigger } = this.#clean(given);
     return db.transaction(() => {
       const id = randomUUID();
@@ -157,7 +157,7 @@ export class Goals {
   #get(id: string): Goal {
     const { db, owner } = this.deps;
     const row = db.prepare<[string, string], Row>(`SELECT ${COLUMNS} FROM goals WHERE id = ? AND owner = ?`).get(id, owner);
-    if (!row) throw new HttpError(404, 'This goal is unavailable on this Orbit profile.');
+    if (!row) throw new HttpError(404, 'This goal is unavailable on this Skydocked profile.');
     return this.#clean(toGoal(row));
   }
 

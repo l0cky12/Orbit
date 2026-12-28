@@ -81,7 +81,7 @@ test('tells a computer without skills from a skill that is missing or refused', 
 
 test.each([
   ['knows another token', fakeFetch(() => json({}), 'other').fetch, /does not match/],
-  ['is not the relay', async () => json({ error: 'no' }, 401), /does not go through the Orbit relay/],
+  ['is not the relay', async () => json({ error: 'no' }, 401), /does not go through the Skydocked relay/],
   ['repeats the nonce', async (url: string) => new Response(new URL(url).searchParams.get('nonce')), /does not match/],
 ] as [string, Fetch, RegExp][])('never sends the token to a program that %s', async (_, fetch, message) => {
   const sent: string[] = [];

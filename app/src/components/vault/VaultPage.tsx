@@ -121,7 +121,7 @@ export function VaultPage() {
         <StoredCloudTokens />
         <WebsiteLogins />
       </details>
-      {isSimulated && <p>Simulated. Orbit discards any secrets you enter here.</p>}
+      {isSimulated && <p>Simulated. Skydocked discards any secrets you enter here.</p>}
     </div>
   );
 }

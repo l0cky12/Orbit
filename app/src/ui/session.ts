@@ -9,14 +9,16 @@ import { openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
+import { decisionReminders } from "../native/decision-reminders";
 import { isMainWindow, openShellStorage } from "../native/documents";
 import { createHomeSync, type HomeStatus } from "../native/home";
+import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
-  unreadable: "Saved data could not be read. Orbit started over and kept the old copy.",
+  unreadable: "Saved data could not be read. Skydocked started over and kept the old copy.",
   unsaved: "Changes are not being saved in this window",
 } satisfies Record<StorageTrouble, string>;
 
@@ -57,7 +59,7 @@ async function readMode(): Promise<HomeStatus | { kind: "error"; message: string
   try {
     const status = await shell.homeStatus();
     if (status.kind === "local" || status.kind === "home") return status;
-    throw new Error("Unknown Orbit Home status.");
+    throw new Error("Unknown Skydocked Home status.");
   } catch (error) {
     return { kind: "error", message: troubleOf(error) };
   }
@@ -134,10 +136,16 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
   return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
 }
 
+export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
+  ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
+  : null;
+
 export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
+      reminders: decisionReminders,
+      ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
         const { replyTo: newer } = view.get();
@@ -176,6 +184,9 @@ export const startView: SavedView = showsSample ? firstView : {
   ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
 };
 const savedView = saved?.view ?? startView;
+// Existing v1.1 downloads contain Maple instead of the v1.0 English speaker bank.
+const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
+  await shell.kokoroInstalled("legacy").catch(() => false) && !await shell.kokoroInstalled("kokoro").catch(() => false);
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
@@ -199,6 +210,7 @@ function save() {
   });
 }
 view.subscribe(save);
+if (keepMaple) view.set({ prefs: { ...view.get().prefs, voicePack: "legacy" } });
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {

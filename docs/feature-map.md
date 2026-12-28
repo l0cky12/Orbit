@@ -14,15 +14,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ## Daemon
 
-### Orbit Home
+### Skydocked Home
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Continue work on a second installation with the first one off | Settings, Orbit Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Continue work on a second installation with the first one off | Settings, Skydocked Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
-| Keep unsaved changes on this device | Settings, Orbit Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
+| Keep unsaved changes on this device | Settings, Skydocked Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
 | Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
 
 ### Sessions and turns
@@ -35,7 +35,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
-| A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
+| A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
 | Search the messages of all conversations | `GET /v1/search` | `npx vitest run test/search.test.ts` |
 | Watch events live | `agentctl watch`, `GET /v1/stream`, `GET /v1/sessions/:id/stream` | `npm run verify:live -- sessions` |
@@ -51,6 +51,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
 
@@ -60,6 +61,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
 | Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
+| Count pending decisions for visible Bots and their routines on return | Desktop sidebar, `GET /v1/decision-counts` | `npx vitest run test/decision-inbox.test.ts -t "groups completed runs by routine"` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -99,10 +101,11 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List files in the workspace | `list_files` | `npm run verify:live -- sessions` |
 | Read a file in the workspace | `read_file` | `npx vitest run test/confinement.test.ts -t "allows ordinary paths, links inside the workspace and URLs"` |
+| Look up exact text in a long file | `read_file` with `containing` | `npx vitest run test/token-use.test.ts -t "returns every matching line"` |
 | Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
 | File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
-| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"` |
+| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
 | Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
@@ -140,7 +143,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Sign in to a Tailscale account again | `POST /v1/connectors/:name/accounts/:id/login` | `npx vitest run test/tailnet.test.ts -t "signs in again on a new page when Tailscale signed it out"` |
 | Use several tailnets, and choose the default | `PATCH /v1/connectors/:name` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "connect next to the first one, and any of them can be the default"` |
 | Remove a Tailscale account and its keys | `DELETE /v1/connectors/:name/accounts/:id` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "sign out of the tailnet and lose their state when they are removed"` |
-| Tools for the devices of a tailnet | `agentd` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "answer from the device of Orbit, and give only the fields that they name"` |
+| Tools for the devices of a tailnet | `agentd` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "answer from the device of Skydocked, and give only the fields that they name"` |
 | Connect again after a failure | `POST /v1/connectors/:name/reconnect` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "is refused for a connector that is off or unknown, and a token for one that uses none"` |
 | Replace a token that a service refuses | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors` |
 | See the status and the number of tools | `GET /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reports a server that it cannot reach or start, and keeps running"` |
@@ -155,7 +158,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Let a tool that only reads run without asking | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Connect several Google accounts to each service, and remove them | `GET /v1/google`, `POST /v1/google/login`, `DELETE /v1/google/:service/accounts/:account`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
-| Connect one or all Google apps with Orbit’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
+| Connect one or all Google apps with Skydocked’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
 | Choose a default account for each Google app and keep it across restarts | `PUT /v1/google/:service/default` | `npx vitest run test/google.test.ts` |
 | One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "goes on to a sign-in for every service when Google does not merge the scopes"` |
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
@@ -165,11 +168,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Slack events over Socket Mode, which reconnects by itself | `agentd` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "opens a new link when Slack asks for one, and loses no event in between"`, `npx vitest run test/slack.test.ts -t "comes back when the link breaks or goes silent, and stops when Slack refuses the token"` |
 | Slack events over the Events API, only with a valid signature | `POST /slack/events` | `npx vitest run test/slack.test.ts -t "answers the check of the address, and starts a routine from a signed event"`, `npx vitest run test/slack.test.ts -t "refuses a request with a wrong signature, an old one, and one for a workspace that uses Socket Mode"` |
 | A Slack event starts a routine, after a local filter | `POST /v1/slack/triggers`, `PATCH /v1/slack/triggers/:id`, `DELETE /v1/slack/triggers/:id` | `npm run verify:live -- slack`, `npx vitest run test/slack-triggers.test.ts`, `npx vitest run test/slack-queue.test.ts`, `npx vitest run test/slack-source.test.ts` |
-| Orbit never reacts to its own Slack messages | `agentd` | `npx vitest run test/slack-triggers.test.ts -t "wakes no model for an event that does not match, or that Orbit posted"`, `npx vitest run test/slack-source.test.ts -t "never passes on what Orbit itself posted, in any connected workspace"` |
+| Skydocked never reacts to its own Slack messages | `agentd` | `npx vitest run test/slack-triggers.test.ts -t "wakes no model for an event that does not match, or that Skydocked posted"`, `npx vitest run test/slack-source.test.ts -t "never passes on what Skydocked itself posted, in any connected workspace"` |
 | Slack tools that ask before they read or post | `mcp__orbit-slack__<tool>` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "shows the draft and posts nothing until the user approves it"`, `npx vitest run test/slack.test.ts -t "reads and searches a channel once the user approves"` |
 | A routine posts its reply to a Slack channel that its instructions name | `PUT /v1/slack/workspaces/:team/delivery` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "delivers the reply of a routine once, and only to a channel that its instructions and the list name"`, `npx vitest run test/slack.test.ts -t "takes no delivery line from the text of an event"` |
 | Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
+
+### Google Meet
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
+| Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |
 
 ### Boxes
 
@@ -185,7 +197,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
-### Orbit Cloud
+### Skydocked Cloud
 
 | Feature | Reached through | Check |
 |---|---|---|
@@ -252,6 +264,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
+| A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "is in the first request, whole and once"` |
 | Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
 | Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
 | Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
@@ -278,6 +291,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| Turn suggestions on or off and reset dismissals | Settings, General, Suggest routines, `GET /v1/routines/suggestions/settings`, `PUT /v1/routines/suggestions/settings` | `npx vitest run test/routine-suggestions.test.ts -t "offers a timed starter only after consent"` |
+| Review or dismiss a starter or a repeat suggestion after a Google read | `POST /v1/sessions/:id/routine-suggestions`, `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `npx vitest run test/routine-suggestions.test.ts -t "uses three local days for repeats"` |
+| Create a timed routine limited to the reviewed read | `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `npx vitest run test/routine-suggestions.test.ts -t "requires the exact offer"` |
+| Review access again after a Google connection or model change | `GET /v1/routines/:id/read-access`, `POST /v1/routines/:id/read-access` | `npx vitest run test/routine-suggestions.test.ts -t "pauses after a lost Google grant"` |
 | List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
 | Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
@@ -323,6 +340,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
 | Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
 | List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
+| Filter room members without losing the lead, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
 | Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
 | A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
 | Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
@@ -436,7 +454,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-Only the Connectors and BYO Cloud pages do, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
+The `agentd` option lets the Connectors, BYO Cloud and Google Meet controls talk to the daemon. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -445,17 +463,18 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Orbit has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
+| A new Skydocked has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
 | See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
-| Keep the Bots of an older Orbit | Update | `node tools/visual/saving.mjs "an Orbit from before the Chief of Staff keeps every Bot"` |
+| Keep the Bots of an older Skydocked | Update | `node tools/visual/saving.mjs "a Skydocked from before the Chief of Staff keeps every Bot"` |
 
 ### Conversation
 
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
+| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
@@ -464,7 +483,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
 | Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
 | Choose a model in a narrow or Quick Chat window | Model selector in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
-| Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Orbit then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
+| Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Skydocked then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Attach files to a message | Drop on the chat, paste, or composer, plus button, Attach files | `node tools/visual/saving.mjs "files dropped on the chat" "a pasted screenshot" "a file of a wrong type" "a waiting file can be removed" "Send does nothing while" "Attach files in the plus menu" "Enter picks a skill after a slash and keeps"` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
@@ -557,7 +576,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
 | Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
-| Open Orbit at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
+| Open Skydocked at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
 | See the state of the Claude Code, Codex, Grok and OpenCode CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Install a CLI, then sign in to it | Settings, Providers | `node tools/visual/saving.mjs "a failed install shows its output"` |
@@ -567,13 +586,17 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
 | Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
+| Download, preview, switch and remove offline voices, in the desktop app | Settings, Voice, Read aloud, or the **Offline voices** button in a call | `node tools/visual/saving.mjs "offline voices install, cancel, retry and keep the chosen speaker after a restart"`, `node --test app/test/speaking.test.mjs` |
+| Get an offline voice when the computer has none | Play, with This computer chosen in Settings, Voice | `node tools/visual/saving.mjs "a missing desktop system voice opens offline downloads and retries locally"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
 | Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
+| See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
+| Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
-| Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
-| See your Orbit Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Orbit Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
+| Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
+| See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
@@ -597,10 +620,14 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
 | Connect Slack, set up its triggers and delivery channels, and see its health | Connect apps, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
-| Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
+| Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
+| Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
+| Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Resize docked panes and remember typing preferences | Drag the edge or focus it and press arrows, double-click to reset. Settings → General → spelling | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Open the room form, zoom or enter full screen | Ctrl+Shift+N, Ctrl+plus/minus/0 and F11 in the desktop window | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` for the unavailable state and [native checks](../replica/test-plan.md) for window controls and room creation |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
 | Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |
@@ -616,7 +643,7 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
 - Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
-- **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
+- **Ask Skydocked** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Edit, send and discard the draft of an email or a Slack message, in a chat: `test/draft-send.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Group rooms from the **Chats** tab, and the pills for background workers in a chat and a room: `test/rooms.test.ts`

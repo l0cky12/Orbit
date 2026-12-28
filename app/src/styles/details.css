@@ -1,6 +1,6 @@
-.details { width: var(--details-width); overflow: hidden; background: var(--bg-details); z-index: 2; }
+.details { width: var(--drag-width, var(--details-width)); overflow: hidden; background: var(--bg-details); z-index: 2; }
 .app:not(.has-details) .details { width: 0; }
-.details-inner { position: absolute; inset: 0 auto 0 0; width: var(--details-width); border-left: var(--divider-width) solid var(--divider-details); }
+.details-inner { position: absolute; inset: 0 auto 0 0; width: var(--drag-width, var(--details-width)); border-left: var(--divider-width) solid var(--divider-details); }
 .details-head {
   position: absolute;
   inset: 0 0 auto 0;

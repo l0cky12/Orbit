@@ -16,7 +16,7 @@ export function accountScope(url: string, account?: Account): string {
 }
 
 /**
- * Signs in to Orbit Cloud. Cloud may need to start a box for the account first, so it can answer `home_starting`, and then the
+ * Signs in to Skydocked Cloud. Cloud may need to start a box for the account first, so it can answer `home_starting`, and then the
  * same sign-in works again a few minutes later. What Cloud writes in its answers is never shown, only fixed lines for its codes.
  */
 export async function login(fetch: Fetch, server: string, email: string, password: string) {
@@ -39,8 +39,8 @@ export async function login(fetch: Fetch, server: string, email: string, passwor
       signal: controller.signal,
     }).catch(() => {
       throw isSlow
-        ? new DaemonError('unreachable', 'Orbit Cloud is taking a long time to answer. It may be starting your box. Wait a minute, then try again.')
-        : new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check the address and your internet connection.');
+        ? new DaemonError('unreachable', 'Skydocked Cloud is taking a long time to answer. It may be starting your box. Wait a minute, then try again.')
+        : new DaemonError('unreachable', 'Cannot reach Skydocked Cloud. Check the address and your internet connection.');
     });
     if (reply.status === 401) throw new DaemonError('refused', 'Check your email and password and try again.', 401);
     if (!reply.ok) {
@@ -49,7 +49,7 @@ export async function login(fetch: Fetch, server: string, email: string, passwor
       throw new DaemonError(problem, message, reply.status, code);
     }
     const session = Session.safeParse(await reply.json().catch(() => null));
-    if (!session.success) throw new DaemonError('malformed', 'This address did not return an Orbit Cloud session.');
+    if (!session.success) throw new DaemonError('malformed', 'This address did not return a Skydocked Cloud session.');
     return { url: address.url, ...session.data };
   } finally {
     clearTimeout(timer);

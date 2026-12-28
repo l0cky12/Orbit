@@ -40,14 +40,14 @@ export type DraftCard = {
   /** Grows with every change. A Send names the revision that the user saw. */
   revision: number;
   error: string | null;
-  /** Orbit asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
+  /** Skydocked asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
   unconfirmed: boolean;
   sentAt: string | null;
   slackWorkspaces?: DraftWorkspace[];
   slackDelivery?: SlackDelivery & { url: string };
 };
 type Row = Omit<DraftCard, 'draft' | 'unconfirmed'> & { draft: string; unconfirmed: number; delivery: string | null };
-type DraftReference = { id: string; sessionId: string; callId: string; openedAt: string; revision: number };
+type DraftReference = { id: string; sessionId: string; callId: string; openedAt: string; revision: number; unconfirmedService: Draft['service'] | null };
 type Failure = { error: string; unconfirmed: boolean };
 
 const checkFirst = (service: Draft['service']) => service === 'slack'
@@ -76,11 +76,12 @@ export class DraftCards {
     this.#connectors = deps.connectors;
     this.#db.transaction(() => {
       this.#db.exec(TABLE);
+      this.#db.exec(`CREATE INDEX IF NOT EXISTS open_drafts ON draft_cards(session_id) WHERE ${OPEN}`);
       if (!this.#db.prepare(`SELECT 1 FROM pragma_table_info('draft_cards') WHERE name = 'slack_delivery'`).get()) {
         this.#db.exec('ALTER TABLE draft_cards ADD COLUMN slack_delivery TEXT');
       }
     }).immediate();
-    for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Orbit stopped while it was sending.'));
+    for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Skydocked stopped while it was sending.'));
   }
 
   create(draft: Draft, { sessionId, callId }: { sessionId: string; callId: string }): DraftCard {
@@ -94,10 +95,17 @@ export class DraftCards {
 
   get = (id: string): DraftCard => this.#read('id = ?', id);
 
+  openCounts() {
+    return this.#db.prepare<[], { sessionId: string; count: number }>(`
+      SELECT session_id AS sessionId, count(*) AS count FROM draft_cards INDEXED BY open_drafts WHERE ${OPEN} GROUP BY session_id
+    `).all();
+  }
+
   openReferences(): DraftReference[] {
     return this.#db.prepare<[], DraftReference>(`
-      SELECT id, session_id AS sessionId, call_id AS callId, created_at AS openedAt, revision
-      FROM draft_cards WHERE ${OPEN}
+      SELECT id, session_id AS sessionId, call_id AS callId, created_at AS openedAt, revision,
+        CASE WHEN unconfirmed THEN json_extract(draft, '$.service') END AS unconfirmedService
+      FROM draft_cards INDEXED BY open_drafts WHERE ${OPEN}
     `).all();
   }
 
@@ -205,7 +213,7 @@ export class DraftCards {
   }
 
   async close(): Promise<void> {
-    this.#closing.abort(new Error('Orbit stopped'));
+    this.#closing.abort(new Error('Skydocked stopped'));
     await Promise.allSettled(this.#sending);
   }
 
@@ -229,7 +237,7 @@ export class DraftCards {
   }
 
   #refuseSecrets(draft: Draft): void {
-    if (!isDeepStrictEqual(this.#secrets.redactDeep(draft), draft)) throw new DraftCardProblem('invalid', 'This draft contains a secret that is saved in Orbit. Remove it first.');
+    if (!isDeepStrictEqual(this.#secrets.redactDeep(draft), draft)) throw new DraftCardProblem('invalid', 'This draft contains a secret that is saved in Skydocked. Remove it first.');
   }
 
   #read(where: string, ...values: string[]): DraftCard {

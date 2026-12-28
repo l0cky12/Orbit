@@ -7,17 +7,17 @@ import { ReportActions } from "./bug-report";
 export const openAbout = () =>
   openDialog({
     className: "dialog-about",
-    label: "About Orbit",
+    label: "About Skydocked",
     body: (
       <>
         <Avatar bot={{ id: "about", shape: "pebble", color: "white" }} size="72px" track />
-        <h2>Orbit</h2>
+        <h2>Skydocked</h2>
         <p>{build.name}</p>
         <div className="about-actions">
           <button
             className="pill is-quiet"
             data-action="copy-version"
-            onClick={() => copyText(`Orbit ${build.name.toLowerCase()}`, "Copied version info")}
+            onClick={() => copyText(`Skydocked ${build.name.toLowerCase()}`, "Copied version info")}
           >
             Copy version info
           </button>

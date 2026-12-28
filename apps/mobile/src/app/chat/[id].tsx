@@ -139,7 +139,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
             ) : focus && phase === 'ready' ? (
               <Label color="textSoft">This card is closed.</Label>
             ) : phase === 'new' && !outgoing ? (
-              <Notice icon="sparkles" title="What can I do for you?" text="Orbit works on your computer. It asks before it changes a file or runs a command." />
+              <Notice icon="sparkles" title="What can I do for you?" text="Skydocked works on your computer. It asks before it changes a file or runs a command." />
             ) : undefined
           }
           ListFooterComponent={

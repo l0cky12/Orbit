@@ -20,7 +20,7 @@ export function parseLink(url: unknown): OrbitLink | null {
 
 export const pathOf = ({ kind, id }: OrbitLink): string => (kind === 'chat' ? `/chat/${encodeURIComponent(id)}` : `/open/${kind}/${encodeURIComponent(id)}`);
 
-/** An unknown Orbit link opens the first screen at launch, and changes nothing while the app runs. Expo Go has a scheme of its own, which stays as it is. */
+/** An unknown Skydocked link opens the first screen at launch, and changes nothing while the app runs. Expo Go has a scheme of its own, which stays as it is. */
 export function redirectLink(url: string, isLaunch: boolean): string | null {
   if (!ORBIT.test(url)) return url;
   const link = parseLink(url);

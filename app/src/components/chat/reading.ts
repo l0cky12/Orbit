@@ -1,7 +1,10 @@
+import { localSpeech } from "../../core/voice/local-speech";
+import { ask } from "../dialogs/form";
+import { openLocalVoices } from "../dialogs/local-voices";
 import { useEffect } from "react";
-import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
+import { firstSpeech, readingPassages, speechNames } from "../../core/voice/read-aloud";
 import { isNative } from "../../native/bridge";
-import { speak, type Speaking } from "../../native/speaking";
+import { NO_VOICES, speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { currentBot, view } from "../../ui/session";
@@ -26,7 +29,7 @@ function passagesIn(bubble: Element): readonly Passage[] {
   }
   return blocks.flatMap(({ nodes }) => {
     const text = nodes.map(({ data }) => data).join("");
-    return passagesOf(text).map(({ start, end }) => {
+    return readingPassages(text).map(({ start, end, text: spoken }) => {
       let offset = 0;
       const ranges = nodes.flatMap((node) => {
         const from = Math.max(start - offset, 0);
@@ -34,7 +37,7 @@ function passagesIn(bubble: Element): readonly Passage[] {
         offset += node.length;
         return from < to ? [rangeIn(node, from, to - from)] : [];
       });
-      return { text: text.slice(start, end).trim(), ranges };
+      return { text: spoken, ranges };
     });
   });
 }
@@ -57,7 +60,7 @@ export function stopReading() {
 }
 
 export function readAloud(id: string) {
-  silence();
+  stopReading();
   const provider = chosenSpeech();
   const bubble = document.querySelector(`[data-id="${CSS.escape(id)}"] .bubble`);
   const passages = bubble ? passagesIn(bubble) : [];
@@ -66,6 +69,20 @@ export function readAloud(id: string) {
     toast("This message has no text to read aloud");
     return;
   }
+  const play = () => {
+    if (!bubble.isConnected || chosenSpeech() !== provider) return;
+    playReply(id, bubble, passages, provider);
+  };
+  if (provider === "system" || provider === "kokoro") return play();
+  ask({
+    title: `Send this reply to ${speechNames[provider]}?`,
+    text: "To read it aloud, the voice service needs the reply text, including any Google data it contains. This permission applies only to this reply.",
+    confirm: "Send and read aloud",
+    onSubmit: play,
+  });
+}
+
+function playReply(id: string, bubble: Element, passages: readonly Passage[], provider: Exclude<ReturnType<typeof chosenSpeech>, "off">) {
   view.set({ reading: { id, paused: false, started: false } });
   speaking = speak(provider, passages.map(({ text }) => text), currentBot()?.voice.speed ?? 1, {
     onPassage(index) {
@@ -75,11 +92,13 @@ export function readAloud(id: string) {
       if (!reading.started) view.set({ reading: { ...reading, started: true } });
     },
     onEnd: stopReading,
-    onTrouble(trouble) {
+    onTrouble(trouble, missingPack) {
       stopReading();
+      if (isNative && trouble === NO_VOICES) return openLocalVoices("No system voice is available. Download a voice here, then press Play again.");
+      if (missingPack) return openLocalVoices(trouble);
       toast(trouble);
     },
-  });
+  }, localSpeech(view.get().prefs));
 }
 
 export function toggleReading() {

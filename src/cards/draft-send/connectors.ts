@@ -35,8 +35,8 @@ function accountFor(google: GoogleApps, wanted: string) {
 export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ account: wanted, threadId, to, cc, bcc, subject, body }, signal) => {
   const account = accountFor(google, wanted);
   const notSent = (error: unknown): never => {
-    if (error instanceof GoogleSignInFailed) throw new NotSent(`Orbit cannot use ${account.email} right now (${error.reason.replace(/\.$/, '')}). Check it in Connect apps, then send again.`, { cause: error });
-    throw new NotSent(neverConnected(error) ? 'Orbit could not reach Gmail. Check the internet connection, then send again.' : errorMessage(error), { cause: error });
+    if (error instanceof GoogleSignInFailed) throw new NotSent(`Skydocked cannot use ${account.email} right now (${error.reason.replace(/\.$/, '')}). Check it in Connect apps, then send again.`, { cause: error });
+    throw new NotSent(neverConnected(error) ? 'Skydocked could not reach Gmail. Check the internet connection, then send again.' : errorMessage(error), { cause: error });
   };
   const noThread = (error: unknown): never => {
     if (error instanceof GoogleRequestFailed && error.status === 404) throw new Error(`${account.email} does not have the conversation to reply to. Remove the reply or change From, then send again.`);

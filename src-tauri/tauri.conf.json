@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Orbit",
+  "productName": "Skydocked",
   "identifier": "io.github.l0cky12.Orbit",
   "build": {
     "frontendDist": "../app/dist",
@@ -37,12 +37,20 @@
       "deb"
     ],
     "category": "Utility",
+    "linux": {
+      "deb": {
+        "provides": ["orbit"],
+        "conflicts": ["orbit"],
+        "replaces": ["orbit"]
+      }
+    },
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/icon.png"
     ]
   },
   "plugins": {
+    "deep-link": { "desktop": { "schemes": ["orbit-bot"] } },
     "updater": {
       "endpoints": [
         "https://github.com/l0cky12/grok-bot-clone/releases/latest/download/latest.json"

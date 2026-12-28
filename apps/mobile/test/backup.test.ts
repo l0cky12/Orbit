@@ -186,7 +186,7 @@ describe('the HTML page', () => {
 
   test('shows the messages, the tools and the approvals', () => {
     const page = htmlFile(conversation(itemsOf(chat)), now).text;
-    for (const shown of ['<h2>You</h2>', '<blockquote>the old plan</blockquote>', 'Plan used a tool: Read plan.md (Done)', 'It deletes files.', 'Allowed · Run rm -r old', 'This turn failed. The model stopped.', 'Exported from Orbit on June 10, 2026']) {
+    for (const shown of ['<h2>You</h2>', '<blockquote>the old plan</blockquote>', 'Plan used a tool: Read plan.md (Done)', 'It deletes files.', 'Allowed · Run rm -r old', 'This turn failed. The model stopped.', 'Exported from Skydocked on June 10, 2026']) {
       expect(page).toContain(shown);
     }
   });
@@ -201,12 +201,12 @@ describe('import', () => {
   const damaged = (item: object) => backup({ conversations: [{ bot: { id: 'a', name: 'Plan' }, items: [text('t1'), item] }] });
   test.each([
     ['a cut off file', '{"format":"orbit-work', 'This file is not complete JSON. It may be damaged or cut off.'],
-    ['another format', { format: 'chatgpt', version: 1 }, 'This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.'],
-    ['a list', [], 'This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.'],
-    ['null', 'null', 'This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.'],
-    ['a newer version', backup({ version: 2 }), 'This file has version 2. This Orbit reads only version 1.'],
-    ['no version', backup({ version: undefined }), 'This file has an unknown version. This Orbit reads only version 1.'],
-    ['a version that is text', backup({ version: '1' }), 'This file has an unknown version. This Orbit reads only version 1.'],
+    ['another format', { format: 'chatgpt', version: 1 }, 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],
+    ['a list', [], 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],
+    ['null', 'null', 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],
+    ['a newer version', backup({ version: 2 }), 'This file has version 2. This Skydocked reads only version 1.'],
+    ['no version', backup({ version: undefined }), 'This file has an unknown version. This Skydocked reads only version 1.'],
+    ['a version that is text', backup({ version: '1' }), 'This file has an unknown version. This Skydocked reads only version 1.'],
     ['no conversations', backup({ conversations: [] }), 'This backup has no conversations.'],
     ['too many conversations', backup({ conversations: Array(MAX_IMPORT_CONVERSATIONS + 1).fill(conversation([])) }), 'This backup has more than 1000 conversations.'],
     ['a wrong date', backup({ exportedAt: 'yesterday' }), 'This file is damaged: file.exportedAt is not a date.'],

@@ -34,7 +34,7 @@ const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.m
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
 
 function refusalText(code: string): string {
-  if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Orbit.';
+  if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Skydocked.';
   const ended = GoogleRefusal.safeParse(code);
   return ended.success ? describeEnd(ended.data) : 'Google refused the sign-in.';
 }
@@ -47,7 +47,7 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
-/** Orbit has no access token for the account, so Google did not act on the request. */
+/** Skydocked has no access token for the account, so Google did not act on the request. */
 export class GoogleSignInFailed extends Error {
   readonly reason: string;
   constructor(cause: unknown, email: string) {
@@ -67,6 +67,7 @@ export class GoogleApps {
   readonly #google: { oauth: GoogleOAuth; accounts: GoogleAccounts } | null;
   readonly #closing = new AbortController();
   readonly #offered = new Map<ServiceId, string>();
+  #disconnected: ((service: ServiceId, id: string) => void) | undefined;
   #timers: NodeJS.Timeout[] = [];
   #login: Login | null = null;
   #origin = '';
@@ -84,7 +85,7 @@ export class GoogleApps {
       return;
     }
     const oauth = new GoogleOAuth(client, urls, this.#closing.signal);
-    this.#google = { oauth, accounts: new GoogleAccounts({ home: config.home, oauth, openVault, secrets, log }) };
+    this.#google = { oauth, accounts: new GoogleAccounts({ home: config.home, oauth, openVault, secrets, log, changed: (before, after) => this.#accountChanged(before, after) }) };
   }
 
   start(origin: string): void {
@@ -132,7 +133,7 @@ export class GoogleApps {
 
   cancelLogin(attempt?: string) {
     if (this.#login === null || this.#login.attempt !== attempt) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
-    if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Orbit is saving it');
+    if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Skydocked is saving it');
     this.#login = null;
     return this.overview();
   }
@@ -159,13 +160,34 @@ export class GoogleApps {
         this.#offerTools();
         return null;
       }
-      if (isLast) throw new Error('Google gave fewer permissions than Orbit asked for. Remove the account from its Google services in Orbit, then add it again.');
+      if (isLast) throw new Error('Google gave fewer permissions than Skydocked asked for. Remove the account from its Google services in Skydocked, then add it again.');
       login.account = signIn.id;
       login.step = this.#step({ ...missing, loginHint: signIn.email, isLast: true });
       return login.step.url;
     } catch (error) {
       login.error = this.#secrets.redact(errorMessage(error));
       throw new ConnectorProblem('invalid', login.error);
+    }
+  }
+
+  connection(service: ServiceId, email: string) {
+    if (!this.#mcp.ownedBy(serverNameOf(service), this)) return null;
+    const accounts = this.#google?.accounts.using(service);
+    const preferred = accounts?.[0];
+    const account = accounts?.find((each) => each.email === email);
+    const generation = account?.connections?.[service];
+    return account?.ended === null && generation && preferred ? { id: account.id, generation, preferred: preferred.id } : null;
+  }
+
+  onDisconnected(listener: (service: ServiceId, id: string) => void): void {
+    this.#disconnected = listener;
+  }
+
+  #accountChanged(before: GoogleAccount, after: GoogleAccount | undefined): void {
+    for (const service of before.services) {
+      if (before.ended === null && (after?.ended !== null || before.connections?.[service] !== after.connections?.[service])) {
+        this.#disconnected?.(service, before.id);
+      }
     }
   }
 
@@ -234,11 +256,11 @@ export class GoogleApps {
       if (emails === (this.#offered.get(service) ?? '')) continue;
       this.#offered.set(service, emails);
       if (this.#isTaken(name)) {
-        this.#log.error('another MCP server has a name that Orbit needs for Google, so the tools of this service are left out', { server: name });
+        this.#log.error('another MCP server has a name that Skydocked needs for Google, so the tools of this service are left out', { server: name });
         continue;
       }
       if (accounts.length === 0) this.#mcp.remove(name);
-      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, open: () => this.#serve(service, accounts) });
+      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, owner: this, open: () => this.#serve(service, accounts) });
     }
   }
 

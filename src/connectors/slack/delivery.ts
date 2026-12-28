@@ -8,10 +8,10 @@ import { MAX_POST_LENGTH } from './tools.js';
 import type { Channel, Workspace } from './workspaces.js';
 
 const LINE = /^[ \t]*deliver to slack:[ \t]*(#?[\w.-]+)(?:[ \t]+in[ \t]+([\w.-]+))?[ \t]*$/im;
-const HELD = 'an event from Slack started the run, and it knew your memory, your skills or the names of your secrets, or used a tool without asking you. Read the reply in Orbit.';
-const CHANGED = 'the instructions of the routine changed while it ran. Read the reply in Orbit.';
-const GONE = 'its channel is no longer on the delivery list of a connected Slack workspace. Read the reply in Orbit.';
-const CUT = '\n_The reply was cut here. Orbit has all of it._';
+const HELD = 'an event from Slack started the run, and it knew your memory, your skills or the names of your secrets, or used a tool without asking you. Read the reply in Skydocked.';
+const CHANGED = 'the instructions of the routine changed while it ran. Read the reply in Skydocked.';
+const GONE = 'its channel is no longer on the delivery list of a connected Slack workspace. Read the reply in Skydocked.';
+const CUT = '\n_The reply was cut here. Skydocked has all of it._';
 
 type Target = { workspace: Workspace; channel: Channel };
 
@@ -60,11 +60,11 @@ function couldTell(events: AgentEvent[], turnId: string): boolean {
   });
 }
 
-const LOST = 'Orbit stopped while it posted the reply of a routine. Look in Slack if it arrived. The reply is also in Orbit.';
+const LOST = 'Skydocked stopped while it posted the reply of a routine. Look in Slack if it arrived. The reply is also in Skydocked.';
 
 export const NOT_SENT = 'The last routine delivery did not reach Slack:';
-export const UNSURE = 'Slack did not confirm the last routine delivery. Look in Slack if it arrived. The reply is also in Orbit.';
-export const UNPLANNED = 'Orbit could not save where the reply of a routine goes, so that reply stays in Orbit.';
+export const UNSURE = 'Slack did not confirm the last routine delivery. Look in Slack if it arrived. The reply is also in Skydocked.';
+export const UNPLANNED = 'Skydocked could not save where the reply of a routine goes, so that reply stays in Skydocked.';
 
 /** A post that was cut off may have reached Slack, so nothing posts it again. The user has to look. */
 export const cutOffDelivery = (db: Db): string | null => (db.prepare('DELETE FROM deliveries WHERE is_posting = 1').run().changes > 0 ? LOST : null);
@@ -79,6 +79,7 @@ type Deps = { db: Db; events: EventLog; routines: Routines; workspaces: Workspac
 export function planDelivery(sessionId: string, { db, events, routines, workspaces }: Deps): void {
   const [created] = events.read(sessionId, 0, 1);
   if (created?.kind !== 'session_created' || (created.origin.kind !== 'cron' && !(created.origin.kind === 'trigger' && created.origin.source === 'slack'))) return;
+  if (routines.isRestricted(created.origin.jobId)) return;
   const routine = routines.get(created.origin.jobId);
   const target = routine && deliveryTarget(routine.prompt, workspaces);
   if (!target) return;

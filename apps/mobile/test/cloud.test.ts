@@ -31,7 +31,7 @@ test.each([
   expect(buildCloudAddress(supplied)).toBe(url);
 });
 
-test('the build can supply the Orbit Cloud address through EXPO_PUBLIC_ORBIT_CLOUD_URL, and without it nothing is invented', async () => {
+test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_ORBIT_CLOUD_URL, and without it nothing is invented', async () => {
   vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', 'https://cloud.example.com');
   vi.resetModules();
   expect((await import('../src/api/cloud')).BUILD_CLOUD_URL).toBe('https://cloud.example.com');
@@ -42,7 +42,7 @@ test('the build can supply the Orbit Cloud address through EXPO_PUBLIC_ORBIT_CLO
 });
 
 test.each([
-  [402, 'no_plan', /no plan yet.*Settings.*Orbit Cloud/s],
+  [402, 'no_plan', /no plan yet.*Settings.*Skydocked Cloud/s],
   [409, 'quota_reached', /no room for another box/],
   [503, 'home_starting', /starting.*few minutes.*try again/s],
 ])('a Cloud sign-in refused with %s %s says what to do, in the words of the app', async (status, error, said) => {
@@ -59,11 +59,11 @@ test.each([
 });
 
 test.each([
-  [409, { error: 'something_new', message: HOSTILE }, 'Orbit Cloud did not accept this (error 409).'],
-  [400, { error: HOSTILE }, 'Orbit Cloud did not accept this (error 400).'],
-  [429, { error: 'rate_limited', message: HOSTILE }, 'Orbit Cloud asks you to slow down. Wait a minute, then try again.'],
-  [502, { error: HOSTILE }, 'Orbit Cloud is not available right now (error 502). Try again in a few minutes.'],
-  [500, '<html>' + HOSTILE, 'Orbit Cloud is not available right now (error 500). Try again in a few minutes.'],
+  [409, { error: 'something_new', message: HOSTILE }, 'Skydocked Cloud did not accept this (error 409).'],
+  [400, { error: HOSTILE }, 'Skydocked Cloud did not accept this (error 400).'],
+  [429, { error: 'rate_limited', message: HOSTILE }, 'Skydocked Cloud asks you to slow down. Wait a minute, then try again.'],
+  [502, { error: HOSTILE }, 'Skydocked Cloud is not available right now (error 502). Try again in a few minutes.'],
+  [500, '<html>' + HOSTILE, 'Skydocked Cloud is not available right now (error 500). Try again in a few minutes.'],
 ])('an unknown Cloud failure (%s) shows only fixed words, never what Cloud wrote', async (status, body, text) => {
   const { fetch } = fakeFetch(() => (typeof body === 'string' ? new Response(body, { status }) : json(body, status)));
   const connection = createConnection({ vault: memoryVault(), fetch, randomBytes });
@@ -74,7 +74,7 @@ test('a wrong password still says so, and an answer that is not a session is ref
   const wrong = createConnection({ vault: memoryVault(), fetch: fakeFetch(() => json({ error: HOSTILE }, 401)).fetch, randomBytes });
   await expect(wrong.signIn(server, account.email, 'pw')).rejects.toMatchObject({ problem: 'refused', message: 'Check your email and password and try again.' });
   const odd = createConnection({ vault: memoryVault(), fetch: fakeFetch(() => json({ account, token: 'has a space' })).fetch, randomBytes });
-  await expect(odd.signIn(server, account.email, 'pw')).rejects.toMatchObject({ problem: 'malformed', message: expect.stringContaining('Orbit Cloud') });
+  await expect(odd.signIn(server, account.email, 'pw')).rejects.toMatchObject({ problem: 'malformed', message: expect.stringContaining('Skydocked Cloud') });
 });
 
 test('a sign-in that waits for a starting box tells you to wait, and the same sign-in works when the box is ready', async () => {
@@ -109,7 +109,7 @@ test.each([
 test('a signed-in phone never shows words that came with an error, and a plain computer connection keeps showing the computer words', async () => {
   const cloud = new DaemonClient({ url: server, token: session.token, account, fetch: fakeFetch(() => json({ error: HOSTILE, message: HOSTILE }, 500)).fetch, randomBytes });
   const failure = await cloud.sessions().catch((caught: unknown) => caught);
-  expect((failure as Error).message).toBe('Orbit Cloud is not available right now (error 500). Try again in a few minutes.');
+  expect((failure as Error).message).toBe('Skydocked Cloud is not available right now (error 500). Try again in a few minutes.');
   const relay = new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch: fakeFetch(() => json({ error: 'there is no such session' }, 404)).fetch, randomBytes });
   await expect(relay.session('x')).rejects.toMatchObject({ message: 'there is no such session' });
 });

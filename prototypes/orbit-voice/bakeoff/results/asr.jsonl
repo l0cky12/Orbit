@@ -1,0 +1,84 @@
+{"name": "kitten-nano-0.8-int8-voice0", "line": 0, "heard": "Sure. What do you have in mind?", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice0", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd missed the train.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice0", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice0", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice0", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice0", "line": "all", "word_error_rate": 0.0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": 0, "heard": "Sure. What do you have in mind?", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd missed the train.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": 4, "heard": "Give me a second. I think I know what happened the microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kitten-nano-0.8-int8-voice4", "line": "all", "word_error_rate": 0.0}
+{"name": "kokoro10-af_bella", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro10-af_bella", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro10-af_bella", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "kokoro10-af_bella", "line": 3, "heard": "The API key stays on your computer, you can change it in settings.", "word_errors": 0}
+{"name": "kokoro10-af_bella", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro10-af_bella", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "kokoro10-af_heart", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro10-af_heart", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro10-af_heart", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "kokoro10-af_heart", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kokoro10-af_heart", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro10-af_heart", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "kokoro10-am_michael", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro10-am_michael", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro10-am_michael", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 0}
+{"name": "kokoro10-am_michael", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kokoro10-am_michael", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro10-am_michael", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "kokoro10-bf_emma", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro10-bf_emma", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd missed the train.", "word_errors": 0}
+{"name": "kokoro10-bf_emma", "line": 2, "heard": "Meyer's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 1}
+{"name": "kokoro10-bf_emma", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kokoro10-bf_emma", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro10-bf_emma", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "kokoro11-af_maple", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro11-af_maple", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro11-af_maple", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "kokoro11-af_maple", "line": 3, "heard": "The API key stays on your compute. You can change it in settings.", "word_errors": 1}
+{"name": "kokoro11-af_maple", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro11-af_maple", "line": "all", "word_error_rate": 0.028169014084507043}
+{"name": "kokoro11-af_sol", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro11-af_sol", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro11-af_sol", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "kokoro11-af_sol", "line": 3, "heard": "The API key stays on your compute. You can change it in settings.", "word_errors": 1}
+{"name": "kokoro11-af_sol", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro11-af_sol", "line": "all", "word_error_rate": 0.028169014084507043}
+{"name": "kokoro11-bf_vale", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "kokoro11-bf_vale", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro11-bf_vale", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "kokoro11-bf_vale", "line": 3, "heard": "The API key stays on your compute, you can change it in settings.", "word_errors": 1}
+{"name": "kokoro11-bf_vale", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro11-bf_vale", "line": "all", "word_error_rate": 0.028169014084507043}
+{"name": "kokoro11-orbit-sid3", "line": 0, "heard": "Sure. What do you have in mind?", "word_errors": 0}
+{"name": "kokoro11-orbit-sid3", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "kokoro11-orbit-sid3", "line": 2, "heard": "Myest train leaves at 8 fifteen on Friday, March 12th. Should I set an alarm?", "word_errors": 3}
+{"name": "kokoro11-orbit-sid3", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "kokoro11-orbit-sid3", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "kokoro11-orbit-sid3", "line": "all", "word_error_rate": 0.056338028169014086}
+{"name": "piper-lessac-low", "line": 0, "heard": "Sure. What do you have in mind?", "word_errors": 0}
+{"name": "piper-lessac-low", "line": 1, "heard": "Oh that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "piper-lessac-low", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 0}
+{"name": "piper-lessac-low", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "piper-lessac-low", "line": 4, "heard": "Give me a second, I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "piper-lessac-low", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "piper-lessac-low-int8", "line": 0, "heard": "Sure, what do you have in mind?", "word_errors": 0}
+{"name": "piper-lessac-low-int8", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "piper-lessac-low-int8", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12, should I set an alarm?", "word_errors": 0}
+{"name": "piper-lessac-low-int8", "line": 3, "heard": "The API key stays on your computer, you can change it in settings.", "word_errors": 0}
+{"name": "piper-lessac-low-int8", "line": 4, "heard": "Give me a second, I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "piper-lessac-low-int8", "line": "all", "word_error_rate": 0.014084507042253521}
+{"name": "pocket-int8-bria", "line": 0, "heard": "Sure. What do you have in mind?", "word_errors": 0}
+{"name": "pocket-int8-bria", "line": 1, "heard": "Uh-oh. That's a relief. I was starting to worry we'd miss the train.", "word_errors": 2}
+{"name": "pocket-int8-bria", "line": 2, "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?", "word_errors": 0}
+{"name": "pocket-int8-bria", "line": 3, "heard": "When the API key stays on your computer, you can change it in settings.", "word_errors": 1}
+{"name": "pocket-int8-bria", "line": 4, "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "pocket-int8-bria", "line": "all", "word_error_rate": 0.04225352112676056}
+{"name": "pocket-int8-loona", "line": 0, "heard": "Psure. What do you have in mind?", "word_errors": 1}
+{"name": "pocket-int8-loona", "line": 1, "heard": "Oh, that's a relief. I was starting to worry we'd miss the train.", "word_errors": 1}
+{"name": "pocket-int8-loona", "line": 2, "heard": "Maya's train leaves at eight fifteen on Friday, march twelfth. Should I set an alarm?", "word_errors": 3}
+{"name": "pocket-int8-loona", "line": 3, "heard": "The API key stays on your computer. You can change it in settings.", "word_errors": 0}
+{"name": "pocket-int8-loona", "line": 4, "heard": "Give me a second, I think I know what happened. The microphone picked up my voice and sent it right back to me.", "word_errors": 0}
+{"name": "pocket-int8-loona", "line": "all", "word_error_rate": 0.07042253521126761}

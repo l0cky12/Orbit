@@ -1,6 +1,6 @@
-# Orbit accessibility audit
+# Skydocked accessibility audit
 
-This audit covers the Orbit browser preview (`app/`) as served by Vite. It looks at keyboard navigation, focus visibility, Escape handling, and color contrast on the main views. Automated checks live in `e2e/a11y.spec.ts`. The Playwright smoke suite is in `e2e/smoke.spec.ts`.
+This audit covers the Skydocked browser preview (`app/`) as served by Vite. It looks at keyboard navigation, focus visibility, Escape handling, and color contrast on the main views. Automated checks live in `e2e/a11y.spec.ts`. The Playwright smoke suite is in `e2e/smoke.spec.ts`.
 
 The audit ran on 24 December 2026 against the sample conversation, with Chromium at 1280×800. Dark theme is the default. Light theme was checked by switching `data-theme`.
 
@@ -64,7 +64,7 @@ The browser preview uses the mock conversation and sample providers. Native desk
    **Recommendation:** keep the buttons available, and consider showing them in the tab order only when the message is focused or hovered, with arrow-key movement inside a message toolbar.
 
 6. **Onboarding heading focus has no ring.**  
-   `.onboarding h2 { outline: none; }` is acceptable for a programmatic heading if the dialog itself is named, which it is (`Set up Orbit`). No change required unless the heading becomes a tab stop.
+   `.onboarding h2 { outline: none; }` is acceptable for a programmatic heading if the dialog itself is named, which it is (`Set up Skydocked`). No change required unless the heading becomes a tab stop.
 
 ## Escape handling
 

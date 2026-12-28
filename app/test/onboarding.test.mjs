@@ -37,13 +37,13 @@ test("the wizard shows on the first launch and not after it was completed", () =
   assert.deepEqual(JSON.parse(storage.getItem("onboarding_completed")), { version: 1, value: true });
 });
 
-test("a wizard that was left halfway shows again, even after Orbit saved other data", () => {
+test("a wizard that was left halfway shows again, even after Skydocked saved other data", () => {
   const storage = memory();
   launch(storage).begin();
   assert.equal(launch(storage, true).begin(), true);
 });
 
-test("an Orbit that was used before the wizard existed does not show it", () => {
+test("a Skydocked that was used before the wizard existed does not show it", () => {
   const storage = memory();
   assert.equal(launch(storage, true).begin(), false);
   assert.equal(storage.getItem("onboarding_completed"), null);
@@ -126,7 +126,7 @@ test("a CLI that does not say whether it is signed in counts only when chat uses
   assert.equal(lacksProvider(overviewOf(silent), { provider: "claude-cli", model: "opus" }), false);
 });
 
-test("a new Orbit starts with the configured model when it can answer, or else with a signed-in CLI, or else with an API", () => {
+test("a new Skydocked starts with the configured model when it can answer, or else with a signed-in CLI, or else with an API", () => {
   const signedIn = { ...claude, signedIn: true };
   const startsWith = (overview) => startingModel(overview)?.provider;
   assert.equal(startsWith({ ...withApi({}), cli: [signedIn] }), "openai");
@@ -137,7 +137,7 @@ test("a new Orbit starts with the configured model when it can answer, or else w
   assert.equal(startsWith({ ...withGemini, cli: [] }), "gemini");
 });
 
-test("a new Orbit starts with a model that is turned off only when no other one answers", () => {
+test("a new Skydocked starts with a model that is turned off only when no other one answers", () => {
   const overview = overviewOf({ cli: [{ ...claude, signedIn: true }], api: [apiOf("openai", noKey)] });
   const [first, second] = claude.models;
   assert.equal(startingModel(overview, [`claude-cli:${first.id}`]).name, second.name);
@@ -149,7 +149,7 @@ test("the browser preview outside the demo has no provider", () => {
   assert.equal(startingModel(signedOutOverview), undefined);
 });
 
-test("a new Orbit does not pass over a configured CLI that is silent about its sign-in", () => {
+test("a new Skydocked does not pass over a configured CLI that is silent about its sign-in", () => {
   const cli = [{ ...claude, signedIn: null }, { ...codex, path: "/usr/bin/codex", signedIn: true, models: claude.models }];
   const overview = overviewOf({ cli, api: undefined, configured: { provider: "claude-cli", model: "opus", effort: null } });
   assert.equal(startingModel(overview), undefined);

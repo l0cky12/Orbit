@@ -32,7 +32,7 @@ function sshProblem(address: SshAddress, code: number | null, stderr: string): B
   if (/host key verification failed|identification has changed/i.test(stderr))
     return new BoxError('host_denied', `ssh does not trust the key of ${target}. Run "${commandFor(address)}" once in a terminal, check the key, then try again.`);
   if (/permission denied while trying to connect/i.test(stderr)) return new BoxError('host_denied', `the user of ${target} may not use Docker. Add the user to the docker group on the host.`);
-  if (/permission denied/i.test(stderr)) return new BoxError('host_denied', `${target} refused your SSH key. Orbit cannot type a password, so "${commandFor(address)}" must work without one.`);
+  if (/permission denied/i.test(stderr)) return new BoxError('host_denied', `${target} refused your SSH key. Skydocked cannot type a password, so "${commandFor(address)}" must work without one.`);
   if (code === 127) return new BoxError('host_unreachable', `Docker is not installed on ${target}`);
   return new BoxError('host_unreachable', `cannot reach ${target}: ${stderr.trim().split('\n').at(-1) || `ssh ended with ${code}`}`);
 }
@@ -41,9 +41,9 @@ function sshProblem(address: SshAddress, code: number | null, stderr: string): B
 class SshStream extends Duplex {
   readonly #child: ChildProcessWithoutNullStreams;
 
-  constructor(address: SshAddress, args: string[]) {
+  constructor(address: SshAddress, [program, ...prefix]: [string, ...string[]], args: string[]) {
     super();
-    this.#child = spawn('ssh', args);
+    this.#child = spawn(program, [...prefix, ...args], { windowsHide: true });
     let stderr = '';
     this.#child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-MAX_ERROR_CHARS)));
     this.#child.stdout.on('data', (chunk: Buffer) => {
@@ -78,10 +78,12 @@ class SshStream extends Duplex {
 /** Speaks to the Docker Engine API over its Unix socket, on this computer or through ssh, so the host opens no port for it. */
 export class DockerHost {
   readonly #address: HostAddress;
+  readonly #sshCommand: [string, ...string[]];
   readonly #sshOptions: string[];
   #api: number | null = null;
 
-  constructor(address: HostAddress, controlFolder: string) {
+  constructor(address: HostAddress, controlFolder: string, sshCommand: [string, ...string[]] = ['ssh']) {
+    this.#sshCommand = sshCommand;
     this.#address = address;
     const shared = ['ControlMaster=auto', 'ControlPersist=60', `ControlPath=${join(controlFolder, 'ssh-%C')}`];
     this.#sshOptions = ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ConnectTimeout=6', 'ServerAliveInterval=15', ...(CONTROL_FOLDER.test(controlFolder) ? shared : [])].flatMap((option) => ['-o', option]);
@@ -136,7 +138,7 @@ export class DockerHost {
 
   #ssh(address: SshAddress, flags: string[], command: string[]): Duplex {
     const { target, port } = address;
-    return new SshStream(address, [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command]);
+    return new SshStream(address, this.#sshCommand, [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command]);
   }
 
   #problem(error: unknown): BoxError {

@@ -7,8 +7,10 @@ import { openCreateBot } from "./components/dialogs/bot-dialogs";
 import { HomeNotice } from "./components/dialogs/home-settings";
 import { openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
+import { MeetingProvider } from "./components/meetings/Meetings";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
+import { PaneEdge, paneStyle, usePaneWidths } from "./components/PaneEdge";
 import { PagePanel } from "./components/pages/PagePanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
@@ -44,12 +46,12 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
 function Empty() {
   if (mode.kind === "error") return (
     <div className="loading home-empty" role="alert">
-      <p>Orbit could not check your account. {mode.message}</p>
+      <p>Skydocked could not check your account. {mode.message}</p>
       <button className="pill" onClick={() => location.reload()}>Try again</button>
     </div>
   );
   if (home) return <EmptyHome sync={home} />;
-  return <div className="app" id="app"><Loading label="Opening Orbit" /></div>;
+  return <div className="app" id="app"><Loading label="Opening Skydocked" /></div>;
 }
 
 function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
@@ -57,21 +59,21 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
   const writing = useView((v) => Object.values(v.drafts).some((text) => text.trim() !== ""));
   return (
     <div className="loading home-empty">
-      {state === "loading" ? <Loading label="Opening Orbit Home" /> : (
+      {state === "loading" ? <Loading label="Opening Skydocked Home" /> : (
         <>
-          <p>{sync.loaded() ? "No bots in this home" : "Orbit could not load your bots."}</p>
+          <p>{sync.loaded() ? "No bots in this home" : "Skydocked could not load your bots."}</p>
           {sync.empty() && (
             <p>To bring existing work here, leave this Home empty. On the original computer, sign in and choose “Move this installation”.</p>
           )}
           {!sync.loaded() && (unsaved || writing) && (
             <p role="status">
-              {unsaved && "Bot changes from your last session are kept on this device and will show when Orbit Home opens. "}
+              {unsaved && "Bot changes from your last session are kept on this device and will show when Skydocked Home opens. "}
               {writing && "Message drafts are kept on this device too."}
             </p>
           )}
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
           {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
-          <button className="pill" onClick={() => openSettings("home")}>Orbit Home settings</button>
+          <button className="pill" onClick={() => openSettings("home")}>Skydocked Home settings</button>
         </>
       )}
     </div>
@@ -107,6 +109,8 @@ function useDetailsFocus(open: boolean) {
 function Panes({ bot }: { bot: Bot }) {
   const layout = useLayout();
   const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = layout;
+  const widths = usePaneWidths();
+  const resizable = !narrow && !compact;
   useSidebarFocus(layout);
   useDetailsFocus(detailsOpen);
   const [starting, setStarting] = useState(true);
@@ -128,15 +132,19 @@ function Panes({ bot }: { bot: Bot }) {
   return (
     <div className={frame} id="app">
       <Onboarding />
-      <aside className="sidebar" id="sidebar" aria-label="Bots" inert={single && !sidebarOpen}>
+      <aside className="sidebar" id="sidebar" aria-label="Bots" style={resizable ? paneStyle(widths.sidebar) : undefined} inert={single && !sidebarOpen}>
         <Sidebar />
+        {resizable && <PaneEdge {...widths.sidebar} />}
       </aside>
-      <Chat bot={bot} />
-      <PagePanel botId={bot.id} />
-      <ArtifactPanel botId={bot.id} />
-      <aside className="details" id="details" aria-label="Bot details" inert={!detailsOpen}>
-        <Details bot={bot} />
-      </aside>
+      <MeetingProvider botId={bot.id}>
+        <Chat bot={bot} />
+        <PagePanel botId={bot.id} />
+        <ArtifactPanel botId={bot.id} />
+        <aside className="details" id="details" aria-label="Bot details" style={!narrow ? paneStyle(widths.details) : undefined} inert={!detailsOpen}>
+          <Details bot={bot} />
+          {!narrow && detailsOpen && <PaneEdge {...widths.details} />}
+        </aside>
+      </MeetingProvider>
       <button className="scrim" data-action="close-panes" aria-label="Close panel" tabIndex={-1} onClick={closePanes} />
     </div>
   );

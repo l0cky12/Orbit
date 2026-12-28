@@ -137,3 +137,43 @@ test("an unrelated tool result cannot release outstanding approvals", (t) => {
   assert.deepEqual(stops, []);
   assert.equal(sent.length, 1);
 });
+
+test("new installs default to Heart and existing Maple installs retain their speaker", async () => {
+  const { localSpeech, recommendedPack } = await load("/src/core/voice/local-speech.ts");
+  assert.deepEqual(localSpeech({ voicePack: "legacy" }), { pack: "legacy", voice: "af_maple" });
+  assert.deepEqual(localSpeech({}), { pack: "kokoro", voice: "af_heart" });
+  assert.deepEqual(localSpeech({ voicePack: "piper", speaker: "bm_george" }), { pack: "piper", voice: "kristin" });
+  assert.deepEqual(localSpeech({ voicePack: "kokoro", speaker: "af_bella" }), { pack: "kokoro", voice: "af_bella" });
+  assert.deepEqual(localSpeech({ voicePack: "kitten", speaker: "af_bella" }), { pack: "kitten", voice: "Jasper" });
+  assert.deepEqual(localSpeech({ voicePack: "kitten", kittenSpeaker: "Luna" }), { pack: "kitten", voice: "Luna" });
+  assert.equal(recommendedPack({ cores: 4, physicalCores: 2, memory: 16_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 24, physicalCores: 12, memory: 4_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 8, physicalCores: 4, memory: 8_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 24, physicalCores: 12, memory: 65_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 4, memory: 8_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 0, memory: 0 }), "kokoro");
+});
+
+test("voice storage includes the runtime for the detected architecture", async () => {
+  const { storageOf } = await load("/src/core/voice/local-speech.ts");
+  assert.equal(storageOf("kitten", false, "x86_64"), "41 MB download · 78 MB on disk.");
+  assert.equal(storageOf("kitten", true, "aarch64"), "85 MB on disk.");
+  assert.equal(storageOf("kokoro", false), "360 to 363 MB download · 434 to 441 MB on disk.");
+});
+
+test("read the label or say link without spelling out tracking parameters", () => {
+  assert.deepEqual(spokenSentences("## Look here!\n- See https://example.org/a?x=1&b=2. Then try [Skydocked](https://example.org)."), ["Look here!", "See link.", "Then try Skydocked."]);
+  assert.deepEqual(spokenSentences("Try <https://example.org/test>. Is 5 > 2?"), ["Try link.", "Is 5 > 2?"]);
+});
+
+test("Kokoro keeps a brief opening with its reply without buffering a long answer", async () => {
+  const { callPhrases } = await load("/src/core/voice/local-speech.ts");
+  assert.deepEqual(callPhrases(["Pebble!", "That's your cat's name.", "What's next?"]), ["Pebble! That's your cat's name.", "What's next?"]);
+  const longer = ["Sure.", "The train arrives at the station in time for your connecting bus."];
+  assert.equal(callPhrases(longer), longer);
+  assert.deepEqual(callPhrases(["Yes."]), ["Yes."]);
+});
+
+test("common titles do not add a pause before a name", () => {
+  assert.deepEqual(spokenSentences("Dr. Green lives in St. Louis. Is it 3.5 miles away?"), ["Dr. Green lives in St. Louis.", "Is it 3.5 miles away?"]);
+});
