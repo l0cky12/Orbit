@@ -114,7 +114,7 @@ export class PulledSkillStore implements SkillSource {
   async change(change: AccessChange, hasBot: (id: string) => boolean): Promise<void> {
     await this.#lastPull;
     if (change.kind === 'skill' ? !this.#skills.has(change.slug) : change.kind === 'obsidian' && !obsidian.has(change.slug)) throw noSuchSkill();
-    this.#access.change(change, hasBot);
+    this.#access.change(change, hasBot, this.#skills.keys());
   }
 
   async list(reader: Scope | typeof ALL_SCOPES = null): Promise<SkillList> {
@@ -162,14 +162,20 @@ export class PulledSkillStore implements SkillSource {
     this.#broken = [...broken.values()];
   }
 
-  /** Runs beside the pull, because a model takes seconds and a Bot can use an unsorted skill. */
-  #sortNew(): void {
+  /**
+   * Runs beside the pull, because a model takes seconds and a Bot can use an unsorted skill. Then it looks for skills
+   * that arrived in the meantime. `asked` keeps it from asking again about one that the model left out.
+   */
+  #sortNew(asked: string[] = []): void {
     if (!this.#sort || this.#sorting) return;
-    const skills = this.#access.unsorted([...this.#skills.values()].map((skill) => this.#summary(skill)));
+    const skills = this.#access.unsorted([...this.#skills.values()].map((skill) => this.#summary(skill))).filter(({ slug }) => !asked.includes(slug));
     if (skills.length === 0) return;
     this.#sorting = this.#sort(skills, (skill, filed) => this.#access.file(skill, filed))
       .catch((error: unknown) => this.#logger?.info('the skills were not sorted', { error: errorMessage(error) }))
-      .finally(() => (this.#sorting = undefined));
+      .finally(() => {
+        this.#sorting = undefined;
+        this.#sortNew([...asked, ...skills.map(({ slug }) => slug)]);
+      });
   }
 
   async #usable(slug: string, reader: Scope): Promise<Pulled> {

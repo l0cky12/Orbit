@@ -240,8 +240,9 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
     case 'skill on':
     case 'skill off': {
       const slug = need(second);
-      await api.call('POST', '/v1/pulled-skills/access', { kind: 'skill', slug, enabled: first === 'on' });
-      return print(`${slug} is ${first}`);
+      const { skills } = await api.call<PulledSkills>('POST', '/v1/pulled-skills/access', { kind: 'skill', slug, enabled: first === 'on' });
+      const held = first === 'on' && skills.find((skill) => skill.slug === slug && skill.state === 'rejected');
+      return print(`${slug} is ${first}${held ? `, but no Bot can use it, because its category ${held.category} is off. Turn the category on in Settings, Skills.` : ''}`);
     }
     case 'skill approve':
     case 'skill reject':

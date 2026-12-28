@@ -20,11 +20,14 @@ export class AvailableSkills implements SkillSource {
     this.#access = access;
   }
 
-  async revisionFor(scope: Scope): Promise<string | undefined> {
-    const packs = this.#packs.revision(scope);
+  packRevision(scope: Scope) {
+    return this.#packs.revision(scope);
+  }
+
+  async installedRevision(scope: Scope): Promise<string | undefined> {
     const [bundle, pulled] = await Promise.all([this.#bundle(scope), this.#pulled.list(scope)]);
     const given = [...bundle, ...pulled.skills].map(({ slug, name, description }) => [slug, name, description]);
-    return packs || given.length > 0 ? hash('sha256', JSON.stringify([packs, given])) : undefined;
+    return given.length > 0 ? hash('sha256', JSON.stringify(given)) : undefined;
   }
 
   async list(scope: Scope | typeof ALL_SCOPES = null): Promise<SkillList> {

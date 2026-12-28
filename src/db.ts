@@ -130,7 +130,7 @@ function addRoutineAlerts(db: Db): void {
   `);
 }
 
-/** The skills of the providers need no approval any more. One that the user had rejected stays off. */
+/** The skills of the providers need no approval any more. One whose newest version the user had rejected stays off. */
 function chooseSkillAccess(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS skill_groups (
@@ -149,8 +149,8 @@ function chooseSkillAccess(db: Db): void {
       PRIMARY KEY (source, slug)
     ) STRICT, WITHOUT ROWID;
     INSERT OR IGNORE INTO skill_access (source, slug, enabled)
-      SELECT DISTINCT 'provider', slug, 0 FROM skill_decisions
-      WHERE decision = 'rejected' AND slug NOT IN (SELECT slug FROM skill_decisions WHERE decision = 'approved');
+      SELECT 'provider', slug, 0 FROM (SELECT slug, decision, max(decided_at) FROM skill_decisions GROUP BY slug, provider)
+      GROUP BY slug HAVING max(decision = 'approved') = 0;
   `);
 }
 

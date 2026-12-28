@@ -387,6 +387,10 @@ describe('provider skills in agentd', () => {
     expect((await runCli(home, 'skill', 'off', 'review')).stdout).toBe('review is off\n');
     expect((await runCli(home, 'skill', 'refresh')).stdout).toContain('off  other  review');
     expect((await runCli(home, 'skill', 'list')).stdout).toBe('No skills are saved.\n');
+    const other = (enabled: boolean) => first.api.call('POST', '/v1/pulled-skills/access', { kind: 'group', group: 'other', enabled });
+    await other(false);
+    expect((await runCli(home, 'skill', 'on', 'review')).stdout).toContain('review is on, but no Bot can use it, because its category other is off.');
+    await other(true);
     expect((await runCli(home, 'skill', 'on', 'review')).stdout).toBe('review is on\n');
     expect((await runCli(home, 'skill', 'list')).stdout).toContain('- review (review, from Claude Code): Use for review');
     await first.kill('SIGTERM');

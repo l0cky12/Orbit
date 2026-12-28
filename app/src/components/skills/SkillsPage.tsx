@@ -158,6 +158,7 @@ export function SkillsPage({ find = "" }: { find?: string | undefined }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const left = useRef<Category | null>(null);
   const isSorting = !!list?.isSorting;
+  const inCategory = list?.skills.filter((skill) => skill.category === shown) ?? [];
   useEffect(() => {
     void pulledSkills.load();
     void pulledSkills.refresh();
@@ -172,11 +173,14 @@ export function SkillsPage({ find = "" }: { find?: string | undefined }) {
     else if (left.current) heading.current?.parentElement?.querySelector<HTMLElement>(`[data-category="${left.current}"]`)?.focus();
     left.current = shown;
   }, [shown]);
+  useEffect(() => {
+    // The row that had the focus is gone when its skill moves to another category.
+    if (shown && document.activeElement === document.body) heading.current?.focus();
+  }, [shown, inCategory.length]);
 
   const problem = trouble && <p className="skill-trouble" role="alert">{trouble}</p>;
   const groups = list?.groups;
   const category = CATEGORIES.find(({ id }) => id === shown);
-  const inCategory = list?.skills.filter((skill) => skill.category === shown) ?? [];
   if (category && groups && inCategory.length > 0) {
     const { id, label, note } = category;
     return (

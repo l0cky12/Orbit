@@ -33,7 +33,7 @@ export type EventBody =
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
+  | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; google?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; google?: true } & ModelCall

@@ -20,8 +20,9 @@ export type SkillList = { obsidian?: boolean; skills: SkillSummary[]; broken: Br
 export type Skill = SkillSummary & { instructions: string; files: string[] };
 
 export type SkillSource = {
-  /** Changes when the reader gets or loses a skill that the user did not write here. Undefined without any. */
-  revisionFor?(scope: Scope): Promise<string | undefined>;
+  packRevision?(scope: Scope): string | undefined;
+  /** Changes when the reader gets or loses a skill of a provider or of Obsidian. Undefined without any. */
+  installedRevision?(scope: Scope): Promise<string | undefined>;
   list(scope?: Scope | typeof ALL_SCOPES): Promise<SkillList>;
   load(slug: string, scope?: Scope): Promise<{ skill: Skill; source: string }>;
   readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean }>;
@@ -60,8 +61,10 @@ const sizeOf = (lines: string[]) => lines.reduce((size, line) => size + Buffer.b
 /** Tells every Bot at least the name of each skill, because a Bot hardly ever asks for the ones it is not told about. */
 function shortCatalog(skills: SkillSummary[]): string {
   const nameSize = ({ slug }: SkillSummary) => Buffer.byteLength(slug) + 2;
+  const byNameOnly = (count: number, names: string) => `${count} more, by name only: ${names}. Call skill_list to see what they do.`;
+  const limit = MAX_CATALOG_BYTES - Buffer.byteLength(byNameOnly(skills.length, ''));
   const lines: string[] = [];
-  let room = MAX_CATALOG_BYTES - skills.reduce((size, skill) => size + nameSize(skill), 0);
+  let room = limit - skills.reduce((size, skill) => size + nameSize(skill), 0);
   for (const skill of skills) {
     const line = renderSkill({ ...skill, description: skill.summary ?? shorten(skill.description) });
     room -= sizeOf([line]) - nameSize(skill);
@@ -70,8 +73,7 @@ function shortCatalog(skills: SkillSummary[]): string {
   }
   const rest = skills.slice(lines.length).map(({ slug }) => slug);
   if (rest.length === 0) return lines.join('\n');
-  const names = cut(rest.join(', '), MAX_CATALOG_BYTES - sizeOf(lines), '…');
-  return [...lines, `${rest.length} more, by name only: ${names}. Call skill_list to see what they do.`].join('\n');
+  return [...lines, byNameOnly(rest.length, cut(rest.join(', '), limit - sizeOf(lines), '…'))].join('\n');
 }
 
 export class SkillStore implements SkillSource {

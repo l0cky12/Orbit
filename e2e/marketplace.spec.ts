@@ -242,6 +242,24 @@ test("skills from providers are in Settings and work without an approval", async
   await page.keyboard.press("Escape");
   await settings.locator(".skills-back").click();
   await expect(settings.getByRole("button", { name: /^Work/ })).toContainText("Quill only");
+
+  await page.keyboard.press("Enter");
+  const heading = settings.getByRole("heading", { level: 2 });
+  await expect(heading).toHaveText("Work");
+  for (let left = await settings.locator(".skill-row").count(); left > 0; left--) {
+    await settings.locator(".skill-row [data-skill]").first().focus();
+    await page.keyboard.press("Enter");
+    await settings.getByRole("button", { name: "Category: Work" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitemradio", { name: "Work" })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitemradio", { name: "Personal" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(settings.locator(".skill-tiles, .skill-row")).toHaveCount(left > 1 ? left - 1 : 1);
+    await expect(heading).toBeFocused();
+  }
+  await expect(heading).toHaveText("Skills");
 });
 
 test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ page }) => {

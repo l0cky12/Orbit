@@ -20,6 +20,7 @@ import { Routines } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
 import { AvailableSkills } from '../src/skills/available-skills.js';
 import { MarketCatalogs, OFFICIAL_CATALOG, PackChange } from '../src/skills/market-catalog.js';
+import type { ProviderSkill } from '../src/skills/installed-skills.js';
 import { PulledSkillStore } from '../src/skills/pulled-skills.js';
 import { SkillAccess } from '../src/skills/skill-access.js';
 import { composeSkill } from '../src/skills/skill-file.js';
@@ -77,7 +78,12 @@ async function setup(more: string[] = []) {
   const packs = new SkillPacks(db, catalogs, secrets);
   const skills = new SkillStore(home.path, secrets);
   const access = new SkillAccess(db);
-  const pulled = new PulledSkillStore(access, [], secrets, config.outputLimitBytes);
+  const installed: ProviderSkill[] = [];
+  const pulled = new PulledSkillStore(access, [{ name: 'Studio', list: async () => ({ skills: installed, broken: [] }) }], secrets, config.outputLimitBytes);
+  const install = (slug: string) => {
+    installed.push({ slug, id: slug, folder: slug, name: slug, description: `Use for ${slug}`, source: slug, instructions: slug, files: [], readFile: () => Promise.reject(new Error('no file')) });
+    return pulled.pull();
+  };
   const available = new AvailableSkills(skills, pulled, packs, access);
   const refresh = async () => {
     const result = await packs.refresh(signal);
@@ -88,7 +94,7 @@ async function setup(more: string[] = []) {
   const version = await refresh();
   const download = { kind: 'download' as const, repository, packId, previous: null, version, skills: ['quotes'], bots: ['ada'] };
   const decide = (request: PackChange) => packs.change(PackChange.parse(request), hasBot, signal);
-  return { github, db, home, config, secrets, packs, skills, access, available, download, decide, refresh };
+  return { github, db, home, config, secrets, packs, skills, access, available, install, download, decide, refresh };
 }
 
 describe.concurrent('private skill packs', () => {
@@ -451,7 +457,7 @@ function toolResults({ messages }: ModelRequest) {
 }
 
 async function engineWithPacks() {
-  const { db, config, secrets, skills, available, download, decide } = await setup();
+  const { db, config, secrets, skills, available, install, download, decide } = await setup();
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, 8000);
   const logger = createLogger(secrets.redactDeep);
@@ -469,7 +475,7 @@ async function engineWithPacks() {
       resolve();
     });
   });
-  return { engine, provider, log, routines, download, decide, config, memory, completed };
+  return { engine, provider, log, routines, install, download, decide, config, memory, completed };
 }
 
 it('uses the routine owner for skill access without granting access to private memories', async ({ expect }) => {
@@ -528,7 +534,7 @@ it('restores a desktop routine owner once and never overwrites an existing assig
 });
 
 it('checks the acting bot and current approval on every turn, including after a summary', async ({ expect }) => {
-  const { engine, provider, download, decide, config, completed } = await engineWithPacks();
+  const { engine, provider, install, download, decide, config, completed } = await engineWithPacks();
   const session = engine.createSession('Drafts');
   async function send(id: string, bot: string, message: string) {
     const result = engine.post(id, message, undefined, undefined, { id: bot, instructions: '' });
@@ -549,6 +555,10 @@ it('checks the acting bot and current approval on every turn, including after a 
     expect(JSON.stringify(list.messages.at(-1))).not.toContain('editing-quotes');
     const read = await send(session, 'ada', call('skill_load', { slug: 'editing-quotes' }));
     expect(JSON.stringify(read.messages.at(-1))).toContain('Check quotes.');
+    await install('drawing');
+    const informed = await send(session, 'ada', 'Go on.');
+    expect(informed.system).toContain('Use for drawing');
+    expect(toolResults(informed)).toContain('Check quotes.');
     let moved = await decide({ kind: 'access', repository, packId, previous, skills: ['quotes'], bots: ['bo'] });
     const reassigned = await send(session, 'ada', 'Continue this task.');
     expect(reassigned.system).not.toContain('editing-quotes');

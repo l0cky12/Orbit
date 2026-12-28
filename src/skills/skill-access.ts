@@ -74,16 +74,21 @@ export class SkillAccess {
     };
   }
 
-  change(change: AccessChange, hasBot: (id: string) => boolean): void {
-    const { kind, enabled, bots } = change;
+  /** `installed` names the skills that the user saw in Other if they were not sorted yet. */
+  change(change: AccessChange, hasBot: (id: string) => boolean, installed: Iterable<string>): void {
+    const { enabled, bots } = change;
     if (bots?.some((id) => !hasBot(id))) throw new SkillError('invalid', 'A selected Bot no longer exists. Check who can use the skill.');
     this.#db.transaction(() => {
-      if (kind === 'group') this.#changeGroup(change.group, enabled, bots);
-      else this.#changeSkill(kind === 'skill' ? 'provider' : 'obsidian', change.slug, { enabled, bots, category: kind === 'skill' ? change.category : undefined });
+      if (change.kind === 'skill') this.#changeSkill('provider', change.slug, { enabled, bots, category: change.category });
+      else if (change.kind === 'obsidian') this.#changeSkill('obsidian', change.slug, { enabled, bots, category: undefined });
+      else {
+        this.#changeGroup(change.group, enabled, bots);
+        if (change.group === 'other') for (const slug of installed) this.#addRow('provider', slug);
+      }
     })();
   }
 
-  /** Obsidian starts with everything on each time the user connects it. */
+  /** After a disconnect, the next connect starts with everything on. */
   forgetObsidian(): void {
     this.#db.transaction(() => {
       this.#db.prepare("DELETE FROM skill_groups WHERE id = 'obsidian'").run();
@@ -100,12 +105,21 @@ export class SkillAccess {
     });
   }
 
-  /** Never moves a skill that already has a category, because the user may have put it there. */
+  /**
+   * Never moves a skill that already has a category, because the user may have put it there. One that waited in Other
+   * while the user turned Other off, or chose its Bots, stays there. In another category it would come back on.
+   */
   file({ slug, description }: Described, { category, summary }: { category: Category; summary: string }): void {
+    const { enabled, bots } = this.groups().other;
+    const stays = (!enabled || bots !== null) && this.#rows().some((row) => row.source === 'provider' && row.slug === slug);
     this.#db
       .prepare(`INSERT INTO skill_access (source, slug, category, summary, described) VALUES ('provider', ?, ?, ?, ?)
         ON CONFLICT (source, slug) DO UPDATE SET category = coalesce(category, excluded.category), summary = excluded.summary, described = excluded.described`)
-      .run(slug, category, summary, digest(description));
+      .run(slug, stays ? 'other' : category, summary, digest(description));
+  }
+
+  #addRow(source: Source, slug: string): void {
+    this.#db.prepare('INSERT OR IGNORE INTO skill_access (source, slug) VALUES (?, ?)').run(source, slug);
   }
 
   #rows(): Row[] {
@@ -127,7 +141,7 @@ export class SkillAccess {
   #changeSkill(source: Source, slug: string, { enabled, bots, category }: { enabled: boolean | undefined; bots: string[] | null | undefined; category: Category | undefined }): void {
     const now = this.settings(source)(slug);
     const kept = bots === undefined && category !== undefined ? now.bots : bots;
-    this.#db.prepare('INSERT OR IGNORE INTO skill_access (source, slug) VALUES (?, ?)').run(source, slug);
+    this.#addRow(source, slug);
     this.#db
       .prepare('UPDATE skill_access SET enabled = ?, category = coalesce(?, category), bots = coalesce(?, bots) WHERE source = ? AND slug = ?')
       .run(Number(enabled ?? now.enabled), category ?? null, kept === undefined ? null : JSON.stringify(kept), source, slug);

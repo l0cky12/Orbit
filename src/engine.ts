@@ -399,10 +399,10 @@ export class Engine {
         return this.#withModel(turnId, signal, async () => {
           let google = false;
           const provider = this.#guarded(route, () => (google = true));
-          // The user can give or take away a skill between turns.
+          // The user can give or take away a skill or a pack between turns.
           const segment = events.findLast((event) => event.kind === 'segment_started');
-          const currentSkills = voiceCall === 'offline' ? undefined : await this.#skills.revisionFor?.(skillScope(turn.scope, turn.origin));
-          if (segment?.packRevision !== currentSkills) {
+          const { packRevision, skillRevision } = voiceCall === 'offline' ? {} : await this.#revisions(skillScope(turn.scope, turn.origin));
+          if (segment?.packRevision !== packRevision || segment?.skillRevision !== skillRevision) {
             return this.#startSegment(route, events, turn, null, signal);
           }
           const conversation = buildConversation(events);
@@ -539,10 +539,16 @@ export class Engine {
     if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, ...(summaryCall && { summaryCall }), memory: memory.text, offline: true, ...google }];
     const tools = await this.#tools.specs();
     const reader = skillScope(scope, origin);
-    const packRevision = await this.#skills.revisionFor?.(reader);
+    const revisions = await this.#revisions(reader);
     // The reply to a Slack message can be posted only when its author could not make the model tell what the user has.
     const skills = await renderCatalog(this.#skills, reader, { installed: origin.kind !== 'trigger' || origin.source !== 'slack' });
-    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, ...(summaryCall && { summaryCall }), memory: memory.text, ...google }];
+    return [{ kind: 'segment_started', ...revisions, system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, ...(summaryCall && { summaryCall }), memory: memory.text, ...google }];
+  }
+
+  async #revisions(reader: Scope): Promise<{ packRevision?: string; skillRevision?: string }> {
+    const packRevision = this.#skills.packRevision?.(reader);
+    const skillRevision = await this.#skills.installedRevision?.(reader);
+    return { ...(packRevision && { packRevision }), ...(skillRevision && { skillRevision }) };
   }
 
   async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<ModelReply> {

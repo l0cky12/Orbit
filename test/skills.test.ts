@@ -179,7 +179,7 @@ describe.concurrent('skill store', () => {
     expect(await renderCatalog(store)).toBe('No skills are saved.');
     for (let index = 100; index < 200; index++) plant(home, `skill-${index}`, composeSkill({ ...REPORT, description: `d${index} ${'long '.repeat(200)}` }));
     const catalog = await renderCatalog(store);
-    expect(Buffer.byteLength(catalog)).toBeLessThan(8_100);
+    expect(Buffer.byteLength(catalog)).toBeLessThanOrEqual(8_000);
     expect(catalog).toMatch(/^- skill-100 \(Weekly report\): d100 long .*…\n/);
     expect(catalog).toMatch(/\n\d+ more, by name only: skill-.*, skill-199\. Call skill_list to see what they do\.$/);
     for (let index = 100; index < 200; index++) expect(catalog).toContain(`skill-${index}`);

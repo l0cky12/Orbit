@@ -180,22 +180,25 @@ describe('an upgrade', () => {
     for (const table of ['trigger_events', 'trigger_seen', 'trigger_polls']) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
   });
 
-  it('adds the dictionary to version 4, and keeps a skill off that the user had rejected', ({ expect }) => {
+  it('adds the dictionary to version 4, and keeps a skill off whose newest version the user had rejected', ({ expect }) => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
       DROP TABLE routine_alerts; ALTER TABLE routine_runs DROP COLUMN alert_generation;
       DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
       DROP TABLE dictionary_words;
-      INSERT INTO skill_decisions VALUES ('one', 'notes', 'Codex', 'approved', '2026-01-01'), ('two', 'notes', 'Codex', 'rejected', '2026-01-01'),
-        ('three', 'spam', 'Codex', 'rejected', '2026-01-01'), ('four', 'spam', 'Codex', 'rejected', '2026-01-02');
+      INSERT INTO skill_decisions VALUES
+        ('a', 'approved-again', 'Codex', 'rejected', '2026-01-01'), ('b', 'approved-again', 'Codex', 'approved', '2026-01-02'),
+        ('c', 'one-copy', 'Codex', 'approved', '2026-01-01'), ('d', 'one-copy', 'Grok', 'rejected', '2026-01-02'),
+        ('e', 'rejected-update', 'Codex', 'approved', '2026-01-01'), ('f', 'rejected-update', 'Codex', 'rejected', '2026-01-02'),
+        ('g', 'spam', 'Codex', 'rejected', '2026-01-01'), ('h', 'spam', 'Grok', 'rejected', '2026-01-02');
       PRAGMA user_version = 4;
     `);
     old.close();
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
-    expect(db.prepare('SELECT source, slug, enabled FROM skill_access').all()).toEqual([{ source: 'provider', slug: 'spam', enabled: 0 }]);
+    expect(db.prepare('SELECT source, slug, enabled FROM skill_access').all()).toEqual(['rejected-update', 'spam'].map((slug) => ({ source: 'provider', slug, enabled: 0 })));
     expect(db.prepare('SELECT word FROM dictionary_words').all()).toEqual([]);
   });
 

@@ -32,11 +32,19 @@ class Sorter implements Provider {
   readonly asked: string[][] = [];
   answers: Record<string, unknown> = {};
   wrap = (json: string) => json;
+  #ready: Promise<void> = Promise.resolve();
+  /** Holds every answer back until the caller calls the function it gets. */
+  pause(): () => void {
+    let answer = () => {};
+    this.#ready = new Promise((resolve) => (answer = resolve));
+    return () => answer();
+  }
   async complete({ allowTools, messages }: ModelRequest): Promise<ModelReply> {
     let text = 'ok';
     if (!allowTools) {
       const slugs = (JSON.parse(String(messages[0]?.content[0]?.type === 'text' && messages[0].content[0].text)) as { slug: string }[]).map(({ slug }) => slug);
       this.asked.push(slugs);
+      await this.#ready;
       text = this.wrap(JSON.stringify(Object.fromEntries(slugs.filter((slug) => slug in this.answers).map((slug) => [slug, this.answers[slug]]))));
     }
     return { content: [{ type: 'text', text }], stopReason: 'end_turn', stopDetail: 'end_turn', usage: { contextTokens: 1, outputTokens: 1 }, model: 'stub' };
@@ -94,6 +102,34 @@ describe('sorting', () => {
     sorter.wrap = (json) => `Here it is:\n\`\`\`json\n${json}\n\`\`\``;
     await refresh(api);
     expect(filed(await sorted(api))).toMatchObject({ invoice: ['work', 'Write an invoice'], recipe: ['personal', 'Plan a meal'] });
+  });
+
+  it('keeps a skill off that waited in Other when the user turned Other off, and still turns on a newer one', async () => {
+    const sorter = three();
+    const answer = sorter.pause();
+    const { api } = await startInProcess(makeHome(), sorter);
+    expect((await overview(api)).isSorting).toBe(true);
+    await change(api, { kind: 'group', group: 'other', enabled: false });
+    answer();
+    expect(filed(await sorted(api))).toEqual({ invoice: ['other', 'Write an invoice'], recipe: ['other', 'Plan a meal'], sketch: ['other', 'Draw a picture'] });
+    expect(await usable(api)).toEqual([]);
+    install('budget');
+    Object.assign(sorter.answers, { budget: ['work', 'Count the money'] });
+    await refresh(api);
+    expect(filed(await sorted(api))).toMatchObject({ budget: ['work', 'Count the money'] });
+    expect(await usable(api)).toEqual(['budget']);
+  });
+
+  it('also sorts a skill that arrives while the model is answering', async () => {
+    const sorter = three();
+    const answer = sorter.pause();
+    Object.assign(sorter.answers, { budget: ['work', 'Count the money'] });
+    const { api } = await startInProcess(makeHome(), sorter);
+    install('budget');
+    await refresh(api);
+    answer();
+    expect(filed(await sorted(api))).toMatchObject({ invoice: ['work', 'Write an invoice'], budget: ['work', 'Count the money'] });
+    expect(sorter.asked).toEqual([['invoice', 'recipe', 'sketch'], ['budget']]);
   });
 
   it('asks about many skills in several calls, and sends no secret value', async () => {
@@ -193,6 +229,8 @@ describe('Obsidian', () => {
     await expect(api.call('GET', '/v1/skills/defuddle')).rejects.toThrow('no such skill');
     await change(api, { kind: 'group', group: 'obsidian', enabled: true });
     expect(await usable(api)).toHaveLength(6);
+    writeFileSync(join(home.path, 'skills/.obsidian-bundle'), 'the bundle of an older app');
+    expect(await usable(api)).toEqual([]);
     await connect(api, true);
     expect(await usable(api)).toHaveLength(6);
     await connect(api, false);

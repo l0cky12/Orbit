@@ -289,7 +289,7 @@ The daemon does not follow a symbolic link in `skills/`.
 
 The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
 When you pick a skill in the picker or the slash menu, the daemon reads it before the model starts. This saves one model call. If a rule asks about or denies `skill_load`, or the skill cannot be read, the model gets your message without it and can call `skill_load` itself. A message that waits in the queue, or that only names a skill in its text, works that way too.
-This catalog has up to 8,000 bytes, with up to 300 bytes for each description. If the descriptions do not fit, each skill has a short summary instead. Skills that still do not fit are listed by name only, and `skill_list` describes them.
+This catalog has up to 8,000 bytes, with up to 300 bytes for each description. If the descriptions do not fit, each skill has a short summary instead. Skills that still do not fit are listed by name only, and `skill_list` describes them. From about 300 skills on, some names are left out too.
 Changes to who can use a pack, a provider skill or an Obsidian skill refresh the catalog of a Bot before its next model request. Other changes usually appear after the next summary.
 
 ### Skill packs and bot templates
@@ -340,7 +340,7 @@ Your Bots can use each of these skills right away, on every provider. You do not
 - The Bot menu limits a category or a skill to the Bots that you pick. The switch keeps that choice. Picking Bots for a category sets them for each skill in it.
 - Select a skill to see what it does, read its files, or move it to another category.
 
-The provider of `approvalReviewer`, or your default provider, chooses the category and writes the summary of a new skill. It gets the name and the description. A skill that has no category yet is in Other.
+The provider of `approvalReviewer`, or your default provider, chooses the category and writes the summary of a new skill. It gets the name and the description. A skill that has no category yet is in Other. If you turn Other off or pick its Bots in the meantime, the skill stays in Other.
 
 **Read a skill before you install it.** Whatever is in these folders can give instructions to all your Bots. See [who can write to those folders](design.md#who-can-write-to-those-folders).
 

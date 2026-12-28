@@ -172,7 +172,7 @@ The daemon reads the skills into memory and makes no copy on the disk, so a skil
 
 If two providers have different skills with the same slug, the first provider in the order Claude Code, Codex, Grok, OpenCode wins. The dates of the files and the speed of the disk do not matter, so the same copy wins after a refresh, a restart or an edit. Settings names the providers whose version is not used.
 
-A model files each new skill in a category and writes a summary of a few words. It gets the names and the descriptions, without secrets, and no tools. Its answer can only choose one of the three categories and a text of up to 80 characters. A skill without an answer is in Other, and works in the meantime.
+A model files each new skill in a category and writes a summary of a few words. It gets the names and the descriptions, without secrets, and no tools. Its answer can only choose one of the three categories and a text of up to 80 characters. One request has up to 60 skills, so the description of one skill can affect the category or summary of another. A skill without an answer is in Other, and works in the meantime. If you turn Other off while a skill waits there, it stays there, because it would come back on in another category.
 
 The prompt has up to 8,000 bytes for the list of skills. When the descriptions do not fit, the list has the summaries, and names only for what is left. Bots hardly ever called `skill_list` to find a skill that the list left out.
 
