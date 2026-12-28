@@ -92,10 +92,27 @@ it('skips irrelevant purchase checks for public search and local reads but honor
   expect(decide({ ...settings, askFirst: ['Searches about work'] }, { ...safe, name: 'web_search' })).toBe('review');
 });
 
-it('keeps general computer access separate from network commands in Auto-review', ({ expect }) => {
+it('allows a network command by default, after every Ask, Deny and secret check', ({ expect }) => {
   const network = { ...action, name: 'run_command_with_network' };
-  expect(decide({ ...defaults, computer: 'allow' }, network)).toBe('ask');
+  expect(decide(defaults, network)).toBe('allow');
+  expect(decide({ ...defaults, computer: 'allow' }, network)).toBe('allow');
   expect(decide({ ...defaults, mode: 'run' }, network)).toBe('allow');
+  expect(decide({ ...defaults, neverAsk: ['Emails to my team at atom.com'] }, network)).toBe('allow');
+  expect(decide({ ...defaults, askFirst: ['Purchases over $50'] }, network)).toBe('review');
+  expect(decide({ ...defaults, computer: 'ask' }, network)).toBe('ask');
+  expect(decide(defaults, { ...network, rule: 'ask' })).toBe('ask');
+  expect(decide({ ...defaults, computer: 'deny' }, network)).toBe('deny');
+  expect(decide(defaults, { ...network, rule: 'deny' })).toBe('deny');
+  expect(decide(defaults, { ...network, secret: true })).toBe('ask');
+  expect(decide({ ...defaults, askFirst: ['my reports'] }, network)).toBe('review');
+  expect(decide({ ...defaults, askFirst: ['my reports'] }, network, 'ask')).toBe('ask');
+  expect(decide({ ...defaults, askFirst: ['my reports'] }, network, 'risky')).toBe('ask');
+  expect(decide({ ...defaults, askFirst: ['my reports'] }, network, 'ordinary')).toBe('allow');
+});
+
+it('keeps a different local tool asking by default', ({ expect }) => {
+  expect(decide(defaults, { ...action, name: 'run_command' })).toBe('review');
+  expect(decide(defaults, { ...action, name: 'write_file', secret: true })).toBe('ask');
 });
 
 it('asks when the separately configured review provider is unavailable', async ({ expect }) => {
