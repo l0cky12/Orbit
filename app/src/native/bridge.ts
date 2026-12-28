@@ -244,6 +244,8 @@ export interface PermissionSettings {
   mode: "auto" | "run";
   askFirst: string[];
   neverAsk: string[];
+  neverAllow: string[];
+  reviewer?: { provider: string; model: string } | null;
   computer: PermissionChoice;
   groups: Record<string, PermissionChoice>;
   routeThroughComputer: boolean;

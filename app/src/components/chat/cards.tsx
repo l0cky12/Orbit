@@ -5,13 +5,11 @@ import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionI
 import type { IconName } from "../../lib/icon-paths";
 import { cx } from "../../lib/cx";
 import { toast } from "../../ui/overlay-state";
-import { build } from "../../ui/build";
 import { core } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { Icon } from "../Icon";
 import { FileThumb, Picture } from "../Picture";
-import { openApprovalMenu } from "./menus";
 
 type CardProps<T> = { botId: string; item: T };
 
@@ -178,7 +176,7 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
 }
 
 export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
-  const { app, icon, state, title, body, detail, rule, always, expanded = false } = item;
+  const { app, icon, state, title, body, detail, expanded = false } = item;
   const ref: ItemRef = { botId, itemId: item.id };
   const outcome = approvalOutcome(item);
   if (outcome) return <Receipt app={app} icon={icon} ok={state === "allowed"} note={outcome} />;
@@ -199,11 +197,6 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
       <Fold open={expanded}>
         <p className="approval-detail">{detail}</p>
       </Fold>
-      <div className="rule">
-        <Icon name="shield" size={15} />
-        <span>{always ? "Adding to your Allow rules" : "Asks every time"}</span>
-        <strong>{rule}</strong>
-      </div>
       <footer className="card-actions">
         <button
           className="pill is-quiet"
@@ -213,28 +206,10 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
         >
           Deny
         </button>
-        <span className={build.allowRules ? "split" : undefined}>
-          <button
-            className="pill is-solid"
-            data-action="approval-allow"
-            disabled={busy}
-            onClick={() => core.resolveApproval({ ...ref, allow: true })}
-          >
-            {busy ? <><Spinner />Working</> : always ? "Always allow" : "Allow"}
-          </button>{" "}
-          {build.allowRules && (
-            <button
-              className="pill is-solid"
-              data-action="approval-menu"
-              aria-label="More allow options"
-              aria-haspopup="menu"
-              disabled={busy}
-              onClick={({ currentTarget }) => openApprovalMenu(currentTarget, botId, item)}
-            >
-              <Icon name="chevronDown" size={14} />
-            </button>
-          )}
-        </span>
+        <button className="pill is-solid" data-action="approval-allow" disabled={busy}
+          onClick={() => core.resolveApproval({ ...ref, allow: true })}>
+          {busy ? <><Spinner />Working</> : "Allow"}
+        </button>
       </footer>
     </section>
   );

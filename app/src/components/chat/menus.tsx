@@ -1,4 +1,4 @@
-import type { ApprovalItem, Item } from "../../core/types";
+import type { Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { build } from "../../ui/build";
@@ -113,14 +113,6 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     ...(canReadAloud() ? [{ label: "Read aloud", icon: "speaker" as const, disabled: item.kind !== "text", run: () => readAloud(item.id) }] : []),
   ], { width: 212 });
-}
-
-export function openApprovalMenu(anchor: HTMLElement, botId: string, item: ApprovalItem) {
-  const choose = (always: boolean) => () => core.setAlways({ botId, itemId: item.id, always });
-  openMenu(anchor, [
-    { label: "Allow once", checked: !item.always, run: choose(false) },
-    { label: "Always allow", checked: Boolean(item.always), run: choose(true) },
-  ], { side: "end", width: 170 });
 }
 
 export function openComposerMenu(anchor: HTMLElement, botId: string) {

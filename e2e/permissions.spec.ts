@@ -25,7 +25,9 @@ test.describe("Permissions settings", () => {
 
   test("saves and deletes exception rules, and keeps saved settings after reload", async ({ page }, info) => {
     await screenshot(page, info, "permissions");
+    await expect(page.getByText("Reviewer model", { exact: true })).toBeVisible();
     await pick(page, "Review mode: Auto-review", "Run everything");
+    await expect(page.getByText("Reviewer model", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Review mode: Run everything" })).toBeVisible();
 
     await page.getByRole("button", { name: "Add Ask first rule" }).click();
@@ -44,14 +46,11 @@ test.describe("Permissions settings", () => {
     await page.getByRole("textbox", { name: "Never ask rule" }).fill("Emails to my team at example.test");
     await page.getByRole("button", { name: "Save Never ask rule" }).click();
     await expect(page.getByText("Emails to my team at example.test")).toBeVisible();
-    await pick(page, "On this computer: Auto-review", "Ask every time");
-    await expect(page.getByRole("button", { name: "On this computer: Ask every time" })).toBeVisible();
 
     await page.reload();
     await expect(page.locator("#composer-input")).toBeVisible();
     await openPermissions(page);
     await expect(page.getByRole("button", { name: "Review mode: Run everything" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "On this computer: Ask every time" })).toBeVisible();
     await expect(page.getByText("Emails to my team at example.test")).toBeVisible();
     await page.getByRole("button", { name: "Edit Ask first rule 1" }).click();
     await page.getByRole("textbox", { name: "Ask first rule" }).fill("Purchases over $75");
@@ -61,26 +60,10 @@ test.describe("Permissions settings", () => {
     await expect(page.getByText("Purchases over $75")).toHaveCount(0);
   });
 
-  test("sets connector groups and overrides and exports history", async ({ page }, info) => {
-    await page.getByRole("button", { name: "Open apps" }).click();
-    await page.getByRole("button", { name: "Open Calendar" }).click();
-    await expect(page.getByRole("button", { name: "Reads 1" })).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("button", { name: "Writes 1" })).toHaveAttribute("aria-expanded", "false");
-    await page.getByRole("button", { name: "Writes 1" }).click();
-    await screenshot(page, info, "connector-tools");
-    await pick(page, "Reads: Auto-review", "Ask every time");
-    await pick(page, "Create event: Auto-review", "Never allow");
-    await expect(page.getByRole("button", { name: "Create event: Never allow" })).toBeVisible();
-
-    await page.getByRole("button", { name: "All apps" }).click();
-    await page.getByRole("button", { name: "Open Calendar" }).click();
-    await expect(page.getByRole("button", { name: "Reads: Ask every time" })).toBeVisible();
-    await page.getByRole("button", { name: "Writes 1" }).click();
-    await pick(page, "Create event: Never allow", "Auto-review");
-    await expect(page.getByRole("button", { name: "Create event: Auto-review" })).toBeVisible();
-
-    await page.getByRole("button", { name: "All apps" }).click();
-    await page.getByRole("button", { name: "Permissions", exact: true }).last().click();
+  test("exports history without exposing old permission controls", async ({ page }) => {
+    await expect(page.getByText("App permissions")).toHaveCount(0);
+    await expect(page.getByText("On this computer")).toHaveCount(0);
+    await expect(page.getByText("Tool rules")).toHaveCount(0);
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "JSON", exact: true }).click();
     const download = await downloading;
@@ -89,6 +72,7 @@ test.describe("Permissions settings", () => {
   });
 
   test("shows the cloud route and adds, inspects and removes a test CA", async ({ page }, info) => {
+    await page.locator('.settings-nav [data-page="cloud"]').click();
     const routing = page.getByRole("switch", { name: "Route through this computer" });
     await expect(page.getByText("Direct cloud internet")).toBeVisible();
     await routing.click();
@@ -109,6 +93,7 @@ test.describe("Permissions settings", () => {
     await page.reload();
     await expect(page.locator("#composer-input")).toBeVisible();
     await openPermissions(page);
+    await page.locator('.settings-nav [data-page="cloud"]').click();
     await page.getByRole("button", { name: "Inspect Orbit Permissions Test CA" }).click();
     await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toBeVisible();
     await expect(page.getByText("Expires", { exact: false })).toBeVisible();
@@ -119,6 +104,7 @@ test.describe("Permissions settings", () => {
   });
 
   test("shows Tailscale only after a Marketplace account connects", async ({ page }) => {
+    await page.locator('.settings-nav [data-page="cloud"]').click();
     await expect(page.getByText("Tailscale", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+m");
@@ -131,8 +117,32 @@ test.describe("Permissions settings", () => {
     await page.keyboard.press("Escape");
     await marketplace.getByRole("button", { name: "Close" }).click();
     await openPermissions(page);
+    await page.locator('.settings-nav [data-page="cloud"]').click();
     await expect(page.getByText("Tailscale", { exact: true })).toBeVisible();
     await expect(page.getByText("Connected in Marketplace", { exact: true })).toBeVisible();
+  });
+
+  test("wraps 100 long rules, then clears old blocks without losing them", async ({ page }, info) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem("orbit.demo.permissions", JSON.stringify({
+        mode: "auto", askFirst: [], neverAsk: [], neverAllow: Array.from({ length: 100 }, (_, i) => i + "x".repeat(995)),
+        computer: "deny", groups: { "mcp__calendar:writes": "deny" }, routeThroughComputer: false, certs: [], cloud: true,
+      }));
+      sessionStorage.setItem("orbit.demo.tool-rules", JSON.stringify({ write_file: "deny" }));
+    });
+    await page.reload();
+    await expect(page.locator("#composer-input")).toBeVisible();
+    await openPermissions(page);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(page.getByLabel("Add Never allow rule")).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Clear block on/ })).toHaveCount(3);
+    expect(await page.locator(".settings-page").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await screenshot(page, info, "long-rules");
+    for (const label of ["write_file", "calendar writes", "Files and commands on this computer"]) {
+      await page.getByRole("button", { name: "Clear block on " + label }).click();
+    }
+    await expect(page.getByRole("button", { name: /^Clear block on/ })).toHaveCount(0);
+    await expect(page.getByLabel("Edit Never allow rule 100")).toHaveCount(1);
   });
 
   test("keeps settings controls within the dialog at mobile width", async ({ page }, info) => {

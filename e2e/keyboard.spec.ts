@@ -253,7 +253,6 @@ test.describe("Skydocked keyboard navigation", () => {
 
   for (const { menu, trigger } of [
     { menu: "a message menu", trigger: "More" },
-    { menu: "the approval menu", trigger: "More allow options" },
   ]) {
     test(`arrow keys enter ${menu}, and Escape gives focus back to its button`, async ({ page }) => {
       await openApp(page, "/?demo&bot=sprocket");

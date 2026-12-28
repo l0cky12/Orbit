@@ -19,7 +19,7 @@ import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
 import { HomeCloud, HomeSettings, SharedWorkspaceLink } from "./home-settings";
 import { Memory } from "./memory";
-import { Permissions } from "./permissions";
+import { CloudNetwork, Permissions } from "./permissions";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
@@ -166,9 +166,10 @@ interface PageProps {
 
 /** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
 const OrbitCloud = ({ go }: PageProps) =>
-  mode.kind === "home" ? <HomeCloud go={go} /> : (
+  mode.kind === "home" ? <><HomeCloud go={go} /><CloudNetwork /></> : (
     <>
       <CloudPage />
+      <CloudNetwork />
       {build.desktopSettings && <SharedWorkspaceLink go={go} />}
     </>
   );
