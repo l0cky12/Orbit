@@ -205,3 +205,76 @@ test.describe("Skydocked search", () => {
     await expect(target).toBeInViewport();
   });
 });
+
+test("global Search keeps its local selection as skills arrive and ignores an old native answer", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    const callbacks = new Map<number, (event: unknown) => void>();
+    const pending = new Map<string, (answer: unknown) => void>();
+    let serial = 0;
+    const wait = (key: string) => new Promise((resolve) => pending.set(key, resolve));
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+        transformCallback: (callback: (event: unknown) => void) => (callbacks.set(++serial, callback), serial),
+        unregisterCallback: (id: number) => callbacks.delete(id),
+        invoke: async (command: string, args: { query: string; updates: { id: number } }) => {
+          if (command === "home_status") return { kind: "local" };
+          if (command === "load_documents") return { onboarding_completed: JSON.stringify({ version: 1, value: true }) };
+          if (command === "desktop_status") return {
+            agentd: { state: "connected", url: "http://127.0.0.1" },
+            shortcut: { state: "off" }, trayShown: true, notifications: null, hyprland: null, openAtLogin: false,
+          };
+          if (command === "list_skills") return wait("skills");
+          if (command === "search_messages") return wait(args.query);
+          if (command === "follow") {
+            const emit = callbacks.get(args.updates.id);
+            emit?.({ index: 0, message: { kind: "opening", lastSeq: 2 } });
+            emit?.({ index: 1, message: { kind: "events", events: [
+              { kind: "turn_started", seq: 1, turnId: "turn", text: "Quartz tide first", at: "2026-01-01T00:00:00Z" },
+              { kind: "assistant_message", seq: 2, turnId: "turn", content: [{ type: "text", text: "Quartz tide second" }], at: "2026-01-01T00:00:01Z" },
+            ] } });
+          }
+          return null;
+        },
+      },
+      searchFixture: {
+        has: (key: string) => pending.has(key),
+        answer: (key: string, value: unknown) => pending.get(key)?.(value),
+      },
+    });
+  });
+  const answer = async (key: string, value: unknown) => {
+    await page.waitForFunction((key) => Reflect.get(window, "searchFixture").has(key), key);
+    await page.evaluate(({ key, value }) => Reflect.get(window, "searchFixture").answer(key, value), { key, value });
+  };
+  await page.goto("/");
+  await expect(page.locator(".msg", { hasText: "Quartz tide first" })).toHaveCount(1);
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("combobox", { name: "Search" });
+  const selected = page.locator('#palette-list [aria-selected="true"]');
+  await input.fill("quartz");
+  await expect(selected).toContainText("Quartz tide first");
+  await answer("skills", { skills: [{ slug: "quartz", name: "Quartz skill", description: "Sort notes" }], broken: [] });
+  await expect(page.getByRole("option").first()).toContainText("Quartz skill");
+  await expect(selected).toContainText("Quartz tide first");
+  await page.waitForFunction(() => Reflect.get(window, "searchFixture").has("quartz"));
+  await input.fill("tide");
+
+  // Resolve the current query before the earlier one.
+  const botId = await page.locator("#sidebar [data-key]").first().getAttribute("data-key");
+  await answer("tide", { total: 2, hits: [
+    { botId, seq: 2, snippet: ["Quartz ", "tide", " second"] },
+    { botId, seq: 1, snippet: ["Quartz ", "tide", " first"] },
+  ] });
+  await expect(selected).toContainText("Quartz tide second");
+  await answer("quartz", { total: 0, hits: [] });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(selected).toContainText("Quartz tide second");
+  await input.press("Enter");
+  await expect(page.locator(".msg[data-jumped]")).toContainText("Quartz tide second");
+  expect(errors).toEqual([]);
+});
