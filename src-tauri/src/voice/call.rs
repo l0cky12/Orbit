@@ -16,7 +16,8 @@ use super::{
 mod speech;
 use speech::{Detection, Detector, FRAME_BYTES};
 
-#[cfg(test)]
+// A call needs a recorder, which Skydocked has only on Unix. tests/voice_windows.rs checks that Windows refuses one.
+#[cfg(all(test, unix))]
 mod tests;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -241,4 +242,25 @@ async fn listen(
 
 fn ended() -> String {
     "This voice call has already ended".into()
+}
+
+#[cfg(test)]
+mod event_tests {
+    use serde_json::json;
+
+    use super::CallEvent;
+
+    #[test]
+    fn ipc_event_names_and_fields_match_the_call_contract() {
+        let events = [
+            CallEvent::Speech,
+            CallEvent::Transcript { text: "two words".into() },
+            CallEvent::Error { message: "device lost".into() },
+            CallEvent::Silence,
+        ];
+        assert_eq!(
+            serde_json::to_value(events).unwrap(),
+            json!([{"kind":"speech"},{"kind":"transcript","text":"two words"},{"kind":"error","message":"device lost"},{"kind":"silence"}])
+        );
+    }
 }

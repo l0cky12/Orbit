@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process';
-import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { arch, homedir, platform, release } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
+import Database from 'better-sqlite3';
 import { z } from 'zod';
 import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
+import { windowsHelper } from './windows-storage.js';
 
 const REDACTED = '[redacted]';
 const LOG_TAIL_BYTES = 262_144;
@@ -177,6 +179,19 @@ const ConfigSummary = z.object({ provider: z.object({ kind: z.string().regex(/^[
 function daemonState(home: string): DaemonReport['state'] {
   const lock = attempt(() => statSync(join(home, 'lock.sqlite'), { bigint: true, throwIfNoEntry: false }) ?? 'missing');
   if (lock === 'missing') return 'stopped';
+  if (process.platform === 'win32') {
+    try {
+      const db = new Database(join(home, 'lock.sqlite'), { readonly: true, timeout: 0 });
+      try {
+        db.pragma('schema_version');
+        return 'stopped';
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      return error instanceof Database.SqliteError && error.code === 'SQLITE_BUSY' ? 'running' : 'unknown';
+    }
+  }
   const locks = readText('/proc/locks');
   if (lock === null || locks === null) return 'unknown';
   return locks.split('\n').some((line) => line.includes(' POSIX ') && line.includes(`:${lock.ino} `)) ? 'running' : 'stopped';
@@ -200,7 +215,9 @@ function describeDaemon(home: string): DaemonReport {
 
 type BwrapReport = { available: boolean; version: string | null };
 
+/* Windows needs no bubblewrap. The field keeps its name, because the app and older clients read it. */
 async function findBwrap(path: string | undefined): Promise<BwrapReport> {
+  if (platform() === 'win32') return { available: existsSync(windowsHelper), version: null };
   try {
     const { stdout } = await promisify(execFile)('bwrap', ['--version'], { env: { PATH: path }, timeout: BWRAP_TIMEOUT_MS });
     return { available: true, version: /\d+(?:\.\d+)+/.exec(stdout)?.[0] ?? null };

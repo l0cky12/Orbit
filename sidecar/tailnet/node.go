@@ -60,6 +60,10 @@ func serve(ctx context.Context, server *tsnet.Server, in io.Reader, out io.Write
 	defer cancel()
 	defer server.Close()
 
+	if err := prepareState(server.Dir); err != nil {
+		return fmt.Errorf("cannot protect the Tailscale state: %w", err)
+	}
+
 	client, err := server.LocalClient()
 	if err != nil {
 		return fmt.Errorf("could not start the Tailscale device: %w", err)

@@ -118,6 +118,9 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn current() -> Answer<Self> {
+        if !cfg!(target_os = "linux") {
+            return Err("Offline voices are only available on Linux.".into());
+        }
         // The Kokoro frontend in v1.13.8 supports the model pack's bundled eSpeak data.
         match ARCH {
             "x86_64" => Ok(Self {
@@ -193,6 +196,23 @@ fn real_file(folder: &Path, relative: &Path, bytes: u64) -> bool {
     fs::symlink_metadata(path).is_ok_and(|entry| entry.is_file() && entry.len() == bytes)
 }
 
+#[cfg(unix)]
+fn available_space(folder: &Path) -> io::Result<u64> {
+    let filesystem = rustix::fs::statvfs(folder)?;
+    Ok(filesystem.f_bavail.saturating_mul(filesystem.f_frsize))
+}
+
+#[cfg(windows)]
+fn available_space(folder: &Path) -> io::Result<u64> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    let folder: Vec<_> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut available = 0;
+    // SAFETY: the path ends with a null character, and the call writes one number to `available`.
+    let read =
+        unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(folder.as_ptr(), &mut available, null_mut(), null_mut()) };
+    if read == 0 { Err(io::Error::last_os_error()) } else { Ok(available) }
+}
+
 pub async fn install(
     folder: &Path,
     runtime: Runtime,
@@ -205,8 +225,7 @@ pub async fn install(
     let total = model.bytes + runtime.source.bytes;
     let staging_error = |error| format!("Could not prepare the {} download: {error}", pack.label());
     fs::create_dir_all(parent).map_err(staging_error)?;
-    let filesystem = rustix::fs::statvfs(parent).map_err(|error| staging_error(error.into()))?;
-    let available = filesystem.f_bavail.saturating_mul(filesystem.f_frsize);
+    let available = available_space(parent).map_err(staging_error)?;
     // Both archives may be present while extracting. Allow room for both unpacked trees.
     let required = total + pack.extraction_budget() + 60_000_000;
     if available < required {
@@ -433,17 +452,50 @@ mod tests {
         assert!(!data.path().join("model/link").exists());
     }
 
+    #[tokio::test]
+    async fn cancellation_before_the_first_byte_removes_the_staging_directory() {
+        let data = tempfile::tempdir().unwrap();
+        let runtime =
+            Runtime { source: &Source { folder: "fixture", url: "https://example.invalid/runtime", bytes: 1, sha256: "" }, libraries: &[] };
+        let (cancel, cancelled) = watch::channel(false);
+        let result = install(&data.path().join("kokoro"), runtime, Pack::Kokoro, cancelled, |progress| {
+            assert_eq!(progress.done, 0);
+            assert_eq!(progress.total, Pack::Kokoro.source().bytes + 1);
+            cancel.send_replace(true);
+        })
+        .await;
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert!(data.path().read_dir().unwrap().next().is_none());
+    }
+
     #[test]
     fn installed_file_checks_do_not_follow_links() {
         let data = tempfile::tempdir().unwrap();
         let root = data.path();
         fs::create_dir(root.join("real")).unwrap();
         fs::write(root.join("real/weights"), b"1234").unwrap();
-        std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
-        std::os::unix::fs::symlink(root.join("real/weights"), root.join("fake")).unwrap();
+        #[cfg(unix)]
+        let links_files = {
+            use std::os::unix::fs::symlink;
+            symlink(root.join("real"), root.join("alias")).unwrap();
+            symlink(root.join("real/weights"), root.join("fake")).unwrap();
+            true
+        };
+        // Any user of Windows can make a junction. A link to a file needs an administrator, which the Windows job in CI is.
+        #[cfg(windows)]
+        let links_files = {
+            let link = std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J"])
+                .args([root.join("alias"), root.join("real")])
+                .output();
+            assert!(link.unwrap().status.success());
+            std::os::windows::fs::symlink_file(root.join("real/weights"), root.join("fake")).is_ok()
+        };
         assert!(real_file(root, Path::new("real/weights"), 4));
         assert!(!real_file(root, Path::new("real/weights"), 5));
+        assert!(root.join("alias/weights").exists());
         assert!(!real_file(root, Path::new("alias/weights"), 4));
+        assert_eq!(root.join("fake").exists(), links_files);
         assert!(!real_file(root, Path::new("fake"), 4));
     }
 }

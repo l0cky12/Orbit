@@ -12,6 +12,7 @@
     "core:window:allow-set-fullscreen",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "deep-link:allow-get-current",
     "allow-act-in-browser",
     "allow-act-on-cloud",
     "allow-act-on-skill-packs",

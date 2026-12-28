@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 
+const buildCommand = process.platform === 'win32' ? 'npm run build:tailnet:windows' : 'npm run build:tailnet';
 const MAX_STDERR_LENGTH = 300;
 
 const Self = z.object({ login: z.string(), tailnet: z.string() });
@@ -38,10 +39,10 @@ export class TailnetNode {
 
   constructor({ file, args, cwd, env }: NodeCommand, changed: (state: NodeState) => void) {
     this.#changed = changed;
-    this.#process = spawn(file, args, { cwd, env });
+    this.#process = spawn(file, args, { cwd, env, windowsHide: true });
     this.#ended = new Promise((resolve) => this.#process.once('close', resolve));
     this.#process.once('error', (error: NodeJS.ErrnoException) =>
-      this.#end(error.code === 'ENOENT' ? 'the Tailscale part of Skydocked is missing; build it with "npm run build:tailnet"' : error.message),
+      this.#end(error.code === 'ENOENT' ? `the Tailscale part of Skydocked is missing; build it with "${buildCommand}"` : error.message),
     );
     this.#process.once('close', () => this.#end(this.#stderr.trim() || 'the Tailscale part of Skydocked stopped'));
     this.#process.stdin.on('error', () => undefined);
@@ -95,7 +96,7 @@ export class TailnetNode {
     try {
       line = Line.parse(JSON.parse(text));
     } catch {
-      return this.#set({ status: 'error', error: 'the Tailscale part of Skydocked answered in a form that Skydocked does not know; build it again with "npm run build:tailnet"' });
+      return this.#set({ status: 'error', error: `the Tailscale part of Skydocked answered in a form that Skydocked does not know; build it again with "${buildCommand}"` });
     }
     if ('id' in line) {
       const answer = this.#answers.get(line.id);

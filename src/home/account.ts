@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { writePrivateJson } from '../config.js';
+import { assertPrivate, writePrivateJson } from '../config.js';
 import type { Db } from '../db.js';
+import { windowsPrivateStorage } from '../windows-storage.js';
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const Account = z.object({ id: z.uuid(), email: Email });
@@ -23,7 +24,8 @@ export const sessionPath = (home: string) => join(home, 'home-session.json');
 function readPrivate<T>(path: string, schema: z.ZodType<T>): T | null {
   const stats = lstatSync(path, { throwIfNoEntry: false });
   if (!stats) return null;
-  if (!stats.isFile() || (stats.mode & 0o077) !== 0) throw new Error(`${path} must be a private file with mode 600`);
+  if (!stats.isFile()) throw new Error(`${path} must be a regular file`);
+  assertPrivate(path);
   try {
     return schema.parse(JSON.parse(readFileSync(path, 'utf8')));
   } catch {
@@ -33,6 +35,7 @@ function readPrivate<T>(path: string, schema: z.ZodType<T>): T | null {
 
 export function createPrivate(home: string, path: string, value: unknown): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
   writeFileSync(path, JSON.stringify(value) + '\n', { mode: 0o600, flag: 'wx', flush: true });
 }
 

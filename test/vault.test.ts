@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
@@ -9,7 +9,7 @@ import type { EntryView } from '../src/vault/entries.js';
 import type { ImportRow } from '../src/vault/imports.js';
 import type { TotpCode } from '../src/vault/totp.js';
 import type { Saved } from '../src/vault/vault-store.js';
-import { call, everythingServer, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { call, everythingServer, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 
 const KEY = 'sk-dummy-4f9a81c27be0';
 const PASSWORD = 'Dummy-Pa55/word+tail';
@@ -88,7 +88,7 @@ describe.concurrent('vault entries', () => {
     const first = await startInProcess(home);
     for (const entry of ALL) await add(first.api, entry);
     await first.daemon.stop();
-    expect(statSync(join(home.path, 'vault.enc')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'vault.enc'));
     for (const secret of [...SECRETS, 'ana@example.com']) expect(filesIn(home.path).some((text) => text.includes(secret))).toBe(false);
     const again = await startInProcess(home);
     expect(await list(again.api)).toHaveLength(4);

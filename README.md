@@ -1,6 +1,6 @@
 # Skydocked
 
-Skydocked is a Linux desktop app for personal AI Bots. They run on your computer by default.
+Skydocked is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
 Three programs make up Skydocked:
@@ -14,7 +14,9 @@ Three programs make up Skydocked:
 
 ## Install
 
-Skydocked runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+For the Windows 11 desktop preview, see [Build and run Skydocked on Windows](docs/windows.md).
+
+These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|
@@ -63,6 +65,16 @@ Choose a vision model, type a task in a draft and select **Computer Use** from t
 Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
 before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
 
+## Get a Bot template
+
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
+
+Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
+
+Skydocked loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Skydocked, start it once and try again. An AppImage registers itself for these links each time it starts.
+
+To browse templates from your configured GitHub catalogs without leaving Skydocked, open **More** and choose **Browse in Skydocked**. You can still start with a blank bot there.
+
 ## Call a Bot
 
 In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices and download the pack that Skydocked recommends for your computer. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has five US and UK voices for a computer with four or more cores. All of them run on the processor and speak English. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the Offline voices button beside Mute to change the next reply.
@@ -91,7 +103,7 @@ In Settings > Skydocked Home, choose “Move this installation to an empty Skydo
 
 **Does Skydocked update itself?** Not yet. You install each new version yourself, as [Update Skydocked](docs/install.md#update-skydocked) explains. The app already contains an updater that refuses unsigned packages. [How Skydocked checks an update](docs/install.md#how-skydocked-checks-an-update) lists its checks.
 
-**Does Skydocked run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+**Does Skydocked run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 
 ## Run the daemon from source
 
@@ -99,7 +111,7 @@ You need Linux and Node 24.
 If you use nvm, run `nvm install` in the repository root to select Node 24 before running `npm ci`.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
-The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet`. The packages include it.
+The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet:windows` on Windows or `npm run build:tailnet` on other platforms. The packages include it.
 
 ### Try it without an API key
 

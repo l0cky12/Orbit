@@ -1,8 +1,6 @@
 use std::{
     ffi::OsString,
-    fs,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Output,
     sync::{Arc, Mutex, PoisonError},
@@ -18,12 +16,16 @@ use serde_json::Value;
 use tokio::{net::TcpStream, process::Command, sync::oneshot, time::timeout};
 use url::{Host, Url};
 
-use crate::agentd::{ApiError, Client, end_with_this_thread};
+#[cfg(unix)]
+use crate::agentd::end_with_this_thread;
+use crate::agentd::{ApiError, Client};
 use call::CallControl;
 use downloads::{Catalog, Downloads, Progress};
 use microphones::{Microphone, Recording, open_microphone, recorders};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
 use sound::{BYTES_PER_SECOND, wav_header};
+#[cfg(unix)]
+use std::{fs, os::unix::fs::PermissionsExt};
 
 mod call;
 pub use call::CallEvent;
@@ -131,6 +133,9 @@ impl Voice {
 
     /// Downloads what the model still needs. That can be only the program, when the model came from another app.
     pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
+        if cfg!(windows) {
+            return Err(no_recorder());
+        }
         self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
     }
 
@@ -371,6 +376,7 @@ async fn ask_server(http: &reqwest::Client, url: &Url, model: &str, sound: &[u8]
 pub(crate) fn child(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.kill_on_drop(true);
+    #[cfg(unix)]
     end_with_this_thread(command.as_std_mut());
     command
 }
@@ -464,6 +470,12 @@ pub(crate) fn on_path(search: &[PathBuf], name: &str) -> Option<PathBuf> {
     search.iter().map(|folder| folder.join(name)).find(|file| is_program(file))
 }
 
+#[cfg(windows)]
+fn is_program(_: &Path) -> bool {
+    false
+}
+
+#[cfg(unix)]
 fn is_program(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
 }
@@ -476,6 +488,12 @@ fn plain(error: impl ToString) -> String {
     error.to_string()
 }
 
+#[cfg(windows)]
+fn no_recorder() -> String {
+    "Dictation is unavailable on Windows.".into()
+}
+
+#[cfg(unix)]
 fn no_recorder() -> String {
     "No recorder was found. Install parec, pw-record or arecord.".into()
 }

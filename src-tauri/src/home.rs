@@ -1,12 +1,16 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+#[cfg(windows)]
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -144,15 +148,71 @@ fn origin(address: &str) -> Result<String, &'static str> {
     Err(BAD_SERVER)
 }
 
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.recursive(true).create(path)
+}
+
+#[cfg(windows)]
+fn protect_settings(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
+    };
+
+    let size = bytes.len().try_into().map_err(|_| io::Error::other("Skydocked Home settings are too large."))?;
+    let input = CRYPT_INTEGER_BLOB { cbData: size, pbData: bytes.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        let ok = if encrypt {
+            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        } else {
+            CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        };
+        if ok == 0 {
+            return Err(io::Error::other(format!(
+                "Windows could not access Skydocked Home settings for this user: {}",
+                io::Error::last_os_error()
+            )));
+        }
+        if output.pbData.is_null() {
+            return Err(io::Error::other("Empty Skydocked Home settings."));
+        }
+        let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(output.pbData.cast());
+        Ok(result)
+    }
+}
+
+fn write_selection(path: &Path, saved: &Saved) -> io::Result<()> {
+    write_settings(path, &serde_json::to_string(saved)?)
+}
+
+pub(crate) fn write_settings(path: &Path, text: &str) -> io::Result<()> {
+    #[cfg(windows)]
+    let text = &BASE64_STANDARD.encode(protect_settings(text.as_bytes(), true)?);
+    replace_file(path, text)
+}
+
 fn read_selection(path: &Path) -> io::Result<Saved> {
     let metadata = match path.symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Saved { generation: 0, target: Target::Local }),
         result => result?,
     };
-    if !metadata.is_file() || metadata.permissions().mode() & 0o077 != 0 {
+    if !metadata.is_file() {
+        return Err(io::Error::other("Skydocked Home settings must be a regular file."));
+    }
+    #[cfg(unix)]
+    if metadata.permissions().mode() & 0o077 != 0 {
         return Err(io::Error::other("Skydocked Home settings must be a private file."));
     }
-    let saved: Saved = serde_json::from_slice(&fs::read(path)?).map_err(|_| io::Error::other("Skydocked could not read the Home settings."))?;
+    let bytes = fs::read(path)?;
+    #[cfg(windows)]
+    let bytes = protect_settings(&BASE64_STANDARD.decode(bytes).map_err(|_| io::Error::other("Invalid Skydocked Home settings."))?, false)?;
+    let saved: Saved = serde_json::from_slice(&bytes).map_err(|_| io::Error::other("Skydocked could not read the Home settings."))?;
     if let Target::Home { server, device } = &saved.target
         && (origin(server).as_ref().ok() != Some(server) || !device.valid())
     {
@@ -191,7 +251,7 @@ impl Connection {
                 // A successful move froze the old daemon and its matching desktop history.
                 let data = root.join(format!("local-{}", saved.generation));
                 let daemon = data.join("agentd");
-                fs::DirBuilder::new().recursive(true).mode(0o700).create(&daemon)?;
+                create_private_dir(&daemon)?;
                 let config = daemon.join("config.json");
                 if !config.try_exists()? {
                     let mut settings = json!({"port":0});
@@ -206,7 +266,7 @@ impl Connection {
                 let digest = Sha256::digest(format!("{server}\0{}", device.account.id));
                 let key: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
                 let data = root.join("homes").join(key);
-                fs::DirBuilder::new().recursive(true).mode(0o700).create(&data)?;
+                create_private_dir(&data)?;
                 (data, None)
             }
         };
@@ -337,7 +397,7 @@ impl Connection {
         }
         let generation = self.saved.generation + u64::from(move_data);
         let next = Saved { generation, target: Target::Home { server, device } };
-        if let Err(error) = replace_file(&self.file, &json!(next).to_string()) {
+        if let Err(error) = write_selection(&self.file, &next) {
             if let Target::Home { server, device } = &next.target {
                 device.revoke(server).await;
             }
@@ -349,7 +409,7 @@ impl Connection {
     pub async fn logout(&self) -> Result<(), String> {
         let Target::Home { server, device } = &self.saved.target else { return Err("This device is already signed out.".into()) };
         let local = Saved { generation: self.saved.generation, target: Target::Local };
-        replace_file(&self.file, &json!(local).to_string()).map_err(|error| error.to_string())?;
+        write_selection(&self.file, &local).map_err(|error| error.to_string())?;
         device.revoke(server).await;
         Ok(())
     }

@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { KeyStatus } from '../src/api-keys.js';
@@ -6,7 +7,7 @@ import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
 import type { SessionView } from '../src/engine.js';
 import type { Selection } from '../src/selection.js';
-import { call, makeHome, Session, spawnDaemon, type DaemonProcess, type Home } from './helpers.js';
+import { allowOtherReaders, call, expectPrivateFile, makeHome, Session, spawnDaemon, type DaemonProcess, type Home } from './helpers.js';
 import { installStubs } from './stubs.js';
 import { callPart, candidate, claude, delta, sse, startServer, type Responder } from './model-server.js';
 
@@ -58,7 +59,6 @@ const save = (api: ApiClient, kind: string, value: unknown) => api.call<Provider
 const remove = (api: ApiClient, kind: string) => api.call<ProviderView>('DELETE', `/v1/providers/${kind}/key`);
 const list = async (api: ApiClient) => (await api.call<{ api: ProviderView[] }>('GET', '/v1/providers')).api;
 const saved = (home: Home) => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
-const mode = (home: Home) => statSync(join(home.path, 'secrets.json')).mode & 0o777;
 
 async function ask(api: ApiClient, session: Session, selection?: Selection): Promise<SessionView['lastTurn']> {
   await api.call('POST', `/v1/sessions/${session.id}/messages`, { text: 'hello', selection });
@@ -85,13 +85,13 @@ describe.concurrent('API keys', () => {
     const configured = { provider: kind, key: { name: keyName, configured: true, source: 'secrets.json', shadowedBy: null }, problem: null };
     expect(await save(daemon.api, kind, ` ${FIRST}\n`)).toMatchObject(configured);
     expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', [keyName]: FIRST });
-    expect(mode(home)).toBe(0o600);
+    expectPrivateFile(join(home.path, 'secrets.json'));
     expect(await ask(daemon.api, session, selection)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(FIRST);
     expect(await session.reply()).toBe(`I saw [redacted:${keyName}]`);
 
     expect(await save(daemon.api, kind, SECOND)).toMatchObject(configured);
-    expect(mode(home)).toBe(0o600);
+    expectPrivateFile(join(home.path, 'secrets.json'));
     expect(await ask(daemon.api, session, selection)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(SECOND);
     expect(await session.reply()).toBe(`I saw [redacted:${keyName}] and [redacted:${keyName}]`);
@@ -100,7 +100,7 @@ describe.concurrent('API keys', () => {
       expect(await remove(daemon.api, kind)).toMatchObject({ provider: kind, key: { name: keyName, configured: false, source: null, shadowedBy: null } });
     }
     expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
-    expect(mode(home)).toBe(0o600);
+    expectPrivateFile(join(home.path, 'secrets.json'));
     expect(await ask(daemon.api, session, selection)).toMatchObject(noKey);
     expect(server.received).toHaveLength(2);
 
@@ -175,11 +175,12 @@ describe.concurrent('API keys', () => {
     const home = makeHome({}, { OPENAI_API_KEY: FIRST });
     const path = join(home.path, 'secrets.json');
     const daemon = await start(home);
-    chmodSync(path, 0o644);
+    allowOtherReaders(path);
     await expect(save(daemon.api, 'openai', SECOND)).rejects.toThrow('500: cannot change secrets.json: ');
-    await expect(remove(daemon.api, 'openai')).rejects.toThrow('is readable by other users; run: chmod 600');
+    await expect(remove(daemon.api, 'openai')).rejects.toThrow(process.platform === 'win32' ? 'open to other users' : 'is readable by other users; run: chmod 600');
     expect(saved(home)).toEqual({ OPENAI_API_KEY: FIRST });
-    chmodSync(path, 0o600);
+    if (process.platform === 'win32') execFileSync('icacls.exe', [path, '/remove:g', '*S-1-1-0']);
+    else chmodSync(path, 0o600);
     writeFileSync(path, '{"OPENAI_API_KEY": "dummy-');
     await expect(save(daemon.api, 'openai', SECOND)).rejects.toThrow('it is not valid JSON');
     expect(readFileSync(path, 'utf8')).toBe('{"OPENAI_API_KEY": "dummy-');
@@ -194,7 +195,7 @@ describe.concurrent('API keys', () => {
     writeFileSync(path, JSON.stringify({ ADDED_BY_HAND: 'dummy-added-secret' }));
     await save(daemon.api, 'openai', FIRST);
     expect(saved(home)).toEqual({ ADDED_BY_HAND: 'dummy-added-secret', OPENAI_API_KEY: FIRST });
-    expect(mode(home)).toBe(0o600);
+    expectPrivateFile(join(home.path, 'secrets.json'));
     expect(existsSync(`${path}.new`)).toBe(false);
   });
 });

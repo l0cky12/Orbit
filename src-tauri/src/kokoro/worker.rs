@@ -14,6 +14,7 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(unix)]
 use crate::agentd::end_with_this_thread;
 
 use super::{Answer, Pack};
@@ -35,6 +36,7 @@ impl Worker {
     pub async fn start(executable: &Path, folder: &Path, pack: Pack) -> Answer<Self> {
         let mut command = Command::new(executable);
         command.arg(MODE).arg(folder).arg(pack.id()).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
+        #[cfg(unix)]
         end_with_this_thread(command.as_std_mut());
         let mut child = command.spawn().map_err(|error| format!("Could not start the offline voice: {error}"))?;
         let input = child.stdin.take().expect("piped worker input");

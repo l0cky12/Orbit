@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { it } from 'vitest';
@@ -6,7 +6,7 @@ import { ApiClient } from '../src/client.js';
 import { loadAccount, sessionPath } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
-import { finished, makeHome, onFileFinished, runCli, startCli, startInProcess, type Home } from './helpers.js';
+import { expectPrivateFile, finished, makeHome, onFileFinished, runCli, startCli, startInProcess, type Home } from './helpers.js';
 
 const email = 'owner@example.net';
 const password = 'a private test password';
@@ -34,7 +34,7 @@ it('uses one private Home on two successive CLI devices while status and doctor 
   const path = join(first.path, 'home-session.json');
   const saved = readFileSync(path, 'utf8');
   const { token } = JSON.parse(saved) as { token: string };
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expectPrivateFile(path);
   for (const secret of [password, daemon.token]) expect(saved).not.toContain(secret);
   for (const secret of [password, daemon.token, token]) expect(loggedIn.stdout).not.toContain(secret);
   expect((await runCli(first, 'home', 'status')).stdout).toContain(email);

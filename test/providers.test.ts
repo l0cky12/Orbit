@@ -487,7 +487,8 @@ describe.concurrent('daemon with a new provider', () => {
     const daemon = await spawnDaemon(makeHome({ provider: { kind: 'ollama', model: 'm', baseURL: server.url } }));
     await (await Session.create(daemon.api)).post('hello');
     await until('the request', () => server.received.length > 0);
-    daemon.child.kill('SIGTERM');
+    if (process.platform === 'win32') daemon.child.stdin?.end();
+    else daemon.child.kill('SIGTERM');
     await until('the daemon to exit', () => daemon.child.exitCode !== null, 5_000);
     expect(daemon.child.exitCode).toBe(0);
   });
