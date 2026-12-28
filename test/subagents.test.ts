@@ -247,6 +247,27 @@ describe.concurrent('a background worker', () => {
     expect((await workersOf(api, Pip!)).flatMap(({ cards }) => cards)).toEqual([]);
   });
 
+  it('does not wake a deleted Bot when somebody still answers its worker', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const bots = await enlist(api, 'Pip', 'Quill');
+    const input = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }] }] };
+    await bots.Pip!.send(spawn('Asker', call('ask_question', input)));
+    const waiting = await until('the question', async () => {
+      const [worker] = await workersOf(api, bots.Pip!);
+      return worker?.status === 'completed' && worker.cards.length === 1 && worker;
+    });
+    await turnWith(bots.Pip!, 'The background worker "Asker"');
+    await bots.Pip!.settled();
+    await syncBots(api, { Quill: bots.Quill! });
+    expect((await workersOf(api, bots.Pip!))[0]?.cards).toEqual([]);
+
+    const turns = (await turnsOf(bots.Pip!)).length;
+    await api.call('POST', `/v1/sessions/${waiting.sessionId}/question-cards/${waiting.cards[0]!.callId}`, { state: 'dismissed' });
+    await new Session(api, waiting.sessionId).settled();
+    await bots.Quill!.send('hello');
+    expect((await turnsOf(bots.Pip!)).length).toBe(turns);
+  });
+
   it('shows the approval it waits for', async () => {
     const { api } = await startInProcess(makeHome());
     const { Pip } = await enlist(api, 'Pip', 'Quill');

@@ -102,13 +102,13 @@ export class Subagents {
 
   /** Every worker that runs or waits for an answer, and then the newest that ended. */
   list(parentSessions: string[]): SubagentView[] {
-    const asking = this.#deps.cards.sessions();
+    const cards = this.#deps.cards();
     const rows = (which: string, limit: number) =>
       this.#deps.db
         .prepare<{ parents: string; asking: string; limit: number }, Row>(`SELECT ${COLUMNS} FROM subagents WHERE parent_session IN (SELECT value FROM json_each(@parents)) AND ${which} ORDER BY rowid DESC LIMIT @limit`)
-        .all({ parents: JSON.stringify(parentSessions), asking: JSON.stringify([...asking]), limit });
+        .all({ parents: JSON.stringify(parentSessions), asking: JSON.stringify([...cards.sessions]), limit });
     const open = `(status = 'running' OR session_id IN (SELECT value FROM json_each(@asking)))`;
-    return [...rows(open, -1), ...rows(`NOT ${open}`, ENDED_LISTED)].map((row) => this.#toView(row, asking));
+    return [...rows(open, -1), ...rows(`NOT ${open}`, ENDED_LISTED)].map((row) => this.#toView(row, cards));
   }
 
   /** The answer to its question starts another turn, and the parent hears how that one ends. */
@@ -118,12 +118,12 @@ export class Subagents {
       .run(sessionId);
   }
 
-  /** Marks every running worker of a conversation, and `settle` stops them. A forgotten parent hears nothing. */
+  /** Marks every running worker of a conversation, and `settle` stops them. A forgotten parent hears nothing, also when somebody answers a worker that ended. */
   halt(parentSession: string, by: 'parent' | 'forgotten'): void {
     const { db, inbox } = this.#deps;
     const halted = db
-      .prepare<[string, string], { sessionId: string }>(`UPDATE subagents SET stopping = ? WHERE parent_session = ? AND status = 'running' RETURNING session_id AS sessionId`)
-      .all(by, parentSession);
+      .prepare<[string, string, string], { sessionId: string }>(`UPDATE subagents SET stopping = ? WHERE parent_session = ? AND (status = 'running' OR ? = 'forgotten') RETURNING session_id AS sessionId`)
+      .all(by, parentSession, by);
     for (const { sessionId } of halted) inbox.drop(sessionId);
   }
 
@@ -167,14 +167,14 @@ export class Subagents {
     return row;
   }
 
-  #toView({ id, title, status, sessionId, result, createdAt, finishedAt }: Row, asking = this.#deps.cards.sessions()): SubagentView {
-    const { cards, engine, log, secrets } = this.#deps;
+  #toView({ id, title, status, stopping, sessionId, result, createdAt, finishedAt }: Row, cards = this.#deps.cards()): SubagentView {
+    const { engine, log, secrets } = this.#deps;
     const running = status === 'running';
     // The view reads the whole log on a first turn. Reuse that read for the activity line in this call only.
     let whole: AgentEvent[] | undefined;
     const approvals = running ? (engine.view(sessionId, (events) => (whole = events))?.approvals ?? []) : [];
     const last = running ? (whole ?? log.read(sessionId)).findLast((event) => event.kind === 'tool_call' || textOf(event) !== '') : undefined;
     const activity = last?.kind === 'tool_call' ? `Using ${last.tool}` : last ? (textOf(last).split('\n')[0] ?? '').slice(0, ACTIVITY_CHARS) : '';
-    return { id, title: secrets.redact(title), status, sessionId, result: secrets.redact(result), createdAt, finishedAt, activity, approvals, cards: asking.has(sessionId) ? cards.of(sessionId) : [] };
+    return { id, title: secrets.redact(title), status, sessionId, result: secrets.redact(result), createdAt, finishedAt, activity, approvals, cards: stopping === 'forgotten' ? [] : cards.of(sessionId) };
   }
 }

@@ -154,6 +154,10 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
     await says('.worker-menu .question-card', 'Which day goes on the poster?');
     await shoot('3-worker-question');
+    await tab.evaluate('document.querySelector("#composer-input").focus()');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+    await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
     await tab.click('.worker-menu [data-option="sat"]');
     await hides('.worker-menu .question-card');
     await says('.worker-menu', 'Done');

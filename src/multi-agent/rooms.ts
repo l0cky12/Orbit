@@ -91,17 +91,18 @@ export class Rooms {
       if (roomMembers) roomMembers.push(member);
       else byRoom.set(roomId, [member]);
     }
-    const asking = this.#deps.cards.sessions();
+    const asking = this.#deps.cards().sessions;
     return rooms.map((room) => this.#summary(room, byRoom.get(room.id) ?? [], asking));
   }
 
   view(id: string): RoomView {
-    const { cards, db, engine, subagents } = this.#deps;
+    const { db, engine, subagents } = this.#deps;
+    const cards = this.#deps.cards();
     const room = this.#room(id);
     const messages = db.prepare<[string, number], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT ?`).all(id, SHOWN).reverse();
     const members = this.#members(id);
     return {
-      ...this.#summary(room),
+      ...this.#summary(room, members, cards.sessions),
       messages: messages.map((message) => this.#shown(message)),
       approvals: members.flatMap(({ id: agentId, seat }) => (engine.view(seat)?.approvals ?? []).map((approval) => ({ ...approval, agentId }))),
       cards: members.flatMap(({ id: agentId, seat }) => cards.of(seat).map((card) => ({ ...card, agentId }))),
@@ -157,7 +158,7 @@ export class Rooms {
     if (outcome.status === 'cancelled') return note(turnId, `${author.name} was stopped.`);
     if (outcome.status === 'failed') return note(turnId, `${author.name} could not answer. ${outcome.reason}`);
     if (outcome.reply === '') {
-      const [card] = this.#deps.cards.of(sessionId);
+      const [card] = this.#deps.cards().of(sessionId);
       const did = card === undefined ? 'had nothing to add' : card.kind === 'question' ? 'asked you a question' : 'wrote a draft for you to review';
       return note(turnId, `${author.name} ${did}.`);
     }
@@ -257,7 +258,7 @@ export class Rooms {
       });
   }
 
-  #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id), asking = this.#deps.cards.sessions()): RoomSummary {
+  #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id), asking = this.#deps.cards().sessions): RoomSummary {
     const { db, engine, inbox, secrets } = this.#deps;
     const last = db.prepare<[string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1`).get(room.id);
     const members = seats.map(({ id, name, seat }): MemberView => {
