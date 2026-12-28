@@ -628,33 +628,22 @@ check("text on every accent is readable in light and dark", async (t) => {
   equal(accents.length, 9, "accent swatches");
   equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
 });
-const calendarWrite = `${OPEN_DIALOG} [data-pick="mcp__calendar__create_event"]`;
-async function pressPermissionsButton(t, label) {
-  const find = `[...document.querySelectorAll(${js(`${OPEN_DIALOG} .permissions button`)})].find((el) => el.textContent.trim().startsWith(${js(label)}))`;
-  await t.until(find);
-  await t.mark(find);
-}
-async function openCalendarWrites(t) {
-  await t.key(",", { ctrl: true });
-  await t.click('.settings-nav [data-page="permissions"]');
-  await pressPermissionsButton(t, "Open apps");
-  await pressPermissionsButton(t, "Open Calendar");
-  await pressPermissionsButton(t, "Writes");
-}
-const calendarWritePolicy = (t) => t.evaluate(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label")`);
-check("Permissions uses tool rules for connected apps", async (t) => {
-  await openCalendarWrites(t);
-  await t.until(`document.querySelector(${js(`${calendarWrite}:not(:disabled)`)})`);
-  equal(await calendarWritePolicy(t), "Create event: Auto-review", "calendar write policy before a choice");
-  equal(await has(t, '.permissions [data-toggle="reads"], .permissions [data-toggle="writes"]'), false, "unused switches");
-  await t.click(calendarWrite);
-  await t.pick("Never allow");
-  await t.until(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label") === "Create event: Never allow"`);
+check("Permissions keeps a connected app block after reopening Settings", async (t) => {
+  const open = async () => {
+    await t.key(",", { ctrl: true });
+    await t.click('.settings-nav [data-page="permissions"]');
+    await t.see(".permissions", "Never allow");
+  };
+  const rule = "Never create Calendar events";
+  await open();
+  await t.click('button[aria-label="Add Never allow rule"]');
+  await t.type(rule);
+  await t.key("Enter");
+  await t.see(".permission-rule", rule);
   await t.key("Escape");
   await t.gone("dialog[open]");
-  await openCalendarWrites(t);
-  await t.until(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label") === "Create event: Never allow"`);
-  equal(await calendarWritePolicy(t), "Create event: Never allow", "calendar write policy after reopening Settings");
+  await open();
+  await t.see(".permission-rule", rule);
 });
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
