@@ -188,6 +188,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        uninstall_google_app,
         remove_kokoro,
         remove_slack_trigger,
         remove_slack_workspace,
@@ -647,6 +648,7 @@ client_commands! {
     cancel_google_login(attempt: Option<String>) -> Answer<GoogleOverview> => cancel_google_login(attempt.as_deref());
     rename_google_account(account: String, nickname: String) -> Answer<GoogleOverview> => rename_google_account(&account, &nickname);
     set_google_default(service: String, account: String) -> Answer<GoogleOverview> => set_google_default(&service, &account);
+    uninstall_google_app(service: String) -> Answer<GoogleOverview> => uninstall_google_app(&service);
     remove_google_account(service: String, account: String) -> Answer => remove_google_account(&service, &account);
     slack_overview() -> Answer<SlackOverview> => slack();
     connect_slack(workspace: Value) -> Answer => connect_slack(workspace);

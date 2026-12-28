@@ -441,3 +441,34 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
   await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
 });
+
+test("sets Gmail tool permissions and confirms uninstall without removing Calendar", async ({ page }, info) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
+  await allowGoogleSharing(page);
+  await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
+  await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
+  await apps.getByRole("button", { name: "View Gmail details" }).click();
+  const gmail = details(page, "Gmail");
+  await gmail.getByRole("button", { name: "Search messages: Auto-review" }).click();
+  await page.getByRole("menuitemradio", { name: "Ask every time" }).click();
+  await gmail.getByRole("button", { name: "Writes 1" }).click();
+  await gmail.getByRole("button", { name: "Create draft: Auto-review" }).click();
+  await page.getByRole("menuitemradio", { name: "Never allow" }).click();
+  await expect(gmail.getByRole("button", { name: "Create draft: Never allow" })).toBeVisible();
+  await gmail.screenshot({ path: info.outputPath("gmail-tool-permissions.png") });
+
+  await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Uninstall Gmail?" });
+  await expect(confirmation.getByText(/Other Google apps and other computers keep their connections/)).toBeVisible();
+  await confirmation.screenshot({ path: info.outputPath("uninstall-gmail.png") });
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(gmail.getByRole("button", { name: "Search messages: Ask every time" })).toBeVisible();
+  await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await expect(gmail.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
+  await gmail.getByRole("button", { name: "Back to apps" }).click();
+  await apps.getByRole("button", { name: "View Google Calendar details" }).click();
+  await expect(details(page, "Google Calendar").getByText("Connected", { exact: true })).toBeVisible();
+});

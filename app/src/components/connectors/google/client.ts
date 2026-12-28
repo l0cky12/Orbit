@@ -13,6 +13,7 @@ export interface GoogleClient {
   cancelLogin(attempt?: string): Promise<GoogleOverview>;
   rename(account: string, nickname: string): Promise<GoogleOverview>;
   setDefault(service: GoogleServiceId, account: string): Promise<GoogleOverview>;
+  uninstall(service: GoogleServiceId): Promise<GoogleOverview>;
   remove(service: GoogleServiceId, account: string): Promise<void>;
 }
 
@@ -24,6 +25,7 @@ const desktopGoogle: GoogleClient = {
   cancelLogin: shell.cancelGoogleLogin,
   rename: shell.renameGoogleAccount,
   setDefault: shell.setGoogleDefault,
+  uninstall: shell.uninstallGoogleApp,
   remove: shell.removeGoogleAccount,
 };
 
@@ -48,6 +50,7 @@ export function agentdGoogle(send?: typeof fetch, open = openPage): GoogleClient
     cancelLogin: (attempt) => call("POST", "/login/cancel", { attempt }),
     rename: (account, nickname) => call("PUT", `/accounts/${encodeURIComponent(account)}/nickname`, { nickname }),
     setDefault: (service, account) => call("PUT", `/${encodeURIComponent(service)}/default`, { account }),
+    uninstall: (service) => call("DELETE", `/${encodeURIComponent(service)}`),
     remove: async (service, account) => void (await call("DELETE", `/${encodeURIComponent(service)}/accounts/${encodeURIComponent(account)}`)),
   };
 }

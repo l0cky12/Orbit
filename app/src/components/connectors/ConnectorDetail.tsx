@@ -1,5 +1,6 @@
 import type { Connector, Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
+import { AppPermissions } from "../dialogs/permissions";
 import { Row, Section } from "../dialogs/setting-rows";
 import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
@@ -47,11 +48,7 @@ function ConnectedDetail({ connector, preset, label }: { connector: Connector; p
       <Section title="Connection">
         <Row label={name} note={noteOf(connector)}>{null}</Row>
       </Section>
-      {tools.length > 0 && (
-        <Section title={`Tools (${tools.length})`}>
-          {tools.map(tool => <Row key={tool.name} label={tool.name} note={tool.description}>{null}</Row>)}
-        </Section>
-      )}
+      {tools.length > 0 && <AppPermissions connector={name} />}
     </AppDetail>
   );
 }

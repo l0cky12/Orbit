@@ -5,6 +5,7 @@ import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 import { client as marketplace } from "../connectors/client";
+import { GoogleSharingSettings } from "../connectors/google/Sharing";
 import { Switch } from "../Switch";
 import { PickButton, PickRow, Row, Section, type Choice } from "./setting-rows";
 import { agentdRules, noteOf, ruleAfterPick, sampleRules, type RulesClient } from "./tool-rules";
@@ -129,6 +130,29 @@ function ConnectorGroup({ title, groupKey, members, choice, busy, pick, save }: 
   );
 }
 
+function AppToolGroups({ connector, tools, groups, busy, pick, save }: {
+  connector: string;
+  tools: readonly ToolRule[];
+  groups: PermissionSettings["groups"];
+  busy: boolean;
+  pick(tool: ToolRule, value: PermissionChoice): void;
+  save(groups: PermissionSettings["groups"]): void;
+}) {
+  return (
+    <Section title="Tool permissions">
+      {(["reads", "writes"] as const).map((kind) => {
+        const members = tools.filter((tool) => connectorOf(tool.name) === connector && !!tool.readOnly === (kind === "reads"));
+        const groupKey = `mcp__${connector}:${kind}`;
+        const title = kind === "reads" ? "Reads" : "Writes";
+        return (
+          <ConnectorGroup key={groupKey} title={title} groupKey={groupKey} members={members} choice={groups[groupKey] ?? "auto"}
+            busy={busy} pick={pick} save={(value) => save({ ...groups, [groupKey]: value })} />
+        );
+      })}
+    </Section>
+  );
+}
+
 function ConnectorPolicies({ tools, groups, connectedTailnets, busy, pick, save, back }: {
   tools: readonly ToolRule[];
   groups: PermissionSettings["groups"];
@@ -149,17 +173,7 @@ function ConnectorPolicies({ tools, groups, connectedTailnets, busy, pick, save,
         <Icon name="chevronRight" size={13} /> {connector ? "All apps" : "Permissions"}
       </button>
       {connector ? (
-        <Section title={`${toolLabel(connector)} tool permissions`}>
-          {(["reads", "writes"] as const).map((kind) => {
-            const members = tools.filter((tool) => connectorOf(tool.name) === connector && !!tool.readOnly === (kind === "reads"));
-            const groupKey = `mcp__${connector}:${kind}`;
-            const title = kind === "reads" ? "Reads" : "Writes";
-            return (
-              <ConnectorGroup key={groupKey} title={title} groupKey={groupKey} members={members} choice={groups[groupKey] ?? "auto"}
-                busy={busy} pick={pick} save={(value) => save({ ...groups, [groupKey]: value })} />
-            );
-          })}
-        </Section>
+        <AppToolGroups connector={connector} tools={tools} groups={groups} busy={busy} pick={pick} save={save} />
       ) : (
         <Section title="App permissions">
           {names.length ? names.map((name) => (
@@ -173,7 +187,9 @@ function ConnectorPolicies({ tools, groups, connectedTailnets, busy, pick, save,
   );
 }
 
-export function Permissions() {
+export const Permissions = () => <AppPermissions />;
+
+export function AppPermissions({ connector }: { connector?: string }) {
   const [tools, setTools] = useState<readonly ToolRule[]>([]);
   const [settings, setSettings] = useState<PermissionSettings | null>(null);
   const [trouble, setTrouble] = useState("");
@@ -205,6 +221,7 @@ export function Permissions() {
   useEffect(() => {
     void loadPermissions();
     void loadTools();
+    if (connector) return;
     let current = true;
     void marketplace.overview().then(({ connectors }) => {
       if (current) setConnectedTailnets(connectors.filter(({ enabled, server }) =>
@@ -212,9 +229,9 @@ export function Permissions() {
       ).map(({ name }) => name));
     }, () => {});
     return () => { current = false; };
-  }, []);
+  }, [connector]);
   useEffect(() => {
-    if (!settings?.cloud || !settings.routeThroughComputer || isSimulated || busy) return;
+    if (connector || !settings?.cloud || !settings.routeThroughComputer || isSimulated || busy) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
@@ -231,7 +248,7 @@ export function Permissions() {
       current = false;
       clearTimeout(timer);
     };
-  }, [settings?.cloud, settings?.routeThroughComputer, busy]);
+  }, [connector, settings?.cloud, settings?.routeThroughComputer, busy]);
 
   const save = async (patch: Partial<PermissionSettings>) => {
     if (!settings || busy) return false;
@@ -265,7 +282,10 @@ export function Permissions() {
       {loading && <p className="rules-intro" role="status">Loading permissions…</p>}
       {trouble && <p className="rules-trouble" role="alert">{trouble} <button className="pill is-quiet" onClick={() => void loadPermissions()}>Retry permissions</button></p>}
       {toolsTrouble && <p className="rules-trouble" role="alert">{toolsTrouble} <button className="pill is-quiet" onClick={() => void loadTools()}>Retry tools</button></p>}
-      {settings && (apps ? (
+      {settings && (connector ? (
+        <AppToolGroups connector={connector} tools={tools} groups={settings.groups} busy={busy}
+          pick={(tool, value) => void pickTool(tool, value)} save={(groups) => void save({ groups })} />
+      ) : apps ? (
         <ConnectorPolicies tools={tools} groups={settings.groups} connectedTailnets={connectedTailnets} busy={busy} back={() => setApps(false)}
           pick={(tool, value) => void pickTool(tool, value)} save={(groups) => void save({ groups })} />
       ) : (
@@ -307,7 +327,7 @@ export function Permissions() {
           )}
         </>
       ))}
-      {!apps && (
+      {!connector && !apps && (
         <>
           {!!tools.some((tool) => !connectorOf(tool.name)) && (
             <Section title="Tool rules">
@@ -316,6 +336,7 @@ export function Permissions() {
               ))}
             </Section>
           )}
+          <GoogleSharingSettings />
           <Section title="Approval history">
             <Row label="Export every decision" note="Time, conversation, tool, the decision and whether you or a rule made it. Secrets are left out.">
               <button className="pill is-quiet" data-action="export-approvals-csv" onClick={() => void exportHistory("csv")}>CSV</button>

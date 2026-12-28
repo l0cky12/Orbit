@@ -634,7 +634,7 @@ it('runs no reviewed Google read and sends nothing once the default provider los
   await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
   const requested = google.requests.length;
   const view = await (await run(routine)).settled();
-  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Connect apps/) });
+  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/AI access to Google data in Settings > Permissions/) });
   expect(google.requests).toHaveLength(requested);
   expect(reader.restricted).toHaveLength(0);
 });

@@ -114,6 +114,10 @@ impl Client {
         understood(self.call(Method::PUT, &path_of(&["google", service, "default"]), Some(json!({ "account": account }))).await?)
     }
 
+    pub async fn uninstall_google_app(&self, service: &str) -> Result<GoogleOverview, ApiError> {
+        understood(self.call_within(REMOVED_WITHIN, Method::DELETE, &path_of(&["google", service]), None).await?)
+    }
+
     pub async fn remove_google_account(&self, service: &str, account: &str) -> Result<(), ApiError> {
         match self.call_within(REMOVED_WITHIN, Method::DELETE, &path_of(&["google", service, "accounts", account]), None).await {
             Ok(_) | Err(ApiError::Missing(_)) => Ok(()),

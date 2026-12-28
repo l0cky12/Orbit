@@ -89,6 +89,7 @@ export class GoogleApps {
   readonly #offered = new Map<ServiceId, string>();
   #disconnected: ((service: ServiceId, id: string) => void) | undefined;
   #timers: NodeJS.Timeout[] = [];
+  readonly #uninstalling = new Set<ServiceId>();
   #login: Login | null = null;
   #origin = '';
 
@@ -139,6 +140,7 @@ export class GoogleApps {
   startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
     if (service === 'all') throw new ConnectorProblem('invalid', 'Restart Skydocked, then connect each Google app on its own.');
     const { accounts } = this.#ready();
+    if (this.#uninstalling.has(service)) throw new ConnectorProblem('conflict', `Wait for ${labelOf(service)} to finish uninstalling.`);
     if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
@@ -214,14 +216,15 @@ export class GoogleApps {
   }
 
   requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
-    return this.#requests(this.#account(service, id), signal);
+    const account = this.#account(service, id);
+    return this.#requests(account, signal, this.#watch(account, service, signal));
   }
 
   /** Requests for a poll. They stop, and `current` turns false, once this connection ends or is replaced, or `wanted` says no. */
   watchedRequestsFor(service: ServiceId, id: string, signal: AbortSignal, wanted: () => boolean): { google: Google; current: () => boolean } {
     const account = this.#account(service, id);
     const watch = this.#watch(account, service, signal, wanted);
-    return { google: this.#requests(account, signal, watch), current: () => watch.standing() === 'current' };
+    return { google: this.#requests(account, signal, watch, true), current: () => watch.standing() === 'current' };
   }
 
   #account(service: ServiceId, id: string): GoogleAccount {
@@ -231,7 +234,7 @@ export class GoogleApps {
   }
 
   /** An account that has ended is not yet a connection, so the first token decides: it recovers the account or fails with the real reason. */
-  #watch(account: GoogleAccount, service: ServiceId, signal: AbortSignal, wanted: () => boolean): Watch {
+  #watch(account: GoogleAccount, service: ServiceId, signal: AbortSignal, wanted: () => boolean = () => true): Watch {
     const live = () => this.#google?.accounts.using(service).find((each) => each.id === account.id);
     let adopted = account.ended === null;
     let generation = adopted ? account.connections?.[service] : undefined;
@@ -243,7 +246,7 @@ export class GoogleApps {
       },
       standing: () => {
         const now = live();
-        if (signal.aborted || !now || !wanted()) return 'changed';
+        if (signal.aborted || !now || this.#uninstalling.has(service) || !wanted()) return 'changed';
         if (!adopted) return 'current';
         if (now.ended !== null) return { ended: now.ended };
         return now.connections?.[service] === generation ? 'current' : 'changed';
@@ -285,12 +288,33 @@ export class GoogleApps {
     return removed;
   }
 
+  async uninstall(service: ServiceId) {
+    const { accounts } = this.#ready();
+    if (this.#uninstalling.has(service)) throw new ConnectorProblem('conflict', `${labelOf(service)} is already uninstalling.`);
+    if (this.#login?.service === service) {
+      if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Wait for Skydocked to finish saving the Google sign-in, then try again.');
+      this.#login = null;
+    }
+    this.#uninstalling.add(service);
+    try {
+      const results = await Promise.allSettled(accounts.using(service).map(({ id }) => accounts.drop(id, service)));
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      return this.overview();
+    } finally {
+      this.#uninstalling.delete(service);
+      this.#offerTools();
+    }
+  }
+
   async signedIn(service: ServiceId, account: string, signal: AbortSignal): Promise<Google> {
     const { accounts } = this.#ready();
     const used = accounts.using(service).find(({ id }) => id === account);
     if (!used) throw new ConnectorProblem('missing', `this account is no longer connected to ${labelOf(service)}`);
+    const watch = this.#watch(used, service, signal);
     await this.#token(used, signal);
-    return this.#requests(used, signal);
+    watch.adopt();
+    return this.#requests(used, signal, watch);
   }
 
   async close(): Promise<void> {
@@ -357,7 +381,8 @@ export class GoogleApps {
         if (service === 'calendar' && needsCalendarCheck(name, values)) throw new Error('Check availability and confirm this change in chat.');
         const used = this.#ready().accounts.using(service).find((each) => each.email === email);
         if (!used || used.ended !== null) throw new Error(`${String(email)} is unavailable for ${labelOf(service)}. Ask the user which account to use.`);
-        return { content: [{ type: 'text', text: JSON.stringify(await run(values, this.#requests(used, signal))) }] };
+        const requests = this.#requests(used, signal, this.#watch(used, service, signal));
+        return { content: [{ type: 'text', text: JSON.stringify(await run(values, requests)) }] };
       });
     }
     const [ours, theirs] = InMemoryTransport.createLinkedPair();
@@ -375,9 +400,9 @@ export class GoogleApps {
     }
   }
 
-  #requests(account: GoogleAccount, signal: AbortSignal, watch?: Watch): Google {
+  #requests(account: GoogleAccount, signal: AbortSignal, watch: Watch, poll = false): Google {
     const stillCurrent = () => {
-      const standing = watch?.standing() ?? 'current';
+      const standing = watch.standing();
       if (standing === 'changed') throw new ConnectionChanged();
       if (standing !== 'current') throw new GoogleSignInFailed(new GrantEnded(standing.ended), account.email);
     };
@@ -393,10 +418,10 @@ export class GoogleApps {
       if (ifMatch) init.headers = { ...init.headers, 'If-Match': ifMatch };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
       // A poll renews access at most once per read. Tools keep renewing for each refusal.
-      const read = watch && { renewed: false };
+      const read = poll ? { renewed: false } : undefined;
       stillCurrent();
       let token = await this.#token(account, signal, undefined, read);
-      watch?.adopt();
+      watch.adopt();
       const attempt = async () => {
         stillCurrent();
         const first = await ask(token);
@@ -412,8 +437,10 @@ export class GoogleApps {
         if (!read || method !== 'GET' || !isDropped(error)) throw error;
         return attempt();
       });
+      stillCurrent();
       if (response.status === 204) return null;
       const answer: unknown = await response.json().catch(() => null);
+      stillCurrent();
       if (response.ok) return answer;
       const reason = ApiRefusal.safeParse(answer).data?.error.message ?? 'it gave no reason';
       throw new GoogleRequestFailed(response.status, reason.slice(0, MAX_REFUSAL_LENGTH));

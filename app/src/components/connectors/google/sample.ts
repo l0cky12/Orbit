@@ -82,6 +82,11 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
       setAccounts(service, (accounts) => accounts.toSorted((a, b) => Number(b.id === account) - Number(a.id === account)));
       return state;
     },
+    async uninstall(service) {
+      if (state.login?.service === service) state = { ...state, login: null };
+      setAccounts(service, () => []);
+      return state;
+    },
     async remove(service, account) {
       setAccounts(service, (accounts) => accounts.filter(({ id }) => id !== account));
     },

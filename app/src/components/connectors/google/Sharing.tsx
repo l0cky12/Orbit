@@ -3,7 +3,7 @@ import { openDialog, toast, topDialog } from "../../../ui/overlay-state";
 import { troubleOf } from "../../../native/bridge";
 import { SubmitForm } from "../../dialogs/form";
 import { Row } from "../../dialogs/setting-rows";
-import { allowSharing, chosenRecipient, readSharing, signIn, stopSharing } from "./state";
+import { allowSharing, chosenRecipient, readSharing, signIn, stopSharing, useGoogle } from "./state";
 
 const PRIVACY_URL = "https://www.skydocked.com/privacy#sharing";
 
@@ -32,7 +32,7 @@ function Consent({ recipient: { id, label }, intro, confirm, then }: { recipient
         <li><b>Which accounts</b>All built-in Google apps and accounts in this workspace, including ones you add later.</li>
         <li><b>What it is for</b>To answer questions and run routines, Skydocked may send past chat results and new data, even while you’re away.</li>
         <li><b>Training</b>Only allow providers whose terms and settings rule out training shared models on your Google data.</li>
-        <li><b>Your control</b>Stop sharing in Apps. Each provider needs separate permission.</li>
+        <li><b>Your control</b>Stop sharing in Settings &gt; Permissions. Each provider needs separate permission.</li>
       </ul>
       <p><PrivacyLink /></p>
     </SubmitForm>
@@ -102,6 +102,11 @@ function RecipientRow({ recipient, chosen }: { recipient: GoogleRecipient; chose
       )}
     </Row>
   );
+}
+
+export function GoogleSharingSettings() {
+  const { sharing, sharingTrouble } = useGoogle();
+  return <GoogleSharingCard sharing={sharing} trouble={sharingTrouble} />;
 }
 
 export function GoogleSharingCard({ sharing, trouble }: { sharing: GoogleSharing | null; trouble: string | null }) {

@@ -83,9 +83,13 @@ For example, you can use your work Calendar and your personal Gmail by default. 
 
 If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
+Open a connected Google app in **Connect apps** to set approval rules for reads, writes, or individual tools. The rules also appear under **Settings > Permissions > App permissions**.
+
+To remove every account from one app, open it and choose **Uninstall**. All local Bots lose access to that app's tools. Other Google apps keep using their existing accounts. Choose **Connect** to install the app again.
+
 ### Choose who receives Google data
 
-In **Connect apps**, search for `sharing`. Under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
+In **Settings > Permissions**, under **AI access to Google data**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
 
 Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 
