@@ -190,6 +190,22 @@ async function useTab(tab, { agent, page, step, folder }) {
     assert.doesNotMatch(heard, /(room|worker)-test-value/);
     assert.match(heard, /ROOM_KEY/);
   });
+  await step('a second form for a name that is saved meanwhile says why it was refused', async () => {
+    const form = { name: 'SHARED_KEY', title: 'Shared key', fields: [{ name: 'key', label: 'API key' }] };
+    await say(call('request_secret_form', form));
+    await shows('.room-pane .vault-form input');
+    const other = await agent.cli('new', 'another chat');
+    await agent.cli('send', other, call('request_secret_form', form));
+    const { approvals: [first] } = await agent.session(other);
+    await agent.http('POST', `/v1/sessions/${other}/vault-forms/${first.callId}`, { values: { key: 'first-test-value' } });
+    await tab.evaluate(`document.querySelector('.room-pane .vault-form').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    await tab.click('.room-pane .vault-form input');
+    await tab.type('second-test-value');
+    await tab.click('.room-pane [data-action="vault-save"]');
+    await says('.toast', 'SHARED_KEY');
+    await hides('.room-pane .vault-form');
+    await hides('.toast');
+  });
   await step('two Bots talk through send_to_agent', async () => {
     await say(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
     const turn = await until('the message in the private chat of Pip', async () =>
