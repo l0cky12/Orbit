@@ -422,6 +422,7 @@ pub struct Client {
     link: watch::Receiver<Link>,
     pub sessions: Sessions,
     pub(crate) routines_changed: Notify,
+    pub(crate) run_ended: Notify,
     pub(crate) lone_run: std::sync::Mutex<Option<String>>,
     pub(crate) opening: tokio::sync::Mutex<()>,
 }
@@ -433,6 +434,7 @@ impl Client {
             link,
             sessions,
             routines_changed: Notify::new(),
+            run_ended: Notify::new(),
             lone_run: Default::default(),
             opening: tokio::sync::Mutex::new(()),
         }

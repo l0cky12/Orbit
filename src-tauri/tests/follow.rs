@@ -10,7 +10,7 @@ use std::{
     fs,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -98,6 +98,8 @@ async fn a_reconnected_chat_shows_new_events_before_the_session_view_answers() {
 /// An agentd that lists one routine. Its runs end only when a test says so, and its refresh period is the real 3 seconds.
 struct Agentd {
     listings: AtomicUsize,
+    listed_at: Mutex<Vec<Instant>>,
+    listing_ms: AtomicU64,
     streams: AtomicUsize,
     failing: AtomicUsize,
     scheduled: AtomicBool,
@@ -124,6 +126,8 @@ impl Agentd {
         fs::write(home.join("token"), "t").unwrap();
         let agentd = Arc::new(Self {
             listings: AtomicUsize::new(0),
+            listed_at: Mutex::new(Vec::new()),
+            listing_ms: AtomicU64::new(0),
             streams: AtomicUsize::new(0),
             failing: AtomicUsize::new(0),
             scheduled: AtomicBool::new(false),
@@ -179,6 +183,8 @@ impl Agentd {
             json("200 OK", json!({ "lastSeq": last }))
         } else if path.starts_with("/v1/routines?") {
             self.listings.fetch_add(1, Ordering::SeqCst);
+            self.listed_at.lock().unwrap().push(Instant::now());
+            sleep(Duration::from_millis(self.listing_ms.load(Ordering::SeqCst))).await;
             let schedule = json!({ "kind": "interval", "everySeconds": 3600 });
             let routine = json!({ "id": "r1", "title": "Report", "prompt": "Report", "schedule": schedule, "paused": false });
             if self.failing.load(Ordering::SeqCst) > 0 && self.failing.fetch_sub(1, Ordering::SeqCst) > 0 {
@@ -432,4 +438,58 @@ async fn a_listing_that_fails_after_an_end_is_retried_by_the_refresh_and_not_in_
     assert!(ends.elapsed() > Duration::from_secs(2), "the failed listing was repeated after {:?}", ends.elapsed());
     window.finished().await;
     assert_eq!(agentd.listings(), 3, "the start, the failed one for the end, and the next refresh");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_early_listing_leaves_the_refresh_at_its_time() {
+    let home = tempfile::tempdir().unwrap();
+    let (agentd, client) = Agentd::start(home.path(), vec![("s1", false, running())]).await;
+    let mut window = Window::open(&client);
+    window.listed(|_| true).await;
+    window.follow_run(&client, "s1");
+    agentd.streaming(1).await;
+    sleep(Duration::from_millis(500)).await;
+    agentd.end("s1", &[ended(3)]);
+    window.listed(is_ended).await;
+    sleep(Duration::from_millis(3300)).await;
+    let at = agentd.listed_at.lock().unwrap().clone();
+    assert_eq!(at.len(), 3, "the start, the end and the refresh");
+    let refresh = at[2].duration_since(at[0]);
+    assert!(
+        refresh > Duration::from_millis(2800) && refresh < Duration::from_millis(3500),
+        "the refresh came {refresh:?} after the first listing"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_early_listing_that_runs_past_the_refresh_is_not_followed_by_another() {
+    let home = tempfile::tempdir().unwrap();
+    let (agentd, client) = Agentd::start(home.path(), vec![("s1", false, running())]).await;
+    let mut window = Window::open(&client);
+    window.listed(|_| true).await;
+    window.follow_run(&client, "s1");
+    agentd.streaming(1).await;
+    sleep(Duration::from_millis(2500)).await;
+    agentd.listing_ms.store(800, Ordering::SeqCst);
+    agentd.end("s1", &[ended(3)]);
+    window.listed(is_ended).await;
+    agentd.listing_ms.store(0, Ordering::SeqCst);
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(agentd.listings(), 2, "the early listing was the refresh");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_change_to_the_routines_lists_at_once_and_restarts_the_refresh() {
+    let home = tempfile::tempdir().unwrap();
+    let (agentd, client) = Agentd::start(home.path(), vec![("s1", false, running())]).await;
+    let mut window = Window::open(&client);
+    window.listed(|_| true).await;
+    window.follow_run(&client, "s1");
+    agentd.streaming(1).await;
+    sleep(Duration::from_millis(1500)).await;
+    client.forget_all(Vec::new()).await.unwrap();
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(agentd.listings(), 2);
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(agentd.listings(), 2, "the refresh waits three seconds from the listing for the change");
 }
