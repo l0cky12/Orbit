@@ -90,12 +90,12 @@ class FakeGoogle {
 }
 
 /** The real path of a Gmail trigger: Pollers, GoogleApps, GoogleAccounts, fetch and a database. Only Google is on loopback. */
-async function makeRig(google: FakeGoogle) {
+async function makeRig(google: FakeGoogle, { ended = null }: { ended?: 'missing' | null } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
   const home = mkdtempSync(join(tmpdir(), 'orbit-stale-gmail-'));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
-  const account = { id: '1001', email: 'demo@example.test', services: ['gmail', 'calendar'], refreshedAt: Date.now(), ended: null };
+  const account = { id: '1001', email: 'demo@example.test', services: ['gmail', 'calendar'], refreshedAt: Date.now(), ended };
   const saveAccounts = () => writeFileSync(join(home, 'google-accounts.json'), JSON.stringify({ accounts: [account] }));
   saveAccounts();
   const logger = { info: () => {}, error: () => {} };
@@ -230,6 +230,32 @@ describe('a Gmail poll whose connection or routine changed', () => {
     await rig.signInAgain();
     expect(await rig.calendar()).toEqual({ items: [] });
     expect(google.requests).toEqual(['calendar', 'calendar']);
+  });
+
+  it.for([1, 2])('recovers on minute %i when a grant that was missing is back before the poll', async (minute, { expect }) => {
+    const google = await FakeGoogle.start();
+    const rig = await makeRig(google, { ended: 'missing' });
+    await rig.poll(minute);
+    expect({ tokens: google.tokens, senders: rig.senders(), cursor: rig.cursor(), problem: rig.problem() }).toEqual({ tokens: 1, senders: ALL, cursor: NEXT_HISTORY, problem: null });
+  });
+
+  it.for([1, 2])('shows a problem on minute %i when Google rejects the grant for an unchanged routine', async (minute, { expect }) => {
+    const google = await FakeGoogle.start();
+    google.grantEnded = true;
+    const rig = await makeRig(google);
+    await rig.poll(minute);
+    expect(rig.problem()).toMatch(/Reconnect/);
+    expect({ saved: rig.saved(), cursor: rig.cursor(), reads: google.gmailReads }).toEqual({ saved: 0, cursor: START_HISTORY, reads: 0 });
+  });
+
+  it('shows a problem when the grant ends during a read of an unchanged routine', async ({ expect }) => {
+    const google = await FakeGoogle.start();
+    const rig = await makeRig(google);
+    google.unauthorized = (name, nth) => name === route('m2') && nth === 1;
+    google.grantEnded = true;
+    await rig.poll(1);
+    expect(rig.problem()).toMatch(/Reconnect/);
+    expect(rig.cursor()).toBe(START_HISTORY);
   });
 
   it('gives an unchanged routine every event in order and moves the cursor', async ({ expect }) => {

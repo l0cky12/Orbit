@@ -11,7 +11,7 @@ import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
 import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount } from './accounts.js';
-import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
+import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
 
@@ -64,6 +64,10 @@ export class GoogleSignInFailed extends Error {
     this.reason = reason;
   }
 }
+
+/** Where a request made for one connection stands. An ended connection is a failure to report, a replaced one is not. */
+type Standing = 'current' | 'changed' | { ended: EndedReason };
+type Watch = { adopt: () => void; standing: () => Standing };
 
 export class GoogleApps {
   readonly #config: Config;
@@ -199,16 +203,42 @@ export class GoogleApps {
     }
   }
 
-  /** The requests stop, and `current` turns false, once this connection ends or is replaced, or `wanted` says no. */
-  requestsFor(service: ServiceId, id: string, signal: AbortSignal, wanted: () => boolean = () => true): { google: Google; current: () => boolean } {
+  requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
+    return this.#requests(this.#account(service, id), signal);
+  }
+
+  /** Requests for a poll. They stop, and `current` turns false, once this connection ends or is replaced, or `wanted` says no. */
+  watchedRequestsFor(service: ServiceId, id: string, signal: AbortSignal, wanted: () => boolean): { google: Google; current: () => boolean } {
+    const account = this.#account(service, id);
+    const watch = this.#watch(account, service, signal, wanted);
+    return { google: this.#requests(account, signal, watch), current: () => watch.standing() === 'current' };
+  }
+
+  #account(service: ServiceId, id: string): GoogleAccount {
     const account = this.#ready().accounts.using(service).find((each) => each.id === id);
     if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
-    const generation = account.connections?.[service];
-    const current = () => {
-      const live = this.#google?.accounts.using(service).find((each) => each.id === id);
-      return !signal.aborted && live?.ended === null && live.connections?.[service] === generation && wanted();
+    return account;
+  }
+
+  /** An account that has ended is not yet a connection, so the first token decides: it recovers the account or fails with the real reason. */
+  #watch(account: GoogleAccount, service: ServiceId, signal: AbortSignal, wanted: () => boolean): Watch {
+    const live = () => this.#google?.accounts.using(service).find((each) => each.id === account.id);
+    let adopted = account.ended === null;
+    let generation = adopted ? account.connections?.[service] : undefined;
+    return {
+      adopt: () => {
+        if (adopted) return;
+        adopted = true;
+        generation = live()?.connections?.[service];
+      },
+      standing: () => {
+        const now = live();
+        if (signal.aborted || !now || !wanted()) return 'changed';
+        if (!adopted) return 'current';
+        if (now.ended !== null) return { ended: now.ended };
+        return now.connections?.[service] === generation ? 'current' : 'changed';
+      },
     };
-    return { google: this.#requests(account, signal, current), current };
   }
 
   setDefault(service: ServiceId, account: string) {
@@ -306,9 +336,11 @@ export class GoogleApps {
     }
   }
 
-  #requests(account: GoogleAccount, signal: AbortSignal, current: () => boolean = () => true): Google {
+  #requests(account: GoogleAccount, signal: AbortSignal, watch?: Watch): Google {
     const stillCurrent = () => {
-      if (!current()) throw new ConnectionChanged();
+      const standing = watch?.standing() ?? 'current';
+      if (standing === 'changed') throw new ConnectionChanged();
+      if (standing !== 'current') throw new GoogleSignInFailed(new GrantEnded(standing.ended), account.email);
     };
     const send = (url: string | URL, init?: RequestInit) => {
       checkBeforeSend();
@@ -321,6 +353,7 @@ export class GoogleApps {
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
       stillCurrent();
       const token = await this.#token(account, signal);
+      watch?.adopt();
       stillCurrent();
       let response = await ask(token);
       if (response.status === 401) {
