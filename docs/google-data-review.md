@@ -48,6 +48,7 @@ The [sharing tests](../test/google-sharing.test.ts) use a simulated Google accou
 | Approve a recipient and replay a fictional Gmail result | The approved recorder sees the result. A second recipient receives no copy until separately approved. |
 | Stop sharing, restart, change the server or switch OpenCode services | Orbit blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
 | Read saved facts, past summaries, transcripts or room messages | The unapproved recipient gets no Google text, including after a sender leaves the room or roster. |
+| Move history to a running Orbit Home | Protected chats and messages from removed Bots stay protected. Orbit checks that the destination supports these protections before sending the workspace. |
 | Run a Gmail trigger or a scheduled Google read without permission | The model receives no request containing the result. A scheduled read stops before it contacts Google. |
 
 The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Orbit also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat without granting access.

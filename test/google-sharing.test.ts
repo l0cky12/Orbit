@@ -1,15 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog } from '../src/events.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
+import { initHome } from '../src/home/account.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
 import { Secrets } from '../src/secrets.js';
 import { enlist, quietRoom } from './cast.js';
-import { call, makeHome, onFileFinished, Session, until } from './helpers.js';
+import { call, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
 import { callPart, delta, sse, startServer, type Responder } from './model-server.js';
 import { installStubs } from './stubs.js';
@@ -85,6 +86,20 @@ async function rig({ asDefault = false, config = {}, responders = [said('Receive
     session: () => Session.create(api),
   };
   return state;
+}
+
+async function moveToRunningHome(api: ApiClient, url: string, session: Session) {
+  const destination = makeHome({ providers: [{ kind: RECORDER.provider, model: RECORDER.model, baseURL: url }] });
+  const login = { email: 'sharing-move@example.com', password: 'isolated test home' };
+  await initHome(destination.path, login.email, login.password, 0);
+  const target = await startInProcess(destination);
+  const server = target.daemon.homeUrl!;
+  const response = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify(login) });
+  const { token, account } = await response.json() as { token: string; account: { id: string } };
+  const bot = { id: 'writer', name: 'Writer', instructions: '', selection: RECORDER, profile: null };
+  await api.call('POST', '/v1/home/move', { server, token, accountId: account.id, bots: [bot], byBot: { writer: session.id }, botByRoutine: {} });
+  await target.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: 'Repeat that.', selection: RECORDER });
+  return new Session(target.api, session.id).settled();
 }
 
 const leaks = (received: string[]) => received.filter((body) => body.includes(CANARY)).length;
@@ -251,19 +266,39 @@ describe('Google data and a recipient without a grant', () => {
     expect(leaks(model.received.map(({ body }) => JSON.stringify(body)))).toBe(0);
   });
 
-  it('keeps a removed Bot’s messages protected after the sender leaves the roster', async ({ expect }) => {
-    const { connect, session, readGmail, api, ask } = await rig();
+  it.for(['current', 'legacy'])('keeps a removed Bot’s messages protected after a %s Home move', async (version, { expect }) => {
+    const { connect, session, readGmail, api, ask, model } = await rig();
     await connect();
     const reader = await session();
     const writer = await session();
     const recipient = { id: 'writer', sessionId: writer.id, name: 'Writer', instructions: '', selection: RECORDER };
     await api.call('PUT', '/v1/agents', { agents: [recipient, { id: 'reader', sessionId: reader.id, name: 'Reader', instructions: '' }] });
     await readGmail(reader);
-    await reader.send(call('send_to_agent', { to: 'writer', message: CANARY }));
+    await api.call('POST', `/v1/sessions/${reader.id}/messages`, {
+      persona: { id: 'reader', instructions: '' }, text: call('send_to_agent', { to: 'writer', message: CANARY }),
+    });
+    await reader.settled();
     await api.call('PUT', '/v1/agents', { agents: [recipient] });
-    const answer = await ask(writer, 'Catch me up.');
-    expect(answer.view.lastTurn?.reason).toMatch(GUIDANCE);
-    expect(answer.received).toEqual([]);
+    if (version === 'current') {
+      const answer = await ask(writer, 'Catch me up.');
+      expect(answer.view.lastTurn?.reason).toMatch(GUIDANCE);
+      expect(answer.received).toEqual([]);
+    }
+    const original = globalThis.fetch;
+    const sender = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, options) => {
+      if (version === 'legacy' && String(path).endsWith('/v1/home/import')) {
+        const snapshot = JSON.parse(String(options?.body));
+        delete snapshot.googleSessions;
+        return original(path, { ...options, body: JSON.stringify(snapshot) });
+      }
+      return original(path, options);
+    });
+    try {
+      expect((await moveToRunningHome(api, model.url, writer)).lastTurn?.reason).toMatch(GUIDANCE);
+      expect(model.received).toEqual([]);
+    } finally {
+      sender.mockRestore();
+    }
   });
 
   it('keeps a transcript protected after the original Bot has gone', async ({ expect }) => {
@@ -297,8 +332,28 @@ describe('Google data and a recipient without a grant', () => {
     expect(model.received).toHaveLength(before);
   });
 
+  it('keeps Google history local if the destination does not enforce sharing', async ({ expect }) => {
+    const { api, connect, session, readGmail, model } = await rig();
+    await connect();
+    const chat = await session();
+    await readGmail(chat);
+    const original = globalThis.fetch;
+    const oldHome = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, options) => {
+      if (String(path).endsWith('/v1/home/import-capabilities')) return Response.json({ changeAlerts: true, restrictedRoutines: true });
+      return original(path, options);
+    });
+    try {
+      await expect(moveToRunningHome(api, model.url, chat)).rejects.toThrow(/update Orbit Home/i);
+      expect(oldHome.mock.calls.some(([path]) => String(path).endsWith('/v1/home/import'))).toBe(false);
+    } finally {
+      oldHome.mockRestore();
+    }
+    expect((await chat.send('Still here?')).lastTurn?.status).toBe('completed');
+  });
+
   it('protects a reply that quoted Google memory before Orbit tracked the source', async ({ expect }) => {
-    const { connect, readGmail, session, home, restart, ask } = await rig();
+    const state = await rig();
+    const { connect, readGmail, session, home, restart, ask } = state;
     await connect();
     await readGmail(await session());
     const old = await session();
@@ -318,6 +373,8 @@ describe('Google data and a recipient without a grant', () => {
     const answer = await ask(old, 'Repeat that.');
     expect(answer.received).toEqual([]);
     expect(answer.view.lastTurn?.reason).toMatch(GUIDANCE);
+    expect((await moveToRunningHome(state.api, state.model.url, old)).lastTurn?.reason).toMatch(GUIDANCE);
+    expect(state.model.received).toEqual([]);
   });
 
   it('does not carry permission across OpenCode services or send a prompt after withdrawal during startup', async ({ expect }) => {
@@ -337,7 +394,7 @@ describe('Google data and a recipient without a grant', () => {
     expect(stubs.recorded('opencode')[0]?.instructions).toContain(ANA.email);
     const post = (model: string) => api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: { provider: 'opencode-cli', model }, text: 'Continue' });
     await post('two/beta');
-    expect((await chat.settled()).lastTurn?.status).toBe('failed');
+    expect((await chat.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('only the configured service') });
     const binary = join(stubs.directory, 'opencode');
     const ready = join(home.path, 'checking');
     const release = join(home.path, 'continue');

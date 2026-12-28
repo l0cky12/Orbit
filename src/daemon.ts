@@ -251,7 +251,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
-  const storage = { db, profile, log, secrets };
+  const storage = { db, profile, log, secrets, sharing };
   const moves = new Moves(db, followUps);
   const decisions = decisionInbox({ db, secrets, drafts: draftCards, ownerOf: (id) => team.decisionOwner(id) });
   const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, decisions, ready });

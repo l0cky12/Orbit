@@ -26,17 +26,26 @@ export type GoogleGate = {
 
 /** A model call that was not sent, because it carries Google data that its recipient may not receive. */
 export class GoogleDataWithheld extends Error {
-  constructor({ label }: Recipient) {
+  constructor(recipient: Recipient) {
     super(
-      `Not sent: this conversation holds data from your Google apps, and Orbit does not share Google data with ${label}. ` +
-        `To go on, allow ${label} under Google data and AI in Connect apps, choose a model provider that is allowed, or start a new chat.`,
+      `Orbit stopped this request because it may contain Google data and you haven’t allowed sharing with ${recipient.label}. ` +
+        `${sharingGuidance(recipient)} You can also start a new chat without Google data.`,
     );
   }
 }
 
-export const hiddenGoogleNote = ({ label }: Recipient) =>
-  `The user's Google apps in Orbit (Gmail, Calendar, Drive and the others) are not shared with ${label}, which runs this conversation, so their tools are left out. ` +
-  `If the user asks for something from them, say that they can allow ${label} under Google data and AI in Connect apps, or choose a model provider that is allowed.`;
+function sharingGuidance({ label, unavailable }: Recipient) {
+  return unavailable
+    ? 'Choose a provider already allowed under Google data and AI in Connect apps. For OpenCode, only the configured service can be approved. Choose a model from that service.'
+    : `Allow ${label} under Google data and AI in Connect apps or choose a provider you already allowed.`;
+}
+
+export const hiddenGoogleNote = (recipient: Recipient) =>
+  `The user's Google apps in Orbit (Gmail, Calendar, Drive and the others) are not shared with ${recipient.label}, which runs this conversation, so their tools are left out. ` +
+  `If the user asks for something from them, explain the following options: ${sharingGuidance(recipient)}`;
+
+export const googleToolRefusal = (recipient: Recipient) =>
+  `Not run: Orbit does not share Google data with ${recipient.label}. Tell the user: ${sharingGuidance(recipient)}`;
 
 const Saved = z.object({ decisions: z.record(z.string(), z.boolean()) });
 export const SharingChange = z.strictObject({ recipient: z.string().min(1).max(200), allowed: z.boolean() });
@@ -50,6 +59,42 @@ const GOOGLE_SOURCE = `
   (kind = 'session_created' AND (json_extract(body, '$.origin.restrictedRead') = 1
     OR (json_extract(body, '$.origin.kind') = 'trigger' AND json_extract(body, '$.origin.source') = 'gmail')))
   OR (kind = 'tool_call' AND json_extract(body, '$.access') != 'rejected' AND (${GOOGLE_CALL}))`;
+
+const GOOGLE_EVENT = `${GOOGLE_SOURCE}
+  OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result') AND json_extract(body, '$.google') = 1)`;
+
+export function hasGoogleHistory(db: Db): boolean {
+  return !!db.prepare(`SELECT 1 FROM google_legacy_sessions UNION ALL SELECT 1 FROM events WHERE ${GOOGLE_EVENT} LIMIT 1`).get();
+}
+
+// Older moves can omit a retired sender's history. A surviving reference cannot
+// establish that the sender was free of Google data. 'api' means a user-entered fact.
+const TEAMMATE_ID = "substr(dedupe_key, length('teammate:') + 1, 36)";
+const LEGACY_SESSIONS = `
+  SELECT DISTINCT session_id FROM events WHERE seq >= (
+    SELECT min(seq) FROM events WHERE ${GOOGLE_SOURCE} OR (kind = 'segment_started' AND (${LEGACY_TOOLS}))
+  ) AND (
+    (kind = 'segment_started' AND (${LEGACY_TOOLS}))
+    OR (kind IN ('segment_started','turn_started') AND (
+      length(json_extract(body, '$.memory')) > 0 OR body LIKE '%Facts you saved in earlier sessions:%'
+      OR body LIKE '%Facts saved since this conversation started:%'))
+    OR (kind = 'tool_call' AND json_extract(body, '$.tool') IN ('memory_recall', 'read_transcript'))
+  )
+  UNION
+  SELECT source FROM (
+    SELECT session_id AS source FROM memories WHERE session_id != 'api'
+    UNION SELECT ${TEAMMATE_ID} AS source FROM agent_inbox WHERE kind = 'teammate'
+  ) WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = source)`;
+
+/** The destination may already be running. Older senders did not include protection markers. */
+export function restoreGoogleHistory(db: Db, ids?: string[]) {
+  if (!ids) {
+    db.exec(`INSERT OR IGNORE INTO google_legacy_sessions (session_id) ${LEGACY_SESSIONS}`);
+    return;
+  }
+  const mark = db.prepare('INSERT OR IGNORE INTO google_legacy_sessions (session_id) VALUES (?)');
+  for (const id of ids) mark.run(id);
+}
 
 /**
  * Decides which AI providers may receive data from Orbit's built-in Google services, and which sessions hold such data.
@@ -75,25 +120,14 @@ export class GoogleSharing implements GoogleGate {
     // later reply without a Google call could quote it. Snapshot only pre-upgrade history.
     db.exec(`
       CREATE TABLE IF NOT EXISTS google_legacy_sessions AS
-        SELECT DISTINCT session_id FROM events WHERE seq >= (
-          SELECT min(seq) FROM events WHERE ${GOOGLE_SOURCE} OR (kind = 'segment_started' AND (${LEGACY_TOOLS}))
-        ) AND (
-          (kind = 'segment_started' AND (${LEGACY_TOOLS}))
-          OR (kind IN ('segment_started','turn_started') AND (
-            length(json_extract(body, '$.memory')) > 0 OR body LIKE '%Facts you saved in earlier sessions:%'
-            OR body LIKE '%Facts saved since this conversation started:%'))
-          OR (kind = 'tool_call' AND json_extract(body, '$.tool') IN ('memory_recall', 'read_transcript'))
-        );
+        ${LEGACY_SESSIONS};
       CREATE UNIQUE INDEX IF NOT EXISTS google_legacy_id ON google_legacy_sessions(session_id);
       CREATE INDEX IF NOT EXISTS google_room_history ON events(json_extract(body, '$.origin.roomId')) WHERE kind = 'session_created';
       CREATE INDEX IF NOT EXISTS google_teammates ON agent_inbox(session_id) WHERE kind = 'teammate';
     `);
     this.#own = db.prepare<{ id: string }, number>(`
       SELECT 1 FROM google_legacy_sessions WHERE session_id = @id
-      UNION ALL SELECT 1 FROM events WHERE session_id = @id AND (
-        ${GOOGLE_SOURCE}
-        OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result') AND json_extract(body, '$.google') = 1)
-      ) LIMIT 1`).pluck();
+      UNION ALL SELECT 1 FROM events WHERE session_id = @id AND (${GOOGLE_EVENT}) LIMIT 1`).pluck();
     // Room seats and the roster can change. Follow the original sessions in the append-only log
     // and the sender UUID saved in each inbox key (teammate:<session UUID>:<call ID>).
     this.#links = db.prepare<{ id: string }, string>(`
@@ -102,7 +136,7 @@ export class GoogleSharing implements GoogleGate {
       UNION SELECT session_id FROM subagents WHERE parent_session = @id
       UNION SELECT session_id FROM events WHERE kind = 'session_created' AND json_extract(body, '$.origin.roomId') = (
         SELECT json_extract(body, '$.origin.roomId') FROM events WHERE session_id = @id AND kind = 'session_created')
-      UNION SELECT substr(dedupe_key, length('teammate:') + 1, 36) FROM agent_inbox WHERE session_id = @id AND kind = 'teammate'`).pluck();
+      UNION SELECT ${TEAMMATE_ID} FROM agent_inbox WHERE session_id = @id AND kind = 'teammate'`).pluck();
   }
 
   overview() {
@@ -125,7 +159,11 @@ export class GoogleSharing implements GoogleGate {
 
   refused(selection: Selection | null, voiceCall?: VoiceCall): Recipient | null {
     const recipient = this.#recipients.recipient(selection, voiceCall);
-    return recipient === null || this.#decisions.get(recipient.id) === true ? null : recipient;
+    if (!recipient || this.#decisions.get(recipient.id) === true) return null;
+    if (recipient.id.startsWith('opencode-cli:') && !this.#recipients.recipients().list.some(({ id }) => id === recipient.id)) {
+      return { ...recipient, unavailable: true };
+    }
+    return recipient;
   }
 
   holdsGoogleData(sessionId: string): boolean {

@@ -5,7 +5,7 @@ import type { Attachments } from './attachments.js';
 import { CliProvider } from './cli-provider.js';
 import type { SettledCard } from './cards/question/card.js';
 import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
-import { GoogleDataWithheld, hiddenGoogleNote, type GoogleGate } from './google/sharing.js';
+import { GoogleDataWithheld, googleToolRefusal, hiddenGoogleNote, type GoogleGate } from './google/sharing.js';
 import { isGoogleTool } from './google/services.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { FactOrigins, MemoryStore, Scope } from './memory.js';
@@ -100,9 +100,6 @@ function finishCall(turnId: string, call: Call, status: ToolStatus, output: stri
 }
 
 const googleMark = (google: boolean) => (google ? { google: true as const } : {});
-
-const googleToolRefusal = (refused: { label: string }) =>
-  `Not run: Orbit does not share Google data with ${refused.label}. Tell the user that they can allow it under Google data and AI in Connect apps.`;
 
 export class Engine {
   readonly #log: EventLog;

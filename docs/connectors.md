@@ -93,6 +93,8 @@ Stopping sharing leaves your Google sign-in in place. It stops new transfers to 
 
 If Orbit blocks a conversation, start a new chat or use a provider you already approved. Even a tool description can include your email address. Orbit protects chats that exposed those descriptions and older chats that may quote saved Google data. In a new chat with sharing off, Orbit leaves out Google tools and saved facts from protected chats.
 
+When you move chats with Google data, update Orbit Home first. The chats keep their protections. Your provider permissions stay on this computer.
+
 Changing the server address requires a new choice. For OpenCode, configure a model with a service name such as `service/model`. Only that configured service can receive permission. If you select another service, Orbit withholds Google data.
 
 Hosted voices use a separate permission for each reply you play or call you start. Choose **Offline voices** to keep playback on your computer. Text you copy into other apps or prompts can still leave this workspace.
