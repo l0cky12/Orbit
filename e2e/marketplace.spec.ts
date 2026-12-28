@@ -122,7 +122,7 @@ test("search matches packs and apps across categories and excludes bot templates
   await expect(dialog.locator("[data-pack]")).toHaveCount(1);
 });
 
-test("search, preview, approve a subset and remove a skill pack", async ({ page }) => {
+test("read, connect and uninstall a whole skill pack", async ({ page }, info) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox");
   await search.fill("P-Stack");
@@ -132,38 +132,72 @@ test("search, preview, approve a subset and remove a skill pack", async ({ page 
   const open = dialog.getByRole("button", { name: "Download P-Stack" });
   await open.click();
   const pack = details(page, "P-Stack");
-  await expect(pack.getByRole("checkbox", { name: "All skills" })).toBeChecked();
-  const bots = pack.getByRole("button", { name: /^Who can use P-Stack/ });
-  await expect(bots).toHaveText("All Bots");
-  await pack.getByRole("button", { name: "Preview Sharpen" }).click();
-  await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
+  await expect(pack.locator("[data-pack-skill]")).toHaveCount(5);
+  await expect(pack.getByText("Lauren Tan and Michael Denyer")).toBeVisible();
+  await info.attach("pack-detail", { body: await pack.screenshot(), contentType: "image/png" });
+  await pack.getByRole("button", { name: "Show 1 more" }).click();
+  await expect(pack.locator("[data-pack-skill]")).toHaveCount(6);
+  await pack.getByRole("button", { name: "Read Document" }).click();
+  await expect(pack.getByRole("region", { name: "Skill instructions" })).toContainText("Sample instructions for Document");
   await page.keyboard.press("Escape");
   await closed(page);
+  await expect(open).toBeFocused();
   await open.click();
-  const approve = pack.getByRole("button", { name: "Approve & download" });
-  await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
-  await expect(approve).toBeDisabled();
-  await pack.getByRole("checkbox", { name: "Sharpen" }).check();
-  await bots.click();
-  const menu = page.getByRole("dialog", { name: "Who can use P-Stack" });
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await page.keyboard.press("Escape");
-  await expect(bots).toHaveText("No Bots");
-  await expect(approve).toBeDisabled();
-  await bots.click();
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await page.keyboard.press("Escape");
-  await expect(pack.getByRole("status")).toContainText("1 skill for 1 bot");
-  await approve.click();
+  await pack.getByRole("button", { name: "Connect", exact: true }).click();
   await closed(page);
   await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
-  await expect(bots).toHaveText("Quill only");
-  await expect(pack.locator("[data-pack-skill]:checked")).toHaveCount(1);
-  await expect(pack.getByRole("checkbox", { name: "Sharpen" })).toBeChecked();
-  await pack.getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("dialog", { name: "Remove P-Stack?" }).getByRole("button", { name: "Remove" }).click();
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await confirm.getByRole("button", { name: "Uninstall" }).click();
   await expect(open).toBeVisible();
+  await search.clear();
+  await expect(dialog.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
+});
+
+test("declining a pack update keeps the installed copy", async ({ page }) => {
+  // Publish a second catalog version through the demo service after the first install.
+  await page.route("**/src/core/skills/sample-market.ts", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createSampleMarket as original } from "/src/core/skills/sample-market.ts?original";
+      export function createSampleMarket() {
+        const service = original();
+        return { ...service, async refreshSkillPacks() {
+          const market = await service.refreshSkillPacks();
+          if (!market.downloads.some(({ pack }) => pack.id === "pstack")) return market;
+          return { ...market, catalogs: market.catalogs.map((catalog) => ({
+            ...catalog, packs: catalog.packs.map((pack) => pack.id === "pstack" ? {
+              ...pack, version: "next", description: "A newer pack",
+              skills: [...pack.skills, { id: "new-skill", name: "New skill", description: "A new entry.", sha256: "sample" }],
+            } : pack),
+          })) };
+        } };
+      }
+    `,
+  }));
+  const dialog = await marketplace(page);
+  await selectSkills(page);
+  await dialog.getByRole("button", { name: "Download P-Stack" }).click();
+  const pack = details(page, "P-Stack");
+  await pack.getByRole("button", { name: "Connect", exact: true }).click();
+  await closed(page);
+  await dialog.getByRole("button", { name: "Refresh catalog" }).click();
+  await dialog.getByRole("button", { name: "Review update P-Stack" }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (6)" })).toBeVisible();
+  await pack.getByRole("button", { name: "Review update", exact: true }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (7)" })).toBeVisible();
+  await expect(pack.getByRole("button", { name: "Approve update" })).toBeVisible();
+  await pack.getByRole("button", { name: "Decline update" }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (6)" })).toBeVisible();
+  await expect(pack.getByRole("button", { name: "Approve update" })).toHaveCount(0);
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await closed(page);
+  await expect(dialog.getByRole("button", { name: "Review update P-Stack" })).toBeVisible();
 });
 
 for (const width of [390, 1280]) {

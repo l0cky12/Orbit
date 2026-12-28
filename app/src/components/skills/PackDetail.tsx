@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import { hasUpdate, initialSelection, packChange, toggleId, type PackChange, type PackEntry } from "../../core/skills/packs";
+import { hasUpdate, packChange, type PackChange, type PackEntry } from "../../core/skills/packs";
 import { troubleOf } from "../../native/bridge";
-import { openDialog, toast } from "../../ui/overlay-state";
-import { useWorld } from "../../ui/session";
+import { toast } from "../../ui/overlay-state";
 import { market, useSkills } from "../../ui/skills";
+import { AppDetail, type OpenAppDetail } from "../connectors/AppDetail";
 import { ask } from "../dialogs/form";
-import type { OpenAppDetail } from "../connectors/AppDetail";
-import { BotPicker } from "./BotAccess";
+import { Row, Section } from "../dialogs/setting-rows";
+import { Icon } from "../Icon";
 import "./packs.css";
 
 export function PackMark({ id }: { id: string }) {
@@ -20,55 +20,45 @@ export function PackMark({ id }: { id: string }) {
   );
 }
 
+const FIRST_SKILLS = 5;
 type SkillPreview = { skillId: string; text?: string; problem?: string };
 
 function Preview({ text, problem }: SkillPreview) {
   if (problem) return <p className="pack-error" role="alert">{problem}</p>;
-  if (!text) return <p role="status">Loading preview…</p>;
+  if (!text) return <p role="status">Loading skill…</p>;
   return <pre className="scrolls" role="region" tabIndex={0} aria-label="Skill instructions">{text}</pre>;
 }
 
-function All({ label, selected, total, all = selected === total, onChange }: {
-  label: string; selected: number; total: number; all?: boolean; onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="pack-all">
-      <input type="checkbox" checked={all} aria-label={label} onChange={(event) => onChange(event.target.checked)}
-        ref={(node) => { if (node) node.indeterminate = selected > 0 && !all; }} />
-      {label}
-      <small>{selected} of {total}</small>
-    </label>
-  );
-}
-
-function PackDetail({ entry, done }: { entry: PackEntry; done?: () => void }) {
+function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
   const { repository, download, offline } = entry;
-  const bots = useWorld((world) => world.bots);
   const saved = useSkills().list?.skills ?? [];
-  const [selection, setSelection] = useState(() => initialSelection(entry));
-  const [updating, setUpdating] = useState(hasUpdate(entry));
+  const [reviewing, setReviewing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [preview, setPreview] = useState<SkillPreview>();
   const [trouble, setTrouble] = useState<string>();
   const [busy, setBusy] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const pack = download && !updating ? download.pack : entry.pack;
-  const localOnly = offline || (hasUpdate(entry) && !updating);
-  const available = localOnly ? pack.skills.filter(({ id }) => download?.skills.includes(id)) : pack.skills;
-  const ids = available.map(({ id }) => id);
-  const botIds = bots.map(({ id }) => id);
-  const selected = selection.skills.filter((id) => ids.includes(id));
-  const allowed = selection.bots?.filter((id) => botIds.includes(id)) ?? null;
-  const decision = packChange(entry, { skills: selected, bots: allowed }, updating);
-  const removed = download?.pack.skills.filter(({ id }) => download.skills.includes(id) && !selected.includes(id)) ?? [];
-  const count = selected.length;
-  const botCount = allowed === null ? "all bots" : `${allowed.length} ${allowed.length === 1 ? "bot" : "bots"}`;
-  const summary = `${count} ${count === 1 ? "skill" : "skills"} for ${botCount}`;
-  const label = updating ? "Approve update" : decision?.kind === "download" || !download ? "Approve & download" : "Save changes";
+  const update = hasUpdate(entry);
+  const pack = reviewing ? entry.pack : download?.pack ?? entry.pack;
+  const available = download && !reviewing && (offline || update)
+    ? pack.skills.filter(({ id }) => download.skills.includes(id))
+    : pack.skills;
+  const remaining = available.length - FIRST_SKILLS;
+  const decision = packChange(entry, { skills: entry.pack.skills.map(({ id }) => id), bots: null }, reviewing);
+  const connected = download?.bots === null && download.skills.length === pack.skills.length;
+  const removed = reviewing ? download?.pack.skills.filter(({ id }) =>
+    download.skills.includes(id) && !pack.skills.some((item) => item.id === id)) ?? [] : [];
+
+  const review = (show: boolean) => {
+    setReviewing(show);
+    setExpanded(false);
+    setPreview(undefined);
+    setTrouble(undefined);
+  };
 
   const showPreview = async (skillId: string) => {
     const request = { skillId };
     setPreview(request);
-    // A reply can arrive after the reader closed or reopened the same skill.
     const result = await market.preview({ repository, packId: pack.id, version: pack.version, skillId }).then(
       ({ source }) => ({ skillId, text: source }),
       (error: unknown) => ({ skillId, problem: troubleOf(error) }),
@@ -82,108 +72,97 @@ function PackDetail({ entry, done }: { entry: PackEntry; done?: () => void }) {
     setTrouble(undefined);
     try {
       await market.change(change);
-      if (root.current && done) done();
-      else root.current?.closest("dialog")?.close();
-      toast(change.kind === "remove" ? `Removed ${pack.name}` : `${pack.name} · ${summary}`);
+      if (root.current) done();
+      toast(change.kind === "remove" ? `Uninstalled ${pack.name}` : `${pack.name} connected for all Bots`);
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);
     }
   };
-  const remove = () => {
+
+  const uninstall = () => {
     if (!download) return;
     ask({
-      title: `Remove ${download.pack.name}?`,
-      text: "This deletes the downloaded copy and removes access for all bots. Your own skills stay in place.",
-      confirm: "Remove",
+      title: `Uninstall ${download.pack.name}?`,
+      text: "This removes the downloaded pack for all Bots. It leaves your personal skills in place.",
+      confirm: "Uninstall",
       danger: true,
       onSubmit: () => void apply({ kind: "remove", repository, packId: pack.id, previous: download.revision }),
     });
   };
 
+  const action = reviewing || (!update && decision)
+    ? <button className="pill is-solid" disabled={busy || !decision} onClick={() => decision && void apply(decision)}>
+      {busy ? "Saving…" : reviewing ? "Approve update" : "Connect"}
+    </button>
+    : null;
+
   return (
-    <div className="pack-detail" ref={root} aria-busy={busy}>
-      <div className="pack-scroll scrolls">
-        <header className="pack-title">
-          <PackMark id={pack.id} />
-          <div>
-            <h2>{pack.name}</h2>
-            <p>{pack.author} · {pack.category}</p>
-          </div>
-        </header>
-        <p className="pack-description">{pack.description}</p>
-        <p className="pack-origin">Catalog · {repository}</p>
-        {hasUpdate(entry) && (
+    <AppDetail label={pack.name} note={pack.description} lead={<PackMark id={pack.id} />}
+      action={action ?? (download && <button className="pill is-quiet" disabled={busy} onClick={uninstall}>
+        {busy ? "Uninstalling…" : "Uninstall"}
+      </button>)}>
+      <div className="pack-detail" ref={root} aria-busy={busy}>
+        {trouble && <p className="pack-error" role="alert">{trouble}</p>}
+        <p className="pack-access">
+          {reviewing ? "Approving replaces the installed copy and connects the whole pack for all Bots."
+            : connected ? "Connected for all Bots."
+              : download ? "This pack has limited access." : "Connecting makes every skill in this pack available to all Bots."}
+        </p>
+        {offline && <p className="pack-access">The catalog is unavailable. You can still read or uninstall the downloaded skills.</p>}
+        {download && !reviewing && action && (
+          <button className="pill is-quiet" disabled={busy} onClick={uninstall}>Uninstall</button>
+        )}
+        {update && (
           <div className="pack-update">
-            <p>{updating ? "Review the new version. Your bots keep the saved copy until you approve." : "You’re editing access to the saved version."}</p>
-            <button type="button" disabled={busy} onClick={() => {
-              setUpdating(!updating);
-              setPreview(undefined);
-              setTrouble(undefined);
-              setSelection({ ...selection, skills: initialSelection(entry).skills });
-            }}>{updating ? "Manage saved copy" : "Review update"}</button>
+            <p>{reviewing ? "Bots keep using the installed copy until you approve." : "An update is available."}</p>
+            <button className="pill is-quiet" disabled={busy} onClick={() => review(!reviewing)}>
+              {reviewing ? "Decline update" : "Review update"}
+            </button>
           </div>
         )}
-        {offline && <p className="pack-update">This pack is offline. You can change access to the downloaded skills.</p>}
-        <div className="access-bar">
-          <b>Bot access</b>
-          <BotPicker title={`Who can use ${pack.name}`} bots={allowed} disabled={busy} onPick={(bots) => setSelection((current) => ({ ...current, bots }))} />
-        </div>
-        <div className="pack-columns">
-          <fieldset disabled={busy}>
-            <legend>Skills</legend>
-            <All label="All skills" selected={count} total={ids.length}
-              onChange={(checked) => setSelection({ ...selection, skills: checked ? ids : [] })} />
-            {available.map(({ id, name, description, sha256 }) => {
-              const previous = download?.pack.skills.find((skill) => skill.id === id);
-              const status = updating && (!previous ? "New" : previous.sha256 !== sha256 ? "Changed" : "");
-              const shown = preview?.skillId === id;
-              const slug = `${pack.id}-${id}`;
-              const shadowed = saved.some((skill) => skill.slug === slug && !skill.provider);
-              return (
-                <div key={id} className="pack-skill">
-                  <div>
-                    <label>
-                      <input type="checkbox" data-pack-skill={id} aria-label={name} checked={selected.includes(id)}
-                        onChange={() => setSelection({ ...selection, skills: toggleId(selected, id) })} />
-                      <span>
-                        <b>{name}{status && <em>{status}</em>}</b>
-                        <small>{description}</small>
-                        {shadowed && <small>Your own {slug} skill takes priority.</small>}
-                      </span>
-                    </label>
-                    <button type="button" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Preview"} ${name}`}
-                      onClick={() => shown ? setPreview(undefined) : void showPreview(id)}>
-                      {shown ? "Hide" : "Preview"}
-                    </button>
-                  </div>
-                  {shown && <Preview {...preview} />}
-                </div>
-              );
-            })}
-          </fieldset>
-        </div>
+        {removed.length > 0 && <p className="pack-access">This update removes {removed.map(({ name }) => name).join(", ")}.</p>}
+        <Section title={`Skills (${available.length})`}>
+          {(expanded ? available : available.slice(0, FIRST_SKILLS)).map(({ id, name, description, sha256 }) => {
+            const previous = download?.pack.skills.find((skill) => skill.id === id);
+            const status = reviewing && (!previous ? "New" : previous.sha256 !== sha256 ? "Changed" : "");
+            const shown = preview?.skillId === id;
+            const slug = `${pack.id}-${id}`;
+            const shadowed = saved.some((skill) => skill.slug === slug && !skill.provider);
+            return (
+              <div className="pack-skill" key={id} data-pack-skill={id}>
+                <Row label={name} note={<>{description}{status && <><br />{status}</>}
+                  {shadowed && <><br />Your personal {slug} skill takes priority.</>}</>}
+                  lead={<Icon name="page" size={18} />}>
+                  <button className="pill is-quiet" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Read"} ${name}`}
+                    onClick={() => shown ? setPreview(undefined) : void showPreview(id)}>
+                    {shown ? "Hide" : "Read skill"}
+                  </button>
+                </Row>
+                {shown && <Preview {...preview} />}
+              </div>
+            );
+          })}
+          {remaining > 0 && (
+            <button className="pack-more" aria-expanded={expanded} onClick={() => {
+              if (expanded && !available.slice(0, FIRST_SKILLS).some(({ id }) => id === preview?.skillId)) setPreview(undefined);
+              setExpanded(!expanded);
+            }}>
+              {expanded ? "Show fewer" : `Show ${remaining} more`}
+            </button>
+          )}
+        </Section>
+        <Section title="Developer information">
+          <Row label="Developer" note={pack.author} />
+          <Row label="Catalog" note={repository} />
+          <Row label="Category" note={pack.category} />
+          {pack.source && <Row label="Source" note={pack.source} />}
+        </Section>
       </div>
-      <footer>
-        {removed.length > 0 && <p className="pack-removed">Saving removes {removed.map(({ name }) => name).join(", ")}.</p>}
-        {trouble && <p className="pack-error" role="alert">{trouble}</p>}
-        <div className="pack-actions">
-          <div role="status">
-            <b>{!count ? "Select a skill" : allowed?.length === 0 ? "Select a bot" : summary}</b>
-            <small>Only the selected Markdown files are saved in this workspace.</small>
-          </div>
-          {download && <button type="button" className="pack-remove" onClick={remove} disabled={busy}>Remove</button>}
-          <button type="button" className="pill is-solid" disabled={busy || !decision} data-action="approve-pack"
-            onClick={() => decision && void apply(decision)}>
-            {busy ? "Saving…" : label}
-          </button>
-        </div>
-      </footer>
-    </div>
+    </AppDetail>
   );
 }
 
-export function openPack(entry: PackEntry, openDetail?: OpenAppDetail, done?: () => void) {
-  if (openDetail) return openDetail(entry.pack.name, <PackDetail entry={entry} {...(done && { done })} />);
-  openDialog({ className: "dialog-pack", label: entry.pack.name, body: <PackDetail entry={entry} /> });
+export function openPack(entry: PackEntry, openAppDetail: OpenAppDetail, done: () => void) {
+  openAppDetail(entry.pack.name, <PackDetail entry={entry} done={done} />);
 }
