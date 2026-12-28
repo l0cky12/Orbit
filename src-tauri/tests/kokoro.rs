@@ -1,6 +1,6 @@
-use std::{fs, os::unix::fs::symlink, path::PathBuf};
+use std::{env, fs, os::unix::fs::symlink, path::PathBuf, process::Command};
 
-use orbit_desktop::kokoro::Kokoro;
+use orbit_desktop::kokoro::{Kokoro, Pack};
 
 fn executable() -> PathBuf {
     env!("CARGO_BIN_EXE_orbit").into()
@@ -9,16 +9,25 @@ fn executable() -> PathBuf {
 #[tokio::test]
 async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis() {
     let data = tempfile::tempdir().unwrap();
-    let kokoro = Kokoro::new(data.path().join("kokoro"), executable());
+    let kokoro = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let kokoro = kokoro.pack(Pack::Kokoro);
     assert!(!kokoro.installed());
-    assert!(kokoro.speak("Stay local.").await.unwrap_err().contains("Install Kokoro Heart"));
-    assert!(kokoro.speak("   ").await.unwrap_err().contains("valid text"));
-    assert!(kokoro.speak("zero\0byte").await.unwrap_err().contains("valid text"));
+    assert!(kokoro.speak("Stay local.", Some("kristin"), None).await.unwrap_err().contains("different pack"));
+    for speed in [0.69, 1.51, f32::NAN] {
+        assert!(kokoro.speak("Stay local.", None, Some(speed)).await.unwrap_err().contains("speed"));
+    }
+    assert!(kokoro.speak("Stay local.", None, None).await.unwrap_err().contains("Install Kokoro"));
+    assert!(kokoro.speak("   ", None, None).await.unwrap_err().contains("valid text"));
+    assert!(kokoro.speak("zero\0byte", None, None).await.unwrap_err().contains("valid text"));
 
+    let interrupted = data.path().join(".kokoro-download-old");
+    fs::create_dir(&interrupted).unwrap();
+    fs::write(interrupted.join("model.tar.bz2"), "half a download").unwrap();
     let result = kokoro
         .install(|progress| {
             assert_eq!(progress.done, 0);
             assert!(progress.total > 0);
+            assert!(!interrupted.exists());
             kokoro.cancel();
         })
         .await;
@@ -35,7 +44,8 @@ async fn removing_kokoro_never_follows_a_link_outside_the_installation() {
     fs::write(&other_files, "another voice").unwrap();
     let folder = data.path().join("kokoro");
     symlink(elsewhere.path(), &folder).unwrap();
-    let kokoro = Kokoro::new(folder.clone(), executable());
+    let kokoro = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let kokoro = kokoro.pack(Pack::Kokoro);
     assert!(!kokoro.installed());
     kokoro.remove().await.unwrap();
     kokoro.remove().await.unwrap();
@@ -44,11 +54,12 @@ async fn removing_kokoro_never_follows_a_link_outside_the_installation() {
 }
 
 #[tokio::test]
-#[ignore = "downloads approximately 157 MB of pinned release assets"]
+#[ignore = "downloads approximately 360 MB of pinned release assets"]
 async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     let data = tempfile::tempdir().unwrap();
-    let folder = data.path().join("Kokoro Heart");
-    let kokoro = Kokoro::new(folder.clone(), executable());
+    let folder = data.path().join("kokoro");
+    let kokoro = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let kokoro = kokoro.pack(Pack::Kokoro);
 
     let mut received = 0;
     let result = kokoro
@@ -75,19 +86,128 @@ async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     assert!(!folder.join("runtime.tar.bz2").exists());
     kokoro.install(|_| panic!("the complete installation downloaded again")).await.unwrap();
 
-    let cold = kokoro.speak("Orbit can pronounce flinderwock and read things aloud.").await.unwrap();
-    let warm = kokoro.speak("Heart is speaking this second sentence locally.").await.unwrap();
-    for bytes in [&cold, &warm] {
-        assert_eq!(bytes.len() % 2, 0);
-        assert!((24_000..480_000).contains(&bytes.len()));
-        let mut samples = bytes.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]));
-        assert!(samples.any(|sample| sample > 512));
-        assert!(samples.any(|sample| sample < -512));
-    }
+    let cold = kokoro.speak("Orbit can pronounce flinderwock and read things aloud.", None, None).await.unwrap();
+    let warm = kokoro.speak("Heart is speaking this second sentence locally.", None, None).await.unwrap();
+    assert_pcm(&cold);
+    assert_pcm(&warm);
+    exercise_voices(kokoro, &["af_heart", "af_bella", "am_michael", "bf_emma", "bm_george"]).await;
     assert_ne!(cold, warm);
     println!("Downloaded {} bytes. Synthesized {} and {} PCM samples.", last.total, cold.len() / 2, warm.len() / 2);
     kokoro.remove().await.unwrap();
     assert!(!kokoro.installed());
-    assert!(kokoro.speak("This model was removed.").await.unwrap_err().contains("Install Kokoro Heart"));
+    assert!(kokoro.speak("This model was removed.", None, None).await.unwrap_err().contains("Install Kokoro"));
     assert!(data.path().read_dir().unwrap().next().is_none());
+}
+
+fn assert_pcm(bytes: &[u8]) {
+    assert_eq!(bytes.len() % 2, 0);
+    assert!((24_000..480_000).contains(&bytes.len()), "PCM length {}", bytes.len());
+    let samples = bytes.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]));
+    assert!(samples.clone().any(|sample| sample > 512));
+    assert!(samples.clone().any(|sample| sample < -512));
+}
+
+/// The longest quiet stretch between two sounds, in milliseconds.
+fn longest_pause(pcm: &[u8], rate: usize) -> usize {
+    let samples: Vec<_> = pcm.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs()).collect();
+    let loud: Vec<_> = samples.chunks(rate / 100).enumerate().filter(|(_, block)| block.iter().any(|&sample| sample > 327)).collect();
+    loud.windows(2).map(|pair| (pair[1].0 - pair[0].0 - 1) * 10).max().unwrap()
+}
+
+async fn exercise_voices(installation: &orbit_desktop::kokoro::Installation, voices: &[&str]) {
+    let text = "The library opens at nine. I can bring your book on the way.";
+    let mut previous = Vec::new();
+    for &voice in voices {
+        let slow = installation.speak(text, Some(voice), Some(0.7)).await.unwrap();
+        let fast = installation.speak(text, Some(voice), Some(1.5)).await.unwrap();
+        assert_pcm(&slow);
+        assert_pcm(&fast);
+        assert!(slow.len() > fast.len(), "{voice}: {} vs {} bytes", slow.len(), fast.len());
+        assert!(!previous.contains(&fast), "{voice} produced identical speech to another speaker");
+        previous.push(fast);
+        if voice != "kristin" {
+            let pause = longest_pause(&installation.speak(text, Some(voice), None).await.unwrap(), 24_000);
+            assert!((300..900).contains(&pause), "{voice} pauses {pause} ms between sentences");
+        }
+        println!("{voice}: {} slow and {} fast PCM samples", slow.len() / 2, previous.last().unwrap().len() / 2);
+    }
+}
+
+#[tokio::test]
+#[ignore = "downloads approximately 77 MB of pinned release assets"]
+async fn downloads_and_speaks_with_the_real_piper() {
+    let data = tempfile::tempdir().unwrap();
+    let manager = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let piper = manager.pack(Pack::Piper);
+    let mut downloaded = 0;
+    piper.install(|step| downloaded = step.done).await.unwrap();
+    assert!(piper.installed());
+    assert!(!manager.pack(Pack::Kokoro).installed());
+    exercise_voices(piper, &["kristin"]).await;
+    assert_pcm(&piper.speak("Kristin is the default voice for this pack.", None, None).await.unwrap());
+    piper.remove().await.unwrap();
+    assert!(!piper.installed());
+    println!("Piper downloaded {downloaded} bytes.");
+}
+
+#[tokio::test]
+#[ignore = "downloads approximately 41 MB of pinned release assets"]
+async fn downloads_and_speaks_with_the_real_kitten() {
+    let data = tempfile::tempdir().unwrap();
+    let manager = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let kitten = manager.pack(Pack::Kitten);
+    let mut downloaded = 0;
+    kitten.install(|step| downloaded = step.done).await.unwrap();
+    assert!(kitten.installed());
+    assert!(!manager.pack(Pack::Kokoro).installed());
+    assert!(kitten.speak("Wrong pack.", Some("af_bella"), None).await.unwrap_err().contains("different pack"));
+    exercise_voices(kitten, &["Jasper", "Bruno", "Luna", "Hugo", "Rosie", "Kiki"]).await;
+    kitten.remove().await.unwrap();
+    assert!(!kitten.installed());
+    println!("KittenTTS downloaded {downloaded} bytes.");
+}
+
+#[tokio::test]
+#[ignore = "requires ORBIT_TEST_LEGACY_DIR with the extracted v1.1 model and pinned sherpa runtime"]
+async fn keeps_an_existing_legacy_voice_usable_and_removable() {
+    let data = tempfile::tempdir().unwrap();
+    let old_folder = data.path().join("kokoro-heart");
+    let source = env::var_os("ORBIT_TEST_LEGACY_DIR").expect("legacy fixture folder");
+    assert!(Command::new("cp").arg("-a").arg(source).arg(&old_folder).status().unwrap().success());
+    let manager = Kokoro::new(old_folder.clone(), executable());
+    let legacy = manager.pack(Pack::Legacy);
+    assert!(legacy.installed());
+    assert!(!manager.pack(Pack::Kokoro).installed());
+    assert!(legacy.install(|_| panic!("legacy must not download")).await.is_err());
+    legacy.prepare().await.unwrap();
+    exercise_voices(legacy, &["af_maple"]).await;
+    manager.pack(Pack::Kokoro).remove().await.unwrap();
+    assert!(legacy.installed());
+    legacy.remove().await.unwrap();
+    assert!(!old_folder.exists());
+}
+
+#[tokio::test]
+async fn stopping_only_the_requested_utterance_releases_the_worker() {
+    use std::time::Duration;
+    use tokio::{sync::Mutex, time::timeout};
+
+    let data = tempfile::tempdir().unwrap();
+    let voices = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let worker = Mutex::new(());
+    let mut speaking = std::pin::pin!(voices.until_stopped("old", async {
+        let _guard = worker.lock().await;
+        std::future::pending::<Result<(), String>>().await
+    }));
+    assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(speaking.as_mut().poll(cx))).await.is_pending());
+    voices.interrupt("other-window".into());
+    assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(speaking.as_mut().poll(cx))).await.is_pending());
+    assert!(worker.try_lock().is_err());
+    voices.interrupt("old".into());
+    timeout(Duration::from_millis(200), async {
+        assert!(speaking.await.is_err());
+        let _guard = worker.lock().await;
+    })
+    .await
+    .unwrap();
 }

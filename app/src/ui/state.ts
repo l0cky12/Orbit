@@ -1,3 +1,4 @@
+import { KITTEN_SPEAKERS, PACKS, SPEAKERS, type KittenSpeaker, type Speaker, type VoicePack } from "../core/voice/local-speech";
 import { flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { parseModelChoice } from "../core/providers/catalog";
@@ -65,6 +66,9 @@ export interface Prefs {
   readonly voice?: VoiceConfig;
   readonly dictionary?: readonly string[];
   readonly cleanup?: Cleanup;
+  readonly voicePack?: VoicePack;
+  readonly speaker?: Speaker;
+  readonly kittenSpeaker?: KittenSpeaker;
   readonly speech?: SpeechProvider;
   readonly offlineCalls?: boolean;
   /** The keys of the models that the picker leaves out. */
@@ -172,6 +176,9 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     voice: parseVoice,
     dictionary: list(text),
     cleanup: parseCleanup,
+    voicePack: oneOf(PACKS),
+    speaker: oneOf(SPEAKERS),
+    kittenSpeaker: oneOf(KITTEN_SPEAKERS),
     speech: oneOf(SPEECH_PROVIDERS),
     offlineCalls: flag,
     disabledModels: list(text),

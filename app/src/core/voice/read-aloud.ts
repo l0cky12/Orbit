@@ -6,8 +6,38 @@ export type SpeechProvider = (typeof SPEECH_PROVIDERS)[number];
 export const firstSpeech = (native: boolean): SpeechProvider => native ? "kokoro" : "system";
 
 export const speechNames: Record<SpeechProvider, string> = {
-  off: "Off", system: "This computer", kokoro: "Kokoro", xai: "xAI", gemini: "Gemini", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
+  off: "Off", system: "This computer", kokoro: "Offline voices", xai: "xAI", gemini: "Gemini", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
 };
+
+// A tracking URL can span several passages. Split its spoken form, then map the
+// boundaries back to the written reply so Play still highlights one passage at a time.
+function prepare(text: string) {
+  const links: { after: number; skipped: number }[] = [];
+  let skipped = 0;
+  const spoken = text.replace(/<?\b(?:https?:\/\/|www\.)[^\s<>]+>?/gi, (url, offset: number) => {
+    const suffix = /[.,?!:;]+$/.exec(url)?.[0] ?? "";
+    const after = offset - skipped + "link".length;
+    skipped += url.length - "link".length - suffix.length;
+    links.push({ after, skipped });
+    return "link" + suffix;
+  });
+  return { spoken, links };
+}
+
+export const speechText = (text: string) => prepare(text).spoken;
+
+export function readingPassages(text: string) {
+  const { spoken, links } = prepare(text);
+  let link = 0;
+  let skipped = 0;
+  function written(offset: number) {
+    while (link < links.length && links[link]!.after <= offset) skipped = links[link++]!.skipped;
+    return offset + skipped;
+  }
+  return passagesOf(spoken).map(({ start, end }) => ({
+    text: spoken.slice(start, end).trim(), start: written(start), end: written(end),
+  }));
+}
 
 export interface Passage {
   readonly start: number;

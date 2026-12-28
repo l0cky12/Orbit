@@ -1,3 +1,5 @@
+import { openLocalVoices } from "../dialogs/local-voices";
+import { isNative } from "../../native/bridge";
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
@@ -193,13 +195,18 @@ const DictationControls = () => {
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
   const status = useView((v) => v.callStatus);
+  const local = useView((v) => (v.prefs.speech ?? "kokoro") === "kokoro");
+  const offline = useView((v) => v.prefs.offlineCalls);
   return (
     <>
       <span className="voice-face">
         <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
       </span>
       <Wave />
-      <small className="composer-note" role="status">{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      <small className="composer-note" role="status">{offline && isNative && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      {isNative && local && <button type="button" className="composer-button" aria-label="Offline voices" title="Offline voices" onClick={() => openLocalVoices()}>
+        <Icon name="gear" size={17} />
+      </button>}
       <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
         <Icon name="mic" size={17} />
       </button>

@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "cancel_google_login",
     "cancel_install",
     "cancel_kokoro",
+    "cancel_kokoro_speech",
     "cancel_login",
     "capture_again",
     "captured_picture",

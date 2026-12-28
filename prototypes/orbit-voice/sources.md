@@ -15,6 +15,8 @@ The existing bot answers in Orbit. [Qwen3](https://github.com/QwenLM/Qwen3) mode
 ## What speaks
 
 - [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) has Apache 2.0 weights. The [ONNX export](https://github.com/thewh1teagle/kokoro-onnx) ran well ahead of playback on the test CPU. It is worth listening to first. Review the phonemizer, eSpeak NG, voice files and runtime separately before redistribution.
+- [Kristin](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/kristin/medium/MODEL_CARD) is the Piper voice in Orbit. Its card names public-domain recordings. Lessac is out, because its recordings are for research only.
+- [KittenTTS nano 0.8](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) has Apache 2.0 weights and is the smallest download.
 - [Piper](https://github.com/OHF-Voice/piper1-gpl) was much faster. An independent recognizer heard “IPE” for “API” in the rendered sample. This flags a listening check, not proof of a mispronunciation. Piper documents [engine and voice licensing](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md) separately. The engine is GPL and a dataset license alone does not settle distribution rights for trained voices.
 - [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) offers richer control. The stock full-utterance 0.6B path was slower than playback here. That does not predict a streaming implementation or a 5090. Check chunked generation, quality at sentence joins and GPU contention with the bot before recommending it.
 - [Fish Audio S2 Pro](https://huggingface.co/fishaudio/s2-pro) has noncommercial terms on its model card. [Chatterbox](https://github.com/resemble-ai/chatterbox) labels the repository retired. Neither was selected for redistribution or benchmarked.
