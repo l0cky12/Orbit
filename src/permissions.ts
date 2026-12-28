@@ -49,12 +49,12 @@ const reasons = {
   rule: 'Your rule asks you to check this.',
   unknown: 'I could not verify this action.',
 };
-const Answer = z.strictObject({
+export const ReviewAnswer = z.strictObject({
   match: z.enum(['block', 'ask', 'never', 'none']),
   risk: z.enum(['ordinary', 'risky', 'authorized_secret']),
   reason: z.enum(['restart', 'delete', 'share', 'pay', 'access', 'secret', 'rule', 'unknown']),
 });
-export type Verdict = z.infer<typeof Answer> | 'unclear';
+export type Verdict = z.infer<typeof ReviewAnswer> | 'unclear';
 type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean; restricted?: Rule | null | undefined };
 export type Review = { key: string; verdict: Verdict };
 export function reviewKey(settings: Permissions, action: Action) {
@@ -81,7 +81,9 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   const group = server ? settings.groups[server + (tool?.readOnly ? ':reads' : ':writes')] : local.has(name) ? settings.computer : undefined;
   if (rule === 'deny' || group === 'deny') return 'deny';
   if (!tool) return null;
-  const checks = settings.askFirst.length || settings.neverAllow.length || settings.neverAsk.length;
+  // A positive exception alone cannot change an action that already runs.
+  const checks = settings.askFirst.length || settings.neverAllow.length ||
+    settings.neverAsk.some(rule => /\bnever\s+allow\b/i.test(rule));
   if (checks && !answer) return 'review';
   if (answer === 'unclear') return 'ask';
   if (answer?.match === 'block') return 'deny';
@@ -91,7 +93,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (action.outside) return !secret && tool.access === 'safe' ? null : 'ask';
   if (secret) return !answer ? 'review' : answer.risk === 'authorized_secret' ? 'allow' : 'ask';
   if (answer?.match === 'never' && settings.neverAsk.length) return 'allow';
-  if (action.scheduled && name === 'run_command_with_network') return 'ask';
+  if (action.scheduled && name === 'run_command_with_network') return !answer && settings.neverAsk.length ? 'review' : 'ask';
   if (!server && tool.access === 'safe') return null;
   if (name === 'browser_open' || (name === 'run_command' && simpleRead(action.input))) return 'allow';
   return !answer ? 'review' : answer.risk === 'ordinary' ? 'allow' : 'ask';
@@ -114,7 +116,7 @@ export async function reviewAction(provider: Provider, settings: Permissions, ac
     const reply = await untilAborted(deadline, provider.complete({ system: reviewerPrompt, tools: [], allowTools: false, messages: [{ role: 'user', content: [{ type: 'text', text }] }] }, deadline));
     const [answer] = reply.content;
     if (reply.stopReason !== 'end_turn' || reply.content.length !== 1 || answer?.type !== 'text') return 'unclear';
-    return Answer.parse(JSON.parse(answer.text));
+    return ReviewAnswer.parse(JSON.parse(answer.text));
   } catch {
     return 'unclear';
   }

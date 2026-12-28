@@ -77,7 +77,7 @@ function describe(event: AgentEvent): string | null {
     case 'tool_call':
       return `[call ${event.callId}] ${event.tool} ${JSON.stringify(event.input)}`;
     case 'waiting_approval':
-      return `[needs approval] ${event.reason}. Run: agentctl approve ${event.sessionId} ${event.callId}`;
+      return `[needs approval] ${event.reason.replace(/\.$/, '')}. Run: agentctl approve ${event.sessionId} ${event.callId}`;
     case 'approval_decided':
       return `[${event.decision === 'approve' ? 'approved' : 'denied'}] ${event.callId}`;
     case 'tool_result':

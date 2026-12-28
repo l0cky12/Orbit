@@ -23,12 +23,7 @@ const ALLOW_REFUSALS: Record<string, string> = {
 
 export const allowRefusal = (tool: string): string | null => ALLOW_REFUSALS[tool] ?? null;
 
-const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) }).superRefine(({ rules }, context) => {
-  for (const [tool, rule] of Object.entries(rules)) {
-    const refusal = rule === 'allow' ? allowRefusal(tool) : null;
-    if (refusal !== null) context.addIssue({ code: 'custom', path: ['rules', tool], message: `${tool} cannot be set to allow. ${refusal}` });
-  }
-});
+const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) });
 
 export const ASKED_BY_RULE = 'your rule asks before this tool runs';
 export const allowedByRule = (tool: string) => `Allowed without asking by your rule for ${tool}`;
@@ -103,7 +98,7 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
   description,
   available: tool !== null,
   ...(tool?.readOnly !== undefined && { readOnly: tool.readOnly }),
-  default: tool?.access === 'safe' || name === 'run_command_with_network' ? 'allow' : 'ask',
+  default: (tool?.access === 'safe' && !name.startsWith('mcp__')) || name === 'browser_open' ? 'allow' : 'ask',
   reason: tool?.approvalReason ?? '',
   rule,
   allowRefused: allowRefusal(name),

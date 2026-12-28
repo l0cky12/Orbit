@@ -48,6 +48,11 @@ it('applies the permission table to every combination of rules, mode, origin, se
 it('checks plain English rules even for safe defaults', ({ expect }) => {
   const safe = { ...action, tool: { ...tool, access: 'safe' as const } };
   expect(decide(defaults, safe)).toBeNull();
+  const positive = { ...defaults, neverAsk: ['Draft notes'] };
+  expect(decide(positive, safe)).toBeNull();
+  expect(decide(positive, action)).toBe('review');
+  expect(decide({ ...positive, mode: 'run' }, action)).toBe('allow');
+  expect(decide({ ...positive, neverAsk: ['Draft notes. Never allow changes to receipts.'] }, safe)).toBe('review');
   expect(decide(defaults, { ...safe, name: 'mcp__mail__read' })).toBe('review');
   expect(decide(defaults, { ...action, name: 'browser_open' })).toBe('allow');
   expect(decide(defaults, { ...action, name: 'run_command', input: { program: 'ls' } })).toBe('allow');
@@ -172,4 +177,53 @@ it.for([
   expect(events.some(event => event.kind === 'waiting_approval')).toBe(result === 'ask' || result === 'changed');
   expect(events.some(event => event.kind === 'tool_result' && event.status === 'denied')).toBe(result === 'block');
   expect(home.read(path)).toBe(result === 'run' ? 'ok' : null);
+});
+
+it('uses the new reviewer immediately and can switch back to the chat provider', async ({ expect }) => {
+  const home = makeHome({ approvalReviewer: { provider: 'unavailable', model: 'old' } });
+  const fake = new FakeProvider();
+  const { api } = await startInProcess(home, { complete: async (request, signal) => {
+    const reply = await fake.complete(request, signal);
+    return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
+  } });
+  const settings = await api.call<Permissions>('GET', '/v1/permissions');
+  expect(settings.reviewer).toEqual({ provider: 'unavailable', model: 'old' });
+  const chat = await Session.create(api);
+  await api.call('PUT', '/v1/permissions', { ...settings, reviewer: null });
+  await chat.send(call('write_file', { path: 'draft', content: 'one' }));
+  expect(home.read('draft')).toBe('one');
+  await api.call('PUT', '/v1/permissions', settings);
+  expect((await chat.send(call('write_file', { path: 'draft', content: 'two' }))).approvals).toHaveLength(1);
+  expect(home.read('draft')).toBe('one');
+});
+
+it('checks both calls in an app message concurrently before dispatch', async ({ expect }) => {
+  const home = makeHome();
+  const fake = new FakeProvider();
+  const both = gate();
+  const release = gate();
+  let reviews = 0;
+  const { api } = await startInProcess(home, { complete: async (request, signal) => {
+    const reply = await fake.complete(request, signal);
+    if (request.allowTools) {
+      if (reply.stopReason !== 'tool_use') return reply;
+      return { ...reply, content: ['one', 'two'].map(path => ({
+        type: 'tool_use' as const, id: path, name: 'write_file', input: { path, content: 'draft' },
+      })) };
+    }
+    if (++reviews === 2) both.open();
+    await release.opened;
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
+  } });
+  const chat = await Session.create(api);
+  await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'pair', text: call('write_file', { path: 'one', content: 'draft' }) });
+  try {
+    await both.opened;
+    expect((await chat.events()).some(event => event.kind === 'tool_started')).toBe(false);
+  } finally {
+    release.open();
+  }
+  await chat.settled();
+  expect((await chat.events()).filter(event => event.kind === 'tool_started')).toHaveLength(2);
+  expect([home.read('one'), home.read('two')]).toEqual(['draft', 'draft']);
 });
