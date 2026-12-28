@@ -10,7 +10,7 @@ The [restricted scope review](https://developers.google.com/identity/protocols/o
 
 ## What to put in Data Access
 
-Compare each scope to the shipping client. A single app requests only its own permissions and identity. Google can include permissions it granted earlier. Connecting all nine apps uses 12 distinct scopes. The API scopes below have the prefix `https://www.googleapis.com/auth/`.
+Compare each scope to the shipping client. A single app requests only its own permissions and identity. Google can include permissions it granted earlier. Connecting each of the nine apps uses 12 distinct scopes in all. The API scopes below have the prefix `https://www.googleapis.com/auth/`.
 
 | Scope | User action and reason for access |
 | --- | --- |
@@ -67,7 +67,7 @@ The tests cover Skydocked’s built-in Google connectors. They cannot establish 
 
 Use a disposable account and fictional data. Record the shipping build in English. Sign in privately before recording. Exclude passwords, authorization codes, tokens and callback URLs.
 
-1. Show a single app, decline sharing and show the unchanged connection. Then review all nine permissions and explicitly approve the intended recipient. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
+1. Show a single app, decline sharing and show the unchanged connection. Then connect the other eight apps one at a time, and explicitly approve the intended recipient. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
 2. Search for and read a fictional email. Save a draft and approve a send to the same test account. Show which details reach the model and which go to the mailbox.
 3. Choose a calendar and create, edit and remove a guest-free event. Create and complete a task. Look up a fictional contact.
 4. Find a file and a Site by metadata. Create and edit a document, spreadsheet and presentation. Read each change back.

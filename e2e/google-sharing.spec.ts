@@ -65,22 +65,18 @@ test.describe("simulated app", () => {
     await card(page).screenshot({ path: info.outputPath("google-sharing-card.png") });
   });
 
-  test("connecting every app asks after the Google permission list, once", async ({ page }) => {
+  test("connecting an app asks once, and cancelling the question connects nothing", async ({ page }) => {
     await openApps(page);
-    await apps(page).getByRole("button", { name: "Connect all Google apps" }).click();
-    const review = page.getByRole("dialog", { name: "Connect all Google apps" });
-    await expect(review.getByText(/choose whether your AI provider may receive this data/)).toBeVisible();
-    await review.getByRole("button", { name: "Continue to Google" }).click();
+    const gmail = apps(page).locator('[data-google-service="gmail"]');
+    await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await expect(consentFor(page)).toBeVisible();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
     await expect(consentFor(page)).toHaveCount(0);
     await expect(apps(page).getByText("Connecting...")).toHaveCount(0);
-    await apps(page).getByRole("button", { name: "Connect all Google apps" }).click();
-    await review.getByRole("button", { name: "Continue to Google" }).click();
+    await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await allowGoogleSharing(page);
-    await expect(apps(page).getByText("ana@example.com · Default")).toHaveCount(9);
-    await apps(page).getByRole("button", { name: "Connect all Google apps" }).click();
-    await review.getByRole("button", { name: "Continue to Google" }).click();
+    await expect(gmail.getByText("ana@example.com · Default")).toBeVisible();
+    await apps(page).locator('[data-google-service="docs"]').getByRole("button", { name: "Connect Google Docs" }).click();
     await expect(consentFor(page)).toHaveCount(0);
   });
 

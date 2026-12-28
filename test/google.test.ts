@@ -5,10 +5,10 @@ import { describe, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
-import { GoogleAccounts, type LoginService } from '../src/google/accounts.js';
+import { GoogleAccounts } from '../src/google/accounts.js';
 import type { GoogleApps } from '../src/google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/oauth.js';
-import { scopesOf, type ServiceId } from '../src/google/services.js';
+import { scopesOf, ServiceId } from '../src/google/services.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
 import { call, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
@@ -34,11 +34,16 @@ async function start(config: Record<string, unknown> = {}) {
 }
 
 const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/google');
-const startLogin = async (api: ApiClient, service: LoginService, account?: string) =>
+const startLogin = async (api: ApiClient, service: ServiceId, account?: string) =>
   (await api.call<Overview>('POST', '/v1/google/login', { service, ...(account !== undefined && { account }) })).login?.url ?? '';
 
-async function connect(api: ApiClient, service: LoginService, account?: string): Promise<Overview> {
+async function connect(api: ApiClient, service: ServiceId, account?: string): Promise<Overview> {
   await fetch(await startLogin(api, service, account));
+  return overview(api);
+}
+
+async function connectEvery(api: ApiClient, account?: string): Promise<Overview> {
+  for (const service of ServiceId.options) await connect(api, service, account);
   return overview(api);
 }
 
@@ -125,6 +130,13 @@ describe('signing in to Google', () => {
     expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
   });
 
+  it('answers an older app that still asks for every service with a client error', async ({ expect }) => {
+    const { api } = await start();
+    await expect(api.call('POST', '/v1/google/login', { service: 'all' })).rejects.toThrow(/^4\d\d:/);
+    expect((await overview(api)).login).toBeNull();
+    expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([ANA.email]);
+  });
+
   it('is off without an OAuth client, and never shows that a client is missing as an account problem', async ({ expect }) => {
     const { api } = await boot(makeHome(), await MockGoogle.start());
     expect(await overview(api)).toMatchObject({ configured: false, login: null });
@@ -149,29 +161,28 @@ describe('cancelling while Skydocked saves', () => {
 });
 
 describe('one refresh token for each account', () => {
-  it('rejects a partial all-services grant without adding services or replacing a saved grant', async ({ expect }) => {
+  it('rejects a partial grant without adding services or replacing a saved grant', async ({ expect }) => {
     const { api, google, vault } = await start();
     google.unticked = ['calendar.events'];
-    const denied = await connect(api, 'all');
-    expect(denied.login).toMatchObject({ service: 'all', state: 'failed', error: expect.stringContaining('leave every box ticked') });
+    const denied = await connect(api, 'calendar');
+    expect(denied.login).toMatchObject({ service: 'calendar', state: 'failed', error: expect.stringContaining('leave every box ticked') });
     expect(denied.services.flatMap(({ accounts }) => accounts)).toEqual([]);
     expect(await vault.list()).toEqual([]);
 
     const before = await connect(api, 'gmail');
     const name = `google-refresh-token:${ANA.sub}`;
     const token = await vault.get(name);
-    const partial = await connect(api, 'all', ANA.sub);
-    expect(partial.login).toMatchObject({ service: 'all', account: ANA.sub, state: 'failed' });
+    const partial = await connect(api, 'calendar', ANA.sub);
+    expect(partial.login).toMatchObject({ service: 'calendar', account: ANA.sub, state: 'failed' });
     expect(partial.services).toEqual(before.services);
     expect(await vault.get(name)).toBe(token);
     expect(google.revoked).toEqual([]);
 
     google.unticked = [];
     google.refreshTokens = 'with consent';
-    const accepted = await connect(api, 'all', ANA.sub);
+    const accepted = await connect(api, 'calendar', ANA.sub);
     expect(accepted.login).toBeNull();
-    for (const service of accepted.services) expect(service.accounts).toMatchObject([{ email: ANA.email }]);
-    expect(google.authorizations).toHaveLength(4);
+    expect(emailsOf(accepted, 'calendar')).toEqual([ANA.email]);
     expect(await vault.list()).toEqual([name]);
     expect(await vault.get(name)).not.toBe(token);
   });
@@ -298,12 +309,12 @@ describe('several accounts', () => {
   it('persists independent service defaults and forgets a removed choice even if the account reconnects', async ({ expect }) => {
     const { api, google, daemon, home } = await start();
     const route = '/v1/google/calendar/default';
-    await connect(api, 'all');
+    await connectEvery(api);
     google.user = BO;
     await connect(api, 'gmail');
     await expect(api.call('PUT', route, { account: BO.sub })).rejects.toThrow(/no such Google Calendar account/);
     await expect(api.call('PUT', '/v1/google/all/default', { account: BO.sub })).rejects.toThrow(/no such Google service/);
-    await connect(api, 'all', BO.sub);
+    await connectEvery(api, BO.sub);
     await api.call('PUT', route, { account: BO.sub });
     await daemon.stop();
 

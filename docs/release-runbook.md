@@ -52,7 +52,7 @@ Cancel a Gmail sign-in and check that Skydocked saved no account. Connect the te
 If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
 Restart Skydocked and its daemon. Search for a unique test message to check that Google accepts the refresh request.
 Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
-Connect all Google apps with the test account. Restart Skydocked and check each app with test data.
+Connect each of the nine Google apps with the test account. Restart Skydocked and check each app with test data.
 Create a calendar event without guests. Create a spreadsheet, document, and presentation. Write a unique value to each and read it back.
 Find the files in Drive. List Sites, look up a contact, and create and complete a task.
 Change the default Calendar account and confirm Gmail still uses the original account.

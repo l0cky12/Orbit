@@ -1,4 +1,4 @@
-import type { GoogleAccount, GoogleLoginTarget, GoogleOverview, GoogleRecipient, GoogleService, GoogleSharing } from "../../../core/google/types";
+import type { GoogleAccount, GoogleOverview, GoogleRecipient, GoogleService, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
 import type { GoogleClient } from "./client";
 
 const SIGN_IN_MS = 2500;
@@ -31,8 +31,8 @@ const recipients: readonly GoogleRecipient[] = [
 export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly string[] } = {}): GoogleClient {
   let state: GoogleOverview = { configured: true, services, login: null };
   let sharing: GoogleSharing = { recipients: recipients.map((each) => ({ ...each, allowed: allowed.includes(each.id) })), defaultId: "claude" };
-  const setAccounts = (service: GoogleLoginTarget, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
-    state = { ...state, services: state.services.map((each) => (service === "all" || each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
+  const setAccounts = (service: GoogleServiceId, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
+    state = { ...state, services: state.services.map((each) => (each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
   };
   return {
     overview: async () => state,
@@ -51,7 +51,7 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
         if (account) {
           setAccounts(service, (accounts) => accounts.map((each) => each.id === account ? { ...each, problem: null } : each));
         } else {
-          const next = nextAccount(state.services.filter(({ id }) => service === "all" || service === id));
+          const next = nextAccount(state.services.filter(({ id }) => service === id));
           setAccounts(service, (accounts) => accounts.some(({ id }) => id === next.id) ? accounts : [...accounts, next]);
         }
         state = { ...state, login: null };

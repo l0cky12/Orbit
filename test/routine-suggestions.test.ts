@@ -5,7 +5,7 @@ import { closeLater, makeHome, root, Session, startInProcess } from './helpers.j
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
-import type { LoginService } from '../src/google/accounts.js';
+import { ServiceId } from '../src/google/services.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
 import type { ModelReply, ModelRequest, Provider, ToolUseBlock } from '../src/provider.js';
@@ -67,7 +67,7 @@ async function rig(config: Record<string, unknown> = {}) {
   const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Skydocked Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
 
-  const connect = async (service: LoginService) => {
+  const connect = async (service: ServiceId) => {
     const state = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service });
     const response = await fetch(state.login.url);
     if (!response.ok) throw new Error(await response.text());
@@ -199,7 +199,7 @@ it('skips an existing timed routine with the same explicit Google read and a cus
 it('binds calendar reads to the full local day and shares one daily offer budget across services and devices', async ({ expect }) => {
   clock('2030-03-10T15:00:00Z');
   const { api, session, reader, google, connect, read, offer, optIn } = await rig();
-  await connect('all');
+  for (const service of ServiceId.options) await connect(service);
   await optIn();
   const calendar = { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' };
   reader.calls = () => [toolCall(CALENDAR, { ...calendar, query: 'dentist' })];
@@ -369,7 +369,7 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
 
 it('pauses after a lost Google grant and lets the owner review the same source without losing edits or history', async ({ expect }) => {
   const { api, connect, optIn, read, offer, save, run, google, rule } = await rig();
-  await connect('all');
+  for (const service of ServiceId.options) await connect(service);
   await optIn();
   const suggestion = (await offer(await read()))!;
   const routine = await save(suggestion, { title: 'My review', prompt: 'Use three bullets.' });

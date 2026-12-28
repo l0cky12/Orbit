@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { GoogleLogin, GoogleLoginTarget, GoogleOverview, GoogleRecipient, GoogleSharing } from "../../../core/google/types";
+import type { GoogleLogin, GoogleOverview, GoogleRecipient, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
@@ -70,7 +70,7 @@ export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "labe
 
 export const stopSharing = (recipient: string) => putSharing(recipient, false);
 
-export function signIn(service: GoogleLoginTarget, account?: string) {
+export function signIn(service: GoogleServiceId, account?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;
   routineSuggestions?.invalidate();

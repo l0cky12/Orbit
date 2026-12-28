@@ -104,7 +104,7 @@ test("without an OAuth client nothing can be connected, and no field asks for on
   const markup = renderToStaticMarkup(createElement(GoogleServices, { overview: overview({ configured: false, services: [service("gmail", "Gmail")] }) }));
   assert.match(markup, /Google is not set up on this computer yet/);
   assert.match(markup, /data-google-connect="gmail"[^>]*disabled/);
-  assert.doesNotMatch(markup, /<input/);
+  assert.doesNotMatch(markup, /<input|agentd|OAuth|docs\//);
 });
 
 test("each action calls its agentd route, and a sign-in opens the browser once", async () => {
@@ -122,7 +122,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
   await client.startLogin("gmail", "first");
   await client.startLogin("gmail", "second", "1002");
   await client.cancelLogin("second");
-  await client.startLogin("all", "third");
+  await client.startLogin("tasks", "third");
   await client.setDefault("gmail", "1002");
   await client.setDefault("tasks", "1001");
   await client.remove("gmail", "1002");
@@ -131,7 +131,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
     ["POST", "/v1/google/login", { service: "gmail", attempt: "first" }],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "second", account: "1002" }],
     ["POST", "/v1/google/login/cancel", { attempt: "second" }],
-    ["POST", "/v1/google/login", { service: "all", attempt: "third" }],
+    ["POST", "/v1/google/login", { service: "tasks", attempt: "third" }],
     ["PUT", "/v1/google/gmail/default", { account: "1002" }],
     ["PUT", "/v1/google/tasks/default", { account: "1001" }],
     ["DELETE", "/v1/google/gmail/accounts/1002", undefined],
@@ -156,13 +156,6 @@ test("a partially configured client leaves unavailable Google services off", () 
   const cards = cardsOf(overview({ services: [{ ...service("gmail", "Gmail"), configured: true }, { ...service("docs", "Google Docs"), configured: false }] }));
   assert.doesNotMatch(cards.gmail, /disabled/);
   assert.match(cards.docs, /data-google-connect="docs"[^>]*disabled/);
-});
-
-test("a failed combined sign-in shows one error outside the account rows", () => {
-  const login = { service: "all", state: "failed", account: null, url: null, error: "Google denied access." };
-  const markup = renderToStaticMarkup(createElement(GoogleServices, { overview: overview({ login }) }));
-  assert.equal(count(markup, 'role="alert">Google denied access.'), 1);
-  assert.doesNotMatch(markup, /data-google-cancel/);
 });
 
 const claude = (allowed) => ({ id: "claude", label: "Claude (Anthropic)", allowed });
@@ -191,7 +184,7 @@ test("an approved provider connects without a question", async (t) => {
 
 test("without approval the sign-in waits for a consent that names the provider, and nothing is shared yet", async (t) => {
   const { puts, starts } = await gate(t, async () => sharingOf(false));
-  await connectGoogle("all");
+  await connectGoogle("gmail");
   assert.equal(starts.mock.callCount(), 0);
   assert.equal(puts.mock.callCount(), 0);
   const [dialog] = overlays.get().dialogs;

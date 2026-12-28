@@ -20,7 +20,7 @@ import "./marketplace.css";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
-import { CONNECT_ALL, ConnectAllGoogle, GoogleServices, GoogleTrouble, LOGOS } from "./google/GoogleSection";
+import { GoogleServices, GoogleTrouble, LOGOS } from "./google/GoogleSection";
 import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
@@ -137,8 +137,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
     ((recommended || (connected && accounts.length) || category === (id === "gmail" ? "Communication" : "Productivity")) &&
       hit("Google", label, description, ...accounts.map(({ email }) => email))),
   );
-  const showAllGoogle = recommended && services.length > 0 && (shownServices.length > 0 || hit(CONNECT_ALL));
-  const showGoogle = !catalogOnly && (showAllGoogle || shownServices.length > 0 || login?.service === "all");
+  const showGoogle = !catalogOnly && shownServices.length > 0;
   const showSharing = !catalogOnly && !!google.overview && !!(google.sharing || google.sharingTrouble) && (recommended || (connected && services.some(({ accounts }) => accounts.length > 0)) || category === "Productivity") &&
     hit("Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
   const showsSlack = !!slack.overview && (recommended || category === "Communication" || (connected && workspaces.length > 0)) &&
@@ -213,8 +212,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
           </Group>
         )}
         {(showGoogle || showsSlack) && (
-          <Group title={all ? "Recommended for you" : category} viewAll={viewAll("Recommended for you")}
-            action={google.overview && showAllGoogle && <ConnectAllGoogle overview={google.overview} />}>
+          <Group title={all ? "Recommended for you" : category} viewAll={viewAll("Recommended for you")}>
             {google.overview && showGoogle && <GoogleServices overview={{ ...google.overview, services: shownServices }} />}
             {showsSlack && slack.overview && <SlackRow overview={slack.overview} />}
           </Group>

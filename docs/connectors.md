@@ -69,10 +69,10 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 ### Connect Google apps
 
-1. Open **Connect apps**. Select **Connect** next to one Google app, or **Connect all Google apps** to request access to all nine at once.
+1. Open **Connect apps**. Select **Connect** next to a Google app. Each app has its own button.
 2. Check the provider name and what it can receive. **Cancel** leaves your choices unchanged. **Allow** saves permission for this provider immediately, even if you later cancel in the browser. Skydocked skips this step if you already approved the default provider.
 3. Choose a Google account in your browser. Review the permissions and approve access.
-4. Return to Skydocked. Check that **Connected** appears next to the right email address in each app you chose.
+4. Return to Skydocked. Check that **Connected** appears next to the right email address in the app you chose.
 
 If you only need one app, start there. You can add more later. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.

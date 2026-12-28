@@ -35,7 +35,7 @@ it('recommends an update only for a rejected packaged client', async ({ expect }
   await expect(oauth.refresh('test')).rejects.toThrow('Check for an update');
 });
 
-it('connects all services in one packaged grant, refreshes after restart, and keeps manual accounts separate', async ({ expect }) => {
+it('connects each service with the packaged client, refreshes after restart, and keeps manual accounts separate', async ({ expect }) => {
   const home = makeHome();
   const google = await MockGoogle.start();
   google.client = desktop;
@@ -56,15 +56,14 @@ it('connects all services in one packaged grant, refreshes after restart, and ke
   expect(docs.login?.service).toBe('docs');
   expect(new URL(docs.login?.url ?? '').searchParams.get('scope')?.split(' ')).toEqual(['openid', 'email', ...scopesOf(['docs'])]);
   await first.api.call('POST', '/v1/google/login/cancel', {});
-  const { login } = await first.login('all');
-  expect(login?.service).toBe('all');
-  const page = new URL(login?.url ?? '');
-  expect(page.href).not.toContain(desktop.secret);
-  expect(page.searchParams.get('client_id')).toBe(desktop.id);
-  expect(page.searchParams.get('scope')?.split(' ')).toEqual(['openid', 'email', ...scopesOf(ServiceId.options)]);
-  expect((await fetch(page)).status).toBe(200);
-  expect(google.authorizations).toHaveLength(1);
-  expect(google.live.size).toBe(1);
+  for (const service of ServiceId.options) {
+    const { login } = await first.login(service);
+    expect(login?.service).toBe(service);
+    const page = new URL(login?.url ?? '');
+    expect(page.href).not.toContain(desktop.secret);
+    expect(page.searchParams.get('client_id')).toBe(desktop.id);
+    expect((await fetch(page)).status).toBe(200);
+  }
   await first.daemon.stop();
 
   const again = await boot();

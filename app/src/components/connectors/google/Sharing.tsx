@@ -1,4 +1,4 @@
-import type { GoogleLoginTarget, GoogleRecipient, GoogleSharing } from "../../../core/google/types";
+import type { GoogleRecipient, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
 import { openDialog, toast, topDialog } from "../../../ui/overlay-state";
 import { troubleOf } from "../../../native/bridge";
 import { SubmitForm } from "../../dialogs/form";
@@ -66,11 +66,11 @@ const askToStop = ({ id, label }: Recipient) =>
 
 let checking = false;
 /**
- * Every way into Google sign-in (one app, all apps, another account, a reconnect) comes through here.
+ * Every way into Google sign-in (one app, another account, a reconnect) comes through here.
  * Someone who already approved the chosen AI provider is not asked again.
  * Anything unclear (agentd cannot answer, no provider chosen) stops the sign-in and shares nothing.
  */
-export async function connectGoogle(target: GoogleLoginTarget, account?: string): Promise<void> {
+export async function connectGoogle(target: GoogleServiceId, account?: string): Promise<void> {
   if (checking) return;
   checking = true;
   try {

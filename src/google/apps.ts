@@ -10,7 +10,7 @@ import { ConnectorProblem } from '../mcp/connectors.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount } from './accounts.js';
+import { GoogleAccounts, type GoogleAccount } from './accounts.js';
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
@@ -23,13 +23,13 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-export const StartGoogleLogin = z.strictObject({ service: LoginService, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { attempt: string | undefined; service: LoginService; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
+type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
 const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
@@ -124,8 +124,8 @@ export class GoogleApps {
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
-      scopes: scopesOf([...(known?.services ?? []), ...requestedServices(service)]),
-      consent: service === 'all' || (known ? known.ended !== null : accounts.isEmpty),
+      scopes: scopesOf([...(known?.services ?? []), service]),
+      consent: known ? known.ended !== null : accounts.isEmpty,
       loginHint: known?.email ?? null,
       isLast: false,
     });

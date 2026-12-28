@@ -34,10 +34,6 @@ function defaultsOf(accounts: GoogleAccount[], preferred: Defaults): Defaults {
   return defaults;
 }
 
-export const LoginService = z.enum([...ServiceId.options, 'all']);
-export type LoginService = z.infer<typeof LoginService>;
-export const requestedServices = (service: LoginService) => (service === 'all' ? ServiceId.options : [service]);
-
 type Held = { token: string; expiresAt: number };
 /** What a sign-in still lacks before Skydocked can keep it. */
 export type Missing = { scopes: string[]; consent: boolean };
@@ -104,20 +100,18 @@ export class GoogleAccounts {
   }
 
   /** Keeps a sign-in only if it covers every service of the account, so a narrower token never replaces a wider one. */
-  accept(signIn: SignIn, service: LoginService): Promise<Missing | null> {
+  accept(signIn: SignIn, service: ServiceId): Promise<Missing | null> {
     return this.#alone(signIn.id, async () => {
       const { id, email } = signIn;
-      const requested = requestedServices(service);
-      if (!scopesOf(requested).every((scope) => signIn.scopes.includes(scope))) {
-        const label = service === 'all' ? 'Skydocked' : labelOf(service);
-        throw new Error(`Google did not allow everything that ${label} needs. Sign in again and leave every box ticked.`);
+      if (!scopesOf([service]).every((scope) => signIn.scopes.includes(scope))) {
+        throw new Error(`Google did not allow everything that ${labelOf(service)} needs. Sign in again and leave every box ticked.`);
       }
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
         throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Skydocked, then sign in again.`);
       }
       const previous = this.get(id);
       const existing = previous?.services ?? [];
-      const services = [...new Set([...existing, ...requested])];
+      const services = [...new Set([...existing, service])];
       const scopes = scopesOf(services);
       const vault = await this.#openVault();
       const refreshToken = signIn.refreshToken ?? (await vault.get(this.#vaultName(id)));

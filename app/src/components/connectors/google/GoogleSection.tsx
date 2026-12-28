@@ -17,51 +17,6 @@ import { cancelSignIn, changeGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
-const permissions: Record<GoogleServiceId, string> = {
-  gmail: "Read email, manage drafts and send mail.",
-  calendar: "View your calendars and read, create, edit or delete events.",
-  sheets: "Read, create, edit and delete spreadsheets.",
-  docs: "Read, create, edit and delete documents.",
-  sites: "List sites and see who changed them.",
-  drive: "View file names and other metadata across Drive.",
-  tasks: "Read, create, edit and delete tasks and task lists.",
-  slides: "Read, create, edit and delete presentations.",
-  contacts: "Read your contacts.",
-};
-
-export const CONNECT_ALL = "Connect all Google apps";
-
-function reviewPermissions(services: readonly GoogleService[]) {
-  ask({
-    title: CONNECT_ALL,
-    text: "Skydocked will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually. You will also choose whether your AI provider may receive this data, unless you already have.",
-    fields: (
-      <ul className="google-permissions scrolls">
-        {services.map(({ id, label }) => (
-          <li key={id}>
-            <i aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />
-            <span><b>{label}</b>{permissions[id]}</span>
-          </li>
-        ))}
-      </ul>
-    ),
-    confirm: "Continue to Google",
-    onSubmit: () => {
-      closeDialog();
-      void connectGoogle("all");
-    },
-  });
-}
-
-export function ConnectAllGoogle({ overview: { configured, login, services } }: { overview: GoogleOverview }) {
-  const available = configured && services.every((service) => service.configured !== false);
-  return (
-    <button data-google-connect="all" disabled={!available || login?.state === "pending"} onClick={() => reviewPermissions(services)}>
-      {CONNECT_ALL}
-    </button>
-  );
-}
-
 const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
   ask({
     title: `Remove from ${label}?`,
@@ -152,11 +107,6 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>
-    {login?.service === "all" && (login.state === "pending" ? (
-      <Row label="Finish signing in to all Google apps in your browser">
-        <Connecting login={login} />
-      </Row>
-    ) : <p className="connector-trouble" role="alert">{login.error}</p>)}
     {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
     {configured && services.some((service) => service.configured === false) && <p className="connector-note">Some Google apps are unavailable on this computer.</p>}
     {services.map((service) => (
