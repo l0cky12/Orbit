@@ -34,20 +34,20 @@ const data = {
     return exposeWorldData(core.inspect().bots);
   },
   set bots(bots) {
-    core.replace({ bots });
+    core.replace({ bots: exposeWorldData(bots) });
   },
   get conversations() {
     return exposeWorldData(core.inspect().conversations);
   },
   set conversations(conversations) {
-    const empty = Object.fromEntries(data.bots.map((bot) => [bot.id, []]));
-    core.replace({ conversations: { ...empty, ...conversations } });
+    const empty = Object.fromEntries(core.inspect().bots.map((bot) => [bot.id, []]));
+    core.replace({ conversations: exposeWorldData({ ...empty, ...conversations }) });
   },
   get library() {
     return exposeWorldData(core.inspect().library);
   },
   set library(library) {
-    core.replace({ library });
+    core.replace({ library: exposeWorldData(library) });
   },
 };
 
