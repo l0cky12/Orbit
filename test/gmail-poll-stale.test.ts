@@ -17,6 +17,7 @@ import { makeClockRig } from './clock-rig.js';
 const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const NEXT_HISTORY = '1100';
 const START_HISTORY = '1000';
+const CALENDAR_RENEWALS = 2;
 const SMALL = ['m1', 'm2', 'm3', 'm4', 'm5'];
 
 const closed = (server: Server) =>
@@ -37,6 +38,7 @@ class FakeGoogle {
   duringRead: (route: string, nth: number) => void | Promise<void> = () => {};
   onToken: (nth: number) => void | Promise<void> = () => {};
   grantEnded = false;
+  expiresIn = 3600;
   calendarRejectsOnce = false;
 
   private constructor(server: Server) {
@@ -71,7 +73,7 @@ class FakeGoogle {
     if (url.pathname === '/token') {
       this.tokens += 1;
       await this.onToken(this.tokens);
-      return this.grantEnded ? send({ error: 'invalid_grant' }, 400) : send({ access_token: `synthetic-access-${this.tokens}`, expires_in: 3600 });
+      return this.grantEnded ? send({ error: 'invalid_grant' }, 400) : send({ access_token: `synthetic-access-${this.tokens}`, expires_in: this.expiresIn });
     }
     const route = url.pathname.slice('/users/me/'.length);
     this.requests.push(route);
@@ -266,5 +268,91 @@ describe('a Gmail poll whose connection or routine changed', () => {
     expect(rig.cursor()).toBe(NEXT_HISTORY);
     expect(google.requests).toEqual(['history', ...SMALL.map(route)]);
     expect(google.tokens).toBe(1);
+  });
+});
+
+/** A read renews access at most once, whether the cached token ran short or the server refused it. The first token of a daemon is an acquisition, counted apart. */
+describe('the access renewals of a Gmail read', () => {
+  const THRESHOLD_S = 5 * 60;
+
+  async function ready(expiresIn = 3600) {
+    const google = await FakeGoogle.start();
+    google.expiresIn = expiresIn;
+    const wall = Date.now();
+    let skew = 0;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => wall + skew);
+    onTestFinished(() => spy.mockRestore());
+    const rig = await makeRig(google);
+    await rig.poll(1);
+    const first = { tokens: google.tokens, history: google.requests.filter((name) => name === 'history').length };
+    return { google, rig, first, tick: (seconds: number) => void (skew += seconds * 1000) };
+  }
+  const historyReads = (google: FakeGoogle) => google.requests.filter((name) => name === 'history').length;
+
+  it('counts the first token as an acquisition and a 401 on a cached token as one renewal', async ({ expect }) => {
+    const { google, rig, first } = await ready();
+    expect(first.tokens).toBe(1);
+    google.unauthorized = (name, nth) => name === 'history' && nth === 2;
+    await rig.poll(2);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(rig.problem()).toBeNull();
+  });
+
+  it('gives a repeated 401 to the normal error path after one renewal', async ({ expect }) => {
+    const { google, rig, first } = await ready();
+    google.unauthorized = (name) => name === 'history';
+    await rig.poll(2);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(historyReads(google) - first.history).toBe(2);
+    expect(rig.problem()).not.toBeNull();
+    expect(rig.cursor()).toBe(NEXT_HISTORY);
+    google.unauthorized = () => false;
+    await rig.poll(4);
+    // The next read has its own allowance, and nothing was left over from the refused one.
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(rig.senders()).toEqual(ALL);
+  });
+
+  it('renews once, not twice, when the cached token reaches the threshold and the server refuses it', async ({ expect }) => {
+    const { google, rig, first, tick } = await ready();
+    tick(3600 - THRESHOLD_S + 1);
+    google.unauthorized = (name, nth) => name === 'history' && nth === 2;
+    await rig.poll(2);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(rig.problem()).not.toBeNull();
+    await rig.poll(4);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(rig.senders()).toEqual(ALL);
+  });
+
+  it('renews each read once when a token lives less than the threshold, and never twice for a 401', async ({ expect }) => {
+    const { google, rig, first } = await ready(THRESHOLD_S - 1);
+    google.unauthorized = (name, nth) => name === route('m2') && nth === 2;
+    await rig.poll(2);
+    // The history read and m1 and m2 each renewed once. The 401 on m2 got no second renewal.
+    expect(google.tokens - first.tokens).toBe(3);
+    expect(rig.problem()).not.toBeNull();
+    google.unauthorized = () => false;
+    await rig.poll(4);
+    expect(google.tokens - first.tokens).toBe(3 + 6);
+    expect(rig.senders()).toEqual(ALL);
+  });
+
+  it('makes no renewal for a routine that was paused while the server refused the read', async ({ expect }) => {
+    const { google, rig, first, tick } = await ready();
+    tick(3600 - THRESHOLD_S + 1);
+    google.unauthorized = (name, nth) => name === 'history' && nth === 2;
+    google.duringRead = (name, nth) => void (name === 'history' && nth === 2 && rig.routines.update(rig.id, { paused: true }, at(2)));
+    await rig.poll(2);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(google.gmailReads).toBe(1 + SMALL.length + 1);
+  });
+
+  it('keeps the renewals of a tool call as they were', async ({ expect }) => {
+    const { google, rig, first, tick } = await ready();
+    tick(3600 - THRESHOLD_S + 1);
+    google.calendarRejectsOnce = true;
+    await rig.calendar();
+    expect(google.tokens - first.tokens).toBe(CALENDAR_RENEWALS);
   });
 });

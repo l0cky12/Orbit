@@ -10,7 +10,7 @@ import { ConnectorProblem } from '../mcp/connectors.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount } from './accounts.js';
+import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount, type ReadRenewals } from './accounts.js';
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
@@ -327,10 +327,10 @@ export class GoogleApps {
   }
 
   /** Gives up with the signal, because a locked keyring can take a minute. */
-  async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string): Promise<string> {
+  async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string, read?: ReadRenewals): Promise<string> {
     try {
       signal.throwIfAborted();
-      return await untilAborted(signal, this.#ready().accounts.accessToken(id, rejected));
+      return await untilAborted(signal, this.#ready().accounts.accessToken(id, rejected, read));
     } catch (error) {
       throw new GoogleSignInFailed(error, email);
     }
@@ -351,15 +351,17 @@ export class GoogleApps {
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
       const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
+      // A poll renews access at most once per read. Tools keep renewing for each refusal.
+      const read = watch && { renewed: false };
       stillCurrent();
-      const token = await this.#token(account, signal);
+      const token = await this.#token(account, signal, undefined, read);
       watch?.adopt();
       stillCurrent();
       let response = await ask(token);
-      if (response.status === 401) {
+      if (response.status === 401 && !read?.renewed) {
         await response.body?.cancel();
         stillCurrent();
-        const renewed = await this.#token(account, signal, token);
+        const renewed = await this.#token(account, signal, token, read);
         stillCurrent();
         response = await ask(renewed);
       }
