@@ -144,6 +144,7 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   await expect(profile).toHaveCount(0);
   data.hasProfile = true;
   await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
   await open.click();
   await expect(profile).toBeChecked();
 });
@@ -223,7 +224,10 @@ async function openDesktop(page: Page, system: string) {
   await page.addInitScript((userAgent) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
     const callbacks = new Map<number, (value: unknown) => void>();
-    const ready = new Promise<void>((resolve) => window.addEventListener("register-test-bots", () => resolve()));
+    let ready: Promise<void>;
+    const hold = () => { ready = new Promise((resolve) => window.addEventListener("register-test-bots", () => resolve(), { once: true })); };
+    window.addEventListener("hold-test-bots", hold);
+    hold();
     const commands = {
       home_status: () => ({ kind: "local" }),
       load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
@@ -255,6 +259,25 @@ test("Orbit for Windows leaves out the meeting button", async ({ page }) => {
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
+});
+
+test("an open meeting dialog waits while its Bot starts over", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64");
+  const send = (name: string) => page.evaluate((type) => window.dispatchEvent(new Event(type)), name);
+  await send("register-test-bots");
+  await header.getByRole("button", { name: "Add meeting" }).click();
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await panel.getByLabel("Google Meet link").fill(link);
+  await send("hold-test-bots");
+  await page.evaluate(async () => {
+    const actions = "/src/ui/actions.ts";
+    const { startOver } = await import(actions) as { startOver(): Promise<void> };
+    await startOver();
+  });
+  await expect(panel.getByText(/getting this Bot ready/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
+  await send("register-test-bots");
+  await expect(panel.getByLabel("Google Meet link")).toHaveValue("");
 });
 
 test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {

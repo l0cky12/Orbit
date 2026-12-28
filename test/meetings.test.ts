@@ -71,7 +71,15 @@ async function setup(model = new Cast(() => 'Unexpected model call')) {
   return { api, daemon, bots, model, room, home, view, join, leave, finish, read };
 }
 
-describe('Google Meet controls in a local daemon', () => {
+const WINDOWS = process.platform === 'win32';
+
+it.runIf(WINDOWS)('offers no Google Meet routes on Windows', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome());
+  await enlist(api, 'Sam');
+  await expect(api.call('GET', path)).rejects.toThrow('404');
+});
+
+describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
   it('accepts the Meet code alone and requires an explicit recording choice', ({ expect }) => {
     expect(JoinMeeting.parse({ ...options, link: ' https://MEET.Google.com/Abc-DefG-Hij/?foo=1 ' })).toEqual({
       code: 'abc-defg-hij', useModel: false, signedIn: false, replies: true,

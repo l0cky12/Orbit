@@ -6,6 +6,7 @@ import { isNative, troubleOf } from "../../native/bridge";
 import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
+import { changingChat, chatChange } from "../../ui/session";
 import { Field, ask } from "../dialogs/form";
 import { Icon } from "../Icon";
 import { Switch } from "../Switch";
@@ -15,8 +16,14 @@ import "./meetings.css";
 type Tracker = ReturnType<typeof trackMeetings>;
 const Current = createContext<Tracker | null>(null);
 
+/** Not while the Bot is being removed or started over, and not until agentd has its chat. */
+function useReady(botId: string) {
+  const registered = useStore(registeredBots, ({ ids }) => !isNative || ids.has(botId));
+  return !useStore(chatChange, () => changingChat(botId)) && registered;
+}
+
 export function MeetingProvider({ botId, children }: { botId: string; children: ReactNode }) {
-  const ready = useStore(registeredBots, ({ ids }) => !isNative || ids.has(botId));
+  const ready = useReady(botId);
   const tracker = useMemo(() => localMeetings && ready ? trackMeetings(botId) : null, [botId, ready]);
   return <Current value={tracker}>{children}</Current>;
 }
@@ -29,7 +36,7 @@ export function useOpenMeetings(bot: Bot) {
       : "Google Meet needs a local Bot in Orbit for Linux.");
     openDialog({
       className: "dialog-meetings", title: "Google Meet", icon: "calendar",
-      body: <MeetingPanel bot={bot} tracker={tracker} />,
+      body: <MeetingDialog bot={bot} tracker={tracker} />,
     });
   };
 }
@@ -50,6 +57,12 @@ function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void })
       <span>{label}</span>
     </button>
   );
+}
+
+/** Start over can finish behind an open dialog. */
+function MeetingDialog({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
+  if (useReady(bot.id)) return <MeetingPanel bot={bot} tracker={tracker} />;
+  return <div className="meet-body"><p role="status">Orbit is getting this Bot ready. This takes a moment.</p></div>;
 }
 
 function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {

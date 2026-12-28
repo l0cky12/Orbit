@@ -27,12 +27,13 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     return fieldText(node) === text && document.activeElement === node;
   };
 
-  // Meet can be slow to move on from a lobby step. A second press could undo it
-  // or ask to join again.
-  const pressed = new WeakSet();
-  const press = (node) => {
-    if (pressed.has(node)) return;
-    pressed.add(node);
+  // Meet can be slow to act on a press, and a quick second one could undo it. It
+  // can also draw a control before the control works, so try again after a while.
+  const pressed = new WeakMap();
+  const press = (node, again = true) => {
+    const last = pressed.get(node);
+    if (last && (!again || Date.now() - last < 3000)) return;
+    pressed.set(node, Date.now());
     node.click();
   };
 
@@ -198,14 +199,15 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     }
     if (needsLogin) return { state: 'login' };
     const noMedia = button(/^(?:continue|join) without (?:a )?(?:microphone|camera|audio|video)(?: (?:and|or) (?:microphone|camera|audio|video))?$/i);
-    if (active(noMedia)) { press(noMedia); return { state: asked ? 'waiting' : 'opening' }; }
+    // This can be the request to join, so never repeat it.
+    if (active(noMedia)) { press(noMedia, false); return { state: asked ? 'waiting' : 'opening' }; }
     if (/asking to join|waiting for (?:the host|someone)|you['’]ll join .*lets you in/i.test(text))
       return { state: 'waiting' };
     const join = button(/^(ask to join|join now|join the call now|join here too)$/i) ||
       Array.from(document.querySelectorAll('[role=menuitem]')).find((node) => visible(node) && /^join here too$/i.test(label(node)));
     if (asked) return { state: active(join) ? 'opening' : 'waiting' };
     const dismiss = button(/^(?:dismiss|got it)$/i);
-    if (active(dismiss)) { dismiss.click(); return { state: 'opening' }; }
+    if (active(dismiss)) { press(dismiss); return { state: 'opening' }; }
     const field = first('input[aria-label="Your name" i],input[aria-label="Enter your name" i],input[placeholder="Your name" i]');
     if (signedIn && field) return { state: 'login' };
     if (!signedIn) {
@@ -219,7 +221,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     if (!active(join) && !active(more)) return { state: 'opening' };
     // The browser has denied capture. Also turn off any enabled Meet controls before requesting entry.
     const media = controls().find((node) => active(node) && /^turn off (?:your )?(?:microphone|camera)\b/i.test(label(node)));
-    if (media) { media.click(); return { state: 'opening' }; }
+    if (media) { press(media); return { state: 'opening' }; }
     if (more) { press(more); return { state: 'opening' }; }
     asked = true;
     join.click();

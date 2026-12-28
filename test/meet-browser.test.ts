@@ -78,8 +78,9 @@ async function fixture(html: string, signedIn = false, replies = true, savedHome
 
 it('prefers desktop Chrome for Meet and honors a configured path', ({ expect }) => {
   const folder = makeHome().path;
-  const desktop = join(folder, 'google-chrome');
-  const headless = join(folder, 'chrome-headless-shell');
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const desktop = join(folder, 'google-chrome' + suffix);
+  const headless = join(folder, 'chrome-headless-shell' + suffix);
   for (const file of [desktop, headless]) writeFileSync(file, '', { mode: 0o700 });
   vi.stubEnv('PATH', folder);
   try {
@@ -91,7 +92,7 @@ it('prefers desktop Chrome for Meet and honors a configured path', ({ expect }) 
   }
 });
 
-describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () => {
+describe.skipIf(!program || process.platform === 'win32')('a local Meet participant in sandboxed Chromium', () => {
   it('can reopen the same saved Chrome profile without sharing it with a guest', async ({ expect }) => {
     const home = makeHome().path;
     const first = await fixture(call, true, false, home);
@@ -502,6 +503,13 @@ describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () =
     } finally {
       await guest.close();
     }
+    const camera = await fixture(`<button aria-label="Turn off camera" onclick="${count('camera')}"></button><button>Join now</button>`, true);
+    try {
+      for (let i = 0; i < 4; i++) expect(await camera.read()).toEqual({ state: 'opening' });
+      expect(await camera.evaluate('document.body.dataset.camera')).toBe('1');
+    } finally {
+      await camera.close();
+    }
     const beside = await fixture(`<button onclick="${count('entry')}; document.querySelector('#media').hidden=false">Join here too</button>
       <button id="media" hidden onclick="${count('media')}">Join without microphone and camera</button>`, true);
     try {
@@ -509,6 +517,18 @@ describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () =
       expect(await beside.evaluate('document.body.dataset.entry + document.body.dataset.media')).toBe('11');
     } finally {
       await beside.close();
+    }
+  });
+
+  it('tries a lobby step again when Meet draws the control before it works', async ({ expect }) => {
+    const room = await fixture(`<button>Switch here</button><button id="more">Other ways to join</button>
+      <button id="beside" hidden onclick="this.remove()">Join here too</button>`, true);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      await room.evaluate('document.querySelector("#more").onclick = () => { document.querySelector("#beside").hidden = false }');
+      await until('joining beside', async () => (await room.read()).state === 'waiting');
+    } finally {
+      await room.close();
     }
   });
 

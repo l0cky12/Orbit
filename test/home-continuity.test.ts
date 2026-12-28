@@ -361,7 +361,7 @@ it('keeps local work live when a move is refused, including a destination with d
   expect((await chat.send('Still local')).status).toBe('idle');
 });
 
-it('does not freeze the controls of a Bot that is joining Google Meet', async ({ expect }) => {
+it.skipIf(process.platform === 'win32')('does not freeze the controls of a Bot that is joining Google Meet', async ({ expect }) => {
   const source = await startInProcess(makeHome(), undefined, { meetBrowser: {
     available: true, canSignIn: false, hasProfile: () => false, disconnect: () => {}, signIn: async () => {},
     open: async () => ({ read: async () => ({ state: 'waiting' }), reply: async () => false, close: async () => {} }),
