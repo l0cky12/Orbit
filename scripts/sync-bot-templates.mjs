@@ -1,4 +1,4 @@
-// Refreshes the bundled Bot templates from the published catalog. Review the diff before you commit it: Orbit trusts these files.
+// Refreshes the bundled Bot templates from the published catalog. Review the diff before you commit it: Skydocked trusts these files.
 // Usage: node scripts/sync-bot-templates.mjs [catalog origin]
 import { readdirSync, writeFileSync } from 'node:fs';
 

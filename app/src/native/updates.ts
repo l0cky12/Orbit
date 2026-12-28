@@ -29,7 +29,7 @@ export function explain({ kind, message }: UpdateProblem, channel: ReleaseChanne
     case "unpublished":
       return `No ${channel} release has been published yet.`;
     case "offline":
-      return "Orbit cannot reach the release server. Check your connection and try again.";
+      return "Skydocked cannot reach the release server. Check your connection and try again.";
     case "signature":
       return "The update was refused because its signature did not verify. Nothing was installed.";
     case "changed":
@@ -76,7 +76,7 @@ export function createUpdates({ service, storage, onTrouble, troubleOf }: {
         if (request === latest) store.set({ step: { step: "failed", problem: problemOf(error) } });
       }
     },
-    /** On success the shell restarts Orbit, so the promise only settles when the install fails. */
+    /** On success the shell restarts Skydocked, so the promise only settles when the install fails. */
     async install() {
       const { channel, step } = store.get();
       if (step.step !== "available") return;

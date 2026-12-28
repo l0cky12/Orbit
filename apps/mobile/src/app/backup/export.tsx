@@ -30,7 +30,7 @@ export default function ExportScreen() {
   return (
     <Screen title="Export one chat" resource={resource} lead={<BackButton fallback="/backup" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      <Label color="textSoft">Choose a chat to share as a web page. Any browser can open it, but Orbit cannot import it again.</Label>
+      <Label color="textSoft">Choose a chat to share as a web page. Any browser can open it, but Skydocked cannot import it again.</Label>
       {data && data.length > 0 && (
         <Card>
           {data.map((session) => (

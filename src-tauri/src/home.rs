@@ -27,8 +27,8 @@ use crate::{
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const MOVE_WITHIN: Duration = Duration::from_secs(180);
 const CHANGED: &str = "Your bots changed on another device. Reload the saved version before trying again.";
-const RETRY_MOVE: &str = "Orbit could not confirm the move. Sign in again and choose to move your data again.";
-const BAD_SERVER: &str = "Enter the HTTPS address of Orbit Cloud without a path.";
+const RETRY_MOVE: &str = "Skydocked could not confirm the move. Sign in again and choose to move your data again.";
+const BAD_SERVER: &str = "Enter the HTTPS address of Skydocked Cloud without a path.";
 
 #[derive(Deserialize, Serialize)]
 pub struct Account {
@@ -116,15 +116,15 @@ async fn login_error(response: reqwest::Response) -> &'static str {
     let status = response.status().as_u16();
     let body = response.json::<Value>().await.unwrap_or_default();
     match body["error"].as_str() {
-        Some("no_plan") => "Choose a plan in Orbit Cloud before you sign in to Home.",
-        Some("quota_reached") => "Your plan has no free boxes. Orbit Home needs one box. Check your plan in Orbit Cloud.",
-        Some("payment_due") => "Update your payment details in Orbit Cloud before you set up Home.",
-        Some("box_suspended") => "Your plan no longer covers this workspace. Orbit Cloud has kept your files.",
-        Some("home_starting") => "Orbit Cloud is starting your workspace. Try signing in again in a minute.",
-        Some("home_failed" | "home_unavailable") => "Orbit Cloud could not start your workspace. Try again in a minute.",
-        _ if status == 401 => "Check your Orbit Cloud email and password.",
+        Some("no_plan") => "Choose a plan in Skydocked Cloud before you sign in to Home.",
+        Some("quota_reached") => "Your plan has no free boxes. Skydocked Home needs one box. Check your plan in Skydocked Cloud.",
+        Some("payment_due") => "Update your payment details in Skydocked Cloud before you set up Home.",
+        Some("box_suspended") => "Your plan no longer covers this workspace. Skydocked Cloud has kept your files.",
+        Some("home_starting") => "Skydocked Cloud is starting your workspace. Try signing in again in a minute.",
+        Some("home_failed" | "home_unavailable") => "Skydocked Cloud could not start your workspace. Try again in a minute.",
+        _ if status == 401 => "Check your Skydocked Cloud email and password.",
         _ if status == 429 => "Too many sign-in attempts. Wait a few minutes and try again.",
-        _ => "Orbit Cloud could not sign you in. Check the address and try again.",
+        _ => "Skydocked Cloud could not sign you in. Check the address and try again.",
     }
 }
 
@@ -163,7 +163,7 @@ fn protect_settings(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
         Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
     };
 
-    let size = bytes.len().try_into().map_err(|_| io::Error::other("Orbit Home settings are too large."))?;
+    let size = bytes.len().try_into().map_err(|_| io::Error::other("Skydocked Home settings are too large."))?;
     let input = CRYPT_INTEGER_BLOB { cbData: size, pbData: bytes.as_ptr().cast_mut() };
     let mut output = CRYPT_INTEGER_BLOB::default();
     unsafe {
@@ -174,12 +174,12 @@ fn protect_settings(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
         };
         if ok == 0 {
             return Err(io::Error::other(format!(
-                "Windows could not access Orbit Home settings for this user: {}",
+                "Windows could not access Skydocked Home settings for this user: {}",
                 io::Error::last_os_error()
             )));
         }
         if output.pbData.is_null() {
-            return Err(io::Error::other("Empty Orbit Home settings."));
+            return Err(io::Error::other("Empty Skydocked Home settings."));
         }
         let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(output.pbData.cast());
@@ -203,20 +203,20 @@ fn read_selection(path: &Path) -> io::Result<Saved> {
         result => result?,
     };
     if !metadata.is_file() {
-        return Err(io::Error::other("Orbit Home settings must be a regular file."));
+        return Err(io::Error::other("Skydocked Home settings must be a regular file."));
     }
     #[cfg(unix)]
     if metadata.permissions().mode() & 0o077 != 0 {
-        return Err(io::Error::other("Orbit Home settings must be a private file."));
+        return Err(io::Error::other("Skydocked Home settings must be a private file."));
     }
     let bytes = fs::read(path)?;
     #[cfg(windows)]
-    let bytes = protect_settings(&BASE64_STANDARD.decode(bytes).map_err(|_| io::Error::other("Invalid Orbit Home settings."))?, false)?;
-    let saved: Saved = serde_json::from_slice(&bytes).map_err(|_| io::Error::other("Orbit could not read the Home settings."))?;
+    let bytes = protect_settings(&BASE64_STANDARD.decode(bytes).map_err(|_| io::Error::other("Invalid Skydocked Home settings."))?, false)?;
+    let saved: Saved = serde_json::from_slice(&bytes).map_err(|_| io::Error::other("Skydocked could not read the Home settings."))?;
     if let Target::Home { server, device } = &saved.target
         && (origin(server).as_ref().ok() != Some(server) || !device.valid())
     {
-        return Err(io::Error::other("Orbit Home settings are invalid."));
+        return Err(io::Error::other("Skydocked Home settings are invalid."));
     }
     Ok(saved)
 }
@@ -312,10 +312,10 @@ impl Connection {
                 let request = endpoint.request(&http, Method::GET, "/v1/home/account").map_err(ApiError::Unreachable)?;
                 let response = request.timeout(ANSWER_WITHIN).send().await?;
                 if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-                    return Err(ApiError::Refused("Sign out of Orbit Home and sign in again.".into()));
+                    return Err(ApiError::Refused("Sign out of Skydocked Home and sign in again.".into()));
                 }
                 if !response.status().is_success() || response.json::<Identity>().await?.account.id != id {
-                    return Err(ApiError::Refused("Orbit Home could not verify this account.".into()));
+                    return Err(ApiError::Refused("Skydocked Home could not verify this account.".into()));
                 }
                 Ok(())
             };
@@ -354,11 +354,11 @@ impl Connection {
     pub async fn login(&self, server: &str, email: &str, password: &str, move_data: bool, mut bots: Vec<ProfileBot>) -> Result<(), String> {
         let _guard = self.client.opening.lock().await;
         if self.local_daemon.is_none() || !matches!(read_selection(&self.file).map_err(|e| e.to_string())?.target, Target::Local) {
-            return Err("Sign out of Orbit Home before signing in again.".into());
+            return Err("Sign out of Skydocked Home before signing in again.".into());
         }
         let server = origin(server)?;
         if self.cloud_url.as_ref().is_some_and(|configured| *configured != server) {
-            return Err("Sign in at the Orbit Cloud address configured on this device.".into());
+            return Err("Sign in at the Skydocked Cloud address configured on this device.".into());
         }
         if move_data {
             self.client.wait_for_start().await?;
@@ -369,12 +369,12 @@ impl Connection {
             .json(&json!({ "email": email.trim(), "password": password }))
             .send()
             .await
-            .map_err(|_| "Orbit could not reach Orbit Cloud. Check your connection and try again.")?;
+            .map_err(|_| "Skydocked could not reach Skydocked Cloud. Check your connection and try again.")?;
         if !response.status().is_success() {
             return Err(login_error(response).await.into());
         }
         let device =
-            response.json::<Device>().await.ok().filter(Device::valid).ok_or("Orbit Home returned an invalid sign-in response.")?;
+            response.json::<Device>().await.ok().filter(Device::valid).ok_or("Skydocked Home returned an invalid sign-in response.")?;
         if move_data {
             for bot in &mut bots {
                 bot.session_id = self.client.sessions.get(&bot.id);
@@ -401,7 +401,7 @@ impl Connection {
             if let Target::Home { server, device } = &next.target {
                 device.revoke(server).await;
             }
-            return Err(if move_data { RETRY_MOVE.into() } else { format!("Orbit could not save the account. {error}") });
+            return Err(if move_data { RETRY_MOVE.into() } else { format!("Skydocked could not save the account. {error}") });
         }
         Ok(())
     }
@@ -422,7 +422,7 @@ impl Connection {
 impl Client {
     async fn read_home(&self, path: &str) -> Result<Value, String> {
         if !self.sessions.is_home() {
-            return Err("Sign in to Orbit Home first.".into());
+            return Err("Sign in to Skydocked Home first.".into());
         }
         self.wait_for_start().await?;
         self.call(Method::GET, path, None).await.map_err(ApiError::into_message)
@@ -433,7 +433,7 @@ impl Client {
     }
 
     pub async fn home_revision(&self) -> Result<u64, String> {
-        self.read_home("/v1/home/revision").await?["revision"].as_u64().ok_or_else(|| "Orbit Home returned an invalid revision.".into())
+        self.read_home("/v1/home/revision").await?["revision"].as_u64().ok_or_else(|| "Skydocked Home returned an invalid revision.".into())
     }
 
     pub async fn home_profile(&self) -> Result<Profile, String> {
@@ -464,7 +464,7 @@ impl Client {
 
 impl Profile {
     fn parse(answer: Value) -> Result<Self, String> {
-        let invalid = "Orbit Home returned an invalid profile.";
+        let invalid = "Skydocked Home returned an invalid profile.";
         let profile: Self = serde_json::from_value(answer).map_err(|_| invalid)?;
         let mut sessions = BTreeSet::new();
         for bot in &profile.bots {

@@ -28,7 +28,7 @@ impl Notifier {
         let user = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _) = user.create_subkey(format!(r"Software\Classes\AppUserModelId\{}", self.app_id))?;
         if key.get_value::<String, _>("DisplayName").is_err() {
-            key.set_value("DisplayName", &"Orbit")?;
+            key.set_value("DisplayName", &"Skydocked")?;
         }
         Ok(())
     }

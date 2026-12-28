@@ -50,9 +50,9 @@ function BackupCard() {
     <Card style={styles.card}>
       <Label variant="heading">Back up</Label>
       <Label color="textSoft">
-        {hasNone ? 'There are no chats to back up yet.' : `${sessions ? count(sessions.length, 'chat') : 'Your chats'} in one JSON file, which Orbit can import on a phone or a computer.`}
+        {hasNone ? 'There are no chats to back up yet.' : `${sessions ? count(sessions.length, 'chat') : 'Your chats'} in one JSON file, which Skydocked can import on a phone or a computer.`}
       </Label>
-      {sessions && sessions.length >= LISTED && <Label color="textSoft">{`Orbit lists only the ${LISTED} latest chats, so older ones are not in the backup.`}</Label>}
+      {sessions && sessions.length >= LISTED && <Label color="textSoft">{`Skydocked lists only the ${LISTED} latest chats, so older ones are not in the backup.`}</Label>}
       {error ? (
         <Label variant="small" color="danger">
           {problemText(error)}
@@ -109,7 +109,7 @@ function ImportCard({ saved, onImported }: ImportCardProps) {
   return (
     <Card style={styles.card}>
       <Label variant="heading">Import</Label>
-      <Label color="textSoft">Choose a backup or one conversation that Orbit exported as JSON, up to 50 MB. It is kept as a read-only copy on this phone and is never sent to your computer.</Label>
+      <Label color="textSoft">Choose a backup or one conversation that Skydocked exported as JSON, up to 50 MB. It is kept as a read-only copy on this phone and is never sent to your computer.</Label>
       {chosen && !chosen.result.ok && (
         <Label color="danger" selectable>
           {`${chosen.name}: ${chosen.result.reason}`}

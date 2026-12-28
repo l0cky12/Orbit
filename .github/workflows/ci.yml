@@ -148,7 +148,7 @@ jobs:
         run: npm run build && npm --prefix app run build && cargo test --manifest-path src-tauri/Cargo.toml --locked --no-fail-fast
       - if: matrix.part == 'installer'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
-      - name: Install Orbit, check it and agentd, and remove it
+      - name: Install Skydocked, check it and agentd, and remove it
         if: matrix.part == 'installer'
         run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) orbit-windows.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

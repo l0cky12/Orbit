@@ -42,9 +42,9 @@ export class TailnetNode {
     this.#process = spawn(file, args, { cwd, env, windowsHide: true });
     this.#ended = new Promise((resolve) => this.#process.once('close', resolve));
     this.#process.once('error', (error: NodeJS.ErrnoException) =>
-      this.#end(error.code === 'ENOENT' ? `the Tailscale part of Orbit is missing; build it with "${buildCommand}"` : error.message),
+      this.#end(error.code === 'ENOENT' ? `the Tailscale part of Skydocked is missing; build it with "${buildCommand}"` : error.message),
     );
-    this.#process.once('close', () => this.#end(this.#stderr.trim() || 'the Tailscale part of Orbit stopped'));
+    this.#process.once('close', () => this.#end(this.#stderr.trim() || 'the Tailscale part of Skydocked stopped'));
     this.#process.stdin.on('error', () => undefined);
     this.#process.stderr.setEncoding('utf8').on('data', (text: string) => (this.#stderr = (this.#stderr + text).slice(-MAX_STDERR_LENGTH)));
     createInterface({ input: this.#process.stdout }).on('line', (line) => this.#read(line));
@@ -96,7 +96,7 @@ export class TailnetNode {
     try {
       line = Line.parse(JSON.parse(text));
     } catch {
-      return this.#set({ status: 'error', error: `the Tailscale part of Orbit answered in a form that Orbit does not know; build it again with "${buildCommand}"` });
+      return this.#set({ status: 'error', error: `the Tailscale part of Skydocked answered in a form that Skydocked does not know; build it again with "${buildCommand}"` });
     }
     if ('id' in line) {
       const answer = this.#answers.get(line.id);

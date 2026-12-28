@@ -9,7 +9,7 @@ usage() {
   cat <<'TEXT'
 Usage: verify-deb-install.sh [options] PACKAGE.deb
 
-Checks the name, version, architecture, dependencies and files of an Orbit
+Checks the name, version, architecture, dependencies and files of a Skydocked
 package without installing it.
 
 Options:
@@ -17,7 +17,7 @@ Options:
                           package and look for leftover files. Needs root. Use a
                           disposable machine, because apt also installs the
                           dependencies and they stay installed.
-  --expect-name NAME      Default: orbit or orbit-desktop.
+  --expect-name NAME      Default: skydocked, orbit or orbit-desktop.
   --expect-version VER    Default: any valid version.
   --expect-arch ARCH      Default: amd64.
   -h, --help              Show this text.
@@ -185,7 +185,7 @@ check_install() {
 }
 
 install=false
-expected_names=(orbit orbit-desktop)
+expected_names=(skydocked orbit orbit-desktop)
 expected_version=''
 expected_arch=amd64
 deb=''

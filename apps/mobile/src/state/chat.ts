@@ -4,10 +4,10 @@ import { NEW_CHAT, retryDelay, type Drafts, type Unsent } from './connection';
 import { createStore, type Store } from './store';
 import { addEvents, emptyTranscript, type Transcript } from './transcript';
 
-/** Shown on a message that was still on its way when the chat or the app closed. Orbit drops a turn it already has, so sending it again is safe. */
-const UNCONFIRMED = 'It may not have reached Orbit.';
-const EARLIER_ARRIVED = 'Your earlier message had already reached Orbit, so the edited one was not sent. Look at the chat, then send it again if you still want to.';
-const CANNOT_CHECK = 'The earlier version of this message may have reached Orbit, and the app cannot check that now, so the edited one was not sent. Try again when Orbit answers.';
+/** Shown on a message that was still on its way when the chat or the app closed. Skydocked drops a turn it already has, so sending it again is safe. */
+const UNCONFIRMED = 'It may not have reached Skydocked.';
+const EARLIER_ARRIVED = 'Your earlier message had already reached Skydocked, so the edited one was not sent. Look at the chat, then send it again if you still want to.';
+const CANNOT_CHECK = 'The earlier version of this message may have reached Skydocked, and the app cannot check that now, so the edited one was not sent. Try again when Skydocked answers.';
 
 export type Outgoing = { turnId: string; text: string; problem: string | null };
 export type ChatState = {
@@ -194,7 +194,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
   }
 
   /**
-   * Looks in Orbit for the turn of a message that was changed after it failed to send. The same turn id is safe to send again, but
+   * Looks in Skydocked for the turn of a message that was changed after it failed to send. The same turn id is safe to send again, but
    * the changed text is a new turn, so it must not go out when the old one is there.
    */
   async function isAbsent(turnId: string): Promise<boolean> {
@@ -287,7 +287,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
       if (!outgoing) return '';
       const key = savedAs();
       const text = [outgoing.text, drafts?.store.get().byChat[key]?.text].filter(Boolean).join('\n');
-      // The earlier send may have reached Orbit even though the phone never heard, so the edited text remembers it.
+      // The earlier send may have reached Skydocked even though the phone never heard, so the edited text remembers it.
       drafts?.keep(key, { text, replaces: outgoing.turnId });
       store.set({ outgoing: null });
       // The unsent copy goes only once the draft is safe on the phone.

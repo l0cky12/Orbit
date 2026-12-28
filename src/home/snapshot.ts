@@ -92,15 +92,15 @@ function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
 export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; googleSessions?: boolean | undefined }): string {
   const { db, secrets, profile } = storage;
   assertIdle(storage);
-  if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Orbit to finish removing old Bots and routines, then try again.');
+  if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Skydocked to finish removing old Bots and routines, then try again.');
   const current = profile.read();
   const bots = local.bots.map((bot) => {
     const sessionId = local.byBot[bot.id] ?? current.byBot[bot.id];
-    if (bot.sessionId && bot.sessionId !== sessionId) throw new HttpError(409, 'The chat list changed. Reopen Orbit before moving.');
+    if (bot.sessionId && bot.sessionId !== sessionId) throw new HttpError(409, 'The chat list changed. Reopen Skydocked before moving.');
     return { ...bot, sessionId };
   });
   const botIds = new Set(bots.map(({ id }) => id));
-  if (Object.keys(local.byBot).some((id) => !botIds.has(id))) throw new HttpError(409, 'The Bot list changed. Reopen Orbit before moving.');
+  if (Object.keys(local.byBot).some((id) => !botIds.has(id))) throw new HttpError(409, 'The Bot list changed. Reopen Skydocked before moving.');
   const retired = retiredChats(db, new Set(bots.flatMap(({ sessionId }) => sessionId ?? [])));
   const rows = Rows.parse(Object.fromEntries(tables.map((table) => [table, []])));
   let bytes = 0;
@@ -174,7 +174,7 @@ function checkHistory({ db, log }: Storage) {
 function install(storage: Storage, incoming: Snapshot) {
   const { db, profile, secrets } = storage;
   if (profile.shared() || profile.read().revision !== 0 || tables.some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
-    throw new HttpError(409, 'Move to an empty Orbit Home. This account already has saved work.');
+    throw new HttpError(409, 'Move to an empty Skydocked Home. This account already has saved work.');
   }
   for (const table of tables) {
     const names = columns[table];

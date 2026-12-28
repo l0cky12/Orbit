@@ -218,7 +218,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
 
 /* The model did not ask for this result, and providers refuse a result without its call. The last line keeps a skill from ending in an attachment line. */
 const pickedSkill = (output: string) =>
-  `The user picked this skill for the message above, and Orbit already read it with skill_load. You do not need to load it again.\n\n${output}\n\n[end of the skill]`;
+  `The user picked this skill for the message above, and Skydocked already read it with skill_load. You do not need to load it again.\n\n${output}\n\n[end of the skill]`;
 
 const USEFUL_ENTRY_BYTES = 200;
 

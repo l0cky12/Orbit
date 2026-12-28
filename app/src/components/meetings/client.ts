@@ -9,7 +9,7 @@ export const localMeetings = mode.kind === "local" && !isSimulated && !(isNative
 
 /** The desktop command and the same-origin agentd preview expose the same fixed actions. */
 async function request<T>(bot: string, action: MeetingAction): Promise<T> {
-  if (!localMeetings) throw new Error("Google Meet needs a local Bot in Orbit for Linux.");
+  if (!localMeetings) throw new Error("Google Meet needs a local Bot in Skydocked for Linux.");
   if (isNative) return shell.meeting<T>(bot, action);
   const send = agentdCall("/v1/meetings/bots/" + encodeURIComponent(bot));
   switch (action.kind) {

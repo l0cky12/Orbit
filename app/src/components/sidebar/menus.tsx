@@ -86,13 +86,13 @@ export function openAccountMenu(anchor: Anchor) {
         icon: "more",
         sub: [
           { label: "Keyboard shortcuts", icon: "keyboard", run: openShortcuts },
-          { label: "About Orbit", icon: "star", run: openAbout },
+          { label: "About Skydocked", icon: "star", run: openAbout },
         ],
       },
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Orbit Home settings" : "Sign in to Orbit Home", icon: "globe", run: () => openSettings("home") }
+        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("home") }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

@@ -34,7 +34,7 @@ export const CONNECT_ALL = "Connect all Google apps";
 function reviewPermissions(services: readonly GoogleService[]) {
   ask({
     title: CONNECT_ALL,
-    text: "Orbit will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually. You will also choose whether your AI provider may receive this data, unless you already have.",
+    text: "Skydocked will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually. You will also choose whether your AI provider may receive this data, unless you already have.",
     fields: (
       <ul className="google-permissions scrolls">
         {services.map(({ id, label }) => (
@@ -65,7 +65,7 @@ export function ConnectAllGoogle({ overview: { configured, login, services } }: 
 const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
   ask({
     title: `Remove from ${label}?`,
-    text: `Bots can no longer use ${account.email} here. Its other Google services keep working. If this is its last one, Orbit also deletes the sign-in and tells Google to end it.`,
+    text: `Bots can no longer use ${account.email} here. Its other Google services keep working. If this is its last one, Skydocked also deletes the sign-in and tells Google to end it.`,
     confirm: "Remove",
     danger: true,
     onSubmit: () => {

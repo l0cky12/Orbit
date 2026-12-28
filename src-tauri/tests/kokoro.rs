@@ -113,7 +113,7 @@ async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     assert!(!folder.join("runtime.tar.bz2").exists());
     kokoro.install(|_| panic!("the complete installation downloaded again")).await.unwrap();
 
-    let cold = kokoro.speak("Orbit can pronounce flinderwock and read things aloud.", None, None).await.unwrap();
+    let cold = kokoro.speak("Skydocked can pronounce flinderwock and read things aloud.", None, None).await.unwrap();
     let warm = kokoro.speak("Heart is speaking this second sentence locally.", None, None).await.unwrap();
     assert_pcm(&cold);
     assert_pcm(&warm);

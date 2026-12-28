@@ -35,7 +35,7 @@ def setup(draft, selection):
         note.set_line_wrap(True)
         content.add(note)
 
-    label("What should Orbit do?")
+    label("What should Skydocked do?")
     goal = Gtk.Entry()
     goal.set_max_length(2000)
     goal.set_placeholder_text("Describe a task for this session")
@@ -43,7 +43,7 @@ def setup(draft, selection):
     content.add(goal)
     label("Share one target")
     scope = Gtk.ComboBoxText()
-    scope.append("tab", "Chrome tab shared through Orbital Chrome Extension")
+    scope.append("tab", "Chrome tab shared through Skydrop Chrome Extension")
     scope.append("window", "One application window")
     scope.append("desktop", "Entire desktop, including all monitors")
     content.add(scope)
@@ -56,7 +56,7 @@ def setup(draft, selection):
     label(f"Screenshots go to {selection['provider']} / {selection['model']}. "
           "The provider may retain them. Close private content first. "
           "Review each input before it runs. Stop at any time.")
-    label("Orbit keeps the pictures out of chat history.")
+    label("Skydocked keeps the pictures out of chat history.")
 
     def ready(*_):
         chosen = scope.get_active_id()
@@ -80,7 +80,7 @@ def setup(draft, selection):
         elif chosen == "tab":
             hint.set_text("Click the extension in the intended tab before starting.")
         else:
-            hint.set_text("Orbit can move the pointer and type in any app. Ctrl+Alt+Escape stops desktop control.")
+            hint.set_text("Skydocked can move the pointer and type in any app. Ctrl+Alt+Escape stops desktop control.")
         ready()
 
     goal.connect("changed", ready)
@@ -132,7 +132,7 @@ class Monitor:
         self.parent = os.getppid()
         self.state = "active"
         self.tab_paused = False
-        self.window = Gtk.Window(title="Orbit Computer Use")
+        self.window = Gtk.Window(title="Skydocked Computer Use")
         self.window.set_keep_above(True)
         self.window.set_accept_focus(False)
         self.window.set_resizable(False)
@@ -140,7 +140,7 @@ class Monitor:
         self.window.move(12, 12)
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
         box = Gtk.Box(spacing=8, border_width=8)
-        box.add(Gtk.Label(label="Orbit · " + scope))
+        box.add(Gtk.Label(label="Skydocked · " + scope))
         self.toggle = button(box, "Pause", self.pause)
         button(box, "Stop", lambda: self.set_state("stop"))
         self.window.add(box)
@@ -210,7 +210,7 @@ class Monitor:
     def approve(self, action, frame):
         self.state = "review"
         self.toggle.set_sensitive(False)
-        window = Gtk.Window(title="Review Orbit input")
+        window = Gtk.Window(title="Review Skydocked input")
         window.set_keep_above(True)
         window.set_accept_focus(False)
         window.set_position(Gtk.WindowPosition.CENTER)

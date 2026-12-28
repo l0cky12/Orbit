@@ -33,11 +33,11 @@ function Status({ step, channel }: { step: UpdateStep; channel: ReleaseChannel }
     case "checking":
       return <Row label="Checking for updates…">{check("Check")}</Row>;
     case "current":
-      return <Row label="Orbit is up to date" note={`No newer ${channel} release`}>{check("Check again")}</Row>;
+      return <Row label="Skydocked is up to date" note={`No newer ${channel} release`}>{check("Check again")}</Row>;
     case "available":
       return (
         <>
-          <Row label={`Orbit ${step.offer.version} is available`} note={step.offer.date ? `Released ${step.offer.date.slice(0, 10)}` : undefined}>
+          <Row label={`Skydocked ${step.offer.version} is available`} note={step.offer.date ? `Released ${step.offer.date.slice(0, 10)}` : undefined}>
             <button className="pill is-solid" data-action="install-update" onClick={() => void updates.install()}>
               Update and restart
             </button>
@@ -51,7 +51,7 @@ function Status({ step, channel }: { step: UpdateStep; channel: ReleaseChannel }
     case "installing": {
       const percent = step.progress && percentOf(step.progress);
       return (
-        <Row label={`Installing Orbit ${step.offer.version}`} note={percent === null ? "Downloading" : `Downloaded ${percent}%. Orbit restarts when it is done.`}>
+        <Row label={`Installing Skydocked ${step.offer.version}`} note={percent === null ? "Downloading" : `Downloaded ${percent}%. Skydocked restarts when it is done.`}>
           <div className="meter update-meter" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
             <i style={{ width: `${percent ?? 0}%` }} />
           </div>

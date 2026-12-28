@@ -6,7 +6,7 @@ import { forwardHome } from '../../dist/home/gateway.js';
 export function managedHome({ home, accountId, boxId, issuer }) {
   const origin = new URL(issuer);
   if (!accountId || !boxId || issuer !== origin.origin || (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1'))) {
-    throw new Error('The Orbit Cloud workspace needs its account, box and trusted issuer.');
+    throw new Error('The Skydocked Cloud workspace needs its account, box and trusted issuer.');
   }
   const keys = createRemoteJWKSet(new URL('/.well-known/jwks.json', issuer));
   const verify = connectVerifier({ keys, issuer, boxId });
@@ -19,7 +19,7 @@ export function managedHome({ home, accountId, boxId, issuer }) {
       await forwardHome(ApiClient.local(home), request, response, true);
     } catch {
       if (response.headersSent) response.destroy();
-      else response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Orbit Cloud is reconnecting to your workspace.' }));
+      else response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Skydocked Cloud is reconnecting to your workspace.' }));
     }
   };
 }

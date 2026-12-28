@@ -343,7 +343,7 @@ describe('Google data and a recipient without a grant', () => {
       return original(path, options);
     });
     try {
-      await expect(moveToRunningHome(api, model.url, chat)).rejects.toThrow(/update Orbit Home/i);
+      await expect(moveToRunningHome(api, model.url, chat)).rejects.toThrow(/update Skydocked Home/i);
       expect(oldHome.mock.calls.some(([path]) => String(path).endsWith('/v1/home/import'))).toBe(false);
     } finally {
       oldHome.mockRestore();
@@ -351,7 +351,7 @@ describe('Google data and a recipient without a grant', () => {
     expect((await chat.send('Still here?')).lastTurn?.status).toBe('completed');
   });
 
-  it('protects a reply that quoted Google memory before Orbit tracked the source', async ({ expect }) => {
+  it('protects a reply that quoted Google memory before Skydocked tracked the source', async ({ expect }) => {
     const state = await rig();
     const { connect, readGmail, session, home, restart, ask } = state;
     await connect();

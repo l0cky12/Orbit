@@ -112,7 +112,7 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
   it.each([
     ['region', { region: 'moon' }],
     ['size', { size: 'huge' }],
-  ])('needs a %s that Orbit offers', async (_, change) => {
+  ])('needs a %s that Skydocked offers', async (_, change) => {
     const { boxes, clouds } = await signedIn(cloud);
     await expect(boxes.create(cloud, { ...SPECS[cloud], ...change })).rejects.toMatchObject({ kind: 'invalid' });
     expect(clouds.changes()).toEqual([]);
@@ -376,10 +376,10 @@ it('keeps every token out of answers, logs and readable files, from the first sa
   const { connection } = await api.call<{ connection: BoxConnection }>('POST', '/v1/byo-boxes/hetzner/boxes/dev/connect', {});
   const wrong = 'fm2_aWrongTokenThatFlyRepeats';
   expect(await ask('PUT', '/v1/byo-boxes/fly/token', { value: wrong })).toMatch(/^Error: 400: Fly.io refused the token: the token \[redacted:FLY_API_TOKEN\]/);
-  expect(await ask('PUT', '/v1/byo-boxes/aws/token', { value: wrong })).toBe('Error: 404: Orbit does not know this cloud');
+  expect(await ask('PUT', '/v1/byo-boxes/aws/token', { value: wrong })).toBe('Error: 404: Skydocked does not know this cloud');
   expect(await ask('DELETE', '/v1/byo-boxes/fly/boxes/dev')).toEqual({ removed: true });
   expect(await ask<{ cloud: CloudView }>('DELETE', '/v1/byo-boxes/fly/token')).toMatchObject({ cloud: { status: { state: 'no_token' } } });
-  expect(await ask('POST', '/v1/byo-boxes/fly/boxes', SPECS.fly)).toMatch(/Orbit has no API token for Fly.io/);
+  expect(await ask('POST', '/v1/byo-boxes/fly/boxes', SPECS.fly)).toMatch(/Skydocked has no API token for Fly.io/);
   await daemon.kill('SIGTERM');
 
   const secrets = [...FLY_TOKEN.split(','), HETZNER_TOKEN, TAILSCALE_KEY, wrong, connection.phone.token, 'rootPasswordFromHetzner'];

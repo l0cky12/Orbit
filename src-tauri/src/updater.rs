@@ -1,4 +1,4 @@
-//! Checks one release channel for a newer Orbit, and installs it only when its signature verifies.
+//! Checks one release channel for a newer Skydocked, and installs it only when its signature verifies.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, Url};

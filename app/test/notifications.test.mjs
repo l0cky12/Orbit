@@ -123,7 +123,7 @@ test("a routine run that finishes, fails or waits for approval sends one notific
   assert.deepEqual(told(), []);
 });
 
-test("what was already so when Orbit opened is not told, and following again misses nothing", () => {
+test("what was already so when Skydocked opened is not told, and following again misses nothing", () => {
   assert.equal(toldAtStart, 0);
   list(run(1, "running"));
   native.followRoutines();
@@ -180,7 +180,7 @@ test("a click opens the Bot, or the routine run", () => {
   click("run-1");
   assert.deepEqual(openDialogs(), []);
   assert.equal(currentBot().id, "marlow");
-  assert.equal(overlays.get().toast.text, "That conversation is no longer in Orbit");
+  assert.equal(overlays.get().toast.text, "That conversation is no longer in Skydocked");
 });
 
 test("the count of unread conversations goes up, and back to zero as they are read", () => {

@@ -103,7 +103,7 @@ it('uses Home’s own GitHub connection for catalogs without exposing connector 
   const response = await call(url, token, '/v1/skill-packs/refresh', 'POST');
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({
-    catalogs: [], downloads: [], problems: [{ message: expect.stringContaining('Orbit Home') }],
+    catalogs: [], downloads: [], problems: [{ message: expect.stringContaining('Skydocked Home') }],
   });
 });
 

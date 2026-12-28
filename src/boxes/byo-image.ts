@@ -26,7 +26,7 @@ async function pullToken(challenge: string, send: Send, signal: AbortSignal): Pr
   return PullToken.safeParse(await answer.json().catch(() => null)).data?.token ?? null;
 }
 
-/** A server that cannot download the box still costs money, so this runs before Orbit creates one. */
+/** A server that cannot download the box still costs money, so this runs before Skydocked creates one. */
 export async function assertPullable(image: string, send: Send): Promise<void> {
   const [, host, path, tag] = IMAGE.exec(image) ?? [];
   const signal = AbortSignal.timeout(ANSWER_WITHIN_MS);

@@ -12,7 +12,7 @@ finish() {
 		uptime
 		ps -Aro pcpu,comm | head -15 || true
 		xcrun simctl io booted screenshot ../e2e-output/at-failure.png || true
-		cp ~/Library/Logs/DiagnosticReports/Orbit* ../e2e-output/ 2>/dev/null || true
+		cp ~/Library/Logs/DiagnosticReports/{Skydocked,Orbit}* ../e2e-output/ 2>/dev/null || true
 	fi
 	kill $(jobs -p) 2>/dev/null || true
 	rm -rf "$AGENTD_HOME"

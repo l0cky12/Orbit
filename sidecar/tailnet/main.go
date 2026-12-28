@@ -1,4 +1,4 @@
-// Command orbit-tailnet is one Orbit device in one tailnet. The daemon runs one process for each account.
+// Command orbit-tailnet is one Skydocked device in one tailnet. The daemon runs one process for each account.
 //
 // It writes one JSON object per line to standard output: an event when the connection changes, and an answer
 // for each request that it reads from standard input. It leaves when standard input closes.

@@ -85,11 +85,11 @@ for (const reset of [false, true]) {
     assert.equal(view.get().selected, target);
     overlays.set({ dialogs: [] });
 
-    answers.forget_bot = answers.reset_conversations = () => { throw new Error("Orbit is offline"); };
+    answers.forget_bot = answers.reset_conversations = () => { throw new Error("Skydocked is offline"); };
     if (reset) view.set({ recording: "simulated" });
     const beforeFailure = view.get();
     await run();
-    assert.equal(overlays.get().toast.text, "Orbit is offline");
+    assert.equal(overlays.get().toast.text, "Skydocked is offline");
     assert.deepEqual(view.get(), beforeFailure);
     assert.deepEqual(state().routines, ["news"]);
 
@@ -176,7 +176,7 @@ test("a send cannot reopen the chat being removed, and a refusal leaves the draf
     assert.deepEqual(sent, []);
     assert.equal(rosters.length, before);
     if (reset) {
-      gate.reject(new Error("Orbit is offline"));
+      gate.reject(new Error("Skydocked is offline"));
       await changing;
       sendMessage("Draft");
       await settled();

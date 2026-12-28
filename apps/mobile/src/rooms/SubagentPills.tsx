@@ -90,7 +90,7 @@ export function SubagentPills({ workers, onChanged }: Props) {
   );
 }
 
-/** The pills of one chat. They stay hidden when the chat has no workers, or when Orbit on the computer is too old to have them. */
+/** The pills of one chat. They stay hidden when the chat has no workers, or when Skydocked on the computer is too old to have them. */
 export function SessionSubagents({ sessionId }: { sessionId: string | null }) {
   const client = useClient();
   const load = useCallback(() => (sessionId === null ? Promise.resolve([]) : client.subagents(sessionId)), [client, sessionId]);

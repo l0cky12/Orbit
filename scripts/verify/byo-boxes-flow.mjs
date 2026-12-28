@@ -33,7 +33,7 @@ async function useTab(tab, { agent, step, folder }) {
     await click(inCloud(cloud, '.byo-token button'));
   };
   const confirm = () => click('.dialog-small [type="submit"]');
-  const boxIs = (cloud, state) => shows(inCloud(cloud, `[data-box="orbit"] [data-state="${state}"]`));
+  const boxIs = (cloud, state) => shows(inCloud(cloud, `[data-box="skydocked"] [data-state="${state}"]`));
 
   await step('Settings shows both clouds with their price, and no token yet', async () => {
     await tab.evaluate('Orbit.openSettings("byo-cloud")');
@@ -57,7 +57,7 @@ async function useTab(tab, { agent, step, folder }) {
   });
   await step('Connect gives a link to the desktop of the box', async () => {
     await click(inCloud('fly', '[data-action="connect-box"]'));
-    await shows('.dialog-byo [data-action="open-desktop"][href^="https://orbit-box-orbit-"]');
+    await shows('.dialog-byo [data-action="open-desktop"][href^="https://orbit-box-skydocked-"]');
     await shoot('5-connect');
     await tab.key('Escape');
     await hides('.dialog-byo');
@@ -90,7 +90,7 @@ async function useTab(tab, { agent, step, folder }) {
     await says('.dialog-small', 'all its files');
     await shoot('9-destroy');
     await confirm();
-    await hides(inCloud('fly', '[data-box="orbit"]'));
+    await hides(inCloud('fly', '[data-box="skydocked"]'));
     const { clouds } = await agent.http('GET', '/v1/byo-boxes');
     assert.deepEqual(clouds.map(({ status }) => status.boxes.length), [0, 1]);
   });

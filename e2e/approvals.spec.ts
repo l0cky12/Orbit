@@ -3,7 +3,7 @@ import { openApp } from "./helpers";
 
 const DENIED_REPLY = "Understood, I won't do that. Tell me what you'd like instead.";
 
-test.describe("Orbit approvals", () => {
+test.describe("Skydocked approvals", () => {
   test.beforeEach(async ({ page }) => {
     await openApp(page, "/?demo&bot=sprocket");
     const card = page.getByRole("region", { name: "Approval request" });

@@ -2,7 +2,7 @@
   "name": "orbit-app",
   "version": "0.2.0",
   "private": true,
-  "description": "Orbit's interface in React and TypeScript. Replies are simulated in a browser and come from agentd in the desktop app.",
+  "description": "Skydocked's interface in React and TypeScript. Replies are simulated in a browser and come from agentd in the desktop app.",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

@@ -23,7 +23,7 @@ function ActivityList({ calls, deciding, onDecide }: { calls: readonly Call[]; d
   const show = (next: Shown) => setFilters({ ...filters, shown: next });
   const matches = matching(calls, filters);
 
-  if (calls.length === 0) return <Notice icon="list.bullet.rectangle" title="No activity yet" text="Each tool that Orbit uses in this chat shows up here as it happens." />;
+  if (calls.length === 0) return <Notice icon="list.bullet.rectangle" title="No activity yet" text="Each tool that Skydocked uses in this chat shows up here as it happens." />;
   return (
     <>
       <Field

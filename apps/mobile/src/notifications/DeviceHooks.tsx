@@ -72,12 +72,12 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
         if (isUnsent(sent)) router.push(target as Href);
         else open(target);
       }
-      if (waiting !== null && waiting !== announced.current) Alert.alert('Orbit sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Orbit open, and your new message follows.');
+      if (waiting !== null && waiting !== announced.current) Alert.alert('Skydocked sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Skydocked open, and your new message follows.');
       announced.current = waiting;
     } catch (error) {
       if (!isCurrent(client)) return;
-      if (error instanceof InboxProblem) Alert.alert('Could not send it to Orbit', error.message);
-      else if (isNew) Alert.alert('Could not send it to Orbit', `${problemText(error)} Orbit tries again while the app is open.`);
+      if (error instanceof InboxProblem) Alert.alert('Could not send it to Skydocked', error.message);
+      else if (isNew) Alert.alert('Could not send it to Skydocked', `${problemText(error)} Skydocked tries again while the app is open.`);
     } finally {
       isEmptying = false;
     }

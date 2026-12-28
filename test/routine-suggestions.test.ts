@@ -64,7 +64,7 @@ async function rig(config: Record<string, unknown> = {}) {
   const { recipients } = await api.call<{ recipients: Array<{ id: string }> }>('GET', '/v1/google/sharing');
   for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
   const session = await Session.create(api);
-  const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Orbit Bot', instructions: 'Private instructions', selection: null };
+  const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Skydocked Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
 
   const connect = async (service: LoginService) => {
@@ -501,7 +501,7 @@ it('keeps moved routines paused and refuses to use a source Home read on the des
     return original(path, options);
   });
   try {
-    await expect(move()).rejects.toThrow(/update Orbit Home/i);
+    await expect(move()).rejects.toThrow(/update Skydocked Home/i);
     expect(oldHome.mock.calls.some(([path]) => path === server + '/v1/home/import')).toBe(false);
     expect(await api.call('PATCH', url, { paused: true })).toMatchObject({ paused: true });
     expect(await api.call('PATCH', url, { paused: false })).toMatchObject({ paused: false });

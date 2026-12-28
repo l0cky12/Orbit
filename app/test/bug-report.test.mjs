@@ -22,7 +22,7 @@ test("only reviewed technical facts survive, with the installed app version inst
     version: "0.2.0", node: "24.22.1", platform: "linux", arch: "x64",
     daemon: "running", config: "readable", sandbox: true, errors: 1,
   });
-  assert.equal(describeDetails(details), "Orbit 0.2.0 · linux x64 · Node.js 24.22.1 · Daemon running · Config readable · Sandbox available · Recent errors: 1");
+  assert.equal(describeDetails(details), "Skydocked 0.2.0 · linux x64 · Node.js 24.22.1 · Daemon running · Config readable · Sandbox available · Recent errors: 1");
 });
 
 test("unexpected text in approved fields, missing logs and collection failures stay private", async () => {

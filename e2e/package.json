@@ -2,7 +2,7 @@
   "name": "orbit-e2e",
   "version": "0.1.0",
   "private": true,
-  "description": "Isolated Playwright smoke tests and accessibility audit for the Orbit browser preview",
+  "description": "Isolated Playwright smoke tests and accessibility audit for the Skydocked browser preview",
   "type": "module",
   "engines": {
     "node": ">=20.19"

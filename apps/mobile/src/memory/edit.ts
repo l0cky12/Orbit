@@ -9,8 +9,8 @@ const isGone = (error: unknown) => error instanceof DaemonError && error.problem
 const isFull = (error: unknown) => error instanceof DaemonError && error.message.startsWith('memory is full');
 
 export function saveProblem(error: unknown): string {
-  if (isUnsupported(error)) return 'The Orbit version on your computer cannot change a memory from the app. Update Orbit to edit memories here.';
-  if (isFull(error)) return 'Orbit’s memory is full. An edit needs room for the old and the new version for a moment. Forget a memory you no longer need, then try again.';
+  if (isUnsupported(error)) return 'The Skydocked version on your computer cannot change a memory from the app. Update Skydocked to edit memories here.';
+  if (isFull(error)) return 'Skydocked’s memory is full. An edit needs room for the old and the new version for a moment. Forget a memory you no longer need, then try again.';
   return problemText(error);
 }
 
@@ -57,10 +57,10 @@ export async function editMemory(client: Pick<DaemonClient, 'addMemory' | 'remov
 export function editNotice(edited: Edited, saved: readonly Memory[]): { title: string; text: string } | null {
   switch (edited.kind) {
     case 'replaced':
-      return saved.some(({ id }) => id === edited.memory.id) ? { title: 'You already had this memory', text: 'Orbit kept the one you already had and forgot the old version.' } : null;
+      return saved.some(({ id }) => id === edited.memory.id) ? { title: 'You already had this memory', text: 'Skydocked kept the one you already had and forgot the old version.' } : null;
     case 'same':
-      return edited.isWordingKept ? { title: 'Kept the earlier wording', text: 'Orbit counts this as the same memory, so the words stay as they were.' } : null;
+      return edited.isWordingKept ? { title: 'Kept the earlier wording', text: 'Skydocked counts this as the same memory, so the words stay as they were.' } : null;
     case 'old-kept':
-      return { title: 'The old version is still there', text: `Orbit saved the new version but could not forget the old one. ${problemText(edited.problem)} You can forget it from the list.` };
+      return { title: 'The old version is still there', text: `Skydocked saved the new version but could not forget the old one. ${problemText(edited.problem)} You can forget it from the list.` };
   }
 }

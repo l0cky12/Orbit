@@ -39,7 +39,7 @@ test("settings from before this page open as Local, and go on with the model tha
   opens("turbo-coreml", { model: "" });
 });
 
-test("an engine or a model that Orbit no longer has does not lose the other settings", () => {
+test("an engine or a model that Skydocked no longer has does not lose the other settings", () => {
   assert.deepEqual(reopened({ ...firstVoice, engine: "gone", model: "gone", serverModel: "mine" }), { ...firstVoice, serverModel: "mine" });
   assert.equal(reopened({ ...firstVoice, model: "base" }).model, "base", "the new model with an old name");
 });

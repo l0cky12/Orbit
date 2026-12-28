@@ -23,7 +23,7 @@ function SignIn({ busy }: { busy: Busy }) {
         void act({ kind: isNew ? "sign_up" : "sign_in", email: textIn(form, "email"), password: textIn(form, "password") });
       }}
     >
-      <p>A cloud box is a computer for your Bots that stays on when this one is off. Orbit runs it for you.</p>
+      <p>A cloud box is a computer for your Bots that stays on when this one is off. Skydocked runs it for you.</p>
       <Field label="Email" name="email" type="email" autoComplete="username" maxLength={254} required />
       <Field
         label={isNew ? "Password, 12 characters or more" : "Password"} name="password" type="password"
@@ -139,7 +139,7 @@ export function CloudPage() {
       {problem && <p className="cloud-trouble" role="alert">{problem}</p>}
       {view?.state === "not_configured" && (
         <p className="cloud-note">
-          Orbit Cloud is not set up on this computer. Set <code>cloudUrl</code> in the <code>config.json</code> of agentd to the address of your Orbit Cloud, then start agentd again.
+          Skydocked Cloud is not set up on this computer. Set <code>cloudUrl</code> in the <code>config.json</code> of agentd to the address of your Skydocked Cloud, then start agentd again.
         </p>
       )}
       {view?.state === "signed_out" && <SignIn busy={busy} />}

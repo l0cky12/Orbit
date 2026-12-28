@@ -1,12 +1,12 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer with Chrome or Chromium installed. Orbit for Windows does not have this yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Orbit running until the Bot leaves.
+Use a local Bot on a Linux computer with Chrome or Chromium installed. Skydocked for Windows does not have this yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
 
 ## Join a call
 
 1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
-2. Open the Bot’s conversation in Orbit and choose **Add meeting**. In a narrow window, use the calendar button.
-3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Orbit uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
+2. Open the Bot’s conversation in Skydocked and choose **Add meeting**. In a narrow window, use the calendar button.
+3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Skydocked uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
 4. Choose how the Bot should join. [Sign it in](#google-sign-in) with a Google account that the host has invited. Without an account, a Bot called Pip asks to join as **Pip (notes)**. Meet often turns these guests away.
 5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. The host may need to admit the Bot. You can cancel while it waits.
 6. Look for **Taking notes** and check the latest words. **Waiting for the first caption** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
@@ -20,24 +20,24 @@ See the [join dialog](images/meet-join.png) and [live caption preview](images/me
 
 Give the Bot a Google account and have the host invite it. Google says Meet [automatically denies](https://support.google.com/meet/answer/9302870) signed-out visitors and note-taking bots that ask to join, so the host may never see a request. With the default access setting, an account invited through the Calendar event can join without asking.
 
-You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Orbit does not sign the Bot in to Meet.
+You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Skydocked does not sign the Bot in to Meet.
 
 1. Create a Google account for the Bot. Give it a name that tells people it takes notes.
-2. In Orbit, choose **Add meeting**, then **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Orbit never asks you to paste a password or cookies.
+2. In Skydocked, choose **Add meeting**, then **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
 3. Add the account’s email address to the guests of the Calendar event, or ask the organizer to add it.
-4. Join the meeting. Orbit uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Orbit name.
+4. Join the meeting. Skydocked uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Skydocked name.
 
 If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
 
 You can sign the Bot in with your own account instead. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone. The Bot ignores chat messages from its own account, so it won’t answer yours.
 
-Sign-in needs a graphical desktop and a full Chrome or Chromium installation. If the button is missing, check that the local daemon can open windows on that desktop. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Orbit.
+Sign-in needs a graphical desktop and a full Chrome or Chromium installation. If the button is missing, check that the local daemon can open windows on that desktop. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Skydocked.
 
 ## Notes and replies
 
-Orbit saves the captions it receives and groups excerpts into notes on your computer. It looks for English phrases that suggest decisions and follow-ups. The notes include questions and a sample of the discussion. Orbit saves no meeting audio or video.
+Skydocked saves the captions it receives and groups excerpts into notes on your computer. It looks for English phrases that suggest decisions and follow-ups. The notes include questions and a sample of the discussion. Skydocked saves no meeting audio or video.
 
-Check quotes and speaker names before sharing notes. Captions can miss words. When Meet changes a speaker’s name while correcting the text, Orbit can keep an earlier draft or assign words to the wrong person.
+Check quotes and speaker names before sharing notes. Captions can miss words. When Meet changes a speaker’s name while correcting the text, Skydocked can keep an earlier draft or assign words to the wrong person.
 
 With **Reply in Meet chat** on, anyone can start a message with the Bot’s name. Type the text in the meeting’s chat box.
 
@@ -48,9 +48,9 @@ With **Reply in Meet chat** on, anyone can start a message with the Bot’s name
 
 Replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
 
-**Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Orbit saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Orbit also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
+**Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
 
-Orbit keeps notes and captions in the local daemon database, separate from your Bot’s chat and memory. Deleting a record in **Past meetings** removes both. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Orbit Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
+Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s chat and memory. Deleting a record in **Past meetings** removes both. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
 
 ## Check a private test call
 
@@ -58,18 +58,18 @@ Create a Calendar event with a Meet link and invite only the Bot’s account. Jo
 
 ## If the Bot cannot join or take notes
 
-- **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Orbit does not retry or disguise the Bot.
-- **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Orbit respects that decision.
+- **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
+- **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
-- **Chat unavailable**. The host can disable chat. Some versions of Meet use a different chat panel. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Orbit says it skipped a question.
-- **Waiting for Meet to reconnect**. If the call controls disappear, Orbit waits up to 20 seconds for them to return. If Meet reloads the page or removes the Bot, Orbit saves the captions it has. It won’t request entry again on its own.
-- **Interrupted call**. Check past meetings for the latest saved captions. Orbit does not automatically rejoin after a restart. The Bot leaves after eight hours, 10,000 caption rows or 500,000 characters, whichever comes first.
+- **Chat unavailable**. The host can disable chat. Some versions of Meet use a different chat panel. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
+- **Waiting for Meet to reconnect**. If the call controls disappear, Skydocked waits up to 20 seconds for them to return. If Meet reloads the page or removes the Bot, Skydocked saves the captions it has. It won’t request entry again on its own.
+- **Interrupted call**. Check past meetings for the latest saved captions. Skydocked does not automatically rejoin after a restart. The Bot leaves after eight hours, 10,000 caption rows or 500,000 characters, whichever comes first.
 
-Orbit asks Meet for its English web controls. Google can change the layout or require an account check. Try a private call before relying on the Bot. Google’s [Meet Media API preview](https://developers.google.com/workspace/meet) is closed to new signups. The [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview) manages spaces and meeting records. Neither supplies this local participant.
+Skydocked asks Meet for its English web controls. Google can change the layout or require an account check. Try a private call before relying on the Bot. Google’s [Meet Media API preview](https://developers.google.com/workspace/meet) is closed to new signups. The [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview) manages spaces and meeting records. Neither supplies this local participant.
 
 ## HTTP API
 
-Use the [local daemon’s authentication header](reference.md#http-api). Orbit Home does not expose these routes. Start each path with `/v1/meetings/bots/:bot` using a Bot id from `GET /v1/agents`. Actions return the updated overview unless the table says otherwise.
+Use the [local daemon’s authentication header](reference.md#http-api). Skydocked Home does not expose these routes. Start each path with `/v1/meetings/bots/:bot` using a Bot id from `GET /v1/agents`. Actions return the updated overview unless the table says otherwise.
 
 | Method | Append to the path | JSON body | Result |
 |---|---|---|---|

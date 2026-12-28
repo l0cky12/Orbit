@@ -1,6 +1,6 @@
 # Changelog
 
-This file lists the changes that matter to people who use Orbit.
+This file lists the changes that matter to people who use Skydocked.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.0.0] - Unreleased
@@ -11,13 +11,13 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Desktop app
 
-- Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
+- Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
-- **Open at login** in the settings, which starts Orbit in the tray
-- Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
+- **Open at login** in the settings, which starts Skydocked in the tray
+- Hyprland section in the settings, with an example configuration that Skydocked never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - Compact model selector on the right side of the message field, with the version of each model
 - Switches in the **Providers** page that hide a model from the model picker
@@ -38,7 +38,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
-- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy an Orbit box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer
+- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
@@ -51,7 +51,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent yet, also when Slack is connected
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
-- A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
+- A **Computer** view with the real system, Skydocked and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 - Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
@@ -60,7 +60,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - **Offline voices** for Play and calls, with a recommendation for your computer. Download, preview, switch and remove Piper, KittenTTS and Kokoro in the **Voice** settings or during a call. A computer without a system voice opens this list instead of an error
 - Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play share the voice under Settings > Voice > Read aloud
-- **Orbit Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Orbit runs for you. It needs the address of an Orbit Cloud in `cloudUrl`, and there is no public one yet
+- **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
 
@@ -71,8 +71,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
-- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Orbit
-- **Ask Orbit** and **Send to Bot** for Siri, Shortcuts, and the iPhone share sheet, and `orbit://` links to a Bot, a chat, or a card
+- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Skydocked
+- **Ask Skydocked** and **Send to Bot** for Siri, Shortcuts, and the iPhone share sheet, and `orbit://` links to a Bot, a chat, or a card
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
 - **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
@@ -89,7 +89,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
-- Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Orbit joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
+- Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
 - Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
@@ -112,7 +112,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Packaging
 
-- `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
+- `PKGBUILD` that builds an Arch package with Skydocked, `agentd`, `agentctl`, and a systemd user service ([#23])
 - Workflow that builds the Arch package, a `.deb`, and an `AppImage`, and signs updates when the signing key is set ([#32])
 - Node 24 LTS in every package, in place of Node 20 ([#32])
 
@@ -136,11 +136,11 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 These changes are not on `main`. Some of them may move to a later version.
 
-- Connect one Google app or all nine with a single browser sign-in. You can choose a different default account for each app. Orbit now supports Drive file details, Tasks, Slides and Contacts.
-- Before downgrading, back up the Google account files in your Orbit data directory. Older builds cannot read the new account defaults. Restore a backup made by the older build or move the newer files aside and sign in again.
+- Connect one Google app or all nine with a single browser sign-in. You can choose a different default account for each app. Skydocked now supports Drive file details, Tasks, Slides and Contacts.
+- Before downgrading, back up the Google account files in your Skydocked data directory. Older builds cannot read the new account defaults. Restore a backup made by the older build or move the newer files aside and sign in again.
 - **Packages.** An AUR package, a signed `SHA256SUMS` file, and a button in the app that installs updates.
 - **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
-- **Restart of agentd.** Tests and limits for how Orbit restarts a daemon that crashed ([#34])
+- **Restart of agentd.** Tests and limits for how Skydocked restarts a daemon that crashed ([#34])
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
 - **Connectors.** MCP servers over HTTP, sign-in with OAuth, and presets for some services ([#15])
 - **Memory.** Durable memory for Bots
@@ -149,7 +149,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 - The app switches in **Manage** are examples only.
 - The desktop app does not take attachments or update itself.
-- Orbit is not tested on a real Hyprland session yet.
+- Skydocked is not tested on a real Hyprland session yet.
 
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
 [#1]: https://github.com/l0cky12/grok-bot-clone/pull/1

@@ -19,7 +19,7 @@ const ACCOUNT = {
   plans: [{ id: 'pro', name: 'Pro', boxes: 3 }],
   boxes: [
     { id: 'b1', name: 'Box 1', status: 'running', createdAt: '2026-12-25T10:00:00.000Z' },
-    { id: 'b2', name: 'Orbit Home', status: 'running', createdAt: '2026-12-25T10:00:00.000Z', isHome: true },
+    { id: 'b2', name: 'Skydocked Home', status: 'running', createdAt: '2026-12-25T10:00:00.000Z', isHome: true },
   ],
 };
 
@@ -73,7 +73,7 @@ function filesIn(folder: string): string[] {
   return readdirSync(folder, { recursive: true, encoding: 'utf8' }).map((name) => join(folder, name)).filter((path) => statSync(path).isFile());
 }
 
-describe.concurrent('Orbit Cloud', () => {
+describe.concurrent('Skydocked Cloud', () => {
   it('is off until config.json has its address', async ({ expect }) => {
     const daemon = await daemonFor(makeHome());
     expect(await daemon.view()).toEqual({ status: 200, body: { state: 'not_configured' } });
@@ -104,7 +104,7 @@ describe.concurrent('Orbit Cloud', () => {
     expect((await daemon.act({ kind: 'open_box', id: 'b1' })).body.open).toBe(`https://orbit-box-b1.fly.dev/connect#token=${CONNECT}`);
   });
 
-  it('shows the account that an action on a box returns, also when Orbit Cloud then goes away', async ({ expect }) => {
+  it('shows the account that an action on a box returns, also when Skydocked Cloud then goes away', async ({ expect }) => {
     const boxes = [...ACCOUNT.boxes, { id: 'b2', name: 'Box 2', status: 'a_status_from_the_future', createdAt: '2026-12-25T10:05:00.000Z' }];
     const cloud = await orbitCloud({ 'POST /v1/boxes': [202, { ...ACCOUNT, plan: 'enterprise', boxes }] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
@@ -122,16 +122,16 @@ describe.concurrent('Orbit Cloud', () => {
     expect((await daemon.act({ kind: 'choose_plan', plan: 'pro' })).status).toBe(502);
   });
 
-  it('passes on the reason of a refusal, and says when Orbit Cloud is away', async ({ expect }) => {
+  it('passes on the reason of a refusal, and says when Skydocked Cloud is away', async ({ expect }) => {
     const cloud = await orbitCloud({ 'POST /v1/boxes': [409, { error: 'quota_reached', message: 'Your plan includes 3 boxes.' }] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect(await daemon.act({ kind: 'create_box', name: 'Box 4' })).toEqual({ status: 400, body: { error: 'Your plan includes 3 boxes.' } });
     const away = await daemonFor(makeHome({ cloudUrl: 'http://127.0.0.1:9' }));
-    expect(await away.act(signIn)).toEqual({ status: 502, body: { error: 'Orbit Cloud did not answer. Check the connection, then try again.' } });
+    expect(await away.act(signIn)).toEqual({ status: 502, body: { error: 'Skydocked Cloud did not answer. Check the connection, then try again.' } });
   });
 
-  it('signs out here even when Orbit Cloud does not answer, and when it ended the session', async ({ expect }) => {
+  it('signs out here even when Skydocked Cloud does not answer, and when it ended the session', async ({ expect }) => {
     const cloud = await orbitCloud({ 'DELETE /v1/sessions/current': [503, {}] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);

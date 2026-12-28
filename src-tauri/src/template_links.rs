@@ -1,4 +1,4 @@
-//! A package installs a desktop file that opens Bot template links in Orbit. An AppImage has to register itself.
+//! A package installs a desktop file that opens Bot template links in Skydocked. An AppImage has to register itself.
 
 use std::{fs, io, path::Path, process::Command};
 
@@ -11,7 +11,7 @@ pub fn register(program: &Program, data: &Path) -> io::Result<()> {
     let folder = data.join("applications");
     fs::create_dir_all(&folder)?;
     replace_file(&folder.join(ENTRY), &program.link_entry(SCHEME)?)?;
-    // Only a cache. `xdg-mime` below is what makes Orbit the default.
+    // Only a cache. `xdg-mime` below is what makes Skydocked the default.
     let _ = Command::new("update-desktop-database").arg(&folder).status();
     let links = format!("x-scheme-handler/{SCHEME}");
     // Under KDE, `xdg-mime default` replaces a symlinked mimeapps.list with a plain file, so it runs only when needed.

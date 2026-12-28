@@ -3,7 +3,7 @@ import { suite } from "./checks.mjs";
 
 const { check, run } = suite(new URL("../../app/dist/index.html", import.meta.url).href);
 
-// Runs in the page before Orbit starts, so it can use nothing from this file.
+// Runs in the page before Skydocked starts, so it can use nothing from this file.
 // Documents live in sessionStorage, so loading the page again plays a restart of the app.
 function desktop(options) {
   const callbacks = [];
@@ -249,7 +249,7 @@ check("a rejected edit offers the saved home and supports signing out", async (t
   await t.see(".home-settings", "owner@orbit.test");
   await t.mark("[...document.querySelectorAll('.home-settings button')].find(el => el.innerText === 'Reload saved bots')");
   await t.click(".dialog-small[open] [type=submit]");
-  await t.see(".home-settings", "Bots saved to Orbit Home");
+  await t.see(".home-settings", "Bots saved to Skydocked Home");
   await t.gone(".home-notice");
   await t.click(".home-settings button");
   await t.click(".dialog-small[open] [type=submit]");
@@ -260,13 +260,13 @@ check("a rejected edit offers the saved home and supports signing out", async (t
 
 const notScrolling = "document.querySelector('.settings-page').scrollWidth <= document.querySelector('.settings-page').clientWidth";
 
-check("a managed Orbit Cloud asks for the email and password only", async (t) => {
-  await launch(t, false, { cloudUrl: "https://cloud.orbit.test/", loginError: "Orbit Home needs an Orbit Cloud plan." });
+check("a managed Skydocked Cloud asks for the email and password only", async (t) => {
+  await launch(t, false, { cloudUrl: "https://cloud.orbit.test/", loginError: "Skydocked Home needs a Skydocked Cloud plan." });
   await t.key(",", { ctrl: true });
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('.settings-nav [data-page]')].map((el) => el.dataset.page).filter((id) => id === 'cloud' || id === 'home')"), ["cloud", "home"]);
   await t.click('[data-page="home"]');
   await t.see(".home-settings", "cloud.orbit.test");
-  await t.see(".home-settings", "needs an Orbit Cloud plan and runs on one box");
+  await t.see(".home-settings", "needs a Skydocked Cloud plan and runs on one box");
   assert.equal(await t.evaluate("document.querySelector('[name=server]')"), null);
   assert.ok(await t.evaluate(notScrolling));
   await t.click("[name=move]");
@@ -275,23 +275,23 @@ check("a managed Orbit Cloud asks for the email and password only", async (t) =>
     await t.type(value);
   }
   await t.click('.home-settings [type="submit"]');
-  await t.see(".home-settings", "Orbit Home needs an Orbit Cloud plan.");
+  await t.see(".home-settings", "Skydocked Home needs a Skydocked Cloud plan.");
   const login = await t.evaluate("calls.find((c) => c.command === 'home_login').args");
   assert.deepEqual({ ...login, bots: undefined }, { server: "https://cloud.orbit.test", email: "owner@orbit.test", password: "test-password", move: true, bots: undefined });
   // The native message stands alone. Nothing is added to tell the person how to try again.
-  assert.equal(await t.evaluate("document.querySelector('.home-settings > [role=alert]').innerText"), "Orbit Home needs an Orbit Cloud plan.");
+  assert.equal(await t.evaluate("document.querySelector('.home-settings > [role=alert]').innerText"), "Skydocked Home needs a Skydocked Cloud plan.");
   assert.equal(await t.evaluate("calls.some((c) => c.command === 'home_restart')"), false);
 }, { query: "theme=dark", width: 420, height: 820 });
 
 check("without a managed address, an operator enters the service address", async (t) => {
   await launch(t, false);
   await openSettings(t, "home");
-  await t.see(".home-settings", "Orbit Cloud service address");
+  await t.see(".home-settings", "Skydocked Cloud service address");
   assert.equal(await t.evaluate("document.querySelector('[name=server]').placeholder"), "https://");
   assert.doesNotMatch(await t.evaluate("document.querySelector('.home-settings').innerText"), /\.com|\.org|\.net/);
 }, { query: "theme=dark" });
 
-check("the Orbit Cloud page keeps its plan, reserves the Home box and leads to the sign-in", async (t) => {
+check("the Skydocked Cloud page keeps its plan, reserves the Home box and leads to the sign-in", async (t) => {
   const account = {
     email: "owner@orbit.test", plan: "starter", standing: "good", quota: 2, endsAt: null,
     plans: [{ id: "starter", name: "Starter", boxes: 1 }, { id: "pro", name: "Pro", boxes: 3 }],
@@ -303,7 +303,7 @@ check("the Orbit Cloud page keeps its plan, reserves the Home box and leads to t
   await launch(t, false, { cloud: { state: "signed_in", account } });
   await openSettings(t, "cloud");
   await t.see(".cloud", "Manage billing");
-  await t.see(".cloud", "Orbit Home runs on this box");
+  await t.see(".cloud", "Skydocked Home runs on this box");
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('[data-open-box]')].map((el) => el.dataset.openBox)"), ["work"]);
   await t.click('[aria-label="More for Home box"]');
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('.menu [role^=menuitem]')].map((el) => el.innerText.trim())"), ["Restart"]);
@@ -313,39 +313,39 @@ check("the Orbit Cloud page keeps its plan, reserves the Home box and leads to t
   assert.equal(await t.evaluate("document.querySelectorAll('.dialog-settings').length"), 1);
 }, { query: "theme=dark" });
 
-check("signed in to Orbit Home, the Orbit Cloud page has no billing or box controls", async (t) => {
+check("signed in to Skydocked Home, the Skydocked Cloud page has no billing or box controls", async (t) => {
   await launch(t, true);
   await openSettings(t, "cloud");
-  await t.see(".home-settings", "Orbit Home is on");
+  await t.see(".home-settings", "Skydocked Home is on");
   await t.see(".home-settings", "owner@orbit.test on orbit.test");
   assert.equal(await t.evaluate("document.querySelectorAll('.cloud, [data-action^=cloud-], [data-open-box]').length"), 0);
   assert.equal(await t.evaluate("document.querySelector('[data-page=account]')"), null);
   await t.click('[data-action="open-home"]');
-  await t.see(".home-settings", "Orbit Cloud, orbit.test");
+  await t.see(".home-settings", "Skydocked Cloud, orbit.test");
   assert.equal(await t.evaluate("calls.some((c) => ['cloud_view', 'act_on_cloud'].includes(c.command))"), false);
 }, { query: "theme=dark" });
 
-const cli = { provider: "claude-cli", name: "Orbit Test CLI", path: null, version: null, problem: null, signedIn: null, worksSignedOut: false, models: [], login: null, methods: ["browser"], install: { command: "npm install test-cli", run: null } };
+const cli = { provider: "claude-cli", name: "Skydocked Test CLI", path: null, version: null, problem: null, signedIn: null, worksSignedOut: false, models: [], login: null, methods: ["browser"], install: { command: "npm install test-cli", run: null } };
 for (const connected of [false, true]) {
-  check(connected ? "providers in Orbit Home explain where keys live and offer no CLI" : "providers on a local Orbit offer the CLI and no Home note", async (t) => {
+  check(connected ? "providers in Skydocked Home explain where keys live and offer no CLI" : "providers on a local Skydocked offer the CLI and no Home note", async (t) => {
     await launch(t, connected, { overview: { configured: { provider: "fake" }, api: [], cli: [cli] } });
     await openSettings(t, "providers");
     await t.see(".providers", "API key providers");
     const text = await t.evaluate("document.querySelector('.providers').innerText");
     if (connected) {
-      assert.match(text, /API keys you enter here are stored on your Orbit Cloud box\. Keys on a local Orbit stay on that computer and never transfer when you move\./);
+      assert.match(text, /API keys you enter here are stored on your Skydocked Cloud box\. Keys on a local Skydocked stay on that computer and never transfer when you move\./);
       assert.match(text, /does not support CLI sign-in or install/);
-      assert.doesNotMatch(text, /Orbit Test CLI|Install|Runs on your computer/);
+      assert.doesNotMatch(text, /Skydocked Test CLI|Install|Runs on your computer/);
     } else {
-      assert.match(text, /Orbit Test CLI/);
-      assert.doesNotMatch(text, /Orbit Cloud box|never transfer/);
+      assert.match(text, /Skydocked Test CLI/);
+      assert.doesNotMatch(text, /Skydocked Cloud box|never transfer/);
     }
   }, { query: "theme=dark" });
 }
 
-check("onboarding leads to the Orbit Home sign-in", async (t) => {
+check("onboarding leads to the Skydocked Home sign-in", async (t) => {
   await launch(t, false, { cloudUrl: "https://cloud.orbit.test" });
-  await t.see(".onboarding", "Already have an Orbit Cloud plan?");
+  await t.see(".onboarding", "Already have a Skydocked Cloud plan?");
   await t.click(".onboarding .link-button");
   await t.see(".home-settings", "cloud.orbit.test");
 }, { query: "theme=dark&onboarding" });
@@ -354,7 +354,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   await launch(t, true, { saves: true });
   await t.click("#composer-input");
   await t.type("Keep this message");
-  await t.evaluate("sessionStorage.setItem('fail', 'Orbit Home is offline.')");
+  await t.evaluate("sessionStorage.setItem('fail', 'Skydocked Home is offline.')");
   await t.click('#sidebar [data-bot="ada"]', "right");
   await t.pick("Pin");
   await t.see(".home-notice", "Bot changes are only on this device");
@@ -365,7 +365,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   await t.evaluate("sessionStorage.setItem('revision', '9'); sessionStorage.removeItem('fail')");
   await t.mark("[...document.querySelectorAll('.home-settings button')].find(el => el.innerText === 'Reload saved bots')");
   await t.click(".dialog-small[open] [type=submit]");
-  await t.see(".home-settings", "Bots saved to Orbit Home");
+  await t.see(".home-settings", "Bots saved to Skydocked Home");
   assert.equal(await t.evaluate("calls.some(c => c.command === 'save_home_profile')"), false);
   await t.open(t.url);
   await t.see("#sidebar", "Draft on this device: Keep this message");
@@ -380,33 +380,33 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.type("words only this device has");
   await t.see("#sidebar", "Draft on this device: words only this device has");
 
-  await t.evaluate("sessionStorage.setItem('fail', 'Orbit Home is offline.')");
+  await t.evaluate("sessionStorage.setItem('fail', 'Skydocked Home is offline.')");
   await t.click('#sidebar [data-bot="ada"]', "right");
   await t.pick("Pin");
   await t.see(".home-notice", "Bot changes are only on this device");
   await t.see(".home-notice", "Try again");
   await openSettings(t, "home");
   await t.see(".home-settings", "Bot changes are only on this device");
-  await t.see(".home-settings", "Orbit Home is offline. They have not saved to Orbit Home.");
+  await t.see(".home-settings", "Skydocked Home is offline. They have not saved to Skydocked Home.");
   await t.see(".home-settings", "1 message draft");
   await t.see(".home-settings", "Kept on this device only");
   await t.click(".home-settings button");
-  await t.see(".dialog-small[open]", "Bot changes that have not saved to Orbit Home will not appear in local mode");
+  await t.see(".dialog-small[open]", "Bot changes that have not saved to Skydocked Home will not appear in local mode");
   await t.see(".dialog-small[open]", "come back when you sign in to it again");
   await t.click('.dialog-small[open] [data-action="close-dialog"]');
 
-  // The app closes while Orbit Home cannot be reached.
+  // The app closes while Skydocked Home cannot be reached.
   await t.open(t.url);
-  await t.see(".home-empty", "Orbit could not load your bots.");
+  await t.see(".home-empty", "Skydocked could not load your bots.");
   await t.see(".home-empty", "Bot changes from your last session are kept on this device");
   await t.see(".home-empty", "Message drafts are kept on this device too.");
   assert.equal(await t.evaluate("document.querySelector('#sidebar')"), null);
 
-  // Orbit Home comes back. The copy on this device is shown, and Orbit does not claim it saved.
+  // Skydocked Home comes back. The copy on this device is shown, and Skydocked does not claim it saved.
   await t.evaluate("sessionStorage.removeItem('fail')");
   await t.click(".home-empty .is-solid");
   await t.until('document.querySelector("#sidebar [data-bot]")');
-  await t.see(".home-notice", "Bot changes have not saved to Orbit Home");
+  await t.see(".home-notice", "Bot changes have not saved to Skydocked Home");
   await t.see(".home-notice", "Save now");
   assert.equal(await t.evaluate("document.querySelector('#composer-input').value"), "words only this device has");
   assert.equal(await t.evaluate("calls.some((c) => c.command === 'save_home_profile')"), false);
@@ -414,7 +414,7 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.gone(".home-notice");
   assert.deepEqual(await t.evaluate("calls.filter((c) => c.command === 'save_home_profile').map((c) => c.args.revision)"), [4]);
   await openSettings(t, "home");
-  await t.see(".home-settings", "Bots saved to Orbit Home");
+  await t.see(".home-settings", "Bots saved to Skydocked Home");
   await t.see(".home-settings", "1 message draft");
 }, { query: "theme=dark" });
 

@@ -11,7 +11,7 @@ const { parseWhen } = await load("/src/native/schedule.ts");
 const runsOf = (when, now) => previewOf(when, new Date(now)).runs.map((run) => run.toISOString());
 const problemOf = (when) => previewOf(when).problem;
 
-test("each choice in the builder writes text that Orbit reads, and opens again as the same choice", () => {
+test("each choice in the builder writes text that Skydocked reads, and opens again as the same choice", () => {
   const start = draftOf("Weekdays at 9:00 AM");
   for (const [choice, when, schedule] of [
     [{ repeat: "daily", time: "00:05" }, "Every day at 12:05 AM", "5 0 * * *"],
@@ -118,9 +118,9 @@ test("a schedule in another time zone runs on that zone's clock", () => {
 });
 
 test("a schedule that agentd would refuse or never run says why", () => {
-  assert.match(problemOf("soon"), /^Orbit can't read this\. Write it like /);
+  assert.match(problemOf("soon"), /^Skydocked can't read this\. Write it like /);
   assert.equal(problemOf("99 9 * * *"), "This cron schedule doesn't work. Invalid value for minute: 99");
-  assert.equal(problemOf("0 9 * * * (Mars/Olympus)"), "Orbit doesn't know the time zone Mars/Olympus.");
+  assert.equal(problemOf("0 9 * * * (Mars/Olympus)"), "Skydocked doesn't know the time zone Mars/Olympus.");
   assert.equal(problemOf("0 0 30 2 *"), "This schedule never runs.");
   assert.equal(problemOf("Every 30 seconds"), "The shortest interval is 1 minute.");
   assert.equal(problemOf("Every 366 days"), "The longest interval is 365 days.");

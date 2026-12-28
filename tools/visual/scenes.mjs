@@ -73,7 +73,7 @@ export const scenes = [
     masks: [
       ...art([884, 20, 920, 54], [1690, 82, 1774, 166], [1800, 602, 1888, 660]),
       ...redacted([0, 66, 346, 860], [0, 1050, 116, 1138], [440, 0, 866, 1040], [866, 70, 1200, 1040], [1010, 0, 1200, 72], [1562, 324, 1906, 432]),
-      ...other("update button is not part of Orbit", [280, 1070, 332, 1122]),
+      ...other("update button is not part of Skydocked", [280, 1070, 332, 1122]),
       ...other("Windows caption controls", [1738, 0, 1918, 60]),
     ],
     edges: [

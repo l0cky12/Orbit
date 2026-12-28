@@ -84,5 +84,5 @@ export async function testKey(provider: ProviderId, key: string, send: typeof fe
   if (body.includes('missing_permissions')) return { result: 'works', message: `${label} accepted this key. It has limited permissions.` };
   if (response.status === 403) return { result: 'unknown', message: `${label} did not allow this check. The key may still work for what it is allowed to do.` };
   if (response.status === 401 || /incorrect api key|invalid api key/i.test(body)) return { result: 'refused', message: `${label} refused this key. Copy it again, or make a new one.` };
-  return { result: 'unknown', message: `${label} answered with error ${response.status}, so Orbit can't tell if this key works.` };
+  return { result: 'unknown', message: `${label} answered with error ${response.status}, so Skydocked can't tell if this key works.` };
 }

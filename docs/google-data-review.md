@@ -1,12 +1,12 @@
-# Google data review for Orbit
+# Google data review for Skydocked
 
 Keep the OAuth project in Testing. The owner has verified the domain and saved the branding. Public verification still needs the evidence below. Google decides whether the app qualifies for verification. This review covers the built-in Desktop client. The separate Google-hosted MCP servers use a different client.
 
-## What Google asks Orbit to demonstrate
+## What Google asks Skydocked to demonstrate
 
 The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Users also need to choose whether a model provider may receive the results.
 
-The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Orbit did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-orbit-with-google-sign-in).
+The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-orbit-with-google-sign-in).
 
 ## What to put in Data Access
 
@@ -19,7 +19,7 @@ Compare each scope to the shipping client. A single app requests only its own pe
 | `gmail.compose` | Save a draft and send a message. Send-only access cannot save drafts. |
 | `calendar.calendarlist.readonly` | Let the user choose among subscribed calendars. |
 | `calendar.events` | Read, create, edit or delete an event on the selected calendar. |
-| `drive.metadata.readonly` | Find existing files and Sites by name, including files the user has never opened in Orbit. The Drive and Sites tools return metadata. |
+| `drive.metadata.readonly` | Find existing files and Sites by name, including files the user has never opened in Skydocked. The Drive and Sites tools return metadata. |
 | `spreadsheets` | Read cells, create sheets and write rows. |
 | `documents` | Read a document, create one and append text. |
 | `presentations` | Read a presentation, create one and add slides. |
@@ -36,7 +36,7 @@ Compare each scope to the shipping client. A single app requests only its own pe
 | Gmail routines | A new message can supply addresses, subject, preview and labels while the user is away. | Deliver a fictional message. Inspect the routine input and the model request with sharing off and on. |
 | Calendar and Tasks routines | A saved read can run against the daemon's default model. | Change the default recipient after saving a routine. Verify that the original permission cannot authorize a new recipient. |
 | Hosted speech | Read Aloud requests permission for the selected reply. Calls identify the playback provider before starting. | Cancel playback and verify the voice provider received no text. Compare with a locally installed voice. |
-| Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Orbit Home](orbit-home.md) migration and remote storage in the assessment. |
+| Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Skydocked Home](orbit-home.md) migration and remote storage in the assessment. |
 
 ## What the automated tests establish
 
@@ -46,14 +46,14 @@ The [sharing tests](../test/google-sharing.test.ts) use a simulated Google accou
 | --- | --- |
 | Cancel the review or fail to save a new grant | No sign-in starts. A failed grant cannot enable sharing in the running daemon. |
 | Approve a recipient and replay a fictional Gmail result | The approved recorder sees the result. A second recipient receives no copy until separately approved. |
-| Stop sharing, restart, change the server or switch OpenCode services | Orbit blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
+| Stop sharing, restart, change the server or switch OpenCode services | Skydocked blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
 | Read saved facts, past summaries, transcripts or room messages | The unapproved recipient gets no Google text, including after a sender leaves the room or roster. |
-| Move history to a running Orbit Home | Protected chats and messages from removed Bots stay protected. Orbit checks that the destination supports these protections before sending the workspace. |
+| Move history to a running Skydocked Home | Protected chats and messages from removed Bots stay protected. Skydocked checks that the destination supports these protections before sending the workspace. |
 | Run a Gmail trigger or a scheduled Google read without permission | The model receives no request containing the result. A scheduled read stops before it contacts Google. |
 
-The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Orbit also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat without granting access.
+The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Skydocked also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat without granting access.
 
-The tests cover Orbit’s built-in Google connectors. They cannot establish what a provider does after receipt or identify every copy a user or Bot makes in files, pages, skills, screenshots or notifications. Review these paths before public release.
+The tests cover Skydocked’s built-in Google connectors. They cannot establish what a provider does after receipt or identify every copy a user or Bot makes in files, pages, skills, screenshots or notifications. Review these paths before public release.
 
 ## Public release checks
 
@@ -61,7 +61,7 @@ The tests cover Orbit’s built-in Google connectors. They cannot establish what
 - Confirm protection for data in transit and at rest. Check chat databases, saved memory, exported files, backups and remote hosts separately from token storage. Check how long copies last and how a user can remove them. Review the [removal instructions](install.md#remove-orbit) against every supported installation.
 - Test indirect transfers. Include saved facts in another chat, shared Bot context, audio sent to a hosted speech service and data moved to another computer. Treat Google text as untrusted input. Test that instructions inside a document cannot authorize another action.
 - Confirm the production OAuth client inventory, domain ownership, support address, developer contact and [privacy policy](https://www.skydocked.com/privacy). Update the public policy with the shipping controls for approving and withdrawing access. Publish an affirmative Limited Use statement only after validating it against the deployed configuration.
-- Confirm the assessment scope with Google. Restricted data that passes through or resides on third-party servers can require an annual security assessment. Include hosted inference and Orbit Home. Keep assessor evidence separate from application tests.
+- Confirm the assessment scope with Google. Restricted data that passes through or resides on third-party servers can require an annual security assessment. Include hosted inference and Skydocked Home. Keep assessor evidence separate from application tests.
 
 ## Record the Google submission
 
@@ -74,4 +74,4 @@ Use a disposable account and fictional data. Record the shipping build in Englis
 5. Create and run two automations. Show a Gmail trigger and a saved Calendar or Tasks read. Identify where data travels at each step. Change providers, withdraw permission and show the recording provider's result.
 6. Reopen the app, disconnect the test account and show how to remove saved data. Review the recording for private information before uploading an unlisted copy for Google.
 
-A simulated recording can demonstrate Orbit's controls. Google also requires real consent and use of each sensitive and restricted scope.
+A simulated recording can demonstrate Skydocked's controls. Google also requires real consent and use of each sensitive and restricted scope.

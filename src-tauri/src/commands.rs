@@ -285,7 +285,7 @@ async fn home_move_follow_ups<R: tauri::Runtime>(
     cancel: Option<crate::home::ReviewedMessage>,
 ) -> Result<Value, String> {
     if window.label() != windows::MAIN {
-        return Err("Review queued messages in the main Orbit window.".into());
+        return Err("Review queued messages in the main Skydocked window.".into());
     }
     connection.move_follow_ups(cancel).await
 }
@@ -673,7 +673,7 @@ client_commands! {
 #[tauri::command]
 async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
     let local =
-        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Orbit Home.".into()))?;
+        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
     launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }

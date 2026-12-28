@@ -54,7 +54,7 @@ async function putSharing(recipient: string, allowed: boolean): Promise<void> {
   routineSuggestions?.invalidate();
   const sharing = await google.setSharing(recipient, allowed);
   if (sharing.recipients.find(({ id }) => id === recipient)?.allowed !== allowed) {
-    throw new Error("Orbit could not confirm the change. Check sharing in Connect apps.");
+    throw new Error("Skydocked could not confirm the change. Check sharing in Connect apps.");
   }
   await showSharing(Promise.resolve(sharing));
 }

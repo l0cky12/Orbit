@@ -221,7 +221,7 @@ function AddressFields() {
       )}
       {signIn === "oauth" && (
         <>
-          <p>Leave the client empty if the server can register Orbit by itself.</p>
+          <p>Leave the client empty if the server can register Skydocked by itself.</p>
           <Field label="Redirect address" value={redirectUrl} readOnly />
           <Field label="Client ID" name="clientId" />
           <Secret label="Client secret" name="clientSecret" required={false} />

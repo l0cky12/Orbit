@@ -7,7 +7,7 @@ import { troubleOf, type Shell } from "./bridge";
 import { instructionsOf } from "./core";
 
 export type HomeStatus =
-  /** `cloudUrl` is the managed Orbit Cloud address of this build. Builds without one let the person enter an address. */
+  /** `cloudUrl` is the managed Skydocked Cloud address of this build. Builds without one let the person enter an address. */
   | { kind: "local"; cloudUrl?: string }
   | { kind: "home"; server: string; account: { id: string; email: string } };
 
@@ -69,7 +69,7 @@ export function profileOf(bot: Bot): ProfileBot {
 
 function botsOf({ revision, bots, byBot }: Profile): readonly Bot[] {
   if (!Number.isSafeInteger(revision) || revision < 0 || bots.some(({ id }) => !id || !Object.hasOwn(byBot, id))) {
-    throw new Error("Orbit Home returned an incomplete list of bots.");
+    throw new Error("Skydocked Home returned an incomplete list of bots.");
   }
   return bots.map(({ id, name, instructions, selection, profile }) => {
     if (!profile) {
@@ -82,29 +82,29 @@ function botsOf({ revision, bots, byBot }: Profile): readonly Bot[] {
   });
 }
 
-/** `unsent` is a device copy from before a restart, which Orbit has not tried to save yet. */
+/** `unsent` is a device copy from before a restart, which Skydocked has not tried to save yet. */
 type State = "loading" | "saved" | "pending" | "offline" | "unsent" | "conflict";
 interface SyncStatus {
   readonly state: State;
   readonly error: string;
-  /** Bot changes that exist on this device and not in Orbit Home. */
+  /** Bot changes that exist on this device and not in Skydocked Home. */
   readonly unsaved: boolean;
 }
 
-/** What to tell the person about their bots. It never says a change saved before Orbit Home confirmed it. */
+/** What to tell the person about their bots. It never says a change saved before Skydocked Home confirmed it. */
 export function syncWords({ state, error, unsaved }: SyncStatus): { label: string; note: string } {
   const kept = "Your bot changes are kept on this device.";
   switch (state) {
     case "loading":
-      return { label: "Checking Orbit Home…", note: unsaved ? kept : "" };
+      return { label: "Checking Skydocked Home…", note: unsaved ? kept : "" };
     case "pending":
-      return { label: "Saving bot changes…", note: "They are not in Orbit Home until this finishes." };
+      return { label: "Saving bot changes…", note: "They are not in Skydocked Home until this finishes." };
     case "saved":
-      return { label: "Bots saved to Orbit Home", note: "" };
+      return { label: "Bots saved to Skydocked Home", note: "" };
     case "unsent":
       return {
-        label: "Bot changes have not saved to Orbit Home",
-        note: "Orbit kept them on this device since it last closed. Save them, or reload the saved bots to discard them.",
+        label: "Bot changes have not saved to Skydocked Home",
+        note: "Skydocked kept them on this device since it last closed. Save them, or reload the saved bots to discard them.",
       };
     case "conflict":
       return {
@@ -113,8 +113,8 @@ export function syncWords({ state, error, unsaved }: SyncStatus): { label: strin
       };
     case "offline":
       return unsaved
-        ? { label: "Bot changes are only on this device", note: `${error ? error + " " : ""}They have not saved to Orbit Home.`.trim() }
-        : { label: "Orbit Home is offline", note: error };
+        ? { label: "Bot changes are only on this device", note: `${error ? error + " " : ""}They have not saved to Skydocked Home.`.trim() }
+        : { label: "Skydocked Home is offline", note: error };
   }
 }
 
@@ -218,7 +218,7 @@ export function createHomeSync(
     // A rejected profile write must leave the chat reachable. Send the removal
     // first, then apply it locally without overwriting edits made while waiting.
     async removeBot(id: string, remove: () => void) {
-      if (busy) throw new Error("Orbit is syncing your Bots. Wait for it to finish, then try again.");
+      if (busy) throw new Error("Skydocked is syncing your Bots. Wait for it to finish, then try again.");
       if (!current || dirty()) throw new Error("Save or reload your Bot changes before removing this Bot.");
       const remaining = local.profiles.filter((bot) => bot.id !== id);
       busy = true;
