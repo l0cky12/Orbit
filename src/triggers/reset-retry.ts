@@ -12,13 +12,15 @@ function droppedBeforeAnswer(error: unknown): boolean {
 /**
  * Asks once more for a read that lost its connection before Google answered, because the next try opens a new connection.
  * Anything else, like a refusal, a timeout, a stop or a second drop, goes on to the poller, which waits longer after each failure.
+ * `isWanted` says whether anybody still wants the read, and is asked only when a drop is about to cost a second try:
+ * a poll of a trigger that was paused, edited or removed meanwhile ends there, as it did before the second try existed.
  */
-export function askAgainAfterReset(google: Google, signal: AbortSignal): Google {
+export function askAgainAfterReset(google: Google, signal: AbortSignal, isWanted: () => boolean): Google {
   return async (request) => {
     try {
       return await google(request);
     } catch (error) {
-      if ((request.method ?? 'GET') !== 'GET' || signal.aborted || !droppedBeforeAnswer(error)) throw error;
+      if ((request.method ?? 'GET') !== 'GET' || signal.aborted || !droppedBeforeAnswer(error) || !isWanted()) throw error;
       return google(request);
     }
   };

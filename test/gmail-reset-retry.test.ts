@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it, onTestFinished } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import { GoogleApps } from '../src/google/apps.js';
 import type { Google } from '../src/google/tools.js';
 import { saveCursor, savedCursor } from '../src/triggers/cursors.js';
@@ -21,6 +21,8 @@ type Plan = (route: string, nth: number) => Fault | undefined;
 const MESSAGES = ['m1', 'm2', 'm3', 'm4', 'm5'];
 const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const NEXT_HISTORY = '1100';
+/** A message that reaches the mailbox after the others, once `gmail.lateMail` is set. */
+const LATE = 'm6';
 
 const closed = (server: Server) =>
   new Promise<void>((resolve) => {
@@ -35,6 +37,7 @@ class FakeGmail {
   readonly #counts = new Map<string, number>();
   plan: Plan = () => undefined;
   whenFaulting: () => void = () => {};
+  lateMail = false;
 
   private constructor(server: Server) {
     this.#server = server;
@@ -55,6 +58,10 @@ class FakeGmail {
 
   count(route: string): number {
     return this.requests.filter((each) => each === route).length;
+  }
+
+  #mail(): string[] {
+    return this.lateMail ? [...MESSAGES, LATE] : [...MESSAGES];
   }
 
   #answer(request: IncomingMessage, response: ServerResponse): void {
@@ -87,15 +94,16 @@ class FakeGmail {
     if (fault === 'wrong-shape') return send({ unexpected: true });
     if (typeof fault === 'number') return send({ error: { message: `fake ${fault}` } }, fault);
     if (route === 'history') {
-      const history = MESSAGES.map((id, index) => ({ id: String(1001 + index), messagesAdded: [{ message: { id } }] }));
+      const history = this.#mail().map((id, index) => ({ id: String(1001 + index), messagesAdded: [{ message: { id } }] }));
       return send({ historyId: NEXT_HISTORY, history });
     }
     if (route === 'profile') return send({ historyId: NEXT_HISTORY });
-    if (route === 'messages') return send({ messages: [...MESSAGES].reverse().map((id) => ({ id })) });
-    const index = MESSAGES.indexOf(route.slice('messages/'.length));
+    if (route === 'messages') return send({ messages: this.#mail().reverse().map((id) => ({ id })) });
+    const index = this.#mail().indexOf(route.slice('messages/'.length));
     if (index < 0) return send({ error: { message: 'not found' } }, 404);
-    const id = MESSAGES[index] ?? '';
-    send({ id, threadId: `t-${id}`, internalDate: String(at(1).getTime() + index), snippet: `snippet ${id}`, labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: `${id}@example.com` }, { name: 'Subject', value: `Subject ${id}` }] } });
+    const id = this.#mail()[index] ?? '';
+    const arrived = id === LATE ? at(4).getTime() : at(1).getTime() + index;
+    send({ id, threadId: `t-${id}`, internalDate: String(arrived), snippet: `snippet ${id}`, labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: `${id}@example.com` }, { name: 'Subject', value: `Subject ${id}` }] } });
   }
 }
 
@@ -117,6 +125,7 @@ async function makeRig(gmail: FakeGmail) {
   saveCursor(db, id, { floor, readAt: floor, historyId: '1000' } satisfies GmailCursor);
   return {
     pollers,
+    routines,
     id,
     floor,
     async poll(minutes: number, seconds = 0) {
@@ -132,6 +141,7 @@ async function makeRig(gmail: FakeGmail) {
 }
 
 const EVERYTHING = MESSAGES.map((id) => `${id}@example.com`);
+const LATE_SENDER = `${LATE}@example.com`;
 const read = (id: string) => `messages/${id}`;
 const LAST = MESSAGES.at(-1) ?? '';
 
@@ -266,6 +276,89 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     expect(rig.cursor()).toEqual(before);
   });
 
+  describe('when the trigger changes while the connection drops', () => {
+    /** The user changes the trigger the moment the second message's read fails. The poll that started before the change is stale. */
+    const changing = {
+      pause: (rig: Awaited<ReturnType<typeof makeRig>>) => void rig.routines.update(rig.id, { paused: true }, new Date(at(1).getTime() + 20_000)),
+      edit: (rig: Awaited<ReturnType<typeof makeRig>>) => void rig.routines.update(rig.id, { title: 'Mail, renamed' }, new Date(at(1).getTime() + 20_000)),
+      remove: (rig: Awaited<ReturnType<typeof makeRig>>) => void rig.routines.remove(rig.id),
+    };
+
+    it.for([
+      ['is paused', 'pause', 1],
+      ['is paused, and the read would have dropped again', 'pause', 2],
+      ['is edited', 'edit', 1],
+      ['is removed', 'remove', 1],
+    ] as const)('does not ask again for a stale poll when the trigger %s, and takes nothing from it', async ([, change, drops], { expect }) => {
+      const gmail = await FakeGmail.start();
+      gmail.plan = (route, nth) => (route === read('m2') && nth <= drops ? 'drop' : undefined);
+      const rig = await makeRig(gmail);
+      gmail.whenFaulting = () => {
+        gmail.whenFaulting = () => {};
+        changing[change](rig);
+      };
+      await rig.poll(1);
+      // The dropped read is the only one of its kind, and nothing was asked twice. Reads beside it may have started before the change.
+      expect(gmail.count(read('m2'))).toBe(1);
+      expect(gmail.count('history')).toBe(1);
+      expect(othersAskedAtMostOnce(gmail, 'm2')).toBe(true);
+      expect(rig.senders()).toEqual([]);
+      expect(rig.seen()).toBe(0);
+      expect(rig.cursor()?.historyId ?? null).not.toBe(NEXT_HISTORY);
+
+      if (change === 'pause') {
+        const askedSoFar = gmail.requests.length;
+        await rig.poll(1, 40);
+        await rig.poll(2);
+        expect(gmail.requests).toHaveLength(askedSoFar);
+        expect(rig.cursor()).toBeNull();
+
+        // After the resume the trigger starts from the resume, and takes the one message that came after it.
+        gmail.lateMail = true;
+        rig.routines.update(rig.id, { paused: false }, at(3));
+        await rig.poll(4);
+        expect(rig.senders()).toEqual([LATE_SENDER]);
+        expect(rig.seen()).toBe(1);
+        expect(rig.state()).toEqual({ checkedAt: at(4).toISOString(), problem: null });
+        expect(rig.cursor()).toMatchObject({ historyId: NEXT_HISTORY });
+      }
+      if (change === 'edit') {
+        // An edit starts the poll again at once, from the saved place, and takes each mail once.
+        await rig.poll(2);
+        expect(rig.senders()).toEqual(EVERYTHING);
+        expect(rig.seen()).toBe(5);
+        expect(rig.cursor()).toEqual({ floor: rig.floor, historyId: NEXT_HISTORY, readAt: at(2).toISOString() });
+      }
+      if (change === 'remove') {
+        const askedSoFar = gmail.requests.length;
+        await rig.poll(2);
+        expect(gmail.requests).toHaveLength(askedSoFar);
+      }
+    });
+
+    it('lets a poll that is still reading finish its reads when the trigger is paused and nothing fails, as before', async ({ expect }) => {
+      const gmail = await FakeGmail.start();
+      const rig = await makeRig(gmail);
+      gmail.plan = (route) => {
+        if (route === read('m2')) changing.pause(rig);
+        return undefined;
+      };
+      await rig.poll(1);
+      expect(asked(gmail)).toEqual(everyReadOnce('m2', 1));
+      expect(rig.senders()).toEqual([]);
+      expect(rig.cursor()?.historyId ?? null).not.toBe(NEXT_HISTORY);
+    });
+
+    it('still asks once more for a trigger that nobody changed', async ({ expect }) => {
+      const gmail = await FakeGmail.start();
+      gmail.plan = (route, nth) => (route === read('m2') && nth === 1 ? 'drop' : undefined);
+      const rig = await makeRig(gmail);
+      await rig.poll(1);
+      expect(asked(gmail)).toEqual(everyReadOnce('m2', 2));
+      expect(rig.senders()).toEqual(EVERYTHING);
+    });
+  });
+
   it('leaves a refused sign-in (401) to the sign-in code that already asks once more with a new token', async ({ expect }) => {
     const gmail = await FakeGmail.start();
     gmail.plan = (route) => (route === read('m3') ? 401 : undefined);
@@ -308,11 +401,12 @@ describe('askAgainAfterReset', () => {
   }
 
   const dropping = () => against((socket) => void socket.destroy());
+  const wanted = () => true;
 
   it('does not ask again for a request that changes something, because the first try may have arrived and a second would do it twice', async ({ expect }) => {
     const { url, seen } = await dropping();
     const google: Google = async () => (await fetch(url, { method: 'POST' })).json();
-    await expect(askAgainAfterReset(google, new AbortController().signal)({ api: 'gmail', path: '/x', method: 'POST' })).rejects.toThrow('fetch failed');
+    await expect(askAgainAfterReset(google, new AbortController().signal, wanted)({ api: 'gmail', path: '/x', method: 'POST' })).rejects.toThrow('fetch failed');
     expect(seen()).toBe(1);
   });
 
@@ -323,7 +417,7 @@ describe('askAgainAfterReset', () => {
       socket.destroy();
     });
     const google: Google = async () => (await fetch(url)).json();
-    await expect(askAgainAfterReset(google, stop.signal)({ api: 'gmail', path: '/x' })).rejects.toThrow('fetch failed');
+    await expect(askAgainAfterReset(google, stop.signal, wanted)({ api: 'gmail', path: '/x' })).rejects.toThrow('fetch failed');
     expect(seen()).toBe(1);
   });
 
@@ -331,7 +425,7 @@ describe('askAgainAfterReset', () => {
     const { url, seen } = await against(() => {});
     const stop = new AbortController();
     const google: Google = async () => (await fetch(url, { signal: stop.signal })).json();
-    const pending = askAgainAfterReset(google, stop.signal)({ api: 'gmail', path: '/x' });
+    const pending = askAgainAfterReset(google, stop.signal, wanted)({ api: 'gmail', path: '/x' });
     stop.abort(new Error('the daemon is stopping'));
     await expect(pending).rejects.toThrow('the daemon is stopping');
     expect(seen()).toBeLessThanOrEqual(1);
@@ -344,14 +438,14 @@ describe('askAgainAfterReset', () => {
       setTimeout(() => socket.destroy(), 10);
     });
     const google: Google = async () => (await fetch(url)).json();
-    await expect(askAgainAfterReset(google, new AbortController().signal)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ message: 'terminated', cause: { code: 'UND_ERR_SOCKET' } });
+    await expect(askAgainAfterReset(google, new AbortController().signal, wanted)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ message: 'terminated', cause: { code: 'UND_ERR_SOCKET' } });
     expect(seen()).toBe(1);
   });
 
   it('does not ask again after a time limit', async ({ expect }) => {
     const { url, seen } = await against(() => {});
     const google: Google = async () => (await fetch(url, { signal: AbortSignal.timeout(50) })).json();
-    await expect(askAgainAfterReset(google, new AbortController().signal)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ name: 'TimeoutError' });
+    await expect(askAgainAfterReset(google, new AbortController().signal, wanted)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(seen()).toBe(1);
   });
 
@@ -365,14 +459,35 @@ describe('askAgainAfterReset', () => {
       calls += 1;
       return (await fetch(url)).json();
     };
-    await expect(askAgainAfterReset(google, new AbortController().signal)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ cause: { code: 'ECONNREFUSED' } });
+    await expect(askAgainAfterReset(google, new AbortController().signal, wanted)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ cause: { code: 'ECONNREFUSED' } });
     expect(calls).toBe(1);
+  });
+
+  it('does not ask again when nobody wants the read any more, and gives the first error to the caller', async ({ expect }) => {
+    const { url, seen } = await dropping();
+    const google: Google = async () => (await fetch(url)).json();
+    await expect(askAgainAfterReset(google, new AbortController().signal, () => false)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ message: 'fetch failed', cause: { code: 'UND_ERR_SOCKET' } });
+    expect(seen()).toBe(1);
+  });
+
+  it('asks whether the read is still wanted only when a drop is about to cost a second try', async ({ expect }) => {
+    const asking = vi.fn(() => true);
+    const answers: Google = async () => ({ ok: true });
+    await askAgainAfterReset(answers, new AbortController().signal, asking)({ api: 'gmail', path: '/x' });
+    const refuses: Google = async () => {
+      throw Object.assign(new Error('refused'), { status: 500 });
+    };
+    await expect(askAgainAfterReset(refuses, new AbortController().signal, asking)({ api: 'gmail', path: '/x' })).rejects.toThrow('refused');
+    expect(asking).not.toHaveBeenCalled();
+    const { url } = await dropping();
+    await expect(askAgainAfterReset(async () => (await fetch(url)).json(), new AbortController().signal, asking)({ api: 'gmail', path: '/x' })).rejects.toThrow('fetch failed');
+    expect(asking).toHaveBeenCalledTimes(1);
   });
 
   it('asks twice at most, and gives the second error to the caller', async ({ expect }) => {
     const { url, seen } = await dropping();
     const google: Google = async () => (await fetch(url)).json();
-    await expect(askAgainAfterReset(google, new AbortController().signal)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ message: 'fetch failed', cause: { code: 'UND_ERR_SOCKET' } });
+    await expect(askAgainAfterReset(google, new AbortController().signal, wanted)({ api: 'gmail', path: '/x' })).rejects.toMatchObject({ message: 'fetch failed', cause: { code: 'UND_ERR_SOCKET' } });
     expect(seen()).toBe(2);
   });
 });

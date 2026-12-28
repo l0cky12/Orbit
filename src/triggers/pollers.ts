@@ -108,11 +108,17 @@ export class Pollers {
     }
   }
 
+  /** Whether the trigger a poll started with is still there, running, and as it was. A pause, an edit or a removal makes that poll stale. */
+  #isUnchanged(id: string, version: string): boolean {
+    const routine = this.#routines.onEvents(id);
+    return routine !== null && !routine.paused && routine.updatedAt === version;
+  }
+
   /** A trigger starts from when it was made or resumed, so it never fires for what was there before. */
   async #read({ id, updatedAt }: EventRoutine, source: Polled): Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor; current?: () => boolean }> {
     const now = this.#clock();
     if (source.kind === 'gmail') {
-      const google = askAgainAfterReset(this.#google.requestsFor('gmail', source.account, this.#closing.signal), this.#closing.signal);
+      const google = askAgainAfterReset(this.#google.requestsFor('gmail', source.account, this.#closing.signal), this.#closing.signal, () => this.#isUnchanged(id, updatedAt));
       return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now);
     }
     const cursor = savedCursor(this.#db, id, GitHubCursor) ?? { floor: updatedAt, readAt: updatedAt };
