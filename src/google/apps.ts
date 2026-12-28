@@ -48,6 +48,9 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
+/** Node reports a connection that closed or reset before an answer as a failed fetch. A timeout or an abort is a different error. */
+const isDropped = (error: unknown) => error instanceof TypeError && error.message === 'fetch failed';
+
 /** The connection or routine a request was made for stopped being current, so Skydocked sent nothing more for it. */
 export class ConnectionChanged extends Error {
   constructor() {
@@ -354,17 +357,23 @@ export class GoogleApps {
       // A poll renews access at most once per read. Tools keep renewing for each refusal.
       const read = watch && { renewed: false };
       stillCurrent();
-      const token = await this.#token(account, signal, undefined, read);
+      let token = await this.#token(account, signal, undefined, read);
       watch?.adopt();
-      stillCurrent();
-      let response = await ask(token);
-      if (response.status === 401 && !read?.renewed) {
-        await response.body?.cancel();
+      const attempt = async () => {
         stillCurrent();
-        const renewed = await this.#token(account, signal, token, read);
+        const first = await ask(token);
+        if (first.status !== 401 || read?.renewed) return first;
+        await first.body?.cancel();
         stillCurrent();
-        response = await ask(renewed);
-      }
+        token = await this.#token(account, signal, token, read);
+        stillCurrent();
+        return ask(token);
+      };
+      // A poll that lost its connection reads again once, with the token it has, so the renewal limit holds. Writes and tool calls never do.
+      const response = await attempt().catch((error: unknown) => {
+        if (!read || method !== 'GET' || !isDropped(error)) throw error;
+        return attempt();
+      });
       if (response.status === 204) return null;
       const answer: unknown = await response.json().catch(() => null);
       if (response.ok) return answer;

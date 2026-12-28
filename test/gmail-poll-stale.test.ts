@@ -26,6 +26,8 @@ const closed = (server: Server) =>
     server.closeAllConnections();
   });
 
+type Fault = 'drop' | 'reset' | 'part-of-body' | number;
+
 /** Gmail, Calendar and the token endpoint on loopback. It counts routes and never keeps a header. */
 class FakeGoogle {
   readonly requests: string[] = [];
@@ -40,6 +42,8 @@ class FakeGoogle {
   grantEnded = false;
   expiresIn = 3600;
   calendarRejectsOnce = false;
+  /** Breaks the nth request of a route: a dropped or reset connection, a body cut short, or an HTTP status. */
+  fault: (route: string, nth: number) => Fault | undefined = () => undefined;
 
   private constructor(server: Server) {
     this.#server = server;
@@ -81,6 +85,15 @@ class FakeGoogle {
     this.#counts.set(route, nth);
     const rejected = this.unauthorized(route, nth) || (route === 'calendar' && this.calendarRejectsOnce && nth === 1);
     await this.duringRead(route, nth);
+    const fault = this.fault(route, nth);
+    if (fault === 'drop') return void request.socket.destroy();
+    if (fault === 'reset') return void request.socket.resetAndDestroy();
+    if (fault === 'part-of-body') {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '500' });
+      response.write('{"id":');
+      return void setTimeout(() => request.socket.destroy(), 10);
+    }
+    if (typeof fault === 'number') return send({ error: { message: 'fake failure' } }, fault);
     if (rejected) return send({ error: { message: 'fake 401' } }, 401);
     if (route === 'calendar') return send({ items: [] });
     if (route === 'history') return send({ historyId: NEXT_HISTORY, history: this.mailbox.map((id, index) => ({ id: String(1001 + index), messagesAdded: [{ message: { id } }] })) });
@@ -134,6 +147,8 @@ async function makeRig(google: FakeGoogle, { ended = null }: { ended?: 'missing'
       await pollers.settled();
     },
     problem: () => pollers.state(id).problem,
+    state: () => pollers.state(id),
+    google: (signal = new AbortController().signal) => apps.watchedRequestsFor('gmail', '1001', signal, () => true).google,
     cursor: () => savedCursor(db, id, GmailCursor)?.historyId ?? null,
     saved: () => db.prepare<[string], number>('SELECT COUNT(*) FROM trigger_seen WHERE routine_id = ?').pluck().get(id) ?? 0,
     senders: () => triggers.events(id, 1_000).reverse().map(({ payload }) => (payload as { sender: string }).sender),
@@ -354,5 +369,186 @@ describe('the access renewals of a Gmail read', () => {
     google.calendarRejectsOnce = true;
     await rig.calendar();
     expect(google.tokens - first.tokens).toBe(CALENDAR_RENEWALS);
+  });
+});
+
+/** A read that loses its connection is made again once, so the poll finishes before the next one is due. */
+describe('a Gmail read whose connection drops', () => {
+  const THRESHOLD_S = 5 * 60;
+  const MANY = Array.from({ length: 50 }, (_, index) => `m${String(index + 1).padStart(2, '0')}`);
+  const EVERY = MANY.map((id) => `${id}@example.test`);
+  const TWENTY_FIFTH = route('m25');
+  const times = (google: FakeGoogle, name: string) => google.requests.filter((each) => each === name).length;
+
+  async function start(mailbox = MANY) {
+    const google = await FakeGoogle.start();
+    google.mailbox = mailbox;
+    return { google, rig: await makeRig(google) };
+  }
+
+  it.for(['drop', 'reset'] as const)('recovers all 50 messages once and in order after a %s of the 25th read', async (kind, { expect }) => {
+    const { google, rig } = await start();
+    google.fault = (name, nth) => (name === TWENTY_FIFTH && nth === 1 ? kind : undefined);
+    await rig.poll(1);
+    expect(rig.senders()).toEqual(EVERY);
+    expect(rig.saved()).toBe(50);
+    expect(rig.cursor()).toBe(NEXT_HISTORY);
+    expect(rig.problem()).toBeNull();
+    expect(google.requests).toEqual(['history', ...MANY.slice(0, 25).map(route), TWENTY_FIFTH, ...MANY.slice(25).map(route)]);
+    expect(google.tokens).toBe(1);
+  });
+
+  it('retries each read once, so two separate drops in one poll both recover', async ({ expect }) => {
+    const { google, rig } = await start();
+    google.fault = (name, nth) => ((name === route('m10') || name === route('m40')) && nth === 1 ? 'drop' : undefined);
+    await rig.poll(1);
+    expect(rig.senders()).toEqual(EVERY);
+    expect(google.gmailReads).toBe(1 + 50 + 2);
+  });
+
+  it('gives a second drop of the same read the normal backoff and makes no third request', async ({ expect }) => {
+    const { google, rig } = await start();
+    google.fault = (name) => (name === TWENTY_FIFTH ? 'drop' : undefined);
+    await rig.poll(1);
+    expect(times(google, TWENTY_FIFTH)).toBe(2);
+    expect(google.gmailReads).toBe(1 + 25 + 1);
+    expect(rig.problem()).not.toBeNull();
+    expect(rig.cursor()).toBe(START_HISTORY);
+    expect(rig.saved()).toBe(0);
+    // The wait is the one Pollers always had: a minute after the first failure and two after the second.
+    const sent = google.gmailReads;
+    await rig.poll(1);
+    expect(google.gmailReads).toBe(sent);
+    await rig.poll(2);
+    expect(google.gmailReads).toBe(sent + 27);
+    await rig.poll(3);
+    expect(google.gmailReads).toBe(sent + 27);
+    google.fault = () => undefined;
+    await rig.poll(4);
+    expect(rig.senders()).toEqual(EVERY);
+    expect(rig.saved()).toBe(50);
+    expect(rig.cursor()).toBe(NEXT_HISTORY);
+  });
+
+  it.for([500, 429, 404, 401] as const)('does not repeat a read that Google answered with %i', async (status, { expect }) => {
+    const { google, rig } = await start();
+    google.fault = (name, nth) => (name === TWENTY_FIFTH && nth === 1 ? status : undefined);
+    await rig.poll(1);
+    // A 401 gets its one renewal, as before. A 404 is skipped as before. The others are the normal error.
+    expect(times(google, TWENTY_FIFTH)).toBe(status === 401 ? 2 : 1);
+    expect(rig.senders()).toHaveLength(status === 500 || status === 429 ? 0 : status === 404 ? 49 : 50);
+    expect(rig.problem() === null).toBe(status === 404 || status === 401);
+  });
+
+  it('does not repeat a body that was cut short, and repeats a drop before it only once', async ({ expect }) => {
+    const { google, rig } = await start();
+    google.fault = (name, nth) => (name === TWENTY_FIFTH && nth === 1 ? 'part-of-body' : undefined);
+    await rig.poll(1);
+    expect(times(google, TWENTY_FIFTH)).toBe(1);
+    expect(rig.problem()).not.toBeNull();
+    google.fault = (name, nth) => (name === TWENTY_FIFTH ? (nth === 2 ? 'drop' : nth === 3 ? 'part-of-body' : undefined) : undefined);
+    await rig.poll(2);
+    expect(times(google, TWENTY_FIFTH)).toBe(1 + 2);
+    expect(rig.problem()).not.toBeNull();
+    expect(rig.cursor()).toBe(START_HISTORY);
+  });
+
+  it('waits for a slow answer and makes one request, and retries one drop after a slow start', async ({ expect }) => {
+    const { google, rig } = await start(SMALL);
+    google.duringRead = (name, nth) => (name === route('m2') ? new Promise((resolve) => setTimeout(resolve, nth === 1 ? 300 : 0)) : undefined);
+    await rig.poll(1);
+    expect(google.gmailReads).toBe(1 + SMALL.length);
+    expect(rig.senders()).toEqual(ALL);
+    google.fault = (name, nth) => (name === route('m3') && nth === 2 ? 'drop' : undefined);
+    await rig.poll(2);
+    expect(times(google, route('m3'))).toBe(3);
+  });
+
+  /** The old poll must not ask again once what it was reading for has ended or changed. */
+  it.for(CHANGES)('makes no second request when %s happens during the drop', async (change, { expect }) => {
+    const { google, rig } = await start();
+    const apply = applier(rig, google, change);
+    google.fault = (name, nth) => (name === TWENTY_FIFTH && nth === 1 ? 'drop' : undefined);
+    google.duringRead = async (name, nth) => {
+      if (name !== TWENTY_FIFTH || nth !== 1) return;
+      if (change === 'shutdown') void apply();
+      else await apply();
+    };
+    await rig.poll(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(times(google, TWENTY_FIFTH)).toBe(1);
+    expect(google.gmailReads).toBe(1 + 25);
+    if (change !== 'remove' && change !== 'pause') expect(rig.cursor()).toBe(START_HISTORY);
+  });
+
+  it('keeps a write out of the retry path and still retries a read through the same connection', async ({ expect }) => {
+    const { google, rig } = await start(SMALL);
+    const ask = rig.google();
+    google.fault = (name, nth) => ((name === 'drafts' || name === 'history') && nth === 1 ? 'drop' : undefined);
+    await expect(ask({ api: 'gmail', path: '/users/me/drafts', method: 'POST', body: {} })).rejects.toThrow();
+    expect(times(google, 'drafts')).toBe(1);
+    await expect(ask({ api: 'gmail', path: '/users/me/history' })).resolves.toBeDefined();
+    expect(times(google, 'history')).toBe(2);
+  });
+
+  it('leaves a tool call to fail on a drop as it did', async ({ expect }) => {
+    const { google, rig } = await start(SMALL);
+    google.fault = (name, nth) => (name === 'calendar' && nth === 1 ? 'drop' : undefined);
+    await expect(rig.calendar()).rejects.toThrow();
+    expect(times(google, 'calendar')).toBe(1);
+  });
+
+  describe('keeps the one renewal of a read across both attempts', () => {
+    async function ready() {
+      const google = await FakeGoogle.start();
+      const wall = Date.now();
+      let skew = 0;
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => wall + skew);
+      onTestFinished(() => spy.mockRestore());
+      const rig = await makeRig(google);
+      await rig.poll(1);
+      const first = google.tokens;
+      return { google, rig, first, tick: (seconds: number) => void (skew += seconds * 1000) };
+    }
+    const historyAfter = (google: FakeGoogle) => times(google, 'history') - 1;
+
+    it('renews at the threshold, drops, and repeats with the renewed token', async ({ expect }) => {
+      const { google, rig, first, tick } = await ready();
+      tick(3600 - THRESHOLD_S + 1);
+      google.fault = (name, nth) => (name === 'history' && nth === 2 ? 'drop' : undefined);
+      await rig.poll(2);
+      expect(google.tokens - first).toBe(1);
+      expect(historyAfter(google)).toBe(2);
+      expect(rig.problem()).toBeNull();
+      expect(rig.senders()).toEqual(ALL);
+    });
+
+    it('gives a 401 after a threshold renewal and a drop to the error path with no second renewal', async ({ expect }) => {
+      const { google, rig, first, tick } = await ready();
+      tick(3600 - THRESHOLD_S + 1);
+      google.fault = (name, nth) => (name === 'history' && nth === 2 ? 'drop' : name === 'history' && nth === 3 ? 401 : undefined);
+      await rig.poll(2);
+      expect(google.tokens - first).toBe(1);
+      expect(historyAfter(google)).toBe(2);
+      expect(rig.problem()).not.toBeNull();
+    });
+
+    it('renews for a 401, drops on the renewed request, and repeats it without another renewal', async ({ expect }) => {
+      const { google, rig, first } = await ready();
+      google.fault = (name, nth) => (name === 'history' && nth === 2 ? 401 : name === 'history' && nth === 3 ? 'drop' : undefined);
+      await rig.poll(2);
+      expect(google.tokens - first).toBe(1);
+      expect(historyAfter(google)).toBe(3);
+      expect(rig.senders()).toEqual(ALL);
+    });
+
+    it('does not renew again when the repeated request is refused after a renewal', async ({ expect }) => {
+      const { google, rig, first } = await ready();
+      google.fault = (name, nth) => (name === 'history' && nth === 2 ? 401 : name === 'history' && nth === 3 ? 'drop' : name === 'history' && nth === 4 ? 401 : undefined);
+      await rig.poll(2);
+      expect(google.tokens - first).toBe(1);
+      expect(historyAfter(google)).toBe(3);
+      expect(rig.problem()).not.toBeNull();
+    });
   });
 });
