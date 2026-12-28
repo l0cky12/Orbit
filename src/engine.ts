@@ -15,7 +15,7 @@ import type { Selection } from './selection.js';
 import { awaitingApproval, buildConversation, fold, nextStep, OFFLINE_TOOL_DENIAL, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
 import { NO_SKILLS, renderCatalog, type SkillSource } from './skills/skills.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
-import { OFFLINE_NO_TOOLS, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
+import { OFFLINE_ASSISTANT, OFFLINE_NO_TOOLS, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
 export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
@@ -422,7 +422,7 @@ export class Engine {
   async #startSegment(events: AgentEvent[], { selection, scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     const kept = events.findLast((event) => event.kind === 'segment_started')?.summary ?? null;
     const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection, voiceCall), events, origin, summarizeThrough, signal), through: summarizeThrough };
-    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: blankSystemPrompt(origin), tools: [], summary, memory: this.#memory.section(scope), offline: true }];
+    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, memory: this.#memory.section(scope), offline: true }];
     const tools = await this.#tools.specs();
     const reader = skillScope(scope, origin);
     const packRevision = this.#skills.packRevision?.(reader);

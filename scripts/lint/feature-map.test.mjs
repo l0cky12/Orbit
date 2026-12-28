@@ -30,6 +30,7 @@ const checksExist = (file, names) => {
   return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));
 };
 const commands = [
+  { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },

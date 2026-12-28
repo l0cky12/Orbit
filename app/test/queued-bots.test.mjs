@@ -14,7 +14,7 @@ answers.follow_routines = ({ updates }) => void (list = channel(updates));
 answers.follow = ({ updates }) => channel(updates)({ kind: "opening", lastSeq: 0 });
 
 const { core, native, saveNow, start, view } = await load("/src/ui/session.ts");
-const { createBot, deleteBot, selectBot, sendAgain, sendMessage, startOver, writeMessage } = await load("/src/ui/actions.ts");
+const { createBot, deleteBot, revisit, selectBot, sendAgain, sendMessage, startOver, writeMessage } = await load("/src/ui/actions.ts");
 const { pending } = await load("/src/core/attachments/pending.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 await start();
@@ -25,6 +25,7 @@ for (const reset of [false, true]) {
   test(`${action} keeps the chat and saved drafts until the shell accepts it`, async () => {
     const other = core.snapshot().bots[0].id;
     const target = core.createBot({ name: "Sam", color: "purple", shape: "crest" });
+    if (reset) selectBot(target);
     selectBot(reset ? other : target);
     list({
       routines: [{ botId: target, id: "news", title: "News", schedule: { kind: "interval", everySeconds: 3600 }, paused: false }],
@@ -74,6 +75,12 @@ for (const reset of [false, true]) {
     assert.match(dialog.body.props.text, /Cancel message/);
     assert.match(dialog.body.props.text, /Resume queue/);
     assert.equal(dialog.body.props.confirm, "Open chat");
+    if (reset) {
+      revisit(-1);
+      assert.equal(view.get().selected, target);
+      revisit(1);
+      assert.equal(view.get().selected, other);
+    }
     dialog.body.props.onSubmit();
     assert.equal(view.get().selected, target);
     overlays.set({ dialogs: [] });

@@ -331,6 +331,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
 | Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
 | List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
+| Filter room members without losing the lead, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
 | Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
 | A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
 | Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
@@ -575,6 +576,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
 | Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
+| Download, preview, switch and remove offline voices, in the desktop app | Settings, Voice, Read aloud, or the **Offline voices** button in a call | `node tools/visual/saving.mjs "offline voices install, cancel, retry and keep the chosen speaker after a restart"`, `node --test app/test/speaking.test.mjs` |
+| Get an offline voice when the computer has none | Play, with This computer chosen in Settings, Voice | `node tools/visual/saving.mjs "a missing desktop system voice opens offline downloads and retries locally"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
 | Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
@@ -609,6 +612,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
+| Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
+| Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Resize docked panes and remember typing preferences | Drag the edge or focus it and press arrows, double-click to reset. Settings → General → spelling | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Open the room form, zoom or enter full screen | Ctrl+Shift+N, Ctrl+plus/minus/0 and F11 in the desktop window | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` for the unavailable state and [native checks](../replica/test-plan.md) for window controls and room creation |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
 | Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |

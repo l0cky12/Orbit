@@ -7,6 +7,9 @@
     "main"
   ],
   "permissions": [
+    "core:webview:allow-set-webview-zoom",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-act-in-browser",
@@ -31,6 +34,7 @@
     "allow-cancel-google-login",
     "allow-cancel-install",
     "allow-cancel-kokoro",
+    "allow-cancel-kokoro-speech",
     "allow-cancel-login",
     "allow-chat-follow-ups",
     "allow-check-connector",

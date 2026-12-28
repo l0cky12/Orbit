@@ -1,4 +1,5 @@
-import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
+import { KITTEN_SPEAKERS, PACKS, SPEAKERS, type KittenSpeaker, type Speaker, type VoicePack } from "../core/voice/local-speech";
+import { flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { parseModelChoice } from "../core/providers/catalog";
 import type { ModelChoice } from "../core/providers/types";
@@ -43,6 +44,8 @@ export interface Prefs {
   readonly accent: Accent;
   readonly density: Density;
   readonly language: (typeof LANGUAGES)[number];
+  readonly sidebarWidth?: number;
+  readonly detailsWidth?: number;
   readonly spelling: boolean;
   readonly wordWrap: boolean;
   readonly modifierSend: boolean;
@@ -63,6 +66,9 @@ export interface Prefs {
   readonly voice?: VoiceConfig;
   readonly dictionary?: readonly string[];
   readonly cleanup?: Cleanup;
+  readonly voicePack?: VoicePack;
+  readonly speaker?: Speaker;
+  readonly kittenSpeaker?: KittenSpeaker;
   readonly speech?: SpeechProvider;
   readonly offlineCalls?: boolean;
   /** The keys of the models that the picker leaves out. */
@@ -161,6 +167,8 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     wordWrap: (input = firstView.prefs.wordWrap, path) => flag(input, path), modifierSend: flag, chatShortcut: flag, login: flag,
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
   }, {
+    sidebarWidth: number,
+    detailsWidth: number,
     quickLayout: oneOf(QUICK_LAYOUTS),
     model: parseModelChoice,
     picksModel: flag,
@@ -168,6 +176,9 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     voice: parseVoice,
     dictionary: list(text),
     cleanup: parseCleanup,
+    voicePack: oneOf(PACKS),
+    speaker: oneOf(SPEAKERS),
+    kittenSpeaker: oneOf(KITTEN_SPEAKERS),
     speech: oneOf(SPEECH_PROVIDERS),
     offlineCalls: flag,
     disabledModels: list(text),

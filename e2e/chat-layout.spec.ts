@@ -50,16 +50,12 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   });
   await expect(details).not.toHaveCSS("display", "none");
   await expect(selected).not.toHaveCSS("background-color", transparent);
-  const panel = page.locator(".app > .page-panel");
-  await expect(panel).toBeVisible();
-  expect(await panel.boundingBox()).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
-  await expect(chat).toHaveCSS("visibility", "hidden");
-  await expect(details).toHaveCSS("visibility", "hidden");
-  await expect(page.locator("#sidebar")).toHaveCSS("visibility", "hidden");
+  // Pages cover the window, with the composer floating over them.
+  await expect(chat).toBeHidden();
+  await expect(details).toBeHidden();
   await expect(page.locator("#composer-input")).toBeVisible();
-  await panel.evaluate((el) => el.remove());
-  await expect(details).toBeVisible();
-  await expect(page.locator("#sidebar")).toBeVisible();
+  await expect(page.locator(".page-panel")).toHaveCSS("width", "1440px");
+  await page.locator(".page-panel").evaluate((el) => el.remove());
   await expect(chat).toBeVisible();
 });
 

@@ -11,13 +11,28 @@ const TITLE_LIMIT = 200;
 
 function Picks({ chosen, onChange }: { chosen: readonly string[]; onChange: (next: string[]) => void }) {
   const bots = useWorld((world) => world.bots);
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const matches = bots.filter((bot) => bot.name.toLowerCase().includes(term));
   const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]);
   return (
     <fieldset className="room-picks">
       <legend>Bots in the room</legend>
       <p className="fine">The first Bot you pick leads. It gets each message that names nobody.</p>
+      <Field
+        label="Find a Bot" value={query} onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") event.preventDefault();
+          if (event.key === "Escape" && query) {
+            event.preventDefault();
+            setQuery("");
+          }
+        }}
+      />
+      <p className="fine" role="status">{matches.length ? "" : "No matching Bots. "}{chosen.length} selected</p>
       <ul>
-        {bots.map((bot) => {
+        {matches.map((bot) => {
           const at = chosen.indexOf(bot.id);
           return (
             <li key={bot.id}>

@@ -4265,6 +4265,24 @@ function localVoice() {
       const missing = missingOf(engine);
       return { engine: { state: missing ? "missing" : "ready", detail: missing ?? "Ready" }, installed: voice.installed };
     },
+    kokoro_installed: ({ pack }) => !!localStorage.getItem("pack:" + pack),
+    install_kokoro: ({ pack, progress }) => new Promise((resolve, reject) => {
+      let index = 0;
+      globalThis.packDownload = {
+        tell: (done, total) => globalThis.shellCallbacks.get(progress.id)({ index: index++, message: { done, total } }),
+        finish: () => { localStorage.setItem("pack:" + pack, "installed"); resolve(); },
+        cancel: () => reject({ kind: "refused", message: "Download cancelled" }),
+      };
+    }),
+    prepare_kokoro: () => globalThis.voiceLoading,
+    cancel_kokoro: () => globalThis.packDownload.cancel(),
+    remove_kokoro: ({ pack }) => localStorage.removeItem("pack:" + pack),
+    speak_kokoro: ({ text, pack, voice: speaker, speed }) => {
+      voice.spokenLocally = { text, pack, voice: speaker, speed };
+      const data = new ArrayBuffer(4 + 4_800);
+      new DataView(data).setUint32(0, pack === "piper" ? 22_050 : 24_000, true);
+      return data;
+    },
     detect_hardware: () => voice.hardware ?? refuse("The processor could not be read"),
     download_model: ({ id, progress }) => new Promise((resolve, reject) => {
       if (voice.installed.includes(id)) return void resolve();
@@ -4348,7 +4366,7 @@ check("the Voice page opens on Local with the best model for this computer first
   await t.see(OPEN_DIALOG, "Press Use on a model below");
   await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U, 8 cores, 16 GB of memory");
   equal((await listedModels(t))[0], "parakeet-v3", "the first model");
-  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
+  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row:has([data-use-model])")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
   for (const old of ["Hardware", "Setup Moonshine Tiny", "Set up"]) equal((await textOf(t, OPEN_DIALOG)).includes(old), false, old);
   await shoot(t, "voice-local");
 });
@@ -4780,6 +4798,90 @@ check("Copy and Play sit on a reply, and Play turns into Stop until the reply is
   await closeSettings(t);
   equal(await has(t, '[data-action="read-aloud"]'), false, "Play while reading aloud is off");
   equal(await has(t, `${reply} [data-action="copy-message"]`), true, "Copy");
+});
+check("a missing desktop system voice opens offline downloads and retries locally", async (t) => {
+  await useSpokenWords(t);
+  await pickVoice(t, "speech", "This computer");
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate(`${standInSpeech}; voiceOf.voices = []; replyHere("What a relief!")`);
+  const play = ".msg.from-bot [data-action=read-aloud]";
+  await press(t, play);
+  await t.see(OPEN_DIALOG, "No system voice is available");
+  await t.until('document.querySelector("[data-download-pack=kokoro]:enabled")');
+  await shoot(t, "missing");
+  await press(t, "[data-download-pack=kokoro]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await closeSettings(t);
+  await press(t, play);
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally.voice"), "af_heart", "local voice");
+  equal(await t.evaluate("asked"), [], "cloud requests");
+});
+check("offline voices install, cancel, retry and keep the chosen speaker after a restart", async (t) => {
+  await useSpokenWords(t);
+  await t.until('document.querySelector("[data-download-pack=kokoro]:enabled")');
+  await t.evaluate('document.querySelector("[data-pick=speech]").scrollIntoView({ block: "start" })');
+  await shoot(t, "library");
+  await press(t, "[data-download-pack=piper]");
+  await t.until("globalThis.packDownload");
+  await t.evaluate("packDownload.tell(25, 100)");
+  await t.see('[role="progressbar"][aria-label="Piper"]', "25%");
+  await t.evaluate("packDownload.tell(100, 100)");
+  await t.see('[role="progressbar"][aria-label="Piper"]', "Installing");
+  await press(t, '[aria-label="Cancel Piper"]');
+  await t.see("[data-download-pack=piper]", "Retry");
+  await press(t, "[data-download-pack=piper]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, "[data-download-pack=kokoro]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await pickVoice(t, "speaker", "Emma · UK");
+  await t.see('[data-pick="speaker"]', "Emma");
+  await shoot(t, "installed");
+  await t.evaluate("voiceLoading = new Promise((resolve) => { globalThis.voiceLoaded = resolve; }); 0");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see(OPEN_DIALOG, "Preparing the voice");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see('[data-action="preview-voice"]', "Preview");
+  await t.evaluate("voiceLoaded(), voiceLoading = undefined");
+  equal(await t.evaluate("voice.spokenLocally ?? null"), null, "speech after Stop while the model loads");
+  await press(t, '[data-action="preview-voice"]');
+  await t.until('voice.spokenLocally?.voice === "bf_emma"');
+  equal(await t.evaluate("voice.spokenLocally.pack"), "kokoro", "preview uses local voice");
+  await t.see('[data-action="preview-voice"]', "Preview");
+  await t.until('document.body.innerText.includes("Ready in")');
+  await press(t, "[data-download-pack=kitten]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kitten]");
+  await pickVoice(t, "kittenSpeaker", "Luna");
+  await press(t, '[data-action="preview-voice"]');
+  await t.until('voice.spokenLocally?.voice === "Luna"');
+  equal(await t.evaluate("voice.spokenLocally.pack"), "kitten", "preview uses KittenTTS");
+  await closeSettings(t);
+  await t.open(installed);
+  await openVoice(t);
+  await pressed(t, "[data-use-pack=kitten]");
+  await t.see('[data-pick="kittenSpeaker"]', "Luna");
+  await press(t, '[aria-label="Remove KittenTTS"]');
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, "[data-use-pack=kokoro]");
+  await pressed(t, "[data-use-pack=kokoro]");
+  await t.see('[data-pick="speaker"]', "Emma");
+  await press(t, "[data-use-pack=piper]");
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, '[aria-label="Remove Piper"]');
+  await pressed(t, "[data-use-pack=kokoro]");
+  await t.until('document.querySelector("[data-download-pack=piper]:enabled")');
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate('replyHere("Nice to meet you.")');
+  await press(t, '.msg.from-bot [data-action="read-aloud"]');
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally"), { text: "Nice to meet you.", pack: "kokoro", voice: "bf_emma", speed: 1 }, "local speech after reload");
+  equal(await t.evaluate("asked"), [], "hosted requests");
 });
 check("a hosted voice gets the text of the reply only, and says why it fails", async (t) => {
   await useSpokenWords(t);
