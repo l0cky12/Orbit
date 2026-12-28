@@ -163,6 +163,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_pulled_skills,
         list_site_logins,
         list_skills,
+        get_permissions,
+        set_permissions,
         list_tool_rules,
         load_documents,
         load_pulled_skill,
@@ -467,6 +469,8 @@ async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, 
 
 client_commands! {
     search_messages(query: String, bot_ids: Vec<String>) -> Answer<Found> => search_messages(&query, &bot_ids);
+    get_permissions() -> Answer<Value> => get_permissions();
+    set_permissions(permissions: Value) -> Answer<Value> => set_permissions(permissions);
     list_tool_rules() -> Answer<Vec<ToolRule>> => tool_rules();
     set_tool_rule(name: String, rule: Option<Rule>) -> Answer => set_tool_rule(&name, rule);
     export_approvals(format: HistoryFormat) -> Answer<String> => export_approvals(format);

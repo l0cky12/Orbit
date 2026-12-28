@@ -12,6 +12,7 @@ export type Call = {
   tool: string;
   input: unknown;
   access: 'safe' | 'needs_approval' | 'rejected';
+  review?: import('./permissions.js').Review;
   approvalReason: string;
   approval: Approval | null;
   started: boolean;
@@ -89,6 +90,7 @@ export function fold(events: AgentEvent[]): SessionState {
           callId: event.callId,
           tool: event.tool,
           input: event.input,
+          ...(event.review && { review: event.review }),
           access: event.access,
           approvalReason: '',
           approval: null,

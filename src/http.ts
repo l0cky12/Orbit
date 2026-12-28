@@ -29,6 +29,7 @@ import { Category, FactText, Subject } from './facts.js';
 import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
+import { homeRouteFor } from './home-route.js';
 import type { LinkPreviews } from './link-preview.js';
 import { calledSession } from './live-call/path.js';
 import { errorMessage, type Logger } from './logger.js';
@@ -37,6 +38,7 @@ import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
+import { Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
@@ -46,6 +48,7 @@ import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-fil
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
+import { setTrustedCAs, trustedCAs, TrustedCAInputError } from './trusted-ca.js';
 import type { ToolRegistry } from './tools.js';
 import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
@@ -335,6 +338,13 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
   };
+  const settings = policy.permissions;
+  const permissionsView = () => ({
+    ...settings.current,
+    certs: trustedCAs(settings.home),
+    routeActive: homeRouteFor(settings.home)?.active() === 'home',
+    cloud: !!homeRouteFor(settings.home) || !!process.env.ORBIT_BOX_PORT,
+  });
   const ruleView = async (name: string) => (await toolRules(tools, policy)).find((view) => view.name === name);
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
@@ -432,6 +442,27 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
       },
     ],
+    ['GET', '/v1/permissions', () => ok(permissionsView())],
+    ['PUT', '/v1/permissions', async (request) => {
+      const { certs, routeActive: _active, cloud: _cloud, ...next } = await request.body(Permissions.extend({
+        certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
+      }));
+      const previous = trustedCAs(settings.home);
+      try {
+        setTrustedCAs(settings.home, certs);
+        try {
+          settings.save(next);
+        } catch (error) {
+          setTrustedCAs(settings.home, previous);
+          throw error;
+        }
+      } catch (error) {
+        if (error instanceof TrustedCAInputError) throw new HttpError(400, error.message);
+        throw error;
+      }
+      engine.closeDeniedApprovals();
+      return ok(permissionsView());
+    }],
     ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [

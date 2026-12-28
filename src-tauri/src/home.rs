@@ -295,7 +295,13 @@ impl Connection {
                 let endpoint = device.endpoint(server);
                 tokio::select! {
                     _ = quit.wait_for(|quit| *quit) => {}
-                    () = self.watch_account(endpoint, &device.account.id) => {}
+                    () = self.watch_account(endpoint.clone(), &device.account.id) => {}
+                    () = async {
+                        #[cfg(unix)]
+                        crate::home_route::serve(endpoint).await;
+                        #[cfg(windows)]
+                        std::future::pending::<()>().await;
+                    } => {}
                 }
             }
         }

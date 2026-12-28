@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { PermissionStore } from './permissions.js';
 import { writePrivateJson } from './config.js';
 import { VAULT_FORM_TOOL } from './cards/vault-form/form.js';
 import type { SessionOrigin } from './events.js';
@@ -10,14 +11,13 @@ export const Rule = z.enum(['allow', 'ask', 'deny']);
 export type Rule = z.infer<typeof Rule>;
 export const ToolName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, 'must be a tool name');
 
-export type ToolRules = { ruleFor(tool: string): Rule | null };
+export type ToolRules = { permissions?: PermissionStore; ruleFor(tool: string): Rule | null };
 export const NO_RULES: ToolRules = { ruleFor: () => null };
 
 const ALWAYS_ASKS: Record<string, string> = {
   run_command_with_network:
-    'Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere.',
-  browser_sign_in: 'Always asks. The call uses a password that you saved.',
-  'mcp__orbit-slack__post_message': 'Always asks. Other people read the message, and a text from Slack could trick the Bot into posting something of yours.',
+    'Asks by default. Network commands can send files or secrets.',
+  browser_sign_in: 'Asks by default. The call uses a password that you saved.',
   [VAULT_FORM_TOOL]: 'Always asks. Only you can fill in the form.',
 };
 
@@ -35,7 +35,7 @@ export const allowedByRule = (tool: string) => `Allowed without asking by your r
 export const deniedByRule = (tool: string) =>
   `Not run: the user set a rule that never runs ${tool}. Do not try to get the same effect another way. Tell the user, and they can change the rule in Settings.`;
 
-/** Why a call must wait for the user, or null. A secret is never a reason: the user allowed it by saving it. */
+/** The policy has already checked secret use and exceptions. */
 export function approvalReason(rule: Rule | null, tool: Pick<Tool, 'access' | 'approvalReason'>): string | null {
   if (rule === 'allow') return null;
   if (tool.access === 'needs_approval') return tool.approvalReason;
@@ -57,10 +57,12 @@ export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, builtInNam
 }
 
 export class ToolPolicy implements ToolRules {
+  readonly permissions: PermissionStore;
   readonly #path: string;
   #rules: ReadonlyMap<string, Rule>;
 
   constructor(home: string) {
+    this.permissions = new PermissionStore(home);
     this.#path = join(home, 'tool-rules.json');
     this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()) : []);
   }
@@ -89,6 +91,7 @@ export type ToolRuleView = {
   name: string;
   description: string;
   available: boolean;
+  readOnly?: boolean;
   default: 'allow' | 'ask';
   reason: string;
   rule: Rule | null;
@@ -99,6 +102,7 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
   name,
   description,
   available: tool !== null,
+  ...(tool?.readOnly !== undefined && { readOnly: tool.readOnly }),
   default: tool?.access === 'safe' ? 'allow' : 'ask',
   reason: tool?.approvalReason ?? '',
   rule,

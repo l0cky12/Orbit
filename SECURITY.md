@@ -25,7 +25,7 @@ Version 1.0 is not released yet. Until then, fixes go to the `main` branch only.
 
 ## The security model
 
-Skydocked runs on your computer as your user. The design assumes that the model can be wrong, and that text in a file, on a web page, or in the output of a tool can mislead it. For that reason, `agentd` decides what needs your approval. The model does not.
+Skydocked runs on your computer as your user. A model can make mistakes or follow misleading instructions in a file, web page or tool result. `agentd` enforces your permission settings. Auto-review asks a model to assess actions that need judgment. That model can also make mistakes.
 
 ### The local daemon
 
@@ -45,18 +45,20 @@ The SSH key that Skydocked uses for a host can control Docker there, and so the 
 
 ### Approvals
 
-| Action | Rule |
+In Settings > Permissions, Never allow blocks an action in both modes. Ask first takes priority over Never ask and Run everything. Vault forms still require your input. Run everything skips the remaining approval checks, including those for spending, posting and using credentials.
+
+In Auto-review, Never ask can allow an action before Skydocked checks the tool, group or computer setting. A tool setting overrides a group setting unless the group blocks the action. Existing tool rules and connector `safeTools` still apply.
+
+| Action | Default in Auto-review |
 |---|---|
-| Read or list files in the workspace | Runs without a question |
-| Write a file | Asks every time |
-| Run a command | Asks every time |
-| Open a web page, click in it, or type into it | Asks every time, unless you add a rule that allows it |
-| Sign in to a site with a login that you saved | Asks every time. No rule can change this. |
-| Read the page that is already open, or take a picture of it | Runs without a question |
-| Save a fact to memory | Asks every time |
-| Write or edit a Page | Runs without a question, and keeps the earlier versions |
-| Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
-| Use an entry of the Vault | Never adds a question. The tool that uses it follows its own rule |
+| Search the public web | Skydocked sends the query to Bing without a card. It refuses saved secret placeholders. Keep private information out of queries. |
+| Read workspace files or an open page | Runs without a card |
+| Write a file, save memory, open a page or run a local command | Skydocked checks the action. Simple read commands run directly. |
+| Use the network command, sign in, spend money, send messages, publish, delete or change access | Asks first |
+| Use a Vault secret | Asks first unless you already allowed the tool or action |
+| Call a connector | Skydocked reviews reads and asks about writes unless you set a rule |
+
+For a review, Skydocked sends the action, your exceptions and up to four recent user messages to the provider set in `approvalReviewer`, or to the current model if unset. The reviewer has no tools. A missing or invalid answer prompts you. The provider can charge for the extra call. Plain-language rules rely on model interpretation. Use Never allow when you need a firm block.
 
 The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
 
@@ -85,6 +87,12 @@ It cannot open your other files, reach other programs, use the clipboard, or tak
 If the sandbox cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
 
 The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
+
+### Cloud networking
+
+Managed cloud commands use a private network namespace. Programs that honor the HTTP and HTTPS proxy settings can reach public sites. The browser uses a public proxy too. When you enable routing through your computer, the desktop relays connections to public destinations. The desktop filters out its own networks. If it disconnects, new connections use cloud internet directly. A request in flight can fail. Skydocked does not replay it.
+
+A trusted CA lets its operator issue certificates for sites the cloud computer visits. Verify the issuer before you add one. Changing the trust list closes the Bot's Chromium tabs. The next browser session, new daemon connections and new network commands use the updated trust list. Trust alone does not open a route to a private network.
 
 ### The browser
 

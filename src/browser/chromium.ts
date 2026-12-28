@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -7,8 +7,9 @@ import { isProgram } from '../cli-runner.js';
 import { chromiumProfile } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
 import { kill, ownerEnv } from '../process.js';
+import { trustedCAs } from '../trusted-ca.js';
 import { connectCdp, type Cdp } from './cdp.js';
-import { startPublicProxy } from './proxy.js';
+import { startPublicProxy, type ProxyRoute } from './proxy.js';
 
 const DESKTOP = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
 const SHELL = 'chrome-headless-shell';
@@ -44,7 +45,7 @@ export const browserFlags = (profile: string, proxy: string) => [
   '--mute-audio',
 ];
 
-export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean };
+export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean; route?: ProxyRoute };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 /** Another folder for the profile, which `keep` leaves in place for the next launch. */
 type Session = { profile: string; keep: boolean; window?: boolean; flags?: string[] };
@@ -59,11 +60,18 @@ export function desktopEnvironment() {
   return { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS };
 }
 
-export async function launchChromium({ program, args, home, logger, isAllowed }: ChromiumOptions, session?: Session): Promise<Chromium> {
+export async function launchChromium({ program, args, home, logger, isAllowed, route }: ChromiumOptions, session?: Session): Promise<Chromium> {
   const profile = session?.profile ?? chromiumProfile(home);
   if (!session?.keep) await removeProfile(profile);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const proxy = await startPublicProxy(isAllowed);
+  let proxy: Awaited<ReturnType<typeof startPublicProxy>>;
+  try {
+    if (!session?.keep) installCAs(profile, trustedCAs(home));
+    proxy = await startPublicProxy(isAllowed, route);
+  } catch (error) {
+    if (!session?.keep) await removeProfile(profile);
+    throw error;
+  }
   const flags = [session?.window ? '--no-startup-window' : '--headless', '--remote-debugging-pipe', ...browserFlags(profile, proxy.url), ...session?.flags ?? []];
   const child = spawn(program, [...args, ...flags], {
     cwd: profile,
@@ -115,6 +123,17 @@ export async function launchChromium({ program, args, home, logger, isAllowed }:
       clearTimeout(deadline);
     },
   };
+}
+
+function installCAs(profile: string, certs: string[]): void {
+  if (certs.length === 0) return;
+  const database = join(profile, '.pki', 'nssdb');
+  mkdirSync(database, { recursive: true, mode: 0o700 });
+  const options = { env: { PATH: process.env.PATH, HOME: profile }, timeout: 5_000 };
+  execFileSync('certutil', ['-N', '-d', `sql:${database}`, '--empty-password'], options);
+  for (const [index, input] of certs.entries()) {
+    execFileSync('certutil', ['-A', '-d', `sql:${database}`, '-n', `Skydocked CA ${index + 1}`, '-t', 'C,,'], { ...options, input });
+  }
 }
 
 /** A long stack trace follows the line that says why. */

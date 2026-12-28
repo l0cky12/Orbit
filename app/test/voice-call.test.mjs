@@ -7,7 +7,7 @@ const { firstSpeech } = await load("/src/core/voice/read-aloud.ts");
 const tick = () => new Promise(setImmediate);
 
 function fixture(t) {
-  const sent = [], stops = [], heard = [], failed = [];
+  const sent = [], stops = [], heard = [], failed = [], statuses = [];
   const call = conversation({
     send(id, text) {
       const request = Promise.withResolvers();
@@ -21,7 +21,7 @@ function fixture(t) {
       return clip;
     },
     fail(error) { failed.push(error.message); call.close(); },
-    status() {},
+    status(value) { statuses.push(value); },
   });
   t.after(call.close);
   let seq = 0;
@@ -30,7 +30,7 @@ function fixture(t) {
   const start = (turnId = sent.at(-1).id) => event("turn_started", { turnId });
   const answer = (text) => event("assistant_message", { content: [{ type: "thinking", text: "internal" }, { type: "text", text }] });
   const end = (status = "completed") => event("turn_ended", { status });
-  return { call, sent, stops, heard, failed, event, say, start, answer, end };
+  return { call, sent, stops, heard, failed, statuses, event, say, start, answer, end };
 }
 
 test("offline calls reject external stages, unknown executables and system voices", () => {
@@ -92,6 +92,15 @@ test("approval stays visible and spoken consent cannot grant it", (t) => {
   call.input({ kind: "speech" }); say("yes"); call.close();
   assert.equal(sent.length, 1);
   assert.deepEqual(stops, []);
+});
+
+test("a daemon-approved action does not ask for review in a voice call", (t) => {
+  const { say, start, event, statuses } = fixture(t);
+  say("Write a note"); start();
+  event("tool_call", { callId: "write", access: "needs_approval", policyReason: "Allowed by the tool rule" });
+  assert.equal(statuses.includes("Review in chat"), false);
+  event("tool_call", { callId: "other", access: "needs_approval" });
+  assert.equal(statuses.at(-1), "Review in chat");
 });
 
 test("silence, muted audio and device loss never send a transcript", (t) => {
