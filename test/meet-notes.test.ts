@@ -1,0 +1,95 @@
+import { describe, it } from 'vitest';
+import { forChat, MeetingNotes, questionFor } from '../src/meet/notes.js';
+import { Cast } from './cast.js';
+
+const notes = () => new MeetingNotes({ redact: (text) => text });
+const caption = (id: number, text: string) => ({ id, speaker: 'Jo', text });
+
+describe('local Google Meet notes', () => {
+  it('accepts a direct mention or a bare name for a recap, including multiword Bot names', ({ expect }) => {
+    expect(questionFor('Alpha Beta', ' @ALPHA  Beta: What did I miss?  ')).toBe('What did I miss?');
+    expect(questionFor('Jo', '@Jo')).toBe('recap');
+    for (const message of ['Jo recap', '@John recap', 'Ask @Jo later', '@Jo.test recap']) {
+      expect(questionFor('Jo', message)).toBeNull();
+    }
+    expect(forChat(' @Jo, try https://example.com/abc and\nwww.example.com ')).toBe('＠Jo, try [link] and [link]');
+    expect(forChat('ab'.repeat(300))).toHaveLength(450);
+  });
+
+  it('replaces a corrected caption, finds a specific answer, and declines questions without evidence', ({ expect }) => {
+    const meeting = notes();
+    expect(meeting.answer('recap')).toContain('haven’t received any captions');
+    meeting.add([
+      caption(1, 'We agreed to send the prototype on Sunday.'),
+      caption(1, 'We agreed to send the prototype on Tuesday.'),
+      caption(2, 'Sam will bring lunch.'),
+      caption(3, 'Can we check the budget?'),
+      caption(4, 'It was nice to see everyone.'),
+    ]);
+    expect(meeting.count).toBe(4);
+    expect(meeting.excerpts()).not.toContain('Sunday');
+    expect(meeting.excerpts()).toContain('Questions\n• Jo: Can we check the budget?');
+    expect(meeting.answer('What did we decide?')).toBe('Jo: We agreed to send the prototype on Tuesday.');
+    expect(meeting.answer('Any action items?')).toBe('Jo: Sam will bring lunch.');
+    expect(meeting.answer('How about lunch?')).toBe('Jo: Sam will bring lunch.');
+    expect(meeting.answer('What was the room number?')).toContain('couldn’t find');
+    expect(meeting.recent()).toHaveLength(3);
+  });
+
+  it('separates an open question from a commitment in the model input only', async ({ expect }) => {
+    const meeting = notes();
+    meeting.add([caption(1, 'I will send it by noon. Can Sam review it?')]);
+    const provider = new Cast(() => 'Summary');
+    await meeting.ask(provider, null, new AbortController().signal);
+    expect(JSON.parse(provider.scenes[0]!.heard).captions).toBe('Jo: I will send it by noon.\nJo: Can Sam review it?');
+    expect(meeting.transcript()).toBe('Jo: I will send it by noon. Can Sam review it?');
+  });
+
+  it('keeps decisions in the middle of a long call and bounds the model request', async ({ expect }) => {
+    const meeting = notes();
+    const lines = Array.from({ length: 200 }, (_, i) => caption(i, 'We decided on option ' + i + '. ' + 'more detail '.repeat(20)));
+    meeting.add(lines);
+    expect(meeting.excerpts()).toContain('option 98.');
+    const provider = new Cast(() => 'Summary');
+    await meeting.ask(provider, null, new AbortController().signal);
+    const { captions } = JSON.parse(provider.scenes[0]!.heard);
+    expect(captions.length).toBeLessThanOrEqual(32_000);
+    expect(captions).toContain('option 0.');
+    expect(captions).toContain('option 199.');
+  });
+
+  it('separates tasks, decisions and questions even in one long caption, keeping the actual words for review', ({ expect }) => {
+    const meeting = notes();
+    const turn = 'progress on the prototype '.repeat(400) + 'we decided on Friday. I will book the room. Who will bring lunch?';
+    meeting.add([caption(1, turn)]);
+    expect(meeting.count).toBe(1);
+    expect(meeting.transcript()).toBe('Jo: ' + turn);
+    expect(meeting.recent()[0]?.length).toBeLessThan(520);
+    expect(meeting.excerpts()).toContain('we decided on Friday.');
+    expect(meeting.excerpts()).toContain('Follow-up\n• Jo: I will book the room.');
+    expect(meeting.excerpts()).toContain('Questions\n• Jo: Who will bring lunch?');
+    expect(meeting.answer('Action items?')).toBe('Jo: I will book the room.');
+    expect(meeting.answer('What did we decide?')).toContain('we decided on Friday.');
+    expect(meeting.answer('What about Friday?')).toContain('Friday.');
+  });
+
+  it('keeps the latest update when only one quote fits in chat', ({ expect }) => {
+    const meeting = notes();
+    meeting.add([caption(1, 'We agreed on Tuesday ' + 'etc '.repeat(90)), caption(2, 'We agreed on Thursday ' + 'detail '.repeat(80))]);
+    const response = meeting.answer('What did we decide?');
+    expect(response.length).toBeLessThanOrEqual(450);
+    expect(response).toContain('Thursday');
+    expect(response).not.toContain('Tuesday');
+  });
+
+  it('applies its limit to the latest words, counting revisions only once', ({ expect }) => {
+    const meeting = notes();
+    const long = 'a'.repeat(7_000);
+    meeting.add(Array.from({ length: 100 }, () => caption(1, long)));
+    expect(meeting.full).toBe(false);
+    expect(meeting.count).toBe(1);
+    meeting.add(Array.from({ length: 100 }, (_, i) => caption(i + 2, long)));
+    expect(meeting.full).toBe(true);
+    expect(meeting.count).toBeLessThan(100);
+  });
+});

@@ -1,0 +1,56 @@
+.chat-head { --meet-left: var(--header-inset); }
+.app.is-single .chat-head { --meet-left: calc(var(--header-inset) + var(--control-size) + 7px); }
+.chat-head .meet-open {
+  position: absolute;
+  top: var(--header-inset);
+  left: var(--meet-left);
+  gap: 7px;
+  padding: 0 12px;
+  font-size: var(--label-size);
+}
+.chat-head .meet-open[data-active="true"] { color: var(--bot-green); border-color: currentColor; }
+@container chat (min-width: 540px) {
+  .chat-head:has(.meet-open) { --meet-space: calc(var(--meet-left) + 142px); }
+}
+@container chat (width < 540px) {
+  .chat-head .meet-open { width: var(--control-size); padding: 0; }
+  .meet-open span { display: none; }
+}
+.dialog.dialog-meetings { width: 458px; }
+.meet-body {
+  max-height: calc(100vh - 90px);
+  padding: 0 22px 20px;
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+  line-height: var(--ui-line);
+}
+.meet-body > * + * { margin-top: 15px; }
+.meet-body b, .meet-body h3 { color: var(--text); font-weight: var(--weight-medium); }
+.meet-form, .meet-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.meet-form .field > span { padding-left: 0; }
+.meet-form .field input { color: var(--text); }
+.meet-form .setting-row { min-height: 0; padding: 12px 0; }
+.meet-form .setting-row small, .meet-record small { color: var(--text-soft); margin-top: 3px; }
+.meet-account { font-size: var(--label-size); }
+.meet-account > * + * { margin-top: 6px; }
+.meet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--label-size); }
+.meet-links button, .meet-warning button { color: var(--accent); font-weight: var(--weight-medium); }
+.meet-links button:hover, .meet-warning button:hover { text-decoration: underline; }
+.meet-links button:disabled { opacity: 0.5; }
+.meet-choice { display: flex; align-items: flex-start; gap: 9px; color: var(--text); font-size: var(--label-size); }
+.meet-choice input { appearance: auto; margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent-fill); }
+.meet-form > .pill, .meet-live > .pill { height: 36px; }
+.meet-body .meet-warning { color: var(--danger); }
+.meet-history { padding-top: 16px; border-top: 1px solid var(--hairline); }
+.meet-record { display: flex; width: 100%; align-items: center; gap: 12px; padding: 12px 0; }
+.meet-record + .meet-record { border-top: 1px solid var(--hairline); }
+.meet-record span { flex: 1; min-width: 0; }
+.meet-record small { display: block; font-size: var(--label-size); }
+.meet-record:hover b { color: var(--accent); }
+.meet-title { font-size: var(--title-size); font-weight: var(--weight-medium); color: var(--text); }
+.meet-preview { max-height: 220px; padding: 13px; overflow-y: auto; user-select: text; }
+.meet-preview h3 { font-size: var(--label-size); }
+.meet-preview p { margin-top: 7px; }
+.meet-notes .meet-links button:first-child { margin-right: auto; }
+.meet-notes > .meet-links:first-child button:last-child { color: var(--danger); }
+.meet-text { white-space: pre-wrap; user-select: text; color: var(--text); }

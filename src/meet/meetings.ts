@@ -1,0 +1,163 @@
+import type { Db } from '../db.js';
+import { HttpError } from '../http.js';
+import type { Logger } from '../logger.js';
+import type { Agent } from '../multi-agent/roster.js';
+import type { Providers } from '../providers.js';
+import type { Secrets } from '../secrets.js';
+import type { MeetBrowser } from './browser.js';
+import { Meeting, type Result } from './meeting.js';
+
+type Options = {
+  db: Db;
+  browser: MeetBrowser;
+  providers: Pick<Providers, 'resolve'>;
+  secrets: Pick<Secrets, 'redact' | 'redactDeep'>;
+  logger: Logger;
+};
+type Start = { code: string; signedIn: boolean; replies: boolean; useModel: boolean };
+type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
+const ACCOUNT_MS = 10 * 60_000;
+const missing = () => new HttpError(404, 'This meeting is no longer available.');
+
+/** These notes never enter the Bot's chat, memory, workspace or shared pages. */
+export class Meetings {
+  readonly #options: Options;
+  readonly #calls = new Map<string, { meeting: Meeting; done: Promise<void> }>();
+  readonly #logins = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  readonly #clearing = new Map<string, Promise<void>>();
+  readonly #errors = new Map<string, string>();
+  #closed = false;
+
+  constructor(options: Options) {
+    this.#options = options;
+    options.db.exec(`
+      CREATE TABLE IF NOT EXISTS meet_notes (
+        id TEXT PRIMARY KEY, bot TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+        notes TEXT NOT NULL DEFAULT '', captions TEXT NOT NULL DEFAULT '',
+        summary INTEGER NOT NULL DEFAULT 0, notice TEXT NOT NULL DEFAULT ''
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS meet_by_bot ON meet_notes(bot, started_at DESC);
+    `);
+    options.db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE finished_at IS NULL')
+      .run(new Date().toISOString(), 'Orbit stopped before the meeting finished. These notes may be incomplete.');
+  }
+
+  view(bot: string) {
+    const { db, browser, secrets } = this.#options;
+    const history = db.prepare<[string], Row>(`
+      SELECT id, started_at AS startedAt, finished_at AS finishedAt, notice, summary, notes <> '' AS hasNotes
+      FROM meet_notes WHERE bot = ? AND finished_at IS NOT NULL ORDER BY started_at DESC
+    `).all(bot).map((entry) => ({ ...entry, summary: !!entry.summary, hasNotes: !!entry.hasNotes }));
+    return {
+      available: browser.available, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
+      signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
+      active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
+    };
+  }
+
+  read(bot: string, id: string) {
+    const { db, secrets } = this.#options;
+    const row = db.prepare<[string, string], { notes: string; captions: string }>(
+      'SELECT notes, captions FROM meet_notes WHERE bot = ? AND id = ? AND finished_at IS NOT NULL',
+    ).get(bot, id);
+    if (!row) throw missing();
+    return { notes: secrets.redact(row.notes), captions: secrets.redact(row.captions) };
+  }
+
+  remove(bot: string, id: string) {
+    const { changes } = this.#options.db.prepare('DELETE FROM meet_notes WHERE bot = ? AND id = ? AND finished_at IS NOT NULL').run(bot, id);
+    if (!changes) throw missing();
+  }
+
+  #idle(bot: string) {
+    if (this.#closed) throw new HttpError(503, 'Orbit is closing.');
+    if (this.#clearing.has(bot)) throw new HttpError(409, 'Orbit is still clearing this Bot’s last meeting. Try again in a moment.');
+    if (this.#logins.has(bot)) throw new HttpError(409, 'Close the Google sign-in window first.');
+    if (this.#calls.has(bot)) throw new HttpError(409, 'This Bot is already in a meeting. Leave it first.');
+    this.#errors.delete(bot);
+    return this.#options.browser;
+  }
+
+  signIn(bot: string) {
+    const browser = this.#idle(bot);
+    if (!browser.canSignIn) throw new HttpError(409, 'Google sign-in needs Chrome or Chromium on a Linux desktop.');
+    const controller = new AbortController();
+    const timeout = AbortSignal.timeout(ACCOUNT_MS);
+    const done = browser.signIn(bot, AbortSignal.any([controller.signal, timeout]))
+      .catch(() => {
+        if (!controller.signal.aborted) this.#errors.set(bot, timeout.aborted
+          ? 'Google sign-in timed out. Try again and close the window when you finish.'
+          : 'Could not open Google sign-in. Check that Chrome can open on this desktop.');
+      })
+      .finally(() => this.#logins.delete(bot));
+    this.#logins.set(bot, { controller, done });
+  }
+
+  disconnect(bot: string) {
+    this.#idle(bot).disconnect(bot);
+  }
+
+  join(agent: Agent, { code, signedIn, replies, useModel }: Start) {
+    const bot = agent.id;
+    const browser = this.#idle(bot);
+    if (!browser.available) throw new HttpError(409, 'Install Chrome or Chromium and restart Orbit to join a meeting.');
+    if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
+    const { db, providers, secrets } = this.#options;
+    const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const meeting = new Meeting({
+      bot, browser, secrets, join: { code, name, signedIn, replies },
+      model: useModel ? () => providers.resolve(agent.selection) : null,
+      checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
+    });
+    db.prepare('INSERT INTO meet_notes (id, bot, started_at) VALUES (?, ?, ?)').run(meeting.id, bot, meeting.startedAt);
+    const done = meeting.run()
+      .then((result) => this.#finish(meeting, result))
+      .catch(() => {
+        this.#errors.set(bot, 'The meeting stopped unexpectedly. Orbit could not finish the notes.');
+        this.#options.logger.error('could not finish Google Meet notes');
+        db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE id = ?')
+          .run(new Date().toISOString(), 'The meeting stopped unexpectedly. These notes may be incomplete.', meeting.id);
+      })
+      .finally(() => this.#calls.delete(bot));
+    this.#calls.set(bot, { meeting, done });
+  }
+
+  #finish(meeting: Meeting, { notes, notice, summary }: Result) {
+    this.#options.db.prepare('UPDATE meet_notes SET notes = ?, summary = ?, notice = ?, finished_at = ? WHERE id = ?')
+      .run(notes, Number(summary), notice, new Date().toISOString(), meeting.id);
+  }
+
+  active(bot: string, id: string) {
+    const call = this.#calls.get(bot);
+    if (!call || call.meeting.id !== id) throw missing();
+    return call.meeting;
+  }
+
+  beforeMove() {
+    if (this.#calls.size || this.#logins.size) {
+      throw new HttpError(409, 'Leave Google Meet and close any Bot sign-in windows before moving to Orbit Home.');
+    }
+  }
+
+  forget(bot: string) {
+    const call = this.#calls.get(bot);
+    const login = this.#logins.get(bot);
+    call?.meeting.stop();
+    login?.controller.abort();
+    this.#errors.delete(bot);
+    this.#options.db.prepare('DELETE FROM meet_notes WHERE bot = ?').run(bot);
+    const cleared = Promise.all([call?.done, login?.done]).then(() => this.#options.browser.disconnect(bot))
+      .catch(() => this.#options.logger.error('could not remove the Google Meet profile of a deleted Bot'))
+      .finally(() => this.#clearing.delete(bot));
+    this.#clearing.set(bot, cleared);
+  }
+
+  async close() {
+    this.#closed = true;
+    const calls = [...this.#calls.values()];
+    const logins = [...this.#logins.values()];
+    for (const { meeting } of calls) meeting.stop();
+    for (const { controller } of logins) controller.abort();
+    await Promise.all([...calls, ...logins].map(({ done }) => done).concat(...this.#clearing.values()));
+  }
+}

@@ -23,7 +23,6 @@ const browser = {
   routines: {
     note: "Nothing runs on a schedule in this demo. Run now plays a simulated run.",
   },
-  usage: { title: "This month", messages: "Counted from the demo conversations", modelCalls: true },
   reset: showsSample ? SAMPLE_RESET : {
     label: "Start over",
     note: "Replace everything saved on this computer",
@@ -49,12 +48,11 @@ const desktop: typeof browser = {
   routines: {
     note: "agentd runs routines on their schedule while it is running.",
   },
-  usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {
     label: "Start over",
     note: "Empty every conversation and keep only the Chief of Staff",
     title: "Start over?",
-    text: "Every conversation is emptied, every routine you made here is deleted, only the Chief of Staff and imported copies stay, and your settings go back to how they first were. You can't undo this.",
+    text: "Every conversation is emptied, every routine you made here is deleted, meeting notes and Google Meet sign-ins are removed, only the Chief of Staff and imported copies stay, and your settings go back to how they first were. You can't undo this.",
   },
   conversationId: (botId) => botId,
   requestId: (itemId) => itemId,

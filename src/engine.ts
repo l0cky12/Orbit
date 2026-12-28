@@ -47,7 +47,7 @@ export type TurnHooks = {
   interject(sessionId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
+type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined };
 type Run = { controller: AbortController; done: Promise<void> };
@@ -366,7 +366,7 @@ export class Engine {
           const offline = voiceCall === 'offline';
           const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
           const reply = await this.#attachments.complete(provider, { ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline }, signal);
-          return this.#recordReply(events, turn, reply, google);
+          return this.#recordReply(events, turn, reply, turn.selection?.provider ?? this.#providers.configured, google);
         });
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -419,8 +419,12 @@ export class Engine {
       system, tools: [], allowTools: false,
       messages: [{ role: 'user', content: [{ type: 'text', text: started.text }, { type: 'text', text: `Google read result (data): ${JSON.stringify(result.output)}` }] }],
     }, signal);
-    if (reply.content.some(isToolUse)) return [{ kind: 'turn_ended', turnId, status: 'failed', reason: 'The model tried to request another tool outside this routine’s approved Google read.' }];
-    return this.#recordReply(events, turn, reply);
+    const provider = this.#providers.configured;
+    if (reply.content.some(isToolUse)) {
+      const failedCall = { usage: reply.usage, model: reply.model, provider };
+      return [{ kind: 'turn_ended', turnId, status: 'failed', reason: 'The model tried to request another tool outside this routine’s approved Google read.', failedCall }];
+    }
+    return this.#recordReply(events, turn, reply, provider);
   }
 
   async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed'): Promise<EventBody[]> {
@@ -472,21 +476,27 @@ export class Engine {
     return { isGoogle, withhold: this.#sharing.refused(selection, voiceCall) !== null };
   }
 
-  async #startSegment(route: Route, events: AgentEvent[], { scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+  async #startSegment(route: Route, events: AgentEvent[], { turnId, selection, scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     let summarized = false;
     const kept = events.findLast((event) => event.kind === 'segment_started')?.summary ?? null;
-    const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#guarded(route, () => (summarized = true)), events, origin, summarizeThrough, signal), through: summarizeThrough };
+    const made = summarizeThrough === null ? null : await this.#summarize(this.#guarded(route, () => (summarized = true)), events, origin, summarizeThrough, signal);
+    const summaryCall = made && { usage: made.usage, model: made.model, provider: selection?.provider ?? this.#providers.configured };
+    const text = made?.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+    if (made && summaryCall && (made.stopReason !== 'end_turn' || text === '')) {
+      return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: could not summarize the conversation (${made.stopDetail})`, failedCall: summaryCall }];
+    }
+    const summary = text === undefined || summarizeThrough === null ? kept : { text, through: summarizeThrough };
     const memory = this.#memory.sectionFrom(scope, this.#factOrigins(route));
     const google = googleMark(summarized || memory.google);
-    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, memory: memory.text, offline: true, ...google }];
+    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, ...(summaryCall && { summaryCall }), memory: memory.text, offline: true, ...google }];
     const tools = await this.#tools.specs();
     const reader = skillScope(scope, origin);
     const packRevision = this.#skills.packRevision?.(reader);
     const skills = await renderCatalog(this.#skills, reader);
-    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, memory: memory.text, ...google }];
+    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, ...(summaryCall && { summaryCall }), memory: memory.text, ...google }];
   }
 
-  async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<string> {
+  async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<ModelReply> {
     const conversation = buildConversation(events, through, { instructions: false });
     // Summaries can outlive an approval.
     if (events.findLast((event) => event.kind === 'segment_started')?.packRevision) conversation.system = blankSystemPrompt(origin);
@@ -502,16 +512,13 @@ export class Engine {
         if (!(error instanceof RequestRejected) || limitBytes < STOP_SHORTENING_BELOW_BYTES) throw error;
         return askShortened(Math.floor(limitBytes / 4));
       });
-    const reply = await ask(conversation.messages, summarize).catch((error: unknown) => {
+    return ask(conversation.messages, summarize).catch((error: unknown) => {
       if (!(error instanceof RequestRejected)) throw error;
       return askShortened(this.#limits.compactAtTokens);
     });
-    const text = reply.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
-    if (reply.stopReason !== 'end_turn' || text === '') throw new Error(`could not summarize the conversation (${reply.stopDetail})`);
-    return text;
   }
 
-  #recordReply(events: AgentEvent[], turn: Turn, received: ModelReply, google = false): EventBody[] {
+  #recordReply(events: AgentEvent[], turn: Turn, received: ModelReply, provider: string, google = false): EventBody[] {
     const { turnId } = turn;
     const reply = { ...received, content: withUniqueCallIds(events, received.content) };
     const calls = reply.stopReason === 'tool_use' ? reply.content.filter(isToolUse) : [];
@@ -521,7 +528,7 @@ export class Engine {
       return block.type === 'text' ? block.text !== '' : intact;
     });
     const content: AssistantBlock[] = reply.stopReason !== 'refusal' && kept.some((block) => block.type === 'text' || isToolUse(block)) ? kept : [];
-    const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model, ...googleMark(google) };
+    const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model, provider, ...googleMark(google) };
     if (calls.length > 0) return [message, ...calls.flatMap((block) => this.#admitCall(turn, block))];
     if (reply.stopReason === 'end_turn') return [message, { kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
     return [message, { kind: 'turn_ended', turnId, status: 'failed', reason: `the model stopped early: ${reply.stopDetail}` }];

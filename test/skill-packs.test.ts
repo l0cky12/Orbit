@@ -459,7 +459,7 @@ async function engineWithPacks() {
   const mcp = new McpServers({ config, secrets, log: logger, wasApproved: () => false });
   const tools = new ToolRegistry(builtin, mcp);
   const provider = new FakeProvider();
-  const engine = new Engine({ log, memory, skills: available, tools, providers: { resolve: () => provider }, sharing: { refused: () => null, holdsGoogleData: () => false }, attachments: new Attachments(workspace), secrets, limits: config, logger });
+  const engine = new Engine({ log, memory, skills: available, tools, providers: { configured: 'fake', resolve: () => provider }, sharing: { refused: () => null, holdsGoogleData: () => false }, attachments: new Attachments(workspace), secrets, limits: config, logger });
   const routines = new Routines({ db, engine, secrets, logger });
   const completed = (id: string) => new Promise<void>((resolve) => {
     const unsubscribe = log.subscribe((changed) => {

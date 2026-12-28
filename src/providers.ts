@@ -102,6 +102,8 @@ export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
   readonly selection;
+  /** The provider of a turn that chose none. */
+  readonly configured: string;
   readonly #config: ProviderConfig;
   readonly #configs: ProviderConfig[];
   readonly #keys: ApiKeys;
@@ -114,6 +116,7 @@ export class Providers {
     this.logins = new CliLogins(runner);
     this.installs = new CliInstalls(runner);
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
+    this.configured = config.kind;
     this.#config = config;
     this.#configs = configs;
     this.#keys = keys;

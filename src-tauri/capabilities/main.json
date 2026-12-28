@@ -115,6 +115,7 @@
     "allow-load-pulled-skill",
     "allow-load-skill",
     "allow-login-status",
+    "allow-meeting",
     "allow-multi-agent",
     "allow-mute-voice-call",
     "allow-notify",
@@ -199,6 +200,7 @@
     "allow-vault-code",
     "allow-vault-overview",
     "allow-voice-preflight",
-    "allow-voice-status"
+    "allow-voice-status",
+    "allow-weekly-usage"
   ]
 }

@@ -158,6 +158,7 @@ export class OpenAICompatibleProvider implements Provider {
       usage: {
         contextTokens: usage?.prompt_tokens ?? estimateTokens(JSON.stringify(body)),
         outputTokens: usage?.completion_tokens ?? estimateTokens(JSON.stringify(content)),
+        ...((usage?.prompt_tokens == null || usage.completion_tokens == null) && { estimated: true as const }),
       },
       model: answeredBy,
     };
