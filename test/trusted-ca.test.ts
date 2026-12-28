@@ -14,8 +14,10 @@ import { initializeTrustedCAs, setTrustedCAs, TrustedCAInputError, trustedCAs } 
 import { makeHome } from './helpers.js';
 
 const BODY = 'Orbit trusted CA test';
+// The cloud image uses Linux command sandboxes and Chromium's NSS database.
+const LINUX = process.platform === 'linux';
 const chromium = findChromium(process.env.ORBIT_CHROMIUM);
-const hasCertutil = spawnSync('certutil', ['-H'], { stdio: 'ignore' }).error === undefined;
+const hasCertutil = LINUX && spawnSync('certutil', ['-H'], { stdio: 'ignore' }).error === undefined;
 
 async function fixture() {
   const home = makeHome();
@@ -50,15 +52,16 @@ it('persists valid CAs, rejects mixed input atomically, and changes daemon TLS t
   try {
     daemon = await startDaemon(home.path);
     await expect(read()).rejects.toThrow();
-    setTrustedCAs(home.path, [cert, cert]);
-    expect(trustedCAs(home.path)).toEqual([cert]);
+    const pem = cert.replaceAll('\r\n', '\n');
+    setTrustedCAs(home.path, [pem, pem.replaceAll('\n', '\r\n')]);
+    expect(trustedCAs(home.path)).toEqual([pem]);
     const stored = new X509Certificate(trustedCAs(home.path)[0] ?? '');
     expect(stored.subject).toBe('CN=Orbit Test CA');
     expect(Date.parse(stored.validTo)).toBeGreaterThan(Date.now());
     await expect(read()).resolves.toContain(BODY);
     for (const rejected of ['garbage', cert.replace(/MI./, '%%%'), leaf, key, cert + key, cert + cert]) {
       expect(() => setTrustedCAs(home.path, [cert, rejected])).toThrow(TrustedCAInputError);
-      expect(trustedCAs(home.path)).toEqual([cert]);
+      expect(trustedCAs(home.path)).toEqual([pem]);
     }
     await daemon.stop();
     daemon = undefined;
@@ -73,7 +76,7 @@ it('persists valid CAs, rejects mixed input atomically, and changes daemon TLS t
   }
 });
 
-it('changes TLS trust for new sandboxed network commands', async ({ expect }) => {
+it.runIf(LINUX)('changes TLS trust for new sandboxed network commands', async ({ expect }) => {
   const { home, cert, url, close } = await fixture();
   const curl = () => runCommand({
     program: 'curl',
