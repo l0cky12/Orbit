@@ -301,3 +301,36 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await page.keyboard.press("Escape");
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
 });
+
+test("Google tabs switch in place and keep the original search and account controls", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 570 });
+  const catalog = await marketplace(page);
+  const search = catalog.getByRole("combobox");
+  await search.fill("Google Drive");
+  await search.press("Enter");
+  const detail = page.locator(".dialog-app-detail[open]");
+  const tabs = detail.getByRole("tablist", { name: "Google apps" });
+  const selected = tabs.getByRole("tab", { selected: true });
+  await expect(selected).toHaveText("Drive");
+  await expect(tabs.getByRole("tab")).toHaveCount(10);
+  for (const name of ["Workspace", "Gmail", "Calendar", "Drive", "Docs", "Sheets", "Slides", "Sites", "Tasks", "Contacts"]) {
+    await tabs.getByRole("tab", { name, exact: true }).click();
+    const label = name === "Gmail" ? name : `Google ${name}`;
+    await expect(detail).toHaveAccessibleName(label);
+    await expect(detail.getByRole("tabpanel", { name }).locator(".app-detail > .setting-row b")).toHaveText(label);
+    await expect(page.locator("dialog[open]")).toHaveCount(2);
+  }
+  await selected.press("ArrowRight");
+  await expect(selected).toHaveText("Workspace");
+  await expect(selected).toBeFocused();
+  await selected.press("ArrowLeft");
+  await expect(selected).toHaveText("Contacts");
+  await selected.press("Home");
+  await selected.press("ArrowRight");
+  await detail.getByRole("button", { name: "Connect Gmail" }).click();
+  await expect(page.getByRole("dialog", { name: /Share Google data/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(selected).toHaveText("Gmail");
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("Google Drive");
+});

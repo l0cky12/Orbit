@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import calendar from "../../../assets/google/calendar.svg?raw";
 import contacts from "../../../assets/google/contacts.svg?raw";
 import docs from "../../../assets/google/docs.svg?raw";
@@ -8,6 +9,9 @@ import sites from "../../../assets/google/sites.svg?raw";
 import slides from "../../../assets/google/slides.svg?raw";
 import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
+import { moveTab } from "../../move-tab";
+import { ConnectorDetail } from "../ConnectorDetail";
+import { useOverview } from "../state";
 import { AppDetail, AppRow, openAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
@@ -173,15 +177,49 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
   );
 }
 
-function GoogleDetail({ id }: { id: GoogleServiceId }) {
+type GoogleTab = GoogleServiceId | "google-workspace";
+const tabOrder: readonly GoogleTab[] = ["google-workspace", "gmail", "calendar", "drive", "docs", "sheets", "slides", "sites", "tasks", "contacts"];
+
+function GoogleDetail({ initial, label, connection }: { initial: GoogleTab; label: string; connection: string | undefined }) {
   const { overview, trouble } = useGoogle(false);
-  const service = overview?.services.find(item => item.id === id);
-  if (!service || !overview) return <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>;
-  return <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />;
+  const workspace = useOverview()?.presets.find(preset => preset.id === "google-workspace");
+  const [selected, select] = useState(initial);
+  const panel = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const services = new Map(overview?.services.map(item => [item.id, item]));
+  const service = selected === "google-workspace" ? undefined : services.get(selected);
+  const tabs = tabOrder.filter(id => id === selected || (id === "google-workspace" ? workspace : services.has(id)));
+  const title = selected === initial ? label : selected === "google-workspace" ? "Google Workspace" : service?.label ?? "Google apps";
+  useLayoutEffect(() => {
+    list.current?.closest("dialog")?.setAttribute("aria-label", title);
+  }, [title]);
+
+  return (
+    <div className="google-details">
+      <div ref={list} className="google-tabs" role="tablist" aria-label="Google apps" onKeyDown={moveTab}>
+        {tabs.map(id => {
+          const name = id === "google-workspace" ? "Workspace" : services.get(id)?.label ?? id;
+          return (
+            <button key={id} role="tab" id={panel + id} aria-controls={panel} aria-selected={selected === id}
+              tabIndex={selected === id ? 0 : -1} onClick={() => select(id)}>
+              {name.replace(/^Google /, "")}
+            </button>
+          );
+        })}
+      </div>
+      <div key={selected} role="tabpanel" id={panel} aria-labelledby={panel + selected} className="scrolls">
+        {selected === "google-workspace" ? (
+          <ConnectorDetail presetId={selected} {...(connection && { name: connection })} />
+        ) : service && overview ? (
+          <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />
+        ) : <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>}
+      </div>
+    </div>
+  );
 }
 
-export const openGoogleDetail = (id: GoogleServiceId, label: string) =>
-  openAppDetail(label, <GoogleDetail id={id} />);
+export const openGoogleDetail = (id: GoogleTab, label: string, connection?: string) =>
+  openAppDetail(label, <GoogleDetail initial={id} label={label} connection={connection} />);
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>

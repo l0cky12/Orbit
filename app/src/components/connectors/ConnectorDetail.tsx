@@ -61,7 +61,7 @@ function ConnectedDetail({ connector, preset, label }: { connector: Connector; p
   );
 }
 
-function ConnectorDetail({ presetId, name }: { presetId: string | null; name?: string }) {
+export function ConnectorDetail({ presetId, name }: { presetId: string | null; name?: string }) {
   const { presets = [], connectors = [], redirectUrl } = useOverview() ?? {};
   const preset = presets.find(item => item.id === presetId);
   const matches = connectors.filter(item => name ? item.name === name : item.preset === presetId);
@@ -101,9 +101,3 @@ function ConnectorDetail({ presetId, name }: { presetId: string | null; name?: s
     </AppDetail>
   );
 }
-
-export const openPresetDetail = (preset: Preset) =>
-  openAppDetail(preset.label, <ConnectorDetail presetId={preset.id} />);
-
-export const openConnectedDetail = (connector: Connector, presets: readonly Preset[]) =>
-  openAppDetail(titleOf(connector, presets), <ConnectorDetail presetId={connector.preset} name={connector.name} />);

@@ -9,8 +9,8 @@ import { matchesObsidian, Skills } from "../dialogs/skills";
 import { PendingCount } from "../dialogs/pulled-skills";
 import { useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
-import { AppRow } from "./AppDetail";
-import { openConnectedDetail, openPresetDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { AppRow, openAppDetail } from "./AppDetail";
+import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
 import { openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { openCreateBot } from "../dialogs/bot-dialogs";
@@ -34,6 +34,17 @@ import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
 import { noteOf, TAILNET, titleOf } from "./words";
+
+function openPresetDetail(preset: Preset) {
+  if (preset.id === "google-workspace") return openGoogleDetail(preset.id, preset.label);
+  openAppDetail(preset.label, <ConnectorDetail presetId={preset.id} />);
+}
+
+function openConnectedDetail(connector: Connector, presets: readonly Preset[]) {
+  const label = titleOf(connector, presets);
+  if (connector.preset === "google-workspace") return openGoogleDetail(connector.preset, label, connector.name);
+  openAppDetail(label, <ConnectorDetail presetId={connector.preset} name={connector.name} />);
+}
 
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
   const { name, preset, status } = connector;
