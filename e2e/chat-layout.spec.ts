@@ -93,3 +93,36 @@ test("the composer hides horizontal overflow and remembers word wrap", async ({ 
   await expect(input).toHaveValue(draft + "\n");
   await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBeGreaterThan(singleLine);
 });
+
+test("the list of Bots ends above the buttons of the compact desktop sidebar", async ({ page }) => {
+  await page.addInitScript(() => {
+    const callbacks = new Map<number, (value: unknown) => void>();
+    const answers: Record<string, (args: { updates: { id: number } }) => unknown> = {
+      home_status: () => ({ kind: "local" }),
+      load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
+      provider_overview: () => ({ configured: { provider: "fake" }, cli: [] }),
+      desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
+      follow: ({ updates }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: (run: (value: unknown) => void) => callbacks.set(callbacks.size + 1, run).size,
+        unregisterCallback() {},
+        invoke: async (command: string, args: { updates: { id: number } }) => answers[command]?.(args) ?? null,
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+  // The buttons of the full sidebar stay on the page until the transition ends.
+  await expect(page.locator("#sidebar .only-full").first()).toBeHidden();
+  const gap = () => page.evaluate(() => {
+    const top = document.querySelector("#sidebar .rail-button")!.getBoundingClientRect().top;
+    return top - document.querySelector("#sidebar .sidebar-scroll")!.getBoundingClientRect().bottom;
+  });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  expect(await gap()).toBeLessThan(24);
+});

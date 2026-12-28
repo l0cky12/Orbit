@@ -4,7 +4,7 @@ import { decisionIndex } from './decision-index.js';
 import type { Secrets } from './secrets.js';
 
 type Source = { sessionId: string; callId: string };
-export type DecisionTarget =
+type DecisionTarget =
   | { kind: 'approval' | 'question'; source: Source }
   | { kind: 'draft'; source: Source & { draftId: string } };
 type Reference = { openedAt: string; revision: number; reason: string } & DecisionTarget;

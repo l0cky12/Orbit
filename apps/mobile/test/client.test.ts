@@ -205,36 +205,9 @@ test('asks for the events after the last one it has', async () => {
   expect(sent[0]?.url).toBe('http://box:7718/v1/sessions/s%2F1/events?after=200');
 });
 
-test('reopens a goal and addresses its original Page version and draft', async () => {
-  const draft = { outcome: 'Keep the workshop roster current', nextStep: 'Compare seats', trigger: 'The roster changes', source: { kind: 'routine' as const, id: 'routine-1' } };
-  const goal = { ...draft, id: 'goal-1', owner: 'local', closedAt: null };
-  const card = {
-    id: 'draft-1', revision: 0, state: 'pending', error: null, unconfirmed: false, sentAt: null,
-    draft: { service: 'slack', target: '#workshop', threadTs: '', body: '19 seats' },
-  };
-  const decision = { id: 'draft:draft-1', kind: 'decision', at, title: 'Message draft', reference: { kind: 'draft', source: { draftId: card.id, callId: 'draft-call', sessionId: 'run-2' } } };
-  const evidence = { id: 'page:roster:2', kind: 'evidence', at, title: 'Workshop roster', reference: { kind: 'page', id: 'roster', version: 2, stale: false } };
-  const detail = { goal, sourceTitle: 'Workshop check', unavailableSources: 0, schedule: null, lastChange: evidence, evidence, timeline: [evidence, decision], pending: [decision], suggestion: null };
-  const { fetch, sent } = fakeFetch(({ url, method }) => {
-    const { pathname, search } = new URL(url);
-    if (pathname === '/v1/goals') return json(method === 'POST' ? goal : { goals: [goal] });
-    if (pathname === '/v1/goals/goal-1') return json(detail);
-    if (pathname === '/v1/goals/goal-1/close') return json({ ...goal, closedAt: at });
-    if (pathname === '/v1/pages/roster' && search === '?theme=dark&version=2') return json({
-      id: 'roster', title: 'Workshop roster', version: 2, latest: 2, updatedAt: at, html: '<p>19 seats</p>', revisions: [], share: null,
-    });
-    if (pathname === '/v1/draft-cards/draft-1') return json({ card });
-    return json({ error: 'Unexpected fixture request' }, 404);
-  });
-  const client = clientWith(fetch);
-  expect(await client.trackGoal(draft)).toEqual(goal);
-  expect(await client.goals()).toEqual([goal]);
-  const reopened = await clientWith(fetch).goal(goal.id);
-  const page = reopened.evidence?.reference;
-  const pending = reopened.pending[0]?.reference;
-  if (page?.kind !== 'page' || pending?.kind !== 'draft') throw new Error('Expected versioned evidence and the original draft');
-  expect(await client.page(page.id, page.version, 'dark')).toMatchObject({ html: '<p>19 seats</p>' });
-  expect(await client.draftCard(pending.source.draftId)).toMatchObject({ id: card.id, draft: { body: '19 seats' } });
-  expect(await client.closeGoal(goal.id, true)).toMatchObject({ closedAt: at });
-  expect(sent.at(-1)?.body).toEqual({ pauseSchedule: true });
+test('asks for one version of a Page', async () => {
+  const page = { id: 'roster', title: 'Workshop roster', version: 2, latest: 3, updatedAt: at, html: '<p>19 seats</p>', revisions: [], share: null };
+  const { fetch, sent } = fakeFetch(() => json(page));
+  expect(await clientWith(fetch).page('roster', 2, 'dark')).toEqual(page);
+  expect(sent[0]?.url).toBe('http://box:7718/v1/pages/roster?theme=dark&version=2');
 });

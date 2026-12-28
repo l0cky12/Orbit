@@ -106,6 +106,21 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(data.history).toEqual([]);
 });
 
+test("an active meeting reopens with its captions after a page reload and a collapsed sidebar", async ({ page }) => {
+  const { data, panel } = await setup(page);
+  data.active = { ...call, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: We agreed to release on Friday."] };
+  const reopen = async () => {
+    await page.getByRole("button", { name: "View meeting" }).click();
+    await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(panel).toHaveCount(0);
+  };
+  await page.reload();
+  await reopen();
+  await page.getByRole("button", { name: /^Toggle sidebar/ }).click();
+  await reopen();
+});
+
 test("a signed-in Bot joins with its account unless you choose guest, and the model stays off until you ask", async ({ page }) => {
   const { panel, data, joins, open, field, join, consent } = await setup(page);
   await open.click();
@@ -255,7 +270,7 @@ async function openDesktop(page: Page, system: string) {
   }, { userAgent: `Mozilla/5.0 (${system})`, call });
   await page.goto("/");
   const header = page.locator(".chat-head");
-  await expect(header.getByRole("button", { name: "Track goal" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Share" })).toBeVisible();
   return header;
 }
 
@@ -302,7 +317,7 @@ test("the header follows a call that starts from an open dialog after Start over
   await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
 });
 
-test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {
+test("desktop meeting controls wait for registration and fit beside Share", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   const open = header.getByRole("button", { name: "Add meeting" });
   await expect(open).toHaveCount(0);

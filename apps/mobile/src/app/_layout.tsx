@@ -26,9 +26,6 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="routine/[id]" />
-          <Stack.Screen name="goals/index" />
-          <Stack.Screen name="goals/[id]" />
-          <Stack.Screen name="goals/source" />
           <Stack.Screen name="room/new" />
           <Stack.Screen name="room/[id]" />
           <Stack.Screen name="skill/[slug]" />
