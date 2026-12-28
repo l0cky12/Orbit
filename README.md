@@ -65,11 +65,11 @@ before each step. [Setup, privacy and test recording](docs/computer-use/README.m
 
 ## Get a Bot template
 
-Open **Connect apps** and choose **Bot templates**. Your browser opens the [Orbit catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Orbit. If you started in the browser or use Orbit Home, confirm the bot in Orbit. Choosing the same template again keeps your edits.
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Orbit catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Orbit. Orbit adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Orbit. Choosing the same template again keeps your edits.
 
 Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
 
-Orbit loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, follow the manual steps on the site. An AppImage registers itself for these links each time it starts.
+Orbit loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Orbit, start it once and try again. An AppImage registers itself for these links each time it starts.
 
 To browse templates from your configured GitHub catalogs without leaving Orbit, open **More** and choose **Browse in Orbit**. You can still start with a blank bot there.
 

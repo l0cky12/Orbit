@@ -59,15 +59,21 @@ test("direct launches ask first, a return from the catalog installs once and pre
   assert.equal(currentBot().instructions, "My changes");
   assert.equal(core.snapshot().bots.length, count + 1);
   await emit("deep-link://new-url", [link + "?from=" + crypto.randomUUID()]);
-  assert.equal(overlays.get().dialogs.at(-1).title, "Open My bot designer?");
+  assert.equal(overlays.get().dialogs.length, 0);
+  assert.equal(currentBot().id, bot.id);
   assert.equal(core.snapshot().bots.length, count + 1);
 
+  const used = link + "?" + catalog.hash.slice(1);
   core.updateBot({ botId: bot.id, patch: { hidden: true } });
   await follow();
   assert.match(overlays.get().toast.text, /Unarchive My bot designer/);
   assert.equal(core.snapshot().bots.length, count + 1);
 
   await core.deleteBot(bot.id);
+  await emit("deep-link://new-url", [used]);
+  assert.equal(overlays.get().dialogs.at(-1).title, "Add Dr. Eggbot?");
+  assert.equal(core.snapshot().bots.length, count);
+  overlays.set({ dialogs: [] });
   core.updateBot({ botId: core.snapshot().bots[0].id, patch: { name: "Dr. Eggbot" } });
   await follow();
   assert.match(overlays.get().toast.text, /already exists/);
