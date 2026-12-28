@@ -85,6 +85,8 @@ export interface TeamClient {
   stopSubagent(id: string): Promise<void>;
   decide(sessionId: string, callId: string, allow: boolean): Promise<void>;
   settle(sessionId: string, callId: string, settlement: Settlement): Promise<void>;
+  /** Null closes the form without an answer. */
+  fillForm(sessionId: string, callId: string, values: Readonly<Record<string, string>> | null): Promise<void>;
 }
 
 /** A 404 from the routes of the rooms means an agentd that is older than they are. */
@@ -106,6 +108,7 @@ function desktopClient(): TeamClient {
     stopSubagent: async (id) => void (await call({ kind: "stopSubagent", id })),
     decide: (sessionId, callId, allow) => shell.decideRun({ sessionId, callId, allow }),
     settle: (id, callId, settlement) => shell.settleQuestionCard({ id, isRun: true, callId, settlement }),
+    fillForm: (conversation, callId, values) => shell.answerVaultForm({ conversation, isRun: true, callId, values }),
   };
 }
 
@@ -140,6 +143,10 @@ export function httpClient(send: typeof fetch = (...request) => fetch(...request
       void (await call("POST", `/v1/sessions/${at(sessionId)}/approvals/${at(callId)}`, { decision: allow ? "approve" : "deny" })),
     settle: async (sessionId, callId, settlement) =>
       void (await call("POST", `/v1/sessions/${at(sessionId)}/question-cards/${at(callId)}`, settlement)),
+    fillForm: async (sessionId, callId, values) => {
+      const form = `/v1/sessions/${at(sessionId)}/vault-forms/${at(callId)}`;
+      await (values ? call("POST", form, { values }) : call("POST", `${form}/dismiss`));
+    },
   };
 }
 

@@ -51,7 +51,7 @@ function Field({ field: { name, label, kind, optional }, disabled }: { field: Va
 
 type Values = Record<string, string> | null;
 
-export function VaultFormCard({ botId, item, form, onAnswer }: { botId: string; item: ApprovalItem; form: VaultForm; onAnswer?(values: Values): Promise<void> }) {
+export function VaultFormCard({ botId, item, form, onAnswer }: { botId: string; item: Pick<ApprovalItem, "id" | "state">; form: VaultForm; onAnswer?(values: Values): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const answering = useRef(false);
   const [trouble, setTrouble] = useState<string | null>(null);

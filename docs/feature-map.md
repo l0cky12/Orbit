@@ -349,6 +349,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Rooms and worker pills in the app | Sidebar, New room, and the pills above the composer | `npm run verify:live -- rooms` |
 | Answer a question of a Bot in its room, and read the reply there | Room, question card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a question, and posts what the Bot says after the answer"` |
 | Review a message draft in a room | Room, draft card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a message draft until somebody discards it"` |
+| Fill in a Vault form that a Bot in a room or a worker asks for | Room, worker pill, `POST /v1/sessions/:id/vault-forms/:callId` | `npm run verify:live -- rooms` |
 | Answer a worker that ended with a question | Worker pill, `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "stays listed while its question waits"` |
 
 ### Providers
