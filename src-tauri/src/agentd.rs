@@ -422,12 +422,20 @@ pub struct Client {
     link: watch::Receiver<Link>,
     pub sessions: Sessions,
     pub(crate) routines_changed: Notify,
+    pub(crate) lone_run: std::sync::Mutex<Option<String>>,
     pub(crate) opening: tokio::sync::Mutex<()>,
 }
 
 impl Client {
     pub fn new(link: watch::Receiver<Link>, sessions: Sessions) -> Self {
-        Self { http: http_client(), link, sessions, routines_changed: Notify::new(), opening: tokio::sync::Mutex::new(()) }
+        Self {
+            http: http_client(),
+            link,
+            sessions,
+            routines_changed: Notify::new(),
+            lone_run: Default::default(),
+            opening: tokio::sync::Mutex::new(()),
+        }
     }
 
     pub fn link(&self) -> watch::Receiver<Link> {

@@ -198,12 +198,28 @@ impl Client {
         Ok(listing)
     }
 
+    /// Set before the window can follow the run, so an end cannot arrive before it is known.
+    fn note_lone_run(&self, listing: &Listing) {
+        let mut going = listing.runs.iter().filter(|run| matches!(run.outcome, Outcome::Running | Outcome::WaitingApproval));
+        let lone = going.next().filter(|run| run.trigger == Trigger::Manual && going.next().is_none());
+        *self.lone_run.lock().unwrap() = lone.map(|run| run.session_id.clone());
+    }
+
+    /// The only run that the list shows as going is listed again at once when it ends, and once.
+    /// Several runs going at once, a run that was not asked for, and a replayed end wait for the refresh.
+    pub(crate) fn list_run_end(&self, session: &str) {
+        if self.lone_run.lock().unwrap().take_if(|lone| lone == session).is_some() {
+            self.routines_changed.notify_one();
+        }
+    }
+
     pub async fn follow_routines(&self, mut emit: impl FnMut(Listing)) {
         let mut link = self.link();
         let mut last = None;
         while link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
             match self.routines().await {
                 Ok(listing) if last.as_ref() != Some(&listing) => {
+                    self.note_lone_run(&listing);
                     emit(listing.clone());
                     last = Some(listing);
                 }
