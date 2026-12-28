@@ -11,6 +11,8 @@ import { sendToWebhook } from './webhook.js';
 const PAGE = 200;
 const LISTED_BOTS = 200;
 const DAY_MINUTES = 1_440;
+/** The most text, in characters, that the Bot list keeps between requests. A longer list is read again each time. */
+const KEPT_BOT_TEXT = 64 * 1_024;
 
 export type Channel = 'apns' | 'webhook' | 'local';
 export type DeviceView = Omit<Registration, 'apnsToken'> & { id: string; hasApnsToken: boolean; channel: Channel };
@@ -33,6 +35,8 @@ const BOTS = `
     FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent')
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
+/** The Bot rows as of one state of the database. `local` counts the changes of this connection, `external` those of every other connection. */
+type KeptBots = { local: bigint; external: bigint; rows: readonly BotRow[] };
 type Comparison = { routineId: string; value: string | null; generation: string | null };
 
 const isSilent = ({ mutedBots, quietHours }: Device, { kind, bot }: Alert, at = new Date()) =>
@@ -50,6 +54,7 @@ export class Notifications {
   /** The entries that a push channel may still take, so the phone must not collect them yet. */
   readonly #sending = new Set<string>();
   readonly #lastSend = new Map<string, Promise<unknown>>();
+  #kept: KeptBots | null = null;
   #cursor: number;
 
   constructor(deps: { home: string; db: Db; log: EventLog; secrets: Secrets; logger: Logger; apns: Apns | null }) {
@@ -97,7 +102,7 @@ export class Notifications {
       .map(({ entry, alert }) => ({ entry, message: messageOf(alert, device.showPreview) }));
   }
 
-  bots = (): BotView[] => this.#db.prepare<[], BotRow>(`${BOTS} GROUP BY id ORDER BY lastSeq DESC LIMIT ${LISTED_BOTS}`).all().map(this.#toBot);
+  bots = (): BotView[] => this.#botRows().map(this.#toBot);
 
   bot(id: string): BotView | null {
     const row = this.#db.prepare<[string], BotRow>(`${BOTS} WHERE id = ? GROUP BY id`).get(id);
@@ -109,6 +114,24 @@ export class Notifications {
     const [sessionId, callId] = [id.slice(0, dot), id.slice(dot + 1)];
     const found = this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind = 'waiting_approval' AND json_extract(body, '$.callId') = ?`).get(sessionId, callId);
     return found === undefined ? null : { sessionId };
+  }
+
+  /**
+   * The phone asks for this list each time it comes back, and the query reads every chat. A list stays valid until a change reaches the database,
+   * and a change never goes unseen: `total_changes` counts the writes of this connection, `data_version` those of any other.
+   * Inside a transaction nothing is kept or reused, because its writes can still be rolled back, and a rollback does not undo the count.
+   * The rows stay as the database gave them, so a title is redacted again for each request.
+   */
+  #botRows(): readonly BotRow[] {
+    const read = () => this.#db.prepare<[], BotRow>(`${BOTS} GROUP BY id ORDER BY lastSeq DESC LIMIT ${LISTED_BOTS}`).all();
+    if (this.#db.inTransaction) return read();
+    const version = this.#db.prepare<[], { local: bigint; external: bigint }>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version').safeIntegers().get();
+    if (!version) return read();
+    const { local, external } = version;
+    if (this.#kept?.local === local && this.#kept.external === external) return this.#kept.rows;
+    const rows = read();
+    this.#kept = rows.reduce((text, { id, title, sessionId }) => text + id.length + title.length + sessionId.length, 0) > KEPT_BOT_TEXT ? null : { local, external, rows };
+    return rows;
   }
 
   #readNew(): void {
