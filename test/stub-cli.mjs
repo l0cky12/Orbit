@@ -9,7 +9,7 @@ const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
 
-if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid}\n`);
+if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid} ${performance.timeOrigin}\n`);
 
 function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;

@@ -260,17 +260,27 @@ export function mcpProcesses(home: Home) {
   return runningPids(home.path);
 }
 
-export function runningPids(directory: string) {
+const isRunning = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    return false;
+  }
+};
+
+/** Windows soon gives the id of an ended program to another one, which then started later than the file says. */
+export function runningPids(directory: string): number[] {
   const file = join(directory, 'pids');
   if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number).filter((pid) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      return false;
-    }
+  const recorded = new Map(readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => line.split(' ').map(Number) as [number, number]));
+  const pids = [...recorded.keys()].filter(isRunning);
+  if (pids.length === 0) return [];
+  const query = `Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $(([DateTimeOffset]$_.StartTime).ToUnixTimeMilliseconds())" }`;
+  const found = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${query}; exit 0`], { encoding: 'utf8', windowsHide: true });
+  return found.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+    const [pid = 0, startedAt = 0] = line.split(' ').map(Number);
+    return startedAt <= (recorded.get(pid) ?? 0) + 50 ? [pid] : [];
   });
 }
 

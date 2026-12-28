@@ -64,6 +64,9 @@ export const PAGES: Record<string, string> = {
   '/busy': '<title>Busy</title><button onclick="for(;;);">Spin</button>',
 };
 
+/** Long enough to stop a turn before the page arrives, also while Chromium starts other tests on Windows. */
+export const SLOW_PAGE_MS = process.platform === 'win32' ? 6_000 : 2_000;
+
 export async function startSite(address = '127.0.0.1') {
   let connections = 0;
   const visits: { path: string; cookie: string }[] = [];
@@ -76,7 +79,7 @@ export async function startSite(address = '127.0.0.1') {
     const cookie = searchParams.get('login');
     if (cookie !== null) response.setHeader('set-cookie', `who=${cookie}; Max-Age=3600`);
     const body = pathname === '/me' ? `<title>Me</title><p>Signed in as ${/who=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'nobody'}.</p>` : PAGES[pathname];
-    if (pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, 2_000));
+    if (pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS));
     if (request.method === 'POST') posts.push(await text(request));
     if (pathname === '/endless') return void response.writeHead(200, { 'content-type': 'text/html' }).write('<title>Endless</title><p>Some of it</p>');
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body ?? `<title>${pathname}</title><p>${path.replaceAll('&', '&amp;')}</p>`);

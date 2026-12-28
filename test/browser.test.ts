@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import { isBrowsable, startPublicProxy } from '../src/browser/proxy.js';
 import { loadConfig } from '../src/config.js';
 import { call, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
-import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, startBrowsing, startSite } from './browsing.js';
+import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, SLOW_PAGE_MS, startBrowsing, startSite } from './browsing.js';
 
 describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, () => {
   it('opens a page after approval, and shows its text and controls', async ({ expect }) => {
@@ -238,7 +238,7 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
     await until('the site to be asked', () => visits.some(({ path }) => path === '/slow'));
     await api.call('POST', `/v1/sessions/${session.id}/stop`, {});
     await session.settled();
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS + 500));
     expect((await run(api, session, 'browser_read', {})).output).toContain('Title: Shop');
   });
 
