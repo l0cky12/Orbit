@@ -69,6 +69,8 @@ before each step. [Setup, privacy and test recording](docs/computer-use/README.m
 
 Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
 
+The catalog also has Email Inbox Manager, Overheard, Projects Manager, Researchy and Tradbot. Adding one connects no apps and starts no routines.
+
 Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
 
 Skydocked loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Skydocked, start it once and try again. An AppImage registers itself for these links each time it starts.
