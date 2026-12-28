@@ -10,6 +10,7 @@ permissions:
 
 env:
   ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
+  ORBIT_REQUIRE_GOOGLE_CLIENT: 1
 
 jobs:
   arch:

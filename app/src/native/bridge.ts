@@ -9,7 +9,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
+import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -485,7 +485,7 @@ export const shell = {
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   googleSharing: () => invoke<GoogleSharing>("google_sharing"),
   setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
-  startGoogleLogin: (service: GoogleLoginTarget, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
+  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),

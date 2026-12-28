@@ -1,4 +1,4 @@
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
+import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
 import { agentdCall } from "../../../native/agentd-call";
 import { selectClient, shell } from "../../../native/bridge";
 import { sampleGoogle } from "./sample";
@@ -9,7 +9,7 @@ export interface GoogleClient {
   sharing(): Promise<GoogleSharing>;
   setSharing(recipient: string, allowed: boolean): Promise<GoogleSharing>;
   /** Also opens the sign-in page in the browser of the user. */
-  startLogin(service: GoogleLoginTarget, attempt: string, account?: string): Promise<GoogleOverview>;
+  startLogin(service: GoogleServiceId, attempt: string, account?: string): Promise<GoogleOverview>;
   cancelLogin(attempt?: string): Promise<GoogleOverview>;
   setDefault(service: GoogleServiceId, account: string): Promise<GoogleOverview>;
   remove(service: GoogleServiceId, account: string): Promise<void>;
