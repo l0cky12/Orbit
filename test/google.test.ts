@@ -596,11 +596,13 @@ describe('renewing tokens', () => {
     expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
     const connection = loaded.get(ANA.sub)?.connections?.calendar;
+    const gmailConnection = loaded.get(ANA.sub)?.connections?.gmail;
     expect(connection).toEqual(expect.any(String));
+    expect(gmailConnection).toEqual(expect.any(String));
     expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
     expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
     expect(make().using('gmail')[0]?.email).toBe(BO.email);
-    expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection });
+    expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection, gmail: gmailConnection });
   });
 
   it('loads the first Gmail account when the file has no default or a stale one', async ({ expect }) => {
