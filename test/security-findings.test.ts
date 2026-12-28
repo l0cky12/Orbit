@@ -105,7 +105,7 @@ describe('closed findings', () => {
     const finished = session.approveAll();
     await until('the command to start', () => home.read('started') !== null);
     if (WINDOWS) {
-      expect(await processesNaming('orbit-storage.exe sandbox-view')).not.toEqual([]);
+      expect(await processesNaming('orbit-storage.exe sandbox')).not.toEqual([]);
       expect(await processesNaming(FAKE_SECRET)).toHaveLength(1);
     } else {
       const launchers = commandProcesses(home);

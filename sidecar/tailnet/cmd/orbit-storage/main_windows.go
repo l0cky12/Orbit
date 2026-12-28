@@ -128,14 +128,12 @@ func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "run" {
 		os.Exit(runInJob(os.Args[2:]))
 	}
-	for name, step := range map[string]func() (int, error){"sandbox": runSandbox, "sandbox-view": runView} {
-		if len(os.Args) == 2 && os.Args[1] == name {
-			code, err := step()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-			}
-			os.Exit(code)
+	if len(os.Args) == 2 && os.Args[1] == "sandbox" {
+		code, err := runSandbox()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 		}
+		os.Exit(code)
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

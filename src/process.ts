@@ -130,7 +130,10 @@ export async function runCommand(command: Command): Promise<CommandResult> {
 }
 
 function windowsSystem(): Record<string, string> {
-  return Object.fromEntries(WINDOWS_VARIABLES.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
+  const variables = Object.fromEntries(WINDOWS_VARIABLES.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
+  // PowerShell looks for a command in every folder of this list, and other software can add folders that a container cannot open.
+  const modules = [`${variables.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`, `${variables.ProgramFiles}\\WindowsPowerShell\\Modules`];
+  return { ...variables, PSModulePath: modules.join(';') };
 }
 
 async function runWindowsCommand({ program, args, env, home, workspace, cwd, network = false, ...limits }: Command): Promise<CommandResult> {

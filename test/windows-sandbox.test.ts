@@ -96,15 +96,33 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     const home = await openHome();
     expect((await js(home, `try { process.kill(${process.pid}, 'SIGKILL'); console.log('killed'); } catch (error) { console.log(error.code); }`)).stdout.trim()).toMatch(/^(EPERM|ESRCH)$/);
     const { stdout } = await powershell(home, `
-      Add-Type -AssemblyName System.Drawing
-      Add-Type -Namespace Orbit -Name User -MemberDefinition '[DllImport("user32")] public static extern IntPtr GetProcessWindowStation(); [DllImport("user32", CharSet = CharSet.Unicode)] public static extern bool GetUserObjectInformationW(IntPtr h, int i, System.Text.StringBuilder s, int n, out int m); [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr OpenWindowStationW(string n, bool i, uint a); [DllImport("user32")] public static extern IntPtr GetForegroundWindow();'
-      $name = New-Object Text.StringBuilder 256; $size = 0
-      [void][Orbit.User]::GetUserObjectInformationW([Orbit.User]::GetProcessWindowStation(), 2, $name, 512, [ref]$size)
-      "station $name"
-      "user station $([Orbit.User]::OpenWindowStationW('WinSta0', $false, 2)) foreground $([Orbit.User]::GetForegroundWindow())"
-      $picture = New-Object Drawing.Bitmap 50, 50
-      try { [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size); 'picture taken' } catch { 'no picture' }`);
-    expect(lines(stdout)).toEqual([expect.stringMatching(/^station Service-0x/), 'user station 0 foreground 0', 'no picture']);
+      Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+      using System; using System.Drawing; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+      public static class Screen {
+        [DllImport("user32")] static extern IntPtr GetProcessWindowStation();
+        [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr h, int kind, StringBuilder text, int size, out int needed);
+        [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr OpenWindowStationW(string name, bool inherit, uint access);
+        [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
+        [DllImport("user32")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+        [DllImport("user32")] static extern bool SetThreadDesktop(IntPtr desktop);
+        static string Take() {
+          try { using (var picture = new Bitmap(50, 50)) using (var graphics = Graphics.FromImage(picture)) graphics.CopyFromScreen(0, 0, 0, 0, picture.Size); return "taken"; } catch { return "refused"; }
+        }
+        static string From(Func<IntPtr> open) {
+          var result = "";
+          var thread = new Thread(() => { var desktop = open(); result = desktop != IntPtr.Zero && SetThreadDesktop(desktop) ? Take() : "refused"; });
+          thread.Start(); thread.Join();
+          return result;
+        }
+        public static string Attack() {
+          var name = new StringBuilder(256); int size;
+          GetUserObjectInformationW(GetProcessWindowStation(), 2, name, 512, out size);
+          return string.Join("|", name, OpenWindowStationW("WinSta0", false, 2), Take(), From(() => OpenInputDesktop(0, false, 1)), From(() => OpenDesktopW("default", 0, false, 1)));
+        }
+      }
+'@
+      [Screen]::Attack()`);
+    expect(stdout.trim()).toMatch(/^Service-0x[^|]+\|0\|refused\|refused\|refused$/);
   });
 
   it('runs programs that start other programs and use pipes, scripts and Git', async ({ expect }) => {

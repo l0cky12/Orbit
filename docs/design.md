@@ -86,10 +86,13 @@ If bubblewrap cannot start, the daemon logs the reason and does not offer `run_c
 `orbit-storage.exe` starts each program in an AppContainer. That is the sandbox of the apps from the Microsoft Store, and it needs no administrator. Windows refuses such a program every file, registry key, pipe, and process that does not name the container.
 
 - The workspace names a capability that only the commands of this home get. The first start writes it to every file in the workspace. That took 3 seconds for 20,000 files.
-- Each command has a container and a logon session of its own, as `runas /netonly` makes one. Drive letters belong to a logon session, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
-- The command has a desktop of its own. On yours, it could take a picture of the screen.
+- Each command has a container and device names of its own, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
+- Windows does not pass these names on to the programs that a program starts. The helper is therefore the debugger of them all. It hears of each program before that runs its first instruction, and gives it the names then.
+- The command has a window station and a desktop of its own. On yours, it could take a picture of the screen.
 - A job object ends every process with the command, and limits them to half of the memory and 1,024 processes.
 - A command with network access reaches the internet and the local network, but no service on this computer. Windows keeps containers away from it.
+
+A logon session of its own, as `runas /netonly` makes one, would pass the names on without a debugger. It is not an option. Windows then encrypts what other programs of the user save with the password of that session, and nobody can read it again.
 
 A program can read the registry settings of the user. Taking the user out of the token hides them, but then PowerShell does not start, and Node cannot talk to the programs it starts.
 Programs that need the shell of Git for Windows, such as Git hooks, do not start in a container. `cmd.exe` cannot start a program by its full path there, because it looks at `C:\` first.

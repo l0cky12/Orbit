@@ -13,21 +13,17 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// The helper runs twice for each command. The outer process owns the lifetime: it starts the inner one in a logon session of its own,
-// and ends everything when its input closes. The inner process builds what the command sees. Drive letters belong to a logon session,
-// so the workspace drive and the private pipes reach every descendant of the command and nobody else.
+// The helper starts one command in an AppContainer and ends everything it started when the command ends or the input of the helper closes.
 
 const (
-	startFailed             = 126
-	notFound                = 127
-	logonNetCredentialsOnly = 2
-	workspaceRights         = "GRGWGX"
+	startFailed     = 126
+	notFound        = 127
+	workspaceRights = "GRGWGX"
 )
 
 type command struct {
@@ -43,7 +39,6 @@ var (
 	kernelbase = windows.NewLazySystemDLL("kernelbase.dll")
 	userenv    = windows.NewLazySystemDLL("userenv.dll")
 
-	createProcessWithLogon    = advapi32.NewProc("CreateProcessWithLogonW")
 	setFileSecurity           = advapi32.NewProc("SetFileSecurityW")
 	deriveCapabilitySids      = kernelbase.NewProc("DeriveCapabilitySidsFromName")
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
@@ -80,41 +75,17 @@ func capabilitySid(name string) (*windows.SID, error) {
 	return *sids, nil
 }
 
-func newJob(limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION) (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	limits.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
-	return job, err
-}
-
 type jobAccounting struct {
 	userTime, kernelTime, periodUserTime, periodKernelTime int64
 	pageFaults, total, active, terminated                  uint32
 }
 
-func waitUntilEmpty(job windows.Handle, patience time.Duration) {
+func activeIn(job windows.Handle) uint32 {
 	var use jobAccounting
-	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&use)), uint32(unsafe.Sizeof(use)), nil)
-		if err != nil || use.active == 0 {
-			return
-		}
+	if windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&use)), uint32(unsafe.Sizeof(use)), nil) != nil {
+		return 0
 	}
-}
-
-func environmentBlock(env []string) ([]uint16, error) {
-	var block []uint16
-	for _, variable := range env {
-		words, err := windows.UTF16FromString(variable)
-		if err != nil {
-			return nil, err
-		}
-		block = append(block, words...)
-	}
-	return append(block, 0, 0), nil
+	return use.active
 }
 
 func openDirectory(path string) (windows.Handle, error) {
@@ -125,7 +96,7 @@ func openDirectory(path string) (windows.Handle, error) {
 	return windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 }
 
-// A drive letter of the user, such as one from subst, does not exist in the session of the command. The name of the device does.
+// A drive letter of the user, such as one from subst, does not exist in the view of the command. The name of the device does.
 func devicePath(path string) (string, error) {
 	const volumeNameNT = 2
 	h, err := openDirectory(path)
@@ -152,86 +123,27 @@ func runSandbox() (int, error) {
 		return startFailed, fmt.Errorf("open the workspace: %w", err)
 	}
 	c.Container = fmt.Sprintf("%s%d.%s", containerPrefix(c.Home), os.Getpid(), rand.Text()[:8])
-	var sid *windows.SID
+	var container *windows.SID
 	name := utf16(c.Container)
-	if r, _, _ := createAppContainerProfile.Call(name, name, name, 0, 0, uintptr(unsafe.Pointer(&sid))); r != 0 {
+	if r, _, _ := createAppContainerProfile.Call(name, name, name, 0, 0, uintptr(unsafe.Pointer(&container))); r != 0 {
 		return startFailed, fmt.Errorf("create the container: %w", windows.Errno(r))
 	}
 	defer deleteAppContainerProfile.Call(name)
-
-	job, err := newJob(windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{})
+	job, err := limitedJob()
 	if err != nil {
-		return startFailed, fmt.Errorf("create the job: %w", err)
+		return startFailed, fmt.Errorf("limit the command: %w", err)
 	}
-	inner, feed, err := startInOwnSession(job)
-	if err != nil {
-		return startFailed, err
-	}
-	defer windows.CloseHandle(inner)
 	var stopped atomic.Bool
 	go func() {
 		io.Copy(io.Discard, io.MultiReader(input.Buffered(), os.Stdin))
 		stopped.Store(true)
 		windows.TerminateJobObject(job, 1)
 	}()
-	err = json.NewEncoder(feed).Encode(c)
-	feed.Close()
-	if err == nil {
-		_, err = windows.WaitForSingleObject(inner, windows.INFINITE)
-	}
-	windows.TerminateJobObject(job, 1)
-	waitUntilEmpty(job, 2*time.Second)
+	code, err := runInView(c, container, job, &stopped)
 	if stopped.Load() {
 		return 1, nil
 	}
-	if err != nil {
-		return startFailed, err
-	}
-	var code uint32
-	err = windows.GetExitCodeProcess(inner, &code)
-	return int(code), err
-}
-
-// CreateProcessWithLogon is what "runas /netonly" uses. The new session has the same user, but no network identity.
-func startInOwnSession(job windows.Handle) (windows.Handle, *os.File, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return 0, nil, err
-	}
-	env, err := environmentBlock(os.Environ())
-	if err != nil {
-		return 0, nil, err
-	}
-	stdin, feed, err := os.Pipe()
-	if err != nil {
-		return 0, nil, err
-	}
-	defer stdin.Close()
-	startup := windows.StartupInfo{Flags: windows.STARTF_USESTDHANDLES, StdInput: windows.Handle(stdin.Fd()), StdOutput: windows.Handle(os.Stdout.Fd()), StdErr: windows.Handle(os.Stderr.Fd())}
-	startup.Cb = uint32(unsafe.Sizeof(startup))
-	for _, h := range []windows.Handle{startup.StdInput, startup.StdOutput, startup.StdErr} {
-		if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
-			return 0, nil, err
-		}
-	}
-	var process windows.ProcessInformation
-	flags := uintptr(windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT)
-	line := windows.ComposeCommandLine([]string{executable, "sandbox-view"})
-	r, _, err := createProcessWithLogon.Call(utf16("orbit"), utf16("."), utf16("none"), logonNetCredentialsOnly, utf16(executable), utf16(line), flags,
-		uintptr(unsafe.Pointer(&env[0])), utf16(filepath.Dir(executable)), uintptr(unsafe.Pointer(&startup)), uintptr(unsafe.Pointer(&process)))
-	if r == 0 {
-		return 0, nil, fmt.Errorf("start a private logon session, which needs the Windows service Secondary Logon: %w", err)
-	}
-	defer windows.CloseHandle(process.Thread)
-	if err = windows.AssignProcessToJobObject(job, process.Process); err == nil {
-		_, err = windows.ResumeThread(process.Thread)
-	}
-	if err != nil {
-		windows.TerminateProcess(process.Process, 1)
-		windows.CloseHandle(process.Process)
-		return 0, nil, err
-	}
-	return process.Process, feed, nil
+	return code, err
 }
 
 func prepareSandbox() error {

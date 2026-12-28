@@ -33,6 +33,6 @@ If the daemon cannot start, quit Orbit and check that `agentd\dist` contains `ma
 ## Windows limits
 
 - The Vault key is protected by Windows for the current account. Provider keys follow the existing [provider storage policy](../README.md#common-questions). The provider file is access-controlled and unencrypted.
-- Bots run commands in a sandbox that is part of Windows. It needs the Windows service **Secondary Logon**, which is on by default. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
+- Bots run commands in a sandbox that is part of Windows. It needs no setup. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
 - Browser automation needs a compatible Chromium installation.
 - Linux speech tools and signed AppImage updates are unavailable. This build does not configure a Windows update service.
