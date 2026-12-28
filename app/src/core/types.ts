@@ -75,10 +75,12 @@ export interface Look {
 }
 
 export const BOT_NAME_LIMIT = 40;
+export const ABOUT_LIMIT = 400;
 /** The limit that `agentd` sets. */
 export const INSTRUCTIONS_LIMIT = 4000;
 
 export interface Bot extends Look {
+  readonly templateId?: string;
   readonly id: string;
   readonly preview: string;
   readonly about: string;
@@ -102,7 +104,7 @@ export interface Bot extends Look {
   readonly hidden?: boolean;
 }
 
-export type BotDraft = Look & Pick<Bot, "instructions">;
+export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions">>;
 
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">

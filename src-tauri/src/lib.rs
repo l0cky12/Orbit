@@ -43,6 +43,8 @@ pub mod speech;
 pub mod spoken;
 mod sse;
 pub mod store;
+#[cfg(not(windows))]
+mod template_links;
 #[cfg_attr(windows, path = "tray_windows.rs")]
 mod tray;
 pub mod triggers;
@@ -140,6 +142,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
@@ -181,6 +184,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let autostart = {
         let env = app.env();
         let program = autostart::program(executable.clone(), env.appimage, env.appdir);
+        if program.is_appimage(&executable) {
+            let (program, data) = (program.clone(), app.path().data_dir()?);
+            async_runtime::spawn_blocking(move || {
+                if let Err(error) = template_links::register(&program, &data) {
+                    eprintln!("orbit: could not register bot template links: {error}");
+                }
+            });
+        }
         Autostart::new(&app.path().config_dir()?, &app_id, program)
     };
     if let Err(error) = autostart.follow_update() {

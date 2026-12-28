@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 
 $folder = Join-Path $env:LOCALAPPDATA 'Orbit'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit'
+$links = 'HKCU:\Software\Classes\orbit-bot'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Orbit.lnk'
 if (Test-Path $folder) { throw "$folder exists already" }
 
@@ -59,9 +60,11 @@ function Test-CommandSandbox {
 
 foreach ($run in 'install', 'install again') {
 	Start-Process $Installer -ArgumentList '/S' -Wait
-	foreach ($path in "$folder\orbit.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $shortcut) {
+	foreach ($path in "$folder\orbit.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $links, $shortcut) {
 		if (-not (Test-Path $path)) { throw "$run did not create $path" }
 	}
+	$opens = (Get-Item "$links\shell\open\command").GetValue('')
+	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
 }
 
 Start-Orbit | Out-Null
@@ -75,6 +78,6 @@ foreach ($run in 1..2) {
 }
 
 Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
-Wait-Until 'Orbit is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $shortcut)) } | Out-Null
+Wait-Until 'Orbit is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
 if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'Removing Orbit deleted the files of the user' }
 'Orbit installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user.'
