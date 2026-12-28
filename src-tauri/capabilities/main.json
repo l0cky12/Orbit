@@ -87,6 +87,7 @@
     "allow-google-overview",
     "allow-home-login",
     "allow-home-logout",
+    "allow-home-move-follow-ups",
     "allow-home-profile",
     "allow-home-restart",
     "allow-home-revision",

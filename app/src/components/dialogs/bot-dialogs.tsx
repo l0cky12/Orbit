@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { brandOf, modelsOf } from "../../core/providers/catalog";
 import type { Selection } from "../../core/providers/types";
 import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type BotDraft, type Routine } from "../../core/types";
+import { useStore } from "../../lib/store";
 import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { core, home, useWorld } from "../../ui/session";
+import { chatChange, core, home, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
@@ -17,6 +18,7 @@ const findBot = (id: string) => core.snapshot().bots.find((bot) => bot.id === id
 
 function CreateBot({ first, preset, repository }: { first: Face; preset: Partial<BotDraft>; repository?: string | undefined }) {
   const { look, choices, choose } = useDraftLook(first);
+  const resetting = useStore(chatChange, (state) => state.pending === "reset");
   const [name, setName] = useState(preset.name ?? "");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
@@ -38,7 +40,7 @@ function CreateBot({ first, preset, repository }: { first: Face; preset: Partial
       {preset.instructions && (
         <AreaField name="instructions" label="Instructions" defaultValue={preset.instructions} rows={5} maxLength={INSTRUCTIONS_LIMIT} />
       )}
-      <FormButtons confirm="Create" disabled={!name.trim()} />
+      <FormButtons confirm={resetting ? "Checking chats…" : "Create"} disabled={resetting || !name.trim()} />
     </form>
   );
 }

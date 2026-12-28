@@ -138,6 +138,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let local = Daemon::answering(|line| match line {
+        "POST /v1/desktop/retire-queues" => (200, json!({"status":"retired"})),
         "POST /v1/home/move" => (200, json!({"ok":false})),
         _ => (404, json!({})),
     })
@@ -171,12 +172,17 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     retry.client.sessions.stopped("retired").unwrap();
     retry.client.sessions.routine_deleted("r1").unwrap();
     retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
-    assert_eq!(local.asked().len(), 1);
+    assert_eq!(local.asked().len(), 2);
+    let (route, retirement) = &local.asked()[0];
+    assert_eq!(route, "POST /v1/desktop/retire-queues");
+    assert_eq!(retirement["sessionIds"], json!(["retired"]));
+    assert!(retirement["operationId"].is_string());
     assert_eq!(frozen.asked().len(), 1);
     let mut pip = bot("pip");
     pip["sessionId"] = json!("s0");
     for (daemon, forgotten, routines) in [(&local, json!(["retired"]), json!(["r1"])), (&frozen, json!([]), json!([]))] {
-        let request = &daemon.requests.lock().unwrap()[0];
+        let requests = daemon.requests.lock().unwrap();
+        let request = requests.last().unwrap();
         assert_eq!(request.line, "POST /v1/home/move");
         assert_eq!(request.authorization, format!("Bearer {TOKEN}"));
         assert_eq!(
@@ -262,7 +268,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert!(client.open_session("new", "New").await.is_err());
     assert!(client.send("new", "New", &message).await.is_err());
     assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
-    assert!(client.forget_all().await.is_err());
+    assert!(client.forget_all(vec![]).await.is_err());
     assert!(client.forget("pip").await.is_err());
     assert!(client.multi_agent(Action::SyncAgents { bots: vec![] }).await.is_err());
     let error = client.save_home_profile(1, bots(&["pip"])).await.err().unwrap();
@@ -441,6 +447,50 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
     let requests = gateway.requests.lock().unwrap();
     assert!(!requests.iter().any(|r| r.line == "POST /v1/sessions"));
     assert!(requests.iter().filter(|r| !r.line.ends_with("/login")).all(|r| r.authorization == format!("Bearer {DEVICE}")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected_message() {
+    use orbit_desktop::agentd::Launch;
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("agentd");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    let local = open(root.path());
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+    let (quit, quitting) = watch::channel(false);
+    let host = tokio::spawn(local.clone().supervise(Some(Launch::at(main)), quitting));
+    let mut link = local.client.link();
+    timeout(Duration::from_secs(20), link.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+    let url = match &*link.borrow() {
+        Link::Connected(endpoint) => endpoint.url.clone(),
+        _ => panic!("the daemon is offline"),
+    };
+    let token = fs::read_to_string(folder.join("token")).unwrap();
+    let api = reqwest::Client::new();
+    let post = |path: &str| api.post(format!("{url}{path}")).bearer_auth(token.trim());
+    // This chat has no desktop mapping, as on an older installation after a reset.
+    let chat: Value = post("/v1/sessions").json(&json!({})).send().await.unwrap().json().await.unwrap();
+    let id = chat["id"].as_str().unwrap();
+    let message = json!({"text":r#"call write_file {"path":"never","content":"test"}"#,"turnId":"blocked"});
+    post(&format!("/v1/sessions/{id}/messages")).json(&message).send().await.unwrap().error_for_status().unwrap();
+    for text in ["first", "second"] {
+        let follow_up = json!({"id": text, "text": text});
+        post(&format!("/v1/sessions/{id}/follow-ups")).json(&follow_up).send().await.unwrap().error_for_status().unwrap();
+    }
+    let list = local.move_follow_ups(None).await.unwrap();
+    let first = &list["messages"][0];
+    assert_eq!(first["sessionId"], id);
+    assert_eq!(first["text"], "first");
+    let target = json!({"position": first["position"], "revision": first["revision"]});
+    let remaining = local.move_follow_ups(Some(serde_json::from_value(target.clone()).unwrap())).await.unwrap();
+    assert_eq!(remaining["messages"], json!([list["messages"][1]]));
+    assert_eq!(remaining["messages"][0]["text"], "second");
+    assert!(local.move_follow_ups(Some(serde_json::from_value(target).unwrap())).await.unwrap_err().contains("changed"));
+    assert_eq!(local.move_follow_ups(None).await.unwrap(), remaining);
+    assert!(!folder.join("workspace/never").exists());
+    quit.send_replace(true);
+    timeout(Duration::from_secs(10), host).await.unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

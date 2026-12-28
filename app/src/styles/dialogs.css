@@ -297,6 +297,13 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .home-settings [role="alert"] { color: var(--danger); }
 .home-move { display: flex; align-items: center; gap: 9px; padding: 12px 14px 6px; }
 .home-move input { appearance: auto; margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+.home-review-button { margin: 0 14px 12px; }
+.home-move-review { padding: 12px 14px; }
+.home-move-review p { margin-inline: 0; }
+.home-move-review ul { padding: 0; margin: 0; list-style: none; }
+.home-move-review li { border-top: 1px solid var(--dialog-border); padding: 12px 0; }
+.home-move-review .pill { margin: 0 8px 6px 0; }
+.home-queued-text { white-space: pre-wrap; }
 .home-settings .setting-card p { margin-bottom: 12px; font-size: var(--label-size); }
 .home-progress { padding: 24px; text-align: center; }
 .home-progress[open] { display: grid; justify-items: center; gap: 12px; }

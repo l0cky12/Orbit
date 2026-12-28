@@ -138,6 +138,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         google_overview,
         hide_quick_chat,
         home_login,
+        home_move_follow_ups,
         home_logout,
         home_profile,
         home_restart,
@@ -262,6 +263,18 @@ async fn home_login(
     bots: Vec<ProfileBot>,
 ) -> Result<(), String> {
     connection.login(&server, &email, &password, r#move, bots).await
+}
+
+#[tauri::command]
+async fn home_move_follow_ups<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
+    connection: State<'_, Arc<Connection>>,
+    cancel: Option<crate::home::ReviewedMessage>,
+) -> Result<Value, String> {
+    if window.label() != windows::MAIN {
+        return Err("Review queued messages in the main Orbit window.".into());
+    }
+    connection.move_follow_ups(cancel).await
 }
 
 #[tauri::command]
@@ -500,53 +513,14 @@ async fn send_message(
     }
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum FollowUpAction {
-    Read,
-    Enqueue { id: String, text: String, selection: Option<Selection> },
-    Edit { id: String, text: String },
-    Cancel { id: String },
-    SetPaused { paused: bool },
-}
-
 #[tauri::command]
 async fn chat_follow_ups(
     shell: State<'_, Shell>,
     bot_id: String,
     session_id: Option<String>,
-    action: FollowUpAction,
+    action: agentd::FollowUpAction,
 ) -> Answer<Option<Value>> {
-    use reqwest::Method;
-    let Some(session) = shell.client.sessions.get(&bot_id) else {
-        return if matches!(action, FollowUpAction::Read) {
-            Ok(None)
-        } else {
-            Err(ApiError::Missing("This Bot has no conversation yet.".into()))
-        };
-    };
-    if !matches!(action, FollowUpAction::Read) && session_id.as_deref() != Some(session.as_str()) {
-        return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
-    }
-    let path = |tail: Option<&str>| {
-        let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
-        parts.extend(tail);
-        agentd::path_of(&parts)
-    };
-    let (method, target, body) = match action {
-        FollowUpAction::Read => (Method::GET, path(None), None),
-        FollowUpAction::Enqueue { id, text, selection } => {
-            let mut body = json!({ "id": id, "text": text });
-            if let Some(selection) = selection {
-                body["selection"] = json!(selection);
-            }
-            (Method::POST, path(None), Some(body))
-        }
-        FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
-        FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
-        FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
-    };
-    shell.client.call(method, &target, body).await.map(Some)
+    shell.client.chat_follow_ups(&bot_id, session_id.as_deref(), action).await
 }
 
 client_commands! {
@@ -676,7 +650,7 @@ client_commands! {
     settle_question_card(id: String, is_run: bool, call_id: String, settlement: Value) -> Answer =>
         settle_question_card(&id, is_run, &call_id, settlement);
     forget_bot(bot_id: String) -> Answer => forget(&bot_id);
-    reset_conversations() -> Answer => forget_all();
+    reset_conversations(bot_ids: Vec<String>) -> Answer => forget_all(bot_ids);
 }
 
 #[tauri::command]
@@ -988,7 +962,7 @@ mod home_commands {
         let connection = Connection::open(root.path().into(), root.path().join("agentd")).unwrap();
         let app = mock_builder()
             .manage(Arc::new(connection))
-            .invoke_handler(tauri::generate_handler![home_status, home_login])
+            .invoke_handler(tauri::generate_handler![home_status, home_login, home_move_follow_ups])
             .build(tauri::generate_context!())
             .unwrap();
         for label in ["main", "quick-chat", "point-and-chat"] {
@@ -1009,6 +983,18 @@ mod home_commands {
             };
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
+            if label == "main" {
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                    "account":{"id":"test","email":"me@example.test"},"token":"test-token"
+                }}}});
+                crate::store::replace_file(&root.path().join("home.json"), &home.to_string()).unwrap();
+                let error = call("home_move_follow_ups", json!({})).unwrap_err();
+                assert!(error.as_str().unwrap().contains("only on the local installation"), "{error}");
+                std::fs::remove_file(root.path().join("home.json")).unwrap();
+            } else {
+                let error = call("home_move_follow_ups", json!({})).unwrap_err();
+                assert!(error.as_str().unwrap().contains("not allowed"), "{error}");
+            }
             let args = json!({"server":"file:///invalid","email":"me@example.test","password":"test","move":true,"bots":[]});
             let error = call("home_login", args).unwrap_err();
             let expected = if label == "main" { "HTTPS" } else { "not allowed" };

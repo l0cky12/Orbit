@@ -9,6 +9,25 @@ const MessageId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const Text = z.string().trim().min(1);
 const Edit = z.strictObject({ text: Text });
 const State = z.strictObject({ paused: z.boolean() });
+const Operation = z.strictObject({ operationId: z.uuid() });
+const Retire = Operation.extend({ sessionIds: z.array(z.string().min(1).max(200)).min(1) });
+
+export function addLocalQueueRoutes(server: Server, queue: ChatFollowUps): void {
+  addRoutes(server, [
+    ['POST', '/v1/desktop/retire-queues', async (request) => {
+      const { sessionIds, operationId } = await request.body(Retire);
+      request.signal.throwIfAborted();
+      const sessionId = queue.retire(sessionIds, operationId);
+      return ok(sessionId ? { status: 'blocked', sessionId } : { status: 'retired' });
+    }],
+    ['POST', '/v1/desktop/restore-queues', async (request) => {
+      const { operationId } = await request.body(Operation);
+      request.signal.throwIfAborted();
+      queue.restore(operationId);
+      return ok({ restored: true });
+    }],
+  ]);
+}
 
 export function addChatFollowUpRoutes(server: Server, { engine, queue, selection, kick }: {
   engine: Engine; queue: ChatFollowUps; selection: Providers['selection']; kick(id: string): void;
@@ -28,7 +47,7 @@ export function addChatFollowUpRoutes(server: Server, { engine, queue, selection
       await request.canStoreText();
       request.signal.throwIfAborted();
       const id = session(request);
-      queue.enqueue(id, message);
+      if (!queue.enqueue(id, message)) throw new HttpError(409, 'This chat was removed. Open the current chat before queuing a message.');
       kick(id);
       return ok(queue.view(id), 202);
     }],

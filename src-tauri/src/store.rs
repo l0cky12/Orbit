@@ -71,6 +71,11 @@ struct Held {
     bot_by_routine: BTreeMap<String, String>,
     #[serde(default)]
     forgotten_routines: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_retirement: Option<String>,
+    // Old windows can still request these Bots until the desktop restarts.
+    #[serde(skip)]
+    removed_bots: BTreeSet<String>,
     #[serde(skip)]
     home_revision: Option<u64>,
 }
@@ -106,7 +111,9 @@ impl Sessions {
     }
 
     pub(crate) fn move_snapshot(&self) -> serde_json::Value {
-        serde_json::json!(*self.held.lock().unwrap())
+        let mut snapshot = self.held.lock().unwrap().clone();
+        snapshot.pending_retirement = None;
+        serde_json::json!(snapshot)
     }
 
     pub(crate) fn revision(&self) -> Option<u64> {
@@ -123,6 +130,22 @@ impl Sessions {
 
     pub fn get(&self, bot: &str) -> Option<String> {
         self.held.lock().unwrap().by_bot.get(bot).cloned()
+    }
+
+    pub(crate) fn by_bot(&self) -> BTreeMap<String, String> {
+        self.held.lock().unwrap().by_bot.clone()
+    }
+
+    pub(crate) fn was_removed(&self, bot: &str) -> bool {
+        self.held.lock().unwrap().removed_bots.contains(bot)
+    }
+
+    pub(crate) fn pending_retirement(&self) -> Option<String> {
+        self.held.lock().unwrap().pending_retirement.clone()
+    }
+
+    pub(crate) fn set_pending_retirement(&self, id: Option<String>) -> io::Result<()> {
+        self.update(|held| held.pending_retirement = id)
     }
 
     pub fn forgotten(&self) -> BTreeSet<String> {
@@ -153,14 +176,22 @@ impl Sessions {
 
     pub fn forget(&self, bot: &str) -> io::Result<()> {
         self.update(|held| {
+            held.pending_retirement = None;
+            held.removed_bots.insert(bot.to_owned());
             held.forgotten.extend(held.by_bot.remove(bot));
             let routines = held.bot_by_routine.extract_if(.., |_, owner| owner == bot);
             held.forgotten_routines.extend(routines.map(|(routine, _)| routine));
         })
     }
 
-    pub fn forget_all(&self) -> io::Result<()> {
+    pub fn forget_all(&self, bot_ids: Vec<String>) -> io::Result<()> {
         self.update(|held| {
+            held.pending_retirement = None;
+            // Quick Chat may already show a Bot that has yet to open its first session.
+            held.removed_bots.extend(bot_ids);
+            held.removed_bots.extend(held.by_bot.keys().cloned());
+            // Start over reuses only the primary Bot ID in freshWorld().
+            held.removed_bots.remove("chief-of-staff");
             held.forgotten.extend(mem::take(&mut held.by_bot).into_values());
             held.forgotten_routines.extend(mem::take(&mut held.bot_by_routine).into_keys());
         })
@@ -253,7 +284,7 @@ mod tests {
         let sessions = Sessions::open(path).unwrap();
         assert_eq!(["r1", "r2", "r3", "r4"].map(|routine| sessions.bot_of(routine)), [None, Some("marlow".to_owned()), None, None]);
         assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned()]));
-        sessions.forget_all().unwrap();
+        sessions.forget_all(vec![]).unwrap();
         assert_eq!(sessions.bot_of("r2"), None);
         assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned(), "r2".to_owned()]));
     }
