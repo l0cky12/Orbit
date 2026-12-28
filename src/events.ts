@@ -100,15 +100,19 @@ export class EventLog {
     return this.#db.transaction(work).immediate();
   }
 
-  readForView(sessionId: string): AgentEvent[] {
+  readForView(sessionId: string, onFullRead?: (events: AgentEvent[]) => void): AgentEvent[] {
     // Creation sets metadata and the last end clears active calls. Only the
     // suffix can affect approvals and status. Never use this for execution.
+    // When the fallback reads the whole log, `onFullRead` receives those events
+    // so a caller in the same synchronous call need not read them again.
     const rows = this.#viewRows.all({ id: sessionId });
     if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
       if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
-    return this.read(sessionId);
+    const events = this.read(sessionId);
+    onFullRead?.(events);
+    return events;
   }
 
   readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
