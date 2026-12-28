@@ -364,7 +364,7 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
 
-No pack uses the graphics card.
+No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `ORBIT_TEST_LEGACY_DIR`.
 
 ### Quick Chat layouts
 

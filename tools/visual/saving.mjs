@@ -4366,7 +4366,7 @@ check("the Voice page opens on Local with the best model for this computer first
   await t.see(OPEN_DIALOG, "Press Use on a model below");
   await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U, 8 cores, 16 GB of memory");
   equal((await listedModels(t))[0], "parakeet-v3", "the first model");
-  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
+  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row:has([data-use-model])")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
   for (const old of ["Hardware", "Setup Moonshine Tiny", "Set up"]) equal((await textOf(t, OPEN_DIALOG)).includes(old), false, old);
   await shoot(t, "voice-local");
 });
