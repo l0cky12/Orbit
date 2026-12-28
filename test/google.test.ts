@@ -451,6 +451,36 @@ describe('several accounts', () => {
     await expect(api.call('DELETE', `/v1/google/calendar/accounts/${BO.sub}`)).rejects.toThrow(/no such account/);
   });
 
+  it('uninstalls every Gmail account, cancels pending Gmail sign-in, and preserves Calendar across restart', async ({ expect }) => {
+    const { api, daemon, home, google, vault } = await start();
+    await connect(api, 'gmail');
+    await connect(api, 'calendar', ANA.sub);
+    google.user = BO;
+    await connect(api, 'gmail');
+    const groups = { 'mcp__orbit-gmail:reads': 'ask', 'mcp__orbit-calendar:reads': 'allow' };
+    const permissions = await api.call<Record<string, unknown>>('GET', '/v1/permissions');
+    await api.call('PUT', '/v1/permissions', { ...permissions, groups });
+    const pending = await startLogin(api, 'gmail', BO.sub);
+
+    const view = await api.call<Overview>('DELETE', '/v1/google/gmail');
+    expect(view.login).toBeNull();
+    expect(emailsOf(view, 'gmail')).toEqual([]);
+    expect(emailsOf(view, 'calendar')).toEqual([ANA.email]);
+    expect((await fetch(pending)).ok).toBe(false);
+    expect(await vault.list()).toEqual([`google-refresh-token:${ANA.sub}`]);
+    await daemon.stop();
+
+    const restarted = (await boot(home, google)).api;
+    expect(await restarted.call('GET', '/v1/permissions')).toMatchObject({ groups });
+    const tools = await restarted.call<{ tools: { name: string }[] }>('GET', '/v1/tools');
+    expect(tools.tools.some(({ name }) => name.startsWith('mcp__orbit-gmail__'))).toBe(false);
+    google.answers['GET /calendar/users/me/calendarList'] = { items: [] };
+    const session = await Session.create(restarted);
+    await session.send(call('mcp__orbit-calendar__list_calendars', { account: ANA.email }));
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('ok');
+  });
+
   it('asks before each call, and sends it as the account that the call names', async ({ expect }) => {
     const { api, google } = await start();
     await connect(api, 'gmail');
