@@ -7,7 +7,7 @@ test("typing keeps the draft and selection through a live reply", async ({ page 
   await input.fill("hello world");
   await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 4));
   await page.evaluate(() => {
-    const { Skydocked } = window as Window & {
+    const { Orbit } = window as Window & {
       Orbit: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
     };
     Orbit.data.conversations = {
