@@ -76,9 +76,17 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 - See its own processes only
 
 It has no capabilities. Your other files, the token, the saved keys, and the database do not exist inside the sandbox. When the command ends or runs out of time, everything it started ends too.
-If bubblewrap cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+On Windows, the program runs in an [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) instead, with a drive, a desktop, and named pipes of its own. It can:
 
-The file tools do not use bubblewrap. They run in `agentd`, and refuse every path that leads out of the workspace.
+- Change files in the workspace folder, which it sees as the drive `W:`, and in a `TEMP` folder that is deleted afterwards
+- Read Windows and most of `Program Files`
+- Read your settings in the registry, which include the environment variables that you saved for your account
+
+It cannot open your other files, reach other programs, use the clipboard, or take pictures of your screen. Do not save API keys as environment variables of your Windows account if a Bot may run commands with network access.
+
+If the sandbox cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+
+The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
 
 ### Cloud networking
 
@@ -96,6 +104,12 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
 - Downloads are refused.
 - You can watch the page of a Bot in Orbit and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
+
+### Google Meet
+
+**Add meeting** starts a separate, receive-only Chrome participant on this computer. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
+
+Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Bot conversations, Pages and Orbit Home transfers. Replies and model use start off. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
 
 ### Secrets
 

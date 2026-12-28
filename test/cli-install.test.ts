@@ -17,7 +17,8 @@ async function start(install: NonNullable<Script['install']>) {
   const home = makeHome();
   const stubs = installStubs(home, { npm: { install } }, 'opencode');
   const daemon = await spawnDaemon(home, { env: { PATH: stubs.path, HOME: home.path } });
-  return { home, stubs, daemon, api: daemon.api };
+  const profile = process.platform === 'win32' ? join(home.path, 'profile') : home.path;
+  return { profile, stubs, daemon, api: daemon.api };
 }
 
 const openCode = async (api: ApiClient) => (await api.call<{ cli: InstallableCli[] }>('GET', '/v1/providers')).cli.find(({ provider }) => provider === 'opencode-cli');
@@ -30,7 +31,7 @@ const installEnds = (api: ApiClient) =>
 
 describe.concurrent('installing a CLI', () => {
   it('installs a CLI with the command that it shows, and then finds the program', async ({ expect }) => {
-    const { home, stubs, api } = await start({ stdout: 'added 2 packages in 3s' });
+    const { profile, stubs, api } = await start({ stdout: 'added 2 packages in 3s' });
     expect(await api.call('GET', PATH)).toBeNull();
     const command = 'npm install --global --prefix ~/.local @opencode/cli@2';
     expect(await openCode(api)).toMatchObject({ path: null, version: null, install: { command, run: null } });
@@ -38,8 +39,8 @@ describe.concurrent('installing a CLI', () => {
     expect(await api.call('POST', PATH)).toMatchObject({ state: 'pending', error: null });
     const ended = await installEnds(api);
     expect(ended).toMatchObject({ state: 'completed', output: 'added 2 packages in 3s\n', error: null });
-    expect(stubs.recorded('npm').map(({ args }) => ['npm', ...args].join(' '))).toEqual([command.replace('~', home.path)]);
-    expect(await openCode(api)).toMatchObject({ path: join(home.path, '.local/bin/opencode'), version: '2.6.7', install: { command, run: ended } });
+    expect(stubs.recorded('npm').map(({ args }) => ['npm', ...args].join(' '))).toEqual([command.replace('~/.local', join(profile, '.local'))]);
+    expect(await openCode(api)).toMatchObject({ path: join(profile, process.platform === 'win32' ? '.local/node_modules/@opencode/cli/cli.mjs' : '.local/bin/opencode'), version: '2.6.7', install: { command, run: ended } });
   });
 
   it('shows the output of an installation that fails, and starts it again', async ({ expect }) => {

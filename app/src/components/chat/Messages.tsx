@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, memo, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
+import { botDesign } from "../../core/bot-design";
 import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
@@ -13,6 +14,7 @@ import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
+import { openBotReview } from "../dialogs/bot-dialogs";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
@@ -73,7 +75,11 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
-  const vouched = useMemo(() => vouchedUrls(items), [items]);
+  const evidence = useMemo(() => vouchedUrls(items), [items]);
+  const [vouched, setVouched] = useState(evidence);
+  if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
+    setVouched(evidence);
+  }
   return (
     <VouchedUrls value={vouched}>
       {list.map((item, i) => (
@@ -223,6 +229,7 @@ function Byline({ authorId }: { authorId: string }) {
 }
 
 function Bubble({ item }: { item: TextItem }) {
+  const design = item.from === "bot" && item.md.includes("````orbit-bot") && botDesign(item.md);
   const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (
@@ -230,6 +237,7 @@ function Bubble({ item }: { item: TextItem }) {
       {item.author !== undefined && <Byline authorId={item.author} />}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
       {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {design && <button className="pill is-solid" aria-label={`Review bot: ${design.name}`} onClick={() => openBotReview(design)}>Review bot</button>}
       {event !== null && <pre className="event-payload" tabIndex={0} aria-label="The event, as it arrived">{event}</pre>}
       {files.length > 0 && <SentFiles files={files} />}
       {item.from === "bot" && mayContainUrl(item.md) && <LinkCards md={item.md} />}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
+import { openTemplates } from "../../native/templates";
 import { closeDialog, menuOpen, openMenu } from "../../ui/overlay-state";
 import { pulledSkills, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
@@ -63,9 +64,9 @@ const extra = ["Recommended for you", "Custom servers", "Connector presets", "Co
 const builtIn = new Set<string>([...categories, ...extra, "Bot templates"]);
 type Category = typeof categories[number] | typeof extra[number] | "Bot templates" | `category:${string}`;
 
-function BotTemplates({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+function BotTemplates() {
   return (
-    <button className="apps-templates" aria-pressed={selected} onClick={onSelect}>
+    <button className="apps-templates" title="Opens in your browser" onClick={openTemplates}>
       <Avatar bot={{ id: "templates", shape: "pebble", color: "white" }} size="26px" />
       Bot templates
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -150,7 +151,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
   );
   const hasResults = showObsidian || catalog.hasResults || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
-  const more = category.startsWith("category:") ? category.slice("category:".length) : appSection;
+  const more = category.startsWith("category:") ? category.slice("category:".length) : category === "Bot templates" ? "Browse in Orbit" : appSection;
   const otherTopics = catalog.topics.filter((topic) => !builtIn.has(topic));
   const viewAll = (group: Category) => all && !needle ? () => select(group) : undefined;
   return (
@@ -177,7 +178,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
             }}
             value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <BotTemplates selected={category === "Bot templates"} onSelect={() => select(category === "Bot templates" ? "All" : "Bot templates")} />
+        <BotTemplates />
       </div>
       <div className="apps-categories" role="group" aria-label="Categories">
         {categories.map((item) => (
@@ -187,6 +188,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
         ))}
         <button aria-pressed={!!more} aria-haspopup="menu" onClick={(event) =>
           openMenu(event.currentTarget, [
+            { label: "Browse in Orbit", run: () => select("Bot templates") },
             ...otherTopics.map((topic) => ({ label: topic, run: () => select(`category:${topic}`) })),
             ...extra.map((item) => ({ label: item, run: () => select(item) })),
           ])}>

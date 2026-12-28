@@ -31,6 +31,7 @@ const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cl
 export const skillProviders = Object.values(CLI_TOOLS).map(({ skills }) => skills);
 
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
+export const cliPackage = (program: string) => Object.values(CLI_TOOLS).find((tool) => tool.program === program)?.package;
 
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
@@ -49,6 +50,8 @@ export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
   readonly selection;
+  /** The provider of a turn that chose none. */
+  readonly configured: string;
   readonly #config: ProviderConfig;
   readonly #configs: ProviderConfig[];
   readonly #keys: ApiKeys;
@@ -61,6 +64,7 @@ export class Providers {
     this.logins = new CliLogins(runner);
     this.installs = new CliInstalls(runner);
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
+    this.configured = config.kind;
     this.#config = config;
     this.#configs = configs;
     this.#keys = keys;

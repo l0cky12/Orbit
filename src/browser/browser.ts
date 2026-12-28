@@ -1,5 +1,5 @@
 import { untilAborted } from '../abort.js';
-import { errorMessage, type Logger } from '../logger.js';
+import { errorMessage } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import { endedSessionIn, PageClosed, type CdpEvent } from './cdp.js';
 import { launchChromium, type Chromium, type ChromiumOptions } from './chromium.js';
@@ -9,7 +9,7 @@ import { RULES, type PersonAction } from './person.js';
 /** Cookies and storage belong to `profile`, one for each Bot. */
 export type Owner = { profile: string; chat: string };
 export const profileOf = (bot: string) => `bot:${bot}`;
-export type BrowserOptions = ChromiumOptions & { idleMs: number; logger: Logger; secrets: Pick<Secrets, 'redact'> };
+export type BrowserOptions = ChromiumOptions & { idleMs: number; secrets: Pick<Secrets, 'redact'> };
 /** `missing` means that this computer has no Chromium. */
 export type BrowserView = { kind: 'missing' } | { kind: 'closed' } | ({ kind: 'page' } & Frame);
 type Act = (page: Page, signal: AbortSignal) => Promise<void>;

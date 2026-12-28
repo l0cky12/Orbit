@@ -105,7 +105,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
 | File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
-| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"` |
+| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
 | Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
@@ -173,6 +173,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A routine posts its reply to a Slack channel that its instructions name | `PUT /v1/slack/workspaces/:team/delivery` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "delivers the reply of a routine once, and only to a channel that its instructions and the list name"`, `npx vitest run test/slack.test.ts -t "takes no delivery line from the text of an event"` |
 | Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
+
+### Google Meet
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
+| Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |
 
 ### Boxes
 
@@ -445,7 +454,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-Only the Connectors and BYO Cloud pages do, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
+The `agentd` option lets the Connectors, BYO Cloud and Google Meet controls talk to the daemon. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -465,6 +474,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
+| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
@@ -582,6 +592,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
+| See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
+| Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | See your Orbit Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Orbit Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |

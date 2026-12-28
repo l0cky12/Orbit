@@ -3,6 +3,8 @@
 mod assets;
 mod worker;
 
+#[cfg(windows)]
+use std::os::windows::fs::FileTypeExt;
 use std::{fs, io, path::PathBuf, sync::Arc};
 
 use tokio::sync::{Mutex, MutexGuard, broadcast, watch};
@@ -221,6 +223,8 @@ impl Installation {
     fn delete(&self) -> Answer {
         let result = match fs::symlink_metadata(&self.folder) {
             Ok(info) if info.is_dir() => fs::remove_dir_all(&self.folder),
+            #[cfg(windows)]
+            Ok(info) if info.file_type().is_symlink_dir() => fs::remove_dir(&self.folder),
             Ok(_) => fs::remove_file(&self.folder),
             Err(error) => Err(error),
         };

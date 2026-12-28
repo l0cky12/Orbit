@@ -45,7 +45,7 @@ export type TurnHooks = {
   interject(sessionId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
+type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
 type Run = { controller: AbortController; done: Promise<void> };
 
 /** A routine uses its owner's packs without acquiring the owner's private memory or persona. */
@@ -358,7 +358,7 @@ export class Engine {
           const offline = voiceCall === 'offline';
           const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
           const reply = await this.#attachments.complete(provider, { ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline }, signal);
-          return this.#recordReply(events, turn, reply, signal);
+          return this.#recordReply(events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal);
         });
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -408,8 +408,12 @@ export class Engine {
       system, tools: [], allowTools: false,
       messages: [{ role: 'user', content: [{ type: 'text', text: started.text }, { type: 'text', text: `Google read result (data): ${JSON.stringify(result.output)}` }] }],
     }, signal);
-    if (reply.content.some(isToolUse)) return [{ kind: 'turn_ended', turnId, status: 'failed', reason: 'The model tried to request another tool outside this routine’s approved Google read.' }];
-    return this.#recordReply(events, turn, reply, signal);
+    const provider = this.#providers.configured;
+    if (reply.content.some(isToolUse)) {
+      const failedCall = { usage: reply.usage, model: reply.model, provider };
+      return [{ kind: 'turn_ended', turnId, status: 'failed', reason: 'The model tried to request another tool outside this routine’s approved Google read.', failedCall }];
+    }
+    return this.#recordReply(events, turn, reply, provider, signal);
   }
 
   async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed'): Promise<EventBody[]> {
@@ -423,18 +427,24 @@ export class Engine {
     }
   }
 
-  async #startSegment(events: AgentEvent[], { selection, scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+  async #startSegment(events: AgentEvent[], { turnId, selection, scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     const kept = events.findLast((event) => event.kind === 'segment_started')?.summary ?? null;
-    const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection, voiceCall), events, origin, summarizeThrough, signal), through: summarizeThrough };
-    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, memory: this.#memory.section(scope), offline: true }];
+    const made = summarizeThrough === null ? null : await this.#summarize(this.#providers.resolve(selection, voiceCall), events, origin, summarizeThrough, signal);
+    const summaryCall = made && { usage: made.usage, model: made.model, provider: selection?.provider ?? this.#providers.configured };
+    const text = made?.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+    if (made && summaryCall && (made.stopReason !== 'end_turn' || text === '')) {
+      return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: could not summarize the conversation (${made.stopDetail})`, failedCall: summaryCall }];
+    }
+    const summary = text === undefined || summarizeThrough === null ? kept : { text, through: summarizeThrough };
+    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: OFFLINE_ASSISTANT, tools: [], summary, ...(summaryCall && { summaryCall }), memory: this.#memory.section(scope), offline: true }];
     const tools = await this.#tools.specs();
     const reader = skillScope(scope, origin);
     const packRevision = this.#skills.packRevision?.(reader);
     const skills = await renderCatalog(this.#skills, reader);
-    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, memory: this.#memory.section(scope) }];
+    return [{ kind: 'segment_started', ...(packRevision && { packRevision }), system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, ...(summaryCall && { summaryCall }), memory: this.#memory.section(scope) }];
   }
 
-  async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<string> {
+  async #summarize(provider: Provider, events: AgentEvent[], origin: SessionOrigin, through: number, signal: AbortSignal): Promise<ModelReply> {
     const conversation = buildConversation(events, through, { instructions: false });
     // Summaries can outlive an approval.
     if (events.findLast((event) => event.kind === 'segment_started')?.packRevision) conversation.system = blankSystemPrompt(origin);
@@ -450,16 +460,13 @@ export class Engine {
         if (!(error instanceof RequestRejected) || limitBytes < STOP_SHORTENING_BELOW_BYTES) throw error;
         return askShortened(Math.floor(limitBytes / 4));
       });
-    const reply = await ask(conversation.messages, summarize).catch((error: unknown) => {
+    return ask(conversation.messages, summarize).catch((error: unknown) => {
       if (!(error instanceof RequestRejected)) throw error;
       return askShortened(this.#limits.compactAtTokens);
     });
-    const text = reply.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
-    if (reply.stopReason !== 'end_turn' || text === '') throw new Error(`could not summarize the conversation (${reply.stopDetail})`);
-    return text;
   }
 
-  async #recordReply(events: AgentEvent[], turn: Turn, received: ModelReply, signal: AbortSignal): Promise<EventBody[]> {
+  async #recordReply(events: AgentEvent[], turn: Turn, received: ModelReply, provider: string, signal: AbortSignal): Promise<EventBody[]> {
     const { turnId } = turn;
     const reply = { ...received, content: withUniqueCallIds(events, received.content) };
     const calls = reply.stopReason === 'tool_use' ? reply.content.filter(isToolUse) : [];
@@ -469,7 +476,7 @@ export class Engine {
       return block.type === 'text' ? block.text !== '' : intact;
     });
     const content: AssistantBlock[] = reply.stopReason !== 'refusal' && kept.some((block) => block.type === 'text' || isToolUse(block)) ? kept : [];
-    const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model };
+    const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model, provider };
     if (calls.length > 0) {
       const messages = events.flatMap((event) => (event.kind === 'turn_started' && !event.from) || event.kind === 'turn_steered' ? [event.text] : []).slice(-4);
       const admitted: EventBody[] = [message];

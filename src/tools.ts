@@ -10,6 +10,7 @@ import type { SessionOrigin } from './events.js';
 import { gateFor, NO_RULES, type Gated, type Rule, type ToolRules } from './policy.js';
 import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
+import { WINDOWS_WORKSPACE } from './sandbox.js';
 import type { Secrets } from './secrets.js';
 import { composeSkill, SkillDraft, SkillSlug } from './skills/skill-file.js';
 import { renderSkills, type SkillSource, type SkillStore } from './skills/skills.js';
@@ -71,6 +72,11 @@ const COMMAND_TOOLS = [
     approvalReason: 'runs a program with network access: the internet, your local network and services on this computer',
   },
 ];
+
+const WINDOWS = process.platform === 'win32';
+const WHAT_A_COMMAND_SEES = WINDOWS
+  ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
+  : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
 
 const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
 
@@ -189,7 +195,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       ? COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
         defineTool({
           name,
-          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
           schema: z.strictObject({
             program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
             args: z.array(z.string()).default([]),
@@ -206,7 +212,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               program,
               args: input.args,
               cwd,
-              env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
+              env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: WINDOWS ? WINDOWS_WORKSPACE : workspace.root, LANG: 'C.UTF-8', ...input.env },
               home: config.home,
               workspace: workspace.root,
               network,
@@ -339,5 +345,6 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
 
 function checkCommand(workspace: Workspace, input: { program: string; cwd: string }) {
   const cwd = workspace.resolve(input.cwd);
-  return { cwd, program: input.program.includes('/') ? workspace.resolve(input.program, cwd) : input.program };
+  const isPath = (WINDOWS ? /[\\/:]/ : /\//).test(input.program);
+  return { cwd, program: isPath ? workspace.resolve(input.program, cwd) : input.program };
 }

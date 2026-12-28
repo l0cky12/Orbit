@@ -108,6 +108,7 @@ const COMMANDS: &[&str] = &[
     "load_skill",
     "login_status",
     "looking_at",
+    "meeting",
     "multi_agent",
     "mute_voice_call",
     "notify",
@@ -193,6 +194,7 @@ const COMMANDS: &[&str] = &[
     "vault_overview",
     "voice_preflight",
     "voice_status",
+    "weekly_usage",
 ];
 
 fn main() {

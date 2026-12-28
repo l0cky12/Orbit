@@ -106,6 +106,7 @@ it.skipIf(chromium === null || !hasCertutil)('reloads Chromium trust when a CA i
   const { home, cert, url, close } = await fixture();
   const browser = new Browser({
     program: chromium,
+    args: [],
     home: home.path,
     idleMs: 30_000,
     logger: { info: () => {}, error: () => {} },

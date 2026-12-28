@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { BoxImage } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 export const CatalogRepository = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/(?!\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$/);
 
@@ -103,6 +104,7 @@ export const tailnetFolder = (home: string) => join(home, 'tailscale');
 export const mcpFolder = (home: string) => join(home, 'mcp');
 
 export const chromiumProfile = (home: string) => join(home, 'chromium-profile');
+export const meetFolder = (home: string) => join(home, 'google-meet');
 
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
 export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
@@ -117,7 +119,7 @@ function readJson(path: string): unknown {
 
 export function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** The path that `path` has, or will have once it is created, with every symbolic link that exists followed. */
@@ -142,12 +144,15 @@ export function readConfigFile(home: string): Config {
   const keys = realPath(tailnetFolder(config.home));
   if (isInside(keys, config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${keys}, which holds the keys of Tailscale accounts`);
   if (isInside(config.workspace, keys)) throw new Error(`the workspace ${config.workspace} must not contain ${keys}, which holds the keys of Tailscale accounts`);
+  const meet = realPath(meetFolder(config.home));
+  if (isInside(config.workspace, meet) || isInside(meet, config.workspace)) throw new Error(`the workspace ${config.workspace} must be separate from ${meet}, which holds Google Meet profiles`);
   return config;
 }
 
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  chmodSync(home, 0o700);
+  if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
+  else chmodSync(home, 0o700);
   const config = readConfigFile(home);
   mkdirSync(config.workspace, { recursive: true });
   return config;
@@ -158,7 +163,8 @@ export function providerConfigs({ provider, providers }: Config): ProviderConfig
   return [...new Map([...builtIn, ...providers, provider].map((config) => [config.kind, config])).values()];
 }
 
-function assertPrivate(path: string) {
+export function assertPrivate(path: string) {
+  if (process.platform === 'win32') return windowsPrivateStorage([path], { action: 'check' });
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
@@ -173,6 +179,7 @@ export function readSecretsFile(home: string): Record<string, unknown> {
 
 /** Replaces the file in one step, so a crash leaves the old content or the new. */
 export function writePrivateJson(path: string, content: unknown): void {
+  if (process.platform === 'win32') windowsPrivateStorage([dirname(path)], { action: 'check' });
   const draft = `${path}.new`;
   rmSync(draft, { force: true });
   writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
@@ -181,7 +188,7 @@ export function writePrivateJson(path: string, content: unknown): void {
 
 export function writeSecretsFile(home: string, content: Record<string, unknown>) {
   const path = join(home, 'secrets.json');
-  writePrivateJson(existsSync(path) ? realpathSync(path) : path, content);
+  writePrivateJson(process.platform !== 'win32' && existsSync(path) ? realpathSync(path) : path, content);
 }
 
 export function loadSecrets(home: string): Record<string, string> {
@@ -196,7 +203,10 @@ export function saveSecrets(home: string, secrets: Record<string, string>) {
 
 export function loadOrCreateToken(home: string): string {
   const path = join(home, 'token');
-  if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+  if (!existsSync(path)) {
+    if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'check' });
+    writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+  }
   assertPrivate(path);
   return readFileSync(path, 'utf8').trim();
 }
@@ -205,6 +215,7 @@ const Endpoint = z.object({ url: z.url() });
 
 export function writeEndpoint(home: string, url: string) {
   const path = join(home, 'endpoint.json');
+  if (process.platform === 'win32') return writePrivateJson(path, { url });
   writeFileSync(path, JSON.stringify({ url }), { mode: 0o600 });
   chmodSync(path, 0o600);
 }

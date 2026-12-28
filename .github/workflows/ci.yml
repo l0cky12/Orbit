@@ -92,6 +92,73 @@ jobs:
           # Ubuntu lets only a Chromium from a package create a sandbox, and agentd starts none without it.
           ORBIT_CHROMIUM: /usr/bin/google-chrome-stable
 
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sidecar/tailnet/go.mod
+          cache-dependency-path: sidecar/tailnet/go.sum
+      - run: npm ci
+      - if: matrix.shard == 1
+        run: npm run test:tailnet
+      - run: npm test -- --shard=${{ matrix.shard }}/6
+        env:
+          ORBIT_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
+
+  windows-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rust, installer]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sidecar/tailnet/go.mod
+          cache-dependency-path: sidecar/tailnet/go.sum
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - run: npm ci && npm --prefix app ci
+      - if: matrix.part == 'rust'
+        run: npm run build && npm --prefix app run build && cargo test --manifest-path src-tauri/Cargo.toml --locked --no-fail-fast
+      - if: matrix.part == 'installer'
+        run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
+      - name: Install Orbit, check it and agentd, and remove it
+        if: matrix.part == 'installer'
+        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) orbit-windows.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.part == 'installer' }}
+        with:
+          name: orbit-windows
+          path: |
+            orbit-windows.png
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+
   app:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -126,13 +193,13 @@ jobs:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
       - if: matrix.suite == 'unit'
         run: npm run test:vault-form && npm run test:home && npm run test:decisions
-      - name: Check desktop shortcuts, pane layout and account controls
+      - name: Check shortcuts, pane layout, accounts, Google Meet and Goals
         if: matrix.suite == 'unit'
         working-directory: e2e
         run: |
           npm ci
           npx playwright install chromium --only-shell
-          npm test -- github.spec.ts gmail.spec.ts google.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts goals.spec.ts
+          npm test -- github.spec.ts gmail.spec.ts google.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts goals.spec.ts
 
   box:
     runs-on: ubuntu-26.04

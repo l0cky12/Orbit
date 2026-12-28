@@ -1,6 +1,6 @@
 # Orbit
 
-Orbit is a Linux desktop app for personal AI Bots. They run on your computer by default.
+Orbit is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
 Three programs make up Orbit:
@@ -14,7 +14,9 @@ Three programs make up Orbit:
 
 ## Install
 
-Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+For the Windows 11 desktop preview, see [Build and run Orbit on Windows](docs/windows.md).
+
+These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|
@@ -63,6 +65,16 @@ Choose a vision model, type a task in a draft and select **Computer Use** from t
 Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
 before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
 
+## Get a Bot template
+
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Orbit catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Orbit. Orbit adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Orbit. Choosing the same template again keeps your edits.
+
+Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
+
+Orbit loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Orbit, start it once and try again. An AppImage registers itself for these links each time it starts.
+
+To browse templates from your configured GitHub catalogs without leaving Orbit, open **More** and choose **Browse in Orbit**. You can still start with a blank bot there.
+
 ## Call a Bot
 
 In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices and download the pack that Orbit recommends for your computer. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has five US and UK voices for a computer with four or more cores. All of them run on the processor and speak English. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the Offline voices button beside Mute to change the next reply.
@@ -72,6 +84,14 @@ Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Li
 For a fully local call, download both speech models, select an installed Ollama model on this computer and enable Offline calls only. Orbit disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. The transcript stays in the same conversation, so switching that chat to a hosted model later can send it the history.
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
+
+## Send a Bot to Google Meet
+
+Open a local Bot’s chat, choose **Add meeting** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Orbit running and your computer awake.
+
+The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
+
+[Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
 
 ## Continue on another device
 
@@ -91,7 +111,7 @@ In Settings > Orbit Home, choose “Move this installation to an empty Orbit Hom
 
 **Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
 
-**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 
 ## Run the daemon from source
 
@@ -99,7 +119,7 @@ You need Linux and Node 24.
 If you use nvm, run `nvm install` in the repository root to select Node 24 before running `npm ci`.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
-The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet`. The packages include it.
+The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet:windows` on Windows or `npm run build:tailnet` on other platforms. The packages include it.
 
 ### Try it without an API key
 

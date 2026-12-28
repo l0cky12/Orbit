@@ -26,9 +26,9 @@ use crate::{
     google::GoogleOverview,
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
-    hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
+    meetings::Action as MeetingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -170,6 +170,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        meeting,
         multi_agent,
         mute_voice_call,
         notify,
@@ -256,6 +257,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_overview,
         voice_preflight,
         voice_status,
+        weekly_usage,
     ]
 }
 
@@ -504,6 +506,7 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
+    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -554,6 +557,7 @@ async fn chat_follow_ups(
 }
 
 client_commands! {
+    weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
@@ -801,7 +805,10 @@ struct Status {
     shortcut: Shortcut,
     tray_shown: bool,
     notifications: Option<String>,
-    hyprland: Option<Report>,
+    #[cfg(not(windows))]
+    hyprland: Option<crate::hyprland::Report>,
+    #[cfg(windows)]
+    hyprland: Option<()>,
     open_at_login: Option<bool>,
 }
 
@@ -812,14 +819,19 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
         Link::Connected(endpoint) => Agentd::Connected { url: endpoint.url.clone() },
         Link::Unavailable(reason) => Agentd::Unavailable { reason: reason.clone() },
     };
-    let layout = shell.desktop.borrow().layout;
-    let hyprland = async {
-        match &shell.hyprland {
-            Some(hyprland) => Some(hyprland.report(layout).await),
-            None => None,
-        }
+    #[cfg(windows)]
+    let (notifications, hyprland) = (shell.notifier.server().await, None);
+    #[cfg(not(windows))]
+    let (notifications, hyprland) = {
+        let layout = shell.desktop.borrow().layout;
+        let hyprland = async {
+            match &shell.hyprland {
+                Some(hyprland) => Some(hyprland.report(layout).await),
+                None => None,
+            }
+        };
+        tokio::join!(shell.notifier.server(), hyprland)
     };
-    let (notifications, hyprland) = tokio::join!(shell.notifier.server(), hyprland);
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
     let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
@@ -1033,7 +1045,7 @@ mod home_commands {
                         cmd: command.into(),
                         callback: CallbackFn(0),
                         error: CallbackFn(1),
-                        url: "tauri://localhost".parse().unwrap(),
+                        url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
                         body: InvokeBody::Json(args),
                         headers: Default::default(),
                         invoke_key: INVOKE_KEY.to_owned(),
@@ -1046,7 +1058,7 @@ mod home_commands {
                 let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
-                crate::store::replace_file(&root.path().join("home.json"), &home.to_string()).unwrap();
+                crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
                 let error = call("home_move_follow_ups", json!({})).unwrap_err();
                 assert!(error.as_str().unwrap().contains("only on the local installation"), "{error}");
                 std::fs::remove_file(root.path().join("home.json")).unwrap();

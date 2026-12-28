@@ -1,13 +1,19 @@
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, relative } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
+import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
 import { commandCABundle } from './trusted-ca.js';
-import { COMMAND_CA_PATH, COMMAND_PROXY_NODE, COMMAND_PROXY_PATH, LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, type Sandbox } from './sandbox.js';
+import { windowsHelper } from './windows-storage.js';
+import { checkWords, COMMAND_CA_PATH, COMMAND_PROXY_NODE, COMMAND_PROXY_PATH, LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, WINDOWS_WORKSPACE, type Sandbox } from './sandbox.js';
 
 const MARKER = 'AGENTD_OWNER';
 const PIPE_GRACE_MS = 1_000;
 const SCOPE_SETUP_MS = 5_000;
+const CONTAINER_CLEANUP_MS = 5_000;
+const WORKSPACE_ADMISSION_MS = 120_000;
+const WINDOWS_VARIABLES = ['ComSpec', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'OS', 'PATHEXT', 'PROCESSOR_ARCHITECTURE', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'SystemDrive', 'SystemRoot', 'windir'];
 
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
@@ -68,6 +74,7 @@ type ProcessSpec = Limits & {
   inputFd: 0 | 3;
   feed(input: Writable): void;
   onReady?: (stdin: Writable) => void;
+  stopsWithInput?: boolean;
   onOutput?: (chunk: Buffer) => void;
 };
 
@@ -111,6 +118,7 @@ server.listen(0, '127.0.0.1', () => {
 `;
 
 export async function runCommand(command: Command): Promise<CommandResult> {
+  if (process.platform === 'win32') return runWindowsCommand(command);
   const deadline = performance.now() + command.timeoutMs;
   const remaining = () => deadline - performance.now();
   const caBundle = command.network ? commandCABundle(command.home) : null;
@@ -164,12 +172,41 @@ export async function runCommand(command: Command): Promise<CommandResult> {
   return launch(sandbox, command.signal);
 }
 
+function windowsSystem(): Record<string, string> {
+  const variables = Object.fromEntries(WINDOWS_VARIABLES.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
+  // PowerShell looks for a command in every folder of this list, and other software can add folders that a container cannot open.
+  const modules = [`${variables.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`, `${variables.ProgramFiles}\\WindowsPowerShell\\Modules`];
+  return { ...variables, PSModulePath: modules.join(';') };
+}
+
+async function runWindowsCommand({ program, args, env, home, workspace, cwd, network = false, ...limits }: Command): Promise<CommandResult> {
+  checkWords(program, args, env);
+  const inside = (path: string) => WINDOWS_WORKSPACE + relative(workspace, path);
+  const request = { home, workspace, cwd: inside(cwd), program: isAbsolute(program) && isInside(workspace, program) ? inside(program) : program, args, env: { ...windowsSystem(), ...env }, network };
+  return runWindowsHelper('sandbox', request, limits);
+}
+
+async function runWindowsHelper(task: 'sandbox' | 'prepare-sandbox', request: object, limits: Limits): Promise<CommandResult> {
+  return runProcess({
+    file: windowsHelper,
+    args: [task],
+    cwd: dirname(windowsHelper),
+    env: windowsSystem(),
+    inputFd: 0,
+    feed: (input) => void input.write(`${JSON.stringify(request)}\n`),
+    stopsWithInput: true,
+    ...limits,
+  });
+}
+
 export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(spec.file, spec.args, {
+    const job = process.platform === 'win32' && spec.inputFd === 0 && !spec.stopsWithInput;
+    const child = spawn(job ? windowsHelper : spec.file, job ? ['run', spec.file, ...spec.args] : spec.args, {
       cwd: spec.cwd,
       env: spec.env,
-      detached: true,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
       stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'],
     });
     const [outputPipe, errorPipe, inputPipe] = [child.stdio[1], child.stdio[2], child.stdio[spec.inputFd]] as [Readable, Readable, Writable];
@@ -188,8 +225,16 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     const stdout = capture(outputPipe, spec.captureBytes);
     const stderr = capture(errorPipe, spec.captureBytes);
     if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
+    let stopped = false;
+    let cleanup: NodeJS.Timeout | undefined;
     const killAll = () => {
-      if (child.pid !== undefined) kill(-child.pid);
+      if (process.platform === 'win32') {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        stopped = true;
+        if (!spec.stopsWithInput) return void child.kill('SIGKILL');
+        inputPipe.end();
+        cleanup ??= setTimeout(() => child.kill('SIGKILL'), CONTAINER_CLEANUP_MS);
+      } else if (child.pid !== undefined) kill(-child.pid);
     };
     let timedOut = false;
     const timeout = setTimeout(() => {
@@ -200,6 +245,7 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     const settle = () => {
       clearTimeout(timeout);
       clearTimeout(pipeGrace);
+      clearTimeout(cleanup);
       spec.signal.removeEventListener('abort', killAll);
     };
     if (spec.signal.aborted) killAll();
@@ -220,7 +266,7 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     });
     child.on('close', (code, signal) => {
       settle();
-      resolve({ outcome: outcomeOf(timedOut, code, signal), stdout: stdout(), stderr: stderr() });
+      resolve({ outcome: outcomeOf(timedOut, stopped ? null : code, stopped ? 'SIGKILL' : signal), stdout: stdout(), stderr: stderr() });
     });
   });
 }
@@ -231,15 +277,19 @@ function outcomeOf(timedOut: boolean, code: number | null, signal: string | null
 }
 
 export async function sandboxProblem(home: string, workspace: string): Promise<string | null> {
+  const windows = process.platform === 'win32';
   try {
+    if (windows) {
+      const { outcome, stderr } = await runWindowsHelper('prepare-sandbox', { home, workspace }, { timeoutMs: WORKSPACE_ADMISSION_MS, captureBytes: 1_000, signal: new AbortController().signal });
+      if (outcome.kind !== 'exited' || outcome.code !== 0) return stderr.bytes.toString().trim() || `preparing the workspace ended with ${JSON.stringify(outcome)}`;
+    }
     const { outcome, stderr } = await runCommand({
-      program: 'true',
-      args: [],
+      ...(windows ? { program: 'cmd.exe', args: ['/d', '/c', 'exit'], env: { PATH: process.env.PATH ?? '' } } : { program: 'true', args: [], env: { PATH: '/usr/bin:/bin' } }),
       cwd: workspace,
-      env: { PATH: '/usr/bin:/bin' },
       home,
       workspace,
-      timeoutMs: 10_000,
+      // The first start after an installation waits for the virus scanner of Windows.
+      timeoutMs: windows ? 30_000 : 10_000,
       captureBytes: 1_000,
       signal: new AbortController().signal,
     });

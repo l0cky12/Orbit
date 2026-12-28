@@ -7,7 +7,7 @@ const path = '/v1/home/profile';
 const bot = {
   id: 'bee', name: 'Bee', instructions: 'Keep it short', selection: null,
   profile: {
-    id: 'bee', name: 'Bee', about: 'Editor', shape: 'bean', color: 'purple', language: 'English',
+    id: 'bee', name: 'Bee', templateId: 'editor', about: 'Editor', shape: 'bean', color: 'purple', language: 'English',
     tasks: [{ title: 'Draft', step: 'Polish', progress: 0.4 }], suggestions: [], voice: { name: 'Alice', speed: 1 },
     computer: { state: 'awake', label: 'private-path' }, apps: { mail: true }, preview: 'private draft', unread: true, localToken: 'private-token',
   },
@@ -40,7 +40,7 @@ it('loads names, tasks and the same chat on another device without device permis
   const payload = { revision: 0, bots: [bot] };
   const saved = await api.call<Saved>('PUT', path, payload);
   expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: saved.revision });
-  expect(saved.bots[0]).toMatchObject({ ...bot, sessionId: saved.byBot.bee, profile: { tasks: bot.profile.tasks, computer: { state: 'asleep' }, preview: '', routines: [] } });
+  expect(saved.bots[0]).toMatchObject({ ...bot, sessionId: saved.byBot.bee, profile: { templateId: 'editor', tasks: bot.profile.tasks, computer: { state: 'asleep' }, preview: '', routines: [] } });
   expect(JSON.stringify(saved)).not.toMatch(/private|apps|unread/);
   expect(await api.call('PUT', path, payload)).toEqual(saved);
   expect(await api.call('PUT', path, { revision: 1, bots: saved.bots })).toEqual(saved);

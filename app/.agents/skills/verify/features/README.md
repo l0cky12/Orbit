@@ -8,6 +8,7 @@ path. Marlow has the sample chat. Sprocket has a pending approval.
 - [Permissions](permissions.md) covers settings, connector rules and cloud controls.
 - [Search](search.md) covers matching text and jumping between conversations.
 - [Export](export.md) checks downloaded files against the visible conversation.
+- [Usage](usage.md) checks weekly tokens, day inspection and provider filtering.
 
 Run every listed entry point for the feature under review. Record missing seed
 data as a failure in Gotchas. Report uncovered paths separately. Keep the trace

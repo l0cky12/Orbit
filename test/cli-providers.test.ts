@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { appendFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { describe, it, onTestFinished, vi } from 'vitest';
 import { AnthropicProvider } from '../src/anthropic.js';
@@ -21,7 +21,7 @@ import { RequestRejected, type AssistantBlock, type ModelRequest } from '../src/
 import type { Selection } from '../src/selection.js';
 import { buildConversation } from '../src/session.js';
 import { makeHome, Session, spawnDaemon, until } from './helpers.js';
-import { installStubs, type Program, type RecordedCall, type Reply, type Script } from './stubs.js';
+import { installStubs, stubPath, type Program, type RecordedCall, type Reply, type Script } from './stubs.js';
 
 type Overview = { configured: Selection; cli: (CliStatus & { login: LoginView | null })[] };
 
@@ -101,7 +101,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
     };
     expect(call?.args).toEqual(expect.arrayContaining(off[program]));
     if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { orbit: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
-    if (program === 'grok' || program === 'opencode') expect(call?.env.HOME).toMatch(`${join(home.path, 'cli')}/call-`);
+    if (program === 'grok' || program === 'opencode') expect(call?.env.HOME).toMatch(join(home.path, 'cli', 'call-'));
     expect(Object.keys(call?.env ?? {}).filter((name) => /KEY|TOKEN|SECRET/.test(name))).toEqual([]);
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
@@ -181,7 +181,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
     const failed = await session.send('hello');
     expect(failed.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('overloaded [redacted]') });
     stubs.set(program, { replies: [{ crash: true }] });
-    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('crashed with SIGSEGV') });
+    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining(process.platform === 'win32' ? 'stopped with exit code 1' : 'crashed with SIGSEGV') });
     expect(JSON.stringify([await session.events(), daemon.log])).not.toContain(TOKEN);
     stubs.set(program, { replies: [says('back')] });
     expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'completed' });
@@ -200,7 +200,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
   it('shows a screenshot to Claude Code on its input, and to Codex in a file that is gone afterwards', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home, { claude: { replies: [says('a cat')] }, codex: { replies: [says('a cat')] } });
-    const runner = new CliRunner(home.path, [stubs.directory, ...(process.env.PATH ?? '').split(':')]);
+    const runner = new CliRunner(home.path, [stubs.directory, ...(process.env.PATH ?? '').split(delimiter)]);
     const data = Buffer.from('pixels').toString('base64');
     const asked: ModelRequest = { ...request, allowTools: false, messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', data }, { type: 'text', text: 'What is this?' }] }] };
     for (const tool of [claudeCli, codexCli]) {
@@ -367,10 +367,10 @@ describe.concurrent('CLI status and sign-in', () => {
     const { configured, cli } = await daemon.api.call<Overview>('GET', '/v1/providers');
     expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high' });
     expect(cli).toMatchObject([
-      { provider: 'claude-cli', name: 'Claude Code', path: join(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, worksSignedOut: false, problem: null, methods: ['browser'], login: null },
-      { provider: 'codex-cli', name: 'Codex', path: join(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, worksSignedOut: false, problem: null, methods: ['browser', 'device'], login: null },
-      { provider: 'grok-cli', name: 'Grok', path: join(stubs.directory, 'grok'), version: '1.0.112', signedIn: true, worksSignedOut: false, problem: null, methods: ['device'], login: null },
-      { provider: 'opencode-cli', name: 'OpenCode', path: join(stubs.directory, 'opencode'), version: '2.6.7', signedIn: false, worksSignedOut: true, problem: null, methods: ['device'], login: null },
+      { provider: 'claude-cli', name: 'Claude Code', path: stubPath(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, worksSignedOut: false, problem: null, methods: ['browser'], login: null },
+      { provider: 'codex-cli', name: 'Codex', path: stubPath(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, worksSignedOut: false, problem: null, methods: ['browser', 'device'], login: null },
+      { provider: 'grok-cli', name: 'Grok', path: stubPath(stubs.directory, 'grok'), version: '1.0.112', signedIn: true, worksSignedOut: false, problem: null, methods: ['device'], login: null },
+      { provider: 'opencode-cli', name: 'OpenCode', path: stubPath(stubs.directory, 'opencode'), version: '2.6.7', signedIn: false, worksSignedOut: true, problem: null, methods: ['device'], login: null },
     ]);
     expect(cli[1]?.models).toEqual([
       { id: 'gpt-full', name: 'GPT-FULL', efforts: ['low', 'medium', 'high', 'extra_high', 'max'], defaultEffort: 'medium' },

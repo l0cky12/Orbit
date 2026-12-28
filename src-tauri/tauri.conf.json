@@ -43,6 +43,7 @@
     ]
   },
   "plugins": {
+    "deep-link": { "desktop": { "schemes": ["orbit-bot"] } },
     "updater": {
       "endpoints": [
         "https://github.com/l0cky12/grok-bot-clone/releases/latest/download/latest.json"
