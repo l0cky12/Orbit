@@ -25,6 +25,7 @@ function botSchema(selection: z.ZodType<Selection>) {
     tasks: z.array(z.object({ title: z.string(), step: z.string(), progress: z.number() })),
     suggestions: z.array(z.object({ icon: z.string(), label: z.string() })),
     instructions: Instructions.optional(),
+    templateId: Id.optional(),
     selection: selection.optional(),
     section: z.string().optional(),
     primary: z.boolean().optional(),

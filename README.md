@@ -63,6 +63,16 @@ Choose a vision model, type a task in a draft and select **Computer Use** from t
 Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
 before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
 
+## Get a Bot template
+
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Orbit catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Orbit. If you started in the browser or use Orbit Home, confirm the bot in Orbit. Choosing the same template again keeps your edits.
+
+Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
+
+Orbit loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, follow the manual steps on the site. An AppImage registers itself for these links each time it starts.
+
+To browse templates from your configured GitHub catalogs without leaving Orbit, open **More** and choose **Browse in Orbit**. You can still start with a blank bot there.
+
 ## Call a Bot
 
 In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices and download the pack that Orbit recommends for your computer. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has five US and UK voices for a computer with four or more cores. All of them run on the processor and speak English. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the Offline voices button beside Mute to change the next reply.
