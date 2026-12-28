@@ -85,6 +85,7 @@ function recipientOfOverride(provider: Provider): Recipient | null {
 export const skillProviders = Object.values(CLI_TOOLS).map(({ skills }) => skills);
 
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
+export const cliPackage = (program: string) => Object.values(CLI_TOOLS).find((tool) => tool.program === program)?.package;
 
 function selectionOf(config: ProviderConfig): Selection {
   const { kind, model, effort } = { model: undefined, effort: undefined, ...config };

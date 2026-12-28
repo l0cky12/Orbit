@@ -199,7 +199,9 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
         ...(HEALTH[health].uptime ? [uptime(report, now)] : []),
         { label: "Home", value: daemon.home },
         ...settings(daemon),
-        bwrap.available
+        os.platform === "win32"
+          ? { label: "Sandbox", value: bwrap.available ? "Windows AppContainer" : "Not found", ...(!bwrap.available && { note: "agentd cannot run commands without it. Reinstall Orbit" }) }
+          : bwrap.available
           ? { label: "Sandbox", value: `bubblewrap ${bwrap.version ?? ""}`.trim() }
           : { label: "Sandbox", value: "Not found", note: "agentd cannot run commands without bubblewrap" },
       ],

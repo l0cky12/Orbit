@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 mod stand_in;
 
 use std::{

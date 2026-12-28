@@ -16,6 +16,7 @@ import { PickerTrigger } from "../models/PickerTrigger";
 import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
 
 const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
+const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 interface UseRowProps {
   provider: string;
@@ -155,14 +156,20 @@ function Check() {
         ) : (
           <>
             <CheckRow id="agentd" label="agentd" tone={agentdTone} status={agentdStatus}><p>{agentdNote}</p></CheckRow>
-            <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Not reported">
-              <p>
-                Bots run commands only inside bubblewrap. agentd doesn't tell Orbit whether it works, so test it in a terminal.
-                If the test fails, install the <code>bubblewrap</code> package and restart agentd. Chat works without it.
-              </p>
-              <code className="onboarding-command">{SANDBOX_TEST}</code>
-              <button className="link-button" onClick={() => void copyText(SANDBOX_TEST, "Copied sandbox test")}>Copy test</button>
-            </CheckRow>
+            {isWindows() ? (
+              <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Built in">
+                <p>Bots run commands only inside a Windows AppContainer, which comes with Orbit. They can change files in the workspace and nowhere else.</p>
+              </CheckRow>
+            ) : (
+              <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Not reported">
+                <p>
+                  Bots run commands only inside bubblewrap. agentd doesn't tell Orbit whether it works, so test it in a terminal.
+                  If the test fails, install the <code>bubblewrap</code> package and restart agentd. Chat works without it.
+                </p>
+                <code className="onboarding-command">{SANDBOX_TEST}</code>
+                <button className="link-button" onClick={() => void copyText(SANDBOX_TEST, "Copied sandbox test")}>Copy test</button>
+              </CheckRow>
+            )}
           </>
         )}
       </ul>

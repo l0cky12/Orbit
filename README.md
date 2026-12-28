@@ -1,6 +1,6 @@
 # Orbit
 
-Orbit is a Linux desktop app for personal AI Bots. They run on your computer by default.
+Orbit is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
 Three programs make up Orbit:
@@ -14,7 +14,9 @@ Three programs make up Orbit:
 
 ## Install
 
-Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+For the Windows 11 desktop preview, see [Build and run Orbit on Windows](docs/windows.md).
+
+These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|
@@ -101,7 +103,7 @@ In Settings > Orbit Home, choose “Move this installation to an empty Orbit Hom
 
 **Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
 
-**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 
 ## Run the daemon from source
 
@@ -109,7 +111,7 @@ You need Linux and Node 24.
 If you use nvm, run `nvm install` in the repository root to select Node 24 before running `npm ci`.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
-The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet`. The packages include it.
+The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet:windows` on Windows or `npm run build:tailnet` on other platforms. The packages include it.
 
 ### Try it without an API key
 

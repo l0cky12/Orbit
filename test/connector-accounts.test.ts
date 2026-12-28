@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -92,7 +92,12 @@ function fakeClis(programs: CliProgram[] = PROGRAMS) {
   onFileFinished(() => rm(folder, { recursive: true, force: true }));
   const set = (program: CliProgram, state: CliState) => writeFileSync(join(folder, `${program}.json`), JSON.stringify(state));
   for (const program of programs) {
-    writeFileSync(join(folder, program), cliScript(folder, program), { mode: 0o755 });
+    if (process.platform === 'win32') {
+      const target = join(folder, 'node_modules', program);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, 'package.json'), JSON.stringify({ bin: 'cli.cjs' }));
+      writeFileSync(join(target, 'cli.cjs'), cliScript(folder, program));
+    } else writeFileSync(join(folder, program), cliScript(folder, program), { mode: 0o755 });
     set(program, { signedIn: true, token: GOOD });
   }
   return { folder, set };
