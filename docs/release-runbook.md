@@ -93,9 +93,10 @@ Finish this list before you push the tag.
 - [ ] The version is the same in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`. All three say `0.2.0` today.
 - [ ] `CHANGELOG.md` has the release date and no draft note. Its **In progress** list still names the sandbox limits, the restart of `agentd`, the activity log, and connectors, which are on `main` now.
 - [ ] `SECURITY.md` and `docs/design.md` describe the current sandbox. Both still say that a command can use the network, which stopped being true with PR #44.
-- [ ] The `CI` and `Desktop` workflows pass on the commit that you will tag.
+- [ ] The `CI` and `Desktop` workflows pass on the commit that you will tag. `Desktop` starts by itself only when the desktop code changes, so start it by hand.
 
 	```sh
+	gh workflow run desktop.yml --ref main
 	gh run list --commit "$(git rev-parse origin/main)"
 	```
 
