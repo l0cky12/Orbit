@@ -110,7 +110,7 @@ test("search matches packs and apps across categories and excludes bot templates
   const search = dialog.getByRole("combobox");
   await search.fill("skills");
   await expect(dialog.getByRole("button", { name: "View Obsidian details" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Download Matt Pocock Skills" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect Matt Pocock Skills" })).toBeVisible();
   await expect(dialog.locator("[data-template]")).toHaveCount(0);
   await search.fill("Copy editor");
   await expect(dialog.getByText("No apps match that search.")).toBeVisible();
@@ -118,7 +118,7 @@ test("search matches packs and apps across categories and excludes bot templates
   await dialog.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitemradio", { name: "Password managers" })).toHaveCount(0);
   await page.getByRole("menuitemradio", { name: "Writing" }).click();
-  await expect(dialog.getByRole("button", { name: "Download Humanizer" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect Humanizer" })).toBeVisible();
   await expect(dialog.locator("[data-pack]")).toHaveCount(1);
 });
 
@@ -129,7 +129,7 @@ test("read, connect and uninstall a whole skill pack", async ({ page }, info) =>
   await search.press("Tab");
   await selectSkills(page);
   await expect(search).toHaveValue("P-Stack");
-  const open = dialog.getByRole("button", { name: "Download P-Stack" });
+  const open = dialog.getByRole("button", { name: "Connect P-Stack" });
   await open.click();
   const pack = details(page, "P-Stack");
   await expect(pack.locator("[data-pack-skill]")).toHaveCount(5);
@@ -181,7 +181,7 @@ test("declining a pack update keeps the installed copy", async ({ page }) => {
   }));
   const dialog = await marketplace(page);
   await selectSkills(page);
-  await dialog.getByRole("button", { name: "Download P-Stack" }).click();
+  await dialog.getByRole("button", { name: "Connect P-Stack" }).click();
   const pack = details(page, "P-Stack");
   await pack.getByRole("button", { name: "Connect", exact: true }).click();
   await closed(page);

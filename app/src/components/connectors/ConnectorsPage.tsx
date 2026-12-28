@@ -190,7 +190,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const icon = <PackMark id={pack.id} />;
     const open = () => openPack(entry, openAppDetail, back);
     const focused = focus?.pack?.repository === repository && focus.pack.id === pack.id;
-    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Download";
+    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Connect";
     items.push({
       key: `pack:${repository}/${pack.id}`, label: pack.name, category: pack.category || "Skills", pack: true, icon, open, hint: repository,
       managed: !!download, matches: value => matchesPack(value, entry),
