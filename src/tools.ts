@@ -59,6 +59,9 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   };
 }
 
+const WINDOWS = process.platform === 'win32';
+const NETWORK_REACH = WINDOWS ? 'the internet and your local network' : 'the internet, your local network and services on this computer';
+
 const COMMAND_TOOLS = [
   {
     name: 'run_command',
@@ -69,12 +72,11 @@ const COMMAND_TOOLS = [
   {
     name: 'run_command_with_network',
     network: true,
-    networkNote: 'It can use the network, and the user is told so when they are asked to approve the call. If the program does not need the network, call run_command instead.',
-    approvalReason: 'runs a program with network access: the internet, your local network and services on this computer',
+    networkNote: `It can reach ${NETWORK_REACH}. If the program does not need the network, call run_command instead.`,
+    approvalReason: `runs a program with network access: ${NETWORK_REACH}`,
   },
 ];
 
-const WINDOWS = process.platform === 'win32';
 const WHAT_A_COMMAND_SEES = WINDOWS
   ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
   : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
