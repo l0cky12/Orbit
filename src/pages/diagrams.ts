@@ -30,6 +30,8 @@ function themed(drawn: Drawn): Drawing {
 export const IDLE_MS = 3_000;
 /** A thread that is reused keeps what it has built up, and the memory of a busy process grows with its age. So it is replaced after this many batches. */
 export const MAX_BATCHES = 5;
+/** Batches are not the same size, and a Page holds up to 40 diagrams. So a thread also draws at most this many diagrams in its life. */
+export const MAX_DRAWINGS = 40;
 
 type Job = { id: number; drawn: (next: Drawn) => void; failed: (error: NodeJS.ErrnoException) => void };
 
@@ -39,6 +41,7 @@ type Job = { id: number; drawn: (next: Drawn) => void; failed: (error: NodeJS.Er
  */
 class DrawThread {
   batches = 0;
+  drawings = 0;
   closed = false;
   #ready = false;
   #job: Job | null = null;
@@ -66,6 +69,7 @@ class DrawThread {
   /** Gives the diagrams up to the first one that takes too long, which is the last in the result. */
   draw(sources: string[], timeLimitMs: number): Promise<Drawn[]> {
     const id = ++this.batches;
+    this.drawings += sources.length;
     const drawn: Drawn[] = [];
     let timer: NodeJS.Timeout;
     return new Promise<Drawn[]>((resolve, reject) => {
@@ -158,10 +162,12 @@ export class Diagrams {
   /** Edits come in bursts, so the thread waits for the next batch of this instance, and for no other. */
   async #drawBatch(sources: string[], timeLimitMs: number): Promise<Drawn[]> {
     clearTimeout(this.#idleTimer);
-    const thread = this.#idle && !this.#idle.closed ? this.#idle : new DrawThread();
+    const idle = this.#idle;
     this.#idle = null;
+    const thread = idle && !idle.closed && idle.drawings + sources.length <= MAX_DRAWINGS ? idle : new DrawThread();
+    if (thread !== idle) idle?.close();
     const drawn = await thread.draw(sources, timeLimitMs);
-    if (!thread.closed && thread.batches < MAX_BATCHES) {
+    if (!thread.closed && thread.batches < MAX_BATCHES && thread.drawings < MAX_DRAWINGS) {
       this.#idle = thread;
       this.#idleTimer = setTimeout(() => this.#release(), IDLE_MS).unref();
     } else thread.close();

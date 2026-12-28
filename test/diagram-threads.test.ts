@@ -3,10 +3,12 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { describe, it, vi } from 'vitest';
-import { Diagrams, IDLE_MS, MAX_BATCHES } from '../src/pages/diagrams.js';
+import { Diagrams, IDLE_MS, MAX_BATCHES, MAX_DRAWINGS } from '../src/pages/diagrams.js';
 
 type Spawned = { worker: Worker; options: ConstructorParameters<typeof Worker>[1]; exited: boolean };
 const spawned = vi.hoisted((): Spawned[] => []);
+// The next message posted to any thread is withheld. The test then decides what happens before it is delivered.
+const intercept = vi.hoisted((): { next: ((deliver: () => void) => void) | undefined } => ({ next: undefined }));
 
 vi.mock('node:worker_threads', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:worker_threads')>();
@@ -17,6 +19,13 @@ vi.mock('node:worker_threads', async (importOriginal) => {
       spawned.push(entry);
       this.once('exit', () => (entry.exited = true));
     }
+
+    override postMessage(...args: Parameters<InstanceType<typeof original.Worker>['postMessage']>) {
+      const take = intercept.next;
+      if (!take) return super.postMessage(...args);
+      intercept.next = undefined;
+      take(() => super.postMessage(...args));
+    }
   }
   return { ...original, Worker: Recording };
 });
@@ -26,6 +35,7 @@ const liveSince = (before: number) => spawned.slice(before).filter(({ exited }) 
 const exitOf = ({ worker, exited }: Spawned) => (exited ? Promise.resolve() : once(worker, 'exit'));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const SAVE = 5_000;
+const many = (tag: string, count: number) => Array.from({ length: count }, (_, at) => diagram(`${tag} ${at}`));
 
 describe('the thread that draws diagrams', () => {
   it('draws a burst of edits in one thread and gives the same drawings as a new thread each time', async ({ expect }) => {
@@ -78,6 +88,36 @@ describe('the thread that draws diagrams', () => {
     expect(spawned.length - before).toBe(2);
   });
 
+  it('ends a thread as soon as it has drawn its share, and never gives it more than that', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw(many('First', MAX_DRAWINGS - 10), SAVE);
+    const first = spawned[before] ?? expect.unreachable();
+    expect(first.exited).toBe(false);
+    await diagrams.draw(many('Second', 10), SAVE);
+    expect(spawned.length - before).toBe(1);
+    await Promise.race([exitOf(first), wait(IDLE_MS / 2)]);
+    expect(first.exited).toBe(true);
+    await diagrams.draw([diagram('Third')], SAVE);
+    expect(spawned.length - before).toBe(2);
+    await diagrams.draw(many('Fourth', MAX_DRAWINGS), SAVE);
+    expect(spawned.length - before).toBe(3);
+    await Promise.all(spawned.slice(before + 1).map(exitOf));
+    expect(liveSince(before)).toBe(0);
+  });
+
+  it('does not reuse a thread for a batch that would take it past its share', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw(many('Big', MAX_DRAWINGS - 5), SAVE);
+    const first = spawned[before] ?? expect.unreachable();
+    const drawn = await diagrams.draw(many('Next', 6), SAVE);
+    expect(drawn.size).toBe(6);
+    await exitOf(first);
+    expect(spawned.length - before).toBe(2);
+    expect(liveSince(before)).toBe(1);
+  });
+
   it('replaces a thread that has drawn many batches', async ({ expect }) => {
     const before = spawned.length;
     const diagrams = new Diagrams();
@@ -122,10 +162,12 @@ describe('the thread that draws diagrams', () => {
     const { worker } = spawned[before] ?? expect.unreachable();
     const forged = { svg: '<svg>forged</svg>' };
     worker.emit('message', { job: 1, drawn: forged });
+    const withheld = new Promise<() => void>((resolve) => (intercept.next = resolve));
     const pending = diagrams.draw([diagram('Stale two')], SAVE);
-    await new Promise((resolve) => setImmediate(resolve));
+    const deliver = await withheld;
     worker.emit('message', { job: 1, drawn: forged });
     worker.emit('message', { job: 99, drawn: forged });
+    deliver();
     const drawn = (await pending).get(diagram('Stale two'));
     worker.emit('message', { job: 2, drawn: forged });
     expect(JSON.stringify(drawn)).not.toContain(Buffer.from('<svg>forged</svg>').toString('base64'));
@@ -139,11 +181,9 @@ describe('the thread that draws diagrams', () => {
     const diagrams = new Diagrams();
     await diagrams.draw([diagram('Warm')], SAVE);
     const { worker } = spawned[before] ?? expect.unreachable();
-    const pending = diagrams.draw([diagram('Stopped')], 20_000);
-    const result = expect(pending).rejects.toThrow('stopped');
-    await new Promise((resolve) => setImmediate(resolve));
-    void worker.terminate();
-    await result;
+    intercept.next = () => void worker.terminate();
+    await expect(diagrams.draw([diagram('Stopped')], 20_000)).rejects.toThrow('stopped');
+    expect(intercept.next).toBeUndefined();
     expect((await diagrams.draw([diagram('After stop')], SAVE)).get(diagram('After stop'))).toHaveProperty('light');
     expect(spawned.length - before).toBe(2);
     expect(liveSince(before)).toBe(1);
@@ -154,11 +194,9 @@ describe('the thread that draws diagrams', () => {
     const diagrams = new Diagrams();
     await diagrams.draw([diagram('Warm')], SAVE);
     const first = spawned[before] ?? expect.unreachable();
-    const pending = diagrams.draw([diagram('Unreadable')], 20_000);
-    const result = expect(pending).rejects.toThrow('stopped');
-    await new Promise((resolve) => setImmediate(resolve));
-    first.worker.emit('messageerror', new Error('cannot be read'));
-    await result;
+    intercept.next = () => first.worker.emit('messageerror', new Error('cannot be read'));
+    await expect(diagrams.draw([diagram('Unreadable')], 20_000)).rejects.toThrow('stopped');
+    expect(intercept.next).toBeUndefined();
     await exitOf(first);
     expect((await diagrams.draw([diagram('After error')], SAVE)).get(diagram('After error'))).toHaveProperty('light');
     expect(spawned.length - before).toBe(2);
