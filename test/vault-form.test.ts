@@ -549,8 +549,8 @@ it('protects command names in saved events when the sandbox is unavailable', ({ 
   }
 });
 
-it('protects optional fields that identify manual requests and limited routine runs', ({ expect }) => {
-  for (const value of ['userStarted', 'assisted', 'restrictedRead']) {
+it('protects the names of optional fields in events', ({ expect }) => {
+  for (const value of ['userStarted', 'assisted', 'restrictedRead', 'summaryCall', 'failedCall', 'estimated']) {
     expect(() => savedFrom(VaultForm.parse(KEY), { api_key: value }, { sessionId: 's', callId: 'c' }, [])).toThrow(/too common a word/);
   }
 });

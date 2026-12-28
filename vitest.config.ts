@@ -7,7 +7,7 @@ const WINDOWS = process.platform === 'win32';
 export default defineConfig({
   test: {
     globalSetup: ['test/build.ts'],
-    include: ['test/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'app/test/**/*.test.ts'],
     testTimeout: WINDOWS ? 120_000 : 60_000,
     hookTimeout: WINDOWS ? 120_000 : 60_000,
     maxConcurrency: WINDOWS ? 3 : 8,

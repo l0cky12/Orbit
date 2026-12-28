@@ -17,7 +17,7 @@ export class FakeProvider implements Provider {
       content,
       stopReason,
       stopDetail: stopReason,
-      usage: { contextTokens: estimateTokens(wire), outputTokens: estimateTokens(JSON.stringify(content)) },
+      usage: { contextTokens: estimateTokens(wire), outputTokens: estimateTokens(JSON.stringify(content)), estimated: true },
       model: 'fake',
     });
     if (!request.allowTools) return reply([{ type: 'text', text: request.messages.map(textOf).join('\n').slice(0, 2_000) }], 'end_turn');

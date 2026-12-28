@@ -193,6 +193,7 @@ const COMMANDS: &[&str] = &[
     "vault_overview",
     "voice_preflight",
     "voice_status",
+    "weekly_usage",
 ];
 
 fn main() {

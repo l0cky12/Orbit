@@ -23,7 +23,6 @@ const browser = {
   routines: {
     note: "Nothing runs on a schedule in this demo. Run now plays a simulated run.",
   },
-  usage: { title: "This month", messages: "Counted from the demo conversations", modelCalls: true },
   reset: showsSample ? SAMPLE_RESET : {
     label: "Start over",
     note: "Replace everything saved on this computer",
@@ -49,7 +48,6 @@ const desktop: typeof browser = {
   routines: {
     note: "agentd runs routines on their schedule while it is running.",
   },
-  usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {
     label: "Start over",
     note: "Empty every conversation and keep only the Chief of Staff",

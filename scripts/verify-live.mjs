@@ -17,9 +17,10 @@ import { root, runFlow } from './verify/harness.mjs';
 import { questionCardsFlow } from './verify/question-cards-flow.mjs';
 import { slackFlow } from './verify/slack-flow.mjs';
 import { controlServer, tailscaleFlow } from './verify/tailscale-flow.mjs';
+import { usageFlow } from './verify/usage-flow.mjs';
 import { vaultFlow } from './verify/vault-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow];
+const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow];
 const flows = [...daemonFlows, homeFlow, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');

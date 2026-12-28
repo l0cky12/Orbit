@@ -14,6 +14,7 @@ import { root } from '../verify/harness.mjs';
 import { pagesFlow } from '../verify/pages-flow.mjs';
 import { tailscaleFlow } from '../verify/tailscale-flow.mjs';
 import { questionCardsFlow } from '../verify/question-cards-flow.mjs';
+import { usageFlow } from '../verify/usage-flow.mjs';
 import { vaultFlow } from '../verify/vault-flow.mjs';
 
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -22,7 +23,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
