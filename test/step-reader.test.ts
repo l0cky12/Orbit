@@ -341,8 +341,7 @@ describe('Engine advance with a summarized chat', () => {
       const events = await session.events();
       const ids = new Map<string, string>();
       const normalized = (value: unknown) =>
-        JSON.stringify(value)
-          .replaceAll(home.path, '<home>')
+        JSON.stringify(value, (_, part: unknown) => typeof part === 'string' ? part.replaceAll(home.path, '<home>') : part)
           .replaceAll(session.id, '<session>')
           .replace(/Current time: [^\\"]*/g, 'Current time: <now>')
           .replace(/fake_[0-9a-f]{24}/g, (id) => ids.get(id) ?? (ids.set(id, `call_${ids.size}`), `call_${ids.size - 1}`));
