@@ -192,7 +192,7 @@ jobs:
         env:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
       - if: matrix.suite == 'unit'
-        run: npm run test:vault-form && npm run test:home && npm run test:decisions
+        run: npm run test:vault-form && npm run test:home
       - name: Check shortcuts, pane layout, accounts and Google Meet
         if: matrix.suite == 'unit'
         working-directory: e2e

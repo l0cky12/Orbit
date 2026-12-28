@@ -47,7 +47,7 @@ export type DraftCard = {
   slackDelivery?: SlackDelivery & { url: string };
 };
 type Row = Omit<DraftCard, 'draft' | 'unconfirmed'> & { draft: string; unconfirmed: number; delivery: string | null };
-type DraftReference = { id: string; sessionId: string; callId: string; openedAt: string; revision: number; unconfirmedService: Draft['service'] | null };
+type DraftReference = { id: string; sessionId: string; callId: string };
 type Failure = { error: string; unconfirmed: boolean };
 
 const checkFirst = (service: Draft['service']) => service === 'slack'
@@ -95,17 +95,9 @@ export class DraftCards {
 
   get = (id: string): DraftCard => this.#read('id = ?', id);
 
-  openCounts() {
-    return this.#db.prepare<[], { sessionId: string; count: number }>(`
-      SELECT session_id AS sessionId, count(*) AS count FROM draft_cards INDEXED BY open_drafts WHERE ${OPEN} GROUP BY session_id
-    `).all();
-  }
-
   openReferences(): DraftReference[] {
     return this.#db.prepare<[], DraftReference>(`
-      SELECT id, session_id AS sessionId, call_id AS callId, created_at AS openedAt, revision,
-        CASE WHEN unconfirmed THEN json_extract(draft, '$.service') END AS unconfirmedService
-      FROM draft_cards INDEXED BY open_drafts WHERE ${OPEN}
+      SELECT id, session_id AS sessionId, call_id AS callId FROM draft_cards INDEXED BY open_drafts WHERE ${OPEN}
     `).all();
   }
 

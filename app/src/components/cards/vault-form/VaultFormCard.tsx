@@ -49,9 +49,7 @@ function Field({ field: { name, label, kind, optional }, disabled }: { field: Va
   );
 }
 
-type Values = Record<string, string> | null;
-
-export function VaultFormCard({ botId, item, form, onAnswer }: { botId: string; item: ApprovalItem; form: VaultForm; onAnswer?(values: Values): Promise<void> }) {
+export function VaultFormCard({ botId, item, form }: { botId: string; item: ApprovalItem; form: VaultForm }) {
   const [busy, setBusy] = useState(false);
   const answering = useRef(false);
   const [trouble, setTrouble] = useState<string | null>(null);
@@ -68,13 +66,12 @@ export function VaultFormCard({ botId, item, form, onAnswer }: { botId: string; 
   }
 
   /* A finished answer stays busy until the event from agentd closes the card. */
-  const answer = (values: Values) => {
+  const answer = (values: Record<string, string> | null) => {
     if (answering.current) return;
     answering.current = true;
     setBusy(true);
     setTrouble(null);
-    const pending = onAnswer ? onAnswer(values) : core.answerVaultForm({ botId, itemId: item.id, values });
-    pending.catch((error: unknown) => {
+    core.answerVaultForm({ botId, itemId: item.id, values }).catch((error: unknown) => {
       setTrouble(troubleOf(error));
       setBusy(false);
       answering.current = false;

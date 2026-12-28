@@ -94,7 +94,6 @@ import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
 import { DraftCards } from './cards/draft-send/cards.js';
 import { sendWithGmail, sendWithSlack } from './cards/draft-send/connectors.js';
-import { decisionInbox } from './decision-inbox.js';
 import { decisionIndex } from './decision-index.js';
 import { pendingCards } from './pending-cards.js';
 import { draftCardRoutes } from './cards/draft-send/routes.js';
@@ -283,8 +282,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const moves = new Moves(db, followUps);
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const decisions = decisionInbox({ index, secrets, drafts: draftCards, ownerOf: (id) => team.decisionOwner(id) });
-  const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, decisions, ready });
+  const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);

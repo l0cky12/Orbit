@@ -427,8 +427,6 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
 | `PUT /v1/permissions` | The full settings object returned by GET. Set `mode` to `auto` or `run`. Use string arrays for `askFirst`, `neverAsk` and PEM `certs`. Set `computer` and each `groups` entry to `allow`, `ask`, `deny` or `auto`. Group keys look like `mcp__orbit-gmail:reads` and `mcp__orbit-gmail:writes`. Set `routeThroughComputer` to a boolean. | Returns the saved settings. The daemon supplies `cloud` and `routeActive`. |
 | `GET /v1/approvals` | | `{approvals}` |
-| `GET /v1/decision-counts` | | `{counts}` groups pending decisions by `botId` or `routineId`. Each group has a `count`. The desktop filters groups against its visible Bots. |
-| `GET /v1/decisions` | | `{decisions}` lists pending approvals, questions and drafts with references to their original cards. |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
@@ -657,11 +655,9 @@ Positions are fractions of the image, from 0 to 1, so they fit at every display 
 A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
 A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
-### Decision reminders
+### Uncertain Gmail sends
 
-When you return to Skydocked on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
-
-If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Skydocked asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
+If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Skydocked asks you to confirm the message is missing before you can retry on desktop.
 
 ### Routines
 
