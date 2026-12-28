@@ -131,6 +131,34 @@ export class EventLog {
     return this.read(sessionId).filter((event) => event.seq <= seq);
   }
 
+  readForApproval({ sessionId, seq, callId }: Extract<AgentEvent, { kind: 'waiting_approval' }>): AgentEvent[] {
+    const rows = this.#db.prepare<[string, number], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq BETWEEN 1 AND ?
+        AND (json_extract(body, '$.kind') IN ('session_created', 'tool_call')
+          OR (json_extract(body, '$.kind') = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL))
+      ORDER BY seq
+    `).all(sessionId, seq);
+    const relevant: AgentEvent[] = [];
+    let matched = false;
+    for (const row of rows) {
+      const stored = toEvent(row);
+      if (stored.kind === 'tool_call') {
+        if (matched) continue;
+        // Two different stored IDs can match after live redaction.
+        const id = typeof stored.callId === 'string' ? this.#secrets.redact(stored.callId) : stored.callId;
+        if (id !== callId) continue;
+        const call = this.#secrets.redactDeep(stored);
+        if (call.kind !== 'tool_call' || call.callId !== callId) continue;
+        relevant.push(call);
+        matched = true;
+      } else {
+        relevant.push(this.#secrets.redactDeep(stored));
+      }
+    }
+    return relevant;
+  }
+
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(
       this.#db
