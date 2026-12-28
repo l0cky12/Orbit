@@ -26,39 +26,102 @@ function themed(drawn: Drawn): Drawing {
   return { light: imageOf(svg), dark: imageOf(svg.replace(rootStyle(LIGHT), rootStyle(DARK))) };
 }
 
+/** Edits to one Page come in bursts, so a thread that has just drawn stays for the next one. Then it is ended and gives its memory back. */
+export const IDLE_MS = 3_000;
+/** A thread that is reused keeps what it has built up, and the memory of a busy process grows with its age. So it is replaced after this many batches. */
+export const MAX_BATCHES = 5;
+/** Batches are not the same size, and a Page holds up to 40 diagrams. So a thread also draws at most this many diagrams in its life. */
+export const MAX_DRAWINGS = 40;
+
+type Job = { id: number; drawn: (next: Drawn) => void; failed: (error: NodeJS.ErrnoException) => void };
+
 /**
- * Draws in a thread that can be ended, because the layout of a dense diagram can take a minute. It gives the diagrams up to
- * the first one that takes too long, which is the last in the result.
+ * One thread that draws diagrams. The layout of a dense diagram can take a minute, so the thread can be ended. It draws one batch
+ * at a time and ends itself when a batch takes too long or fails. Otherwise the one that holds it decides when it ends.
  */
-function drawInWorker(sources: string[], timeLimitMs: number): Promise<Drawn[]> {
-  const file = new URL(`./diagram-worker${extname(import.meta.url)}`, import.meta.url);
-  const worker = new Worker(file, {
-    workerData: { sources: sources.map(withoutColors), colors: colorsOf(LIGHT) },
-    resourceLimits: { maxOldGenerationSizeMb: MEMORY_LIMIT_MB },
-    execArgv: [],
-    env: {},
-  });
-  const drawn: Drawn[] = [];
-  let timer: NodeJS.Timeout;
-  return new Promise<Drawn[]>((resolve, reject) => {
-    const giveUp = () => resolve([...drawn, TOO_COMPLEX]);
-    timer = setTimeout(() => reject(new Error('the thread that draws diagrams did not start')), START_LIMIT_MS);
-    worker.on('message', (next: Drawn | 'ready') => {
-      clearTimeout(timer);
-      if (next !== 'ready') drawn.push(next);
-      if (drawn.length === sources.length) resolve(drawn);
-      else timer = setTimeout(giveUp, timeLimitMs);
+class DrawThread {
+  batches = 0;
+  drawings = 0;
+  closed = false;
+  #ready = false;
+  #job: Job | null = null;
+  #onReady: (() => void) | null = null;
+  readonly #worker: Worker;
+
+  constructor() {
+    const file = new URL(`./diagram-worker${extname(import.meta.url)}`, import.meta.url);
+    this.#worker = new Worker(file, { workerData: { colors: colorsOf(LIGHT) }, resourceLimits: { maxOldGenerationSizeMb: MEMORY_LIMIT_MB }, execArgv: [], env: {} });
+    this.#worker.on('message', (message: 'ready' | { job: number; drawn: Drawn }) => {
+      if (message === 'ready') {
+        this.#ready = true;
+        this.#onReady?.();
+      } else if (message.job === this.#job?.id) this.#job.drawn(message.drawn);
     });
-    worker.once('error', (error: NodeJS.ErrnoException) => (error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? giveUp() : reject(error)));
-  }).finally(() => {
-    clearTimeout(timer);
-    void worker.terminate();
-  });
+    this.#worker.on('error', (error: NodeJS.ErrnoException) => (this.#job ? this.#job.failed(error) : this.close()));
+    // A thread that stops by itself, or whose message cannot be read, will never answer. The batch ends now, not when its timer runs out.
+    this.#worker.on('exit', () => this.#stopped());
+    this.#worker.on('messageerror', () => this.#stopped());
+    // A batch in progress keeps the process alive through its timer. A thread that waits for the next one must not.
+    // A message listener that is added later takes the thread back, so this comes last.
+    this.#worker.unref();
+  }
+
+  /** Gives the diagrams up to the first one that takes too long, which is the last in the result. */
+  draw(sources: string[], timeLimitMs: number): Promise<Drawn[]> {
+    const id = ++this.batches;
+    this.drawings += sources.length;
+    const drawn: Drawn[] = [];
+    let timer: NodeJS.Timeout;
+    return new Promise<Drawn[]>((resolve, reject) => {
+      const settle = (finish: () => void, keep = false) => {
+        clearTimeout(timer);
+        this.#job = null;
+        this.#onReady = null;
+        if (!keep) this.close();
+        finish();
+      };
+      const giveUp = () => settle(() => resolve([...drawn, TOO_COMPLEX]));
+      const start = () => {
+        timer = setTimeout(giveUp, timeLimitMs);
+        this.#worker.postMessage({ job: id, sources: sources.map(withoutColors) });
+      };
+      this.#job = {
+        id,
+        drawn: (next) => {
+          clearTimeout(timer);
+          drawn.push(next);
+          if (drawn.length === sources.length) settle(() => resolve(drawn), true);
+          else timer = setTimeout(giveUp, timeLimitMs);
+        },
+        failed: (error) => (error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? giveUp() : settle(() => reject(error))),
+      };
+      if (this.#ready) return start();
+      timer = setTimeout(() => settle(() => reject(new Error('the thread that draws diagrams did not start'))), START_LIMIT_MS);
+      this.#onReady = () => {
+        clearTimeout(timer);
+        start();
+      };
+    });
+  }
+
+  #stopped(): void {
+    const job = this.#job;
+    if (job) job.failed(new Error('the thread that draws diagrams stopped'));
+    this.close();
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    void this.#worker.terminate();
+  }
 }
 
 export class Diagrams {
   readonly #cache = new Map<string, Drawing>();
   #last: Promise<unknown> = Promise.resolve();
+  #idle: DrawThread | null = null;
+  #idleTimer: NodeJS.Timeout | undefined;
 
   /** Only misses need the worker queue. Empty and fully cached Pages can return immediately. */
   draw(sources: readonly string[], timeLimitMs: number): Promise<ReadonlyMap<string, Drawing>> {
@@ -85,7 +148,7 @@ export class Diagrams {
       else missing.push(source);
     }
     while (missing.length > 0) {
-      const drawn = (await drawInWorker(missing, timeLimitMs)).map(themed);
+      const drawn = (await this.#drawBatch(missing, timeLimitMs)).map(themed);
       for (const [index, drawing] of drawn.entries()) {
         const source = missing[index] ?? '';
         drawings.set(source, drawing);
@@ -94,6 +157,26 @@ export class Diagrams {
       missing = missing.slice(drawn.length);
     }
     return drawings;
+  }
+
+  /** Edits come in bursts, so the thread waits for the next batch of this instance, and for no other. */
+  async #drawBatch(sources: string[], timeLimitMs: number): Promise<Drawn[]> {
+    clearTimeout(this.#idleTimer);
+    const idle = this.#idle;
+    this.#idle = null;
+    const thread = idle && !idle.closed && idle.drawings + sources.length <= MAX_DRAWINGS ? idle : new DrawThread();
+    if (thread !== idle) idle?.close();
+    const drawn = await thread.draw(sources, timeLimitMs);
+    if (!thread.closed && thread.batches < MAX_BATCHES && thread.drawings < MAX_DRAWINGS) {
+      this.#idle = thread;
+      this.#idleTimer = setTimeout(() => this.#release(), IDLE_MS).unref();
+    } else thread.close();
+    return drawn;
+  }
+
+  #release(): void {
+    this.#idle?.close();
+    this.#idle = null;
   }
 
   #keep(source: string, drawing: Drawing): void {
