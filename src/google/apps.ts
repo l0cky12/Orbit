@@ -2,6 +2,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
+import { untilAborted } from '../abort.js';
 import type { Config } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
@@ -286,8 +287,7 @@ export class GoogleApps {
   async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string): Promise<string> {
     try {
       signal.throwIfAborted();
-      const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }));
-      return await Promise.race([aborted, this.#ready().accounts.accessToken(id, rejected)]);
+      return await untilAborted(signal, this.#ready().accounts.accessToken(id, rejected));
     } catch (error) {
       throw new GoogleSignInFailed(error, email);
     }
