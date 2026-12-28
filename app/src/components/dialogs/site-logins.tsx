@@ -57,7 +57,7 @@ function SavedLogins() {
       </Section>
       {trouble && <p className="site-logins-trouble" role="alert">{trouble}</p>}
       <p className="site-logins-note">
-        A Bot can sign in with one of these, but it never gets the password. Orbit asks you each time. {saved && PLACES[saved.store]}
+        A Bot can sign in with one of these, but it never gets the password. Skydocked asks you each time. {saved && PLACES[saved.store]}
       </p>
       <form onSubmit={onSubmit}>
         <Field label="Website" name="site" placeholder="example.com" spellCheck={false} required />

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -7,25 +7,26 @@ import { isProgram } from '../cli-runner.js';
 import { chromiumProfile } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
 import { kill, ownerEnv } from '../process.js';
+import { trustedCAs } from '../trusted-ca.js';
 import { connectCdp, type Cdp } from './cdp.js';
-import { startPublicProxy } from './proxy.js';
+import { startPublicProxy, type ProxyRoute } from './proxy.js';
 
-/** Headless shell first: it needs about half the memory of full Chromium. */
-const PROGRAMS = ['chrome-headless-shell', 'chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
+const DESKTOP = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
+const SHELL = 'chrome-headless-shell';
 const ANSWER_MS = 20_000;
 const EXIT_GRACE_MS = 3_000;
 const STDERR_KEPT = 20_000;
 const REASON_LENGTH = 2_000;
 
-export function findChromium(configured: string | undefined): string | null {
+export function findChromium(configured: string | undefined, preferDesktop = false): string | null {
   if (configured !== undefined) return isProgram(configured) ? configured : null;
   const folders = (process.env.PATH ?? '').split(delimiter).filter((folder) => folder !== '');
-  return PROGRAMS.flatMap((name) => folders.map((folder) => join(folder, process.platform === 'win32' ? name + '.exe' : name))).find(isProgram) ?? null;
+  // Headless shell uses about half the memory. A visible window needs full Chromium.
+  const programs = preferDesktop ? [...DESKTOP, SHELL] : [SHELL, ...DESKTOP];
+  return programs.flatMap((name) => folders.map((folder) => join(folder, process.platform === 'win32' ? name + '.exe' : name))).find(isProgram) ?? null;
 }
 
-const flags = (profile: string, proxy: string) => [
-  '--headless',
-  '--remote-debugging-pipe',
+export const browserFlags = (profile: string, proxy: string) => [
   `--user-data-dir=${profile}`,
   `--proxy-server=${proxy}`,
   // Without this, Chromium goes around the proxy for addresses on this computer.
@@ -44,20 +45,40 @@ const flags = (profile: string, proxy: string) => [
   '--mute-audio',
 ];
 
-export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean };
+export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean; route?: ProxyRoute };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
+/** Another folder for the profile, which `keep` leaves in place for the next launch. */
+type Session = { profile: string; keep: boolean; window?: boolean; flags?: string[] };
 
-export const removeChromiumProfile = (home: string) =>
-  rm(chromiumProfile(home), { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 8 : 3 });
+const removeProfile = (profile: string) =>
+  rm(profile, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 8 : 3 });
+export const removeChromiumProfile = (home: string) => removeProfile(chromiumProfile(home));
 
-export async function launchChromium({ program, args, home, logger, isAllowed }: ChromiumOptions): Promise<Chromium> {
-  const profile = chromiumProfile(home);
-  await removeChromiumProfile(home);
-  mkdirSync(profile, { mode: 0o700 });
-  const proxy = await startPublicProxy(isAllowed);
-  const child = spawn(program, [...args, ...flags(profile, proxy.url)], {
+/** Keep a signed-in Chrome profile on the same desktop keyring across launches. */
+export function desktopEnvironment() {
+  const { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS } = process.env;
+  return { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS };
+}
+
+export async function launchChromium({ program, args, home, logger, isAllowed, route }: ChromiumOptions, session?: Session): Promise<Chromium> {
+  const profile = session?.profile ?? chromiumProfile(home);
+  if (!session?.keep) await removeProfile(profile);
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
+  let proxy: Awaited<ReturnType<typeof startPublicProxy>>;
+  try {
+    if (!session?.keep) installCAs(profile, trustedCAs(home));
+    proxy = await startPublicProxy(isAllowed, route);
+  } catch (error) {
+    if (!session?.keep) await removeProfile(profile);
+    throw error;
+  }
+  const flags = [session?.window ? '--no-startup-window' : '--headless', '--remote-debugging-pipe', ...browserFlags(profile, proxy.url), ...session?.flags ?? []];
+  const child = spawn(program, [...args, ...flags], {
     cwd: profile,
-    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser') },
+    env: {
+      ...(session?.window || session?.keep ? desktopEnvironment() : {}),
+      PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser'),
+    },
     // Chromium stops by itself when the pipe closes, so none is left behind if agentd is killed.
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
@@ -80,7 +101,7 @@ export async function launchChromium({ program, args, home, logger, isAllowed }:
     proxy.close();
     cdp.fail(reason);
     try {
-      await removeChromiumProfile(home);
+      if (!session?.keep) await removeProfile(profile);
     } catch (error) {
       logger.error('could not remove the Chromium profile', { error: errorMessage(error) });
     }
@@ -102,6 +123,17 @@ export async function launchChromium({ program, args, home, logger, isAllowed }:
       clearTimeout(deadline);
     },
   };
+}
+
+function installCAs(profile: string, certs: string[]): void {
+  if (certs.length === 0) return;
+  const database = join(profile, '.pki', 'nssdb');
+  mkdirSync(database, { recursive: true, mode: 0o700 });
+  const options = { env: { PATH: process.env.PATH, HOME: profile }, timeout: 5_000 };
+  execFileSync('certutil', ['-N', '-d', `sql:${database}`, '--empty-password'], options);
+  for (const [index, input] of certs.entries()) {
+    execFileSync('certutil', ['-A', '-d', `sql:${database}`, '-n', `Skydocked CA ${index + 1}`, '-t', 'C,,'], { ...options, input });
+  }
 }
 
 /** A long stack trace follows the line that says why. */

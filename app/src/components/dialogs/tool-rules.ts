@@ -1,6 +1,8 @@
-import type { HistoryFormat, ToolRule, ToolRuleChoice } from "../../native/bridge";
+import type { HistoryFormat, PermissionChoice, PermissionSettings, ToolRule, ToolRuleChoice } from "../../native/bridge";
 
 export interface RulesClient {
+  getPermissions(): Promise<PermissionSettings>;
+  setPermissions(permissions: PermissionSettings): Promise<PermissionSettings>;
   list(): Promise<readonly ToolRule[]>;
   set(name: string, rule: ToolRuleChoice | null): Promise<void>;
   exportHistory(format: HistoryFormat): Promise<string>;
@@ -14,8 +16,7 @@ export const RULE_CHOICES: readonly (readonly [ToolRuleChoice, string])[] = [
 
 const labelOf = (rule: ToolRuleChoice) => RULE_CHOICES.find(([value]) => value === rule)?.[1] ?? rule;
 
-/** Picking the default clears the rule, so the tool follows its default again. */
-export const ruleAfterPick = (tool: ToolRule, picked: ToolRuleChoice): ToolRuleChoice | null => (picked === tool.default ? null : picked);
+export const ruleAfterPick = (picked: PermissionChoice): ToolRuleChoice | null => picked === "auto" ? null : picked;
 
 export function noteOf(tool: ToolRule): string {
   const why = tool.allowRefused ?? tool.reason;
@@ -34,6 +35,8 @@ export function agentdRules(send: typeof fetch = (...request) => fetch(...reques
   }
   const at = (name: string) => `/v1/tools/${encodeURIComponent(name)}/rule`;
   return {
+    getPermissions: async () => (await call("GET", "/v1/permissions")).json(),
+    setPermissions: async (permissions) => (await call("PUT", "/v1/permissions", permissions)).json(),
     list: async () => (await (await call("GET", "/v1/tools")).json()).tools,
     set: async (name, rule) => void (rule === null ? await call("DELETE", at(name)) : await call("PUT", at(name), { rule })),
     exportHistory: async (format) => (await call("GET", `/v1/approvals/history?format=${format}`)).text(),
@@ -50,21 +53,45 @@ const SAMPLE_HISTORY = [
 ];
 
 export function sampleRules(): RulesClient {
+  const defaults: PermissionSettings = {
+    mode: "auto", askFirst: [], neverAsk: [], computer: "auto", groups: {},
+    routeThroughComputer: false, certs: [], routeActive: false, cloud: true,
+  };
+  const demoStorage = typeof window === "undefined" ? undefined : window.sessionStorage;
+  const settingsKey = "orbit.demo.permissions";
+  const rulesKey = "orbit.demo.tool-rules";
+  let permissions = defaults;
+  let overrides: Record<string, ToolRuleChoice | null> = {};
+  try {
+    permissions = JSON.parse(demoStorage?.getItem(settingsKey) ?? "null") ?? defaults;
+    overrides = JSON.parse(demoStorage?.getItem(rulesKey) ?? "null") ?? {};
+  } catch {
+    // An older demo session may have invalid data. Use the defaults.
+  }
   let tools: readonly ToolRule[] = [
     tool("read_file", "allow"),
     tool("list_files", "allow"),
     tool("write_file", "ask", "writes a file"),
     tool("run_command", "ask", "runs a program"),
-    tool("run_command_with_network", "ask", "runs a program with network access", "Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere."),
+    tool("run_command_with_network", "allow", "runs a program with network access", "Network commands can send workspace files. Auto-review asks before a command uses a saved secret."),
     tool("memory_write", "ask", "adds to long-term memory, which every later session reads"),
+    { ...tool("mcp__calendar__list_events", "allow"), readOnly: true },
     tool("mcp__calendar__create_event", "ask", "calls create_event on the MCP server calendar"),
-  ];
+  ].map((entry) => ({ ...entry, rule: overrides[entry.name] ?? null }));
   return {
+    getPermissions: async () => permissions,
+    setPermissions: async (next) => {
+      permissions = { ...next, routeActive: next.routeThroughComputer };
+      demoStorage?.setItem(settingsKey, JSON.stringify(permissions));
+      return permissions;
+    },
     list: async () => tools,
     set: async (name, rule) => {
       const found = tools.find((each) => each.name === name);
       if (!found) throw new Error(`there is no tool named ${name}`);
       if (rule === "allow" && found.allowRefused) throw new Error(`${name} cannot be set to allow. ${found.allowRefused}`);
+      overrides[name] = rule;
+      demoStorage?.setItem(rulesKey, JSON.stringify(overrides));
       tools = tools.map((each) => (each === found ? { ...each, rule } : each));
     },
     exportHistory: async (format) => {

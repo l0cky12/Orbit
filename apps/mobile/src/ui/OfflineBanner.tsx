@@ -8,16 +8,16 @@ import { radius, space, useTheme } from './theme';
 
 const SAYS = {
   home: {
-    title: 'Cannot reach Orbit Cloud',
+    title: 'Cannot reach Skydocked Cloud',
     text: 'Check your internet connection. What you type is kept on this iPhone until it can be sent.',
   },
   unreachable: {
     title: 'Cannot reach your computer',
-    text: 'Check that Tailscale is on, on this iPhone and on the computer, that the computer is awake, and that the Orbit relay runs on it.',
+    text: 'Check that Tailscale is on, on this iPhone and on the computer, that the computer is awake, and that the Skydocked relay runs on it.',
   },
   stopped: {
-    title: 'Orbit is not running',
-    text: 'The relay on your computer answered, but Orbit did not. Start Orbit on the computer.',
+    title: 'Skydocked is not running',
+    text: 'The relay on your computer answered, but Skydocked did not. Start Skydocked on the computer.',
   },
 } satisfies Record<Offline['cause'], { title: string; text: string }>;
 

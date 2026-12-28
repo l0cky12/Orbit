@@ -53,7 +53,7 @@ func utf16(s string) uintptr {
 	return uintptr(unsafe.Pointer(p))
 }
 
-// Each home has its own names, so a command of one Orbit cannot open the workspace of another.
+// Each home has its own names, so a command of one Skydocked cannot open the workspace of another.
 func homeID(home string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
 	return hex.EncodeToString(sum[:8])

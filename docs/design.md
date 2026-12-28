@@ -62,7 +62,7 @@ Four cases get through:
 `Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
 Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
 
-Using an entry never asks, because the user decided that when they saved it. The rule of the tool still applies: a command with network access asks every time.
+In Auto-review, `run_command_with_network` runs without a prompt in chat by default. If the command uses a saved secret, the daemon asks first.
 
 ## What the workspace protects
 
@@ -100,7 +100,7 @@ Windows Server 2025 and older versions refuse `NUL` to a container. There the co
 
 Some things stay open:
 
-- A command can use the network, and that includes services on your own computer.
+- On Linux, `run_command_with_network` can reach services on this computer. `run_command` stays offline.
 - An MCP server runs as your user, with access to all your files. Bubblewrap does not cover it.
 - An MCP server from `mcpServers` starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time. A connector starts in the home of the daemon instead, where commands cannot write.
 - A bug in the Linux kernel could let a program out.
@@ -125,7 +125,7 @@ A chat without a Bot has a context of its own.
 - The cookies of a site stay in memory. The profile folder is emptied when Chromium stops, and again when the daemon starts.
 - All traffic goes through a small proxy in the daemon. It looks up each name, and connects only to a public address. Checking the address in the tool alone would miss redirects and what a page loads by itself.
 - The model reads the accessibility tree as text. It is smaller than a picture, works with every model, and gives each control the label that you see when you are asked. The model can ask for a picture when the text is not enough.
-- You see the page in Orbit as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
+- You see the page in Skydocked as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
 - You and the Bot use the same page. The daemon does one action at a time on it, so a click of yours never lands in the middle of one of the Bot. Each action of yours names the document that you saw, and does nothing when the page has moved on. Your own actions need no approval.
 - A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. The sign-in always asks, and works only on the exact site of the login.
 - A page that does not answer in 45 seconds is closed, so it cannot hold up a turn.
@@ -142,7 +142,7 @@ A search ranks facts by the number of words found, then the whole phrase, then a
 Two facts are the same if their text and subject differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and updates its category and time.
 The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash or an error leaves the old version whole. It refuses a database from a newer version, and leaves the database and its write-ahead log as they are.
 Before it changes a database that has tables, the daemon writes a copy of the old version next to it, and does not upgrade without that copy. If saving the upgrade fails and the daemon cannot tell which version is on the disk, the error names the copy. It keeps the three newest copies. An upgrade that was cut off can leave a fourth until the next one, and a copy that the daemon cannot delete stays. A copy still contains facts and conversations that you delete later.
-If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Orbit waits for an answer.
+If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Skydocked waits for an answer.
 
 A tool or MCP server that you add reaches an open session at its next summary. A session from before `memory_write` therefore keeps `remember` until then, and `remember` still works. If `run_command` or a whole MCP server is gone, the session writes a summary before its next message and offers the current tools. If a server only renames or removes one of its tools, an open session offers the old tool until its next summary, and a call to it fails. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
 
@@ -167,7 +167,7 @@ It replaces the value of a secret with its placeholder before it stores or shows
 
 Each CLI provider has a `skills` field in `CliTool`, which lists the skills installed for its program. `PulledSkillStore` calls all of them at startup and on a refresh, and `AvailableSkills` puts the approved ones after the saved ones.
 
-A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Orbit approves a skill only from there.
+A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Skydocked approves a skill only from there.
 The approval is for a hash of the slug, `SKILL.md`, and the helper files. A changed skill has a new hash, so it waits again, and the daemon refuses a helper file that changed after the last look.
 The database keeps only the decisions. The daemon reads the skills into memory and makes no copy on the disk, so a skill that you uninstall is gone at the next look.
 
@@ -274,7 +274,7 @@ It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in th
 
 Each Tailscale account is a separate process, `orbit-tailnet`, that joins the tailnet as its own device. It uses [`tsnet`](https://tailscale.com/kb/1244/tsnet), so it needs neither root nor an installed Tailscale, and it does not touch the network settings of this computer.
 The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
-The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Orbit keeps the folder and tries again at its next start.
+The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Skydocked keeps the folder and tries again at its next start.
 A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
 The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
 
@@ -310,7 +310,7 @@ The daemon can show nonsecret fields such as user names and addresses in tool ou
 
 ### Google accounts
 
-`src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from a complete pair in the environment or `secrets.json`, or from the Desktop client packaged with Orbit. A hash of the packaged client ID separates its account file and keychain entries from manual sign-ins. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
+`src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from a complete pair in the environment or `secrets.json`, or from the Desktop client packaged with Skydocked. A hash of the packaged client ID separates its account file and keychain entries from manual sign-ins. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
 
 The daemon keeps one refresh token for each Google account, in the Secret Service or in the encrypted file of `src/keychain.ts`. The key of that file is next to it with mode `0600`, so it protects a copied file but not a copied home. Access tokens stay in memory.
 

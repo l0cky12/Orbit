@@ -2,7 +2,7 @@
   "name": "orbit-telemetry-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Cloudflare Worker that stores opt-in, anonymous crash and health reports from Orbit",
+  "description": "Cloudflare Worker that stores opt-in, anonymous crash and health reports from Skydocked",
   "type": "module",
   "engines": {
     "node": ">=22.19"

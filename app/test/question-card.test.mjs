@@ -62,7 +62,7 @@ test("a single choice replaces the last one, and custom text replaces the option
   assert.equal(isAnswered(pickOf(new_, { ...parts, id: "constructor" })), false);
 });
 
-test("an export holds one plain question for each step, which Orbit can read again", () => {
+test("an export holds one plain question for each step, which Skydocked can read again", () => {
   const { items } = addEvents(emptyChat, [...asked, started(6, { card: { callId: "call-1", state: "answered", answers } })]);
   const world = roster();
   const [bot] = world.bots;

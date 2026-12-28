@@ -1,4 +1,4 @@
-"""Render the same English script through Orbit's real worker. See README for usage."""
+"""Render the same English script through Skydocked's real worker. See README for usage."""
 
 import argparse
 import array
@@ -68,7 +68,7 @@ def clip(args, name, worker, pack, speaker, rate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("orbit", type=Path)
-    parser.add_argument("data", type=Path, help="Orbit data directory with installed packs")
+    parser.add_argument("data", type=Path, help="Skydocked data directory with installed packs")
     parser.add_argument("output", type=Path)
     parser.add_argument("--moonshine", type=Path, help="Optional Moonshine Tiny directory for ASR checks")
     parser.add_argument("--pack", choices=PACKS, help="Only render this installed pack")

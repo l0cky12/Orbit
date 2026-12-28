@@ -1,4 +1,4 @@
-# Voice providers for Orbit
+# Voice providers for Skydocked
 
 Documentation and public USD list prices checked December 26, 2026. These examples use different billing units. Minutes of connected time, output characters and tokens do not measure the same work. Budget separately for the existing bot. Verify prices and availability against the account before release. No requests used private credentials or paid endpoints.
 
@@ -33,4 +33,4 @@ Pick recognition and playback separately. Keys use agentd's existing provider ke
 
 ## Native speech
 
-[Moshi](https://raw.githubusercontent.com/kyutai-labs/moshi/main/README.md) integrates dialogue and audio. Its reference PyTorch path calls for about 24 GB of GPU memory. Its weights use CC BY 4.0. The machine here exposes an 8 GB NVIDIA card. A native speech model could make interruptions feel better, but it can also change what the bot says. The transport test demonstrates that Orbit's current audio line returns the caller's own samples. It has no identity for a bot turn or approval event. No live speech-to-speech model or paid service was benchmarked. Reconsider native generation only after proving bot parity and faithful text rendering, or if the owner wants a different assistant.
+[Moshi](https://raw.githubusercontent.com/kyutai-labs/moshi/main/README.md) integrates dialogue and audio. Its reference PyTorch path calls for about 24 GB of GPU memory. Its weights use CC BY 4.0. The machine here exposes an 8 GB NVIDIA card. A native speech model could make interruptions feel better, but it can also change what the bot says. The transport test demonstrates that Skydocked's current audio line returns the caller's own samples. It has no identity for a bot turn or approval event. No live speech-to-speech model or paid service was benchmarked. Reconsider native generation only after proving bot parity and faithful text rendering, or if the owner wants a different assistant.

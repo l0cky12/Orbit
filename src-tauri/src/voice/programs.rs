@@ -1,4 +1,4 @@
-//! The speech programs that Orbit runs, and the models that they read.
+//! The speech programs that Skydocked runs, and the models that they read.
 
 use std::{
     ffi::OsString,
@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 const WHISPER_MARK: &[u8; 4] = b"lmgg";
 
-/// A program that Orbit runs, and its place in the models folder.
+/// A program that Skydocked runs, and its place in the models folder.
 pub struct Tool {
     pub name: &'static str,
     pub place: &'static str,

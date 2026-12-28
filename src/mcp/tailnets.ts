@@ -74,7 +74,7 @@ function openInBrowser(workspace: string, log: Logger) {
   };
 }
 
-/** Each account is a device of its own, so Orbit needs no Tailscale on this computer. */
+/** Each account is a device of its own, so Skydocked needs no Tailscale on this computer. */
 export class Tailnets {
   readonly #config: Config;
   readonly #log: Logger;

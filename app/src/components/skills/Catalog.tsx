@@ -196,5 +196,5 @@ export function useCatalog(category: string | null, query: string, focus: SkillS
     </>
   );
   const showingStatus = all && searched && (loading || !!trouble || data.problems.length > 0);
-  return { rows, topics, hasResults: count > 0 || details || showingStatus, loading };
+  return { rows, topics, packs, templates: shown, hasResults: count > 0 || details || showingStatus, loading };
 }

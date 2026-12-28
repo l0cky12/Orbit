@@ -2,7 +2,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-const { signedIn = true, catalogue = true, version, replies = [], rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
+const { signedIn = true, catalogue = true, version, replies = [], review, rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
 const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
@@ -15,13 +15,16 @@ function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
   const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
   const image = picture && readFileSync(picture, 'base64');
-  record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
+  const instructions = readFileSync(instructionsFile, 'utf8');
+  record({ prompt, image, instructions });
   if (program === 'claude' && rejects.includes(flag('--model'))) {
     const result = `There's an issue with the selected model (${flag('--model')}). It may not exist or you may not have access to it.`;
     print({ type: 'result', is_error: true, api_error_status: 404, api_error_type: 'not_found_error', result, usage: { output_tokens: 0 }, modelUsage: {} });
     return void (process.exitCode = 1);
   }
-  const next = reply[Math.min(earlier, reply.length - 1)];
+  // A review has no tool results, just like the first turn.
+  const reviewing = review && instructions.includes('Review one Skydocked action.');
+  const next = reviewing ? review : reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);

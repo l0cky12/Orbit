@@ -17,7 +17,7 @@ describe('a Slack trigger', () => {
     expect(await recentOf(api)).toMatchObject([{ state: 'started', type: 'message', place: '#general', sender: 'ana' }]);
   });
 
-  it('wakes no model for an event that does not match, or that Orbit posted', async ({ expect }) => {
+  it('wakes no model for an event that does not match, or that Skydocked posted', async ({ expect }) => {
     const { api, slack, provider, routine } = await withTrigger('Sort this out', { channels: ['general'], keywords: ['deploy'] });
     await slack.emit(message('deploy', { channel: 'C0ALERTS' }));
     await slack.emit(message('lunch'));

@@ -56,7 +56,7 @@ export class VaultForms {
 
   approvalRefusal = (sessionId: string, callId: string): string | null =>
     this.#log.read(sessionId).some((event) => event.kind === 'tool_call' && event.callId === callId && event.tool === VAULT_FORM_TOOL)
-      ? 'This call asks for a secret. Fill in its form in Orbit, or deny it.'
+      ? 'This call asks for a secret. Fill in its form in Skydocked, or deny it.'
       : null;
 
   async #save(form: VaultForm, saved: Saved): Promise<SubmitAnswer> {

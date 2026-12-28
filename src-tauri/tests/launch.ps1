@@ -1,12 +1,12 @@
-# Installs Orbit for the current user, checks the window, agentd and the command sandbox, and removes Orbit.
-# It replaces an installed Orbit, so run it only on a computer without one.
+# Installs Skydocked for the current user, checks the window, agentd and the command sandbox, and removes Skydocked.
+# It replaces an installed Skydocked, so run it only on a computer without one.
 param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Screenshot)
 $ErrorActionPreference = 'Stop'
 
-$folder = Join-Path $env:LOCALAPPDATA 'Orbit'
-$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit'
+$folder = Join-Path $env:LOCALAPPDATA 'Skydocked'
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skydocked'
 $links = 'HKCU:\Software\Classes\orbit-bot'
-$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Orbit.lnk'
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Skydocked.lnk'
 if (Test-Path $folder) { throw "$folder exists already" }
 
 $env:AGENTD_HOME = Join-Path ([IO.Path]::GetTempPath()) "orbit launch $PID"
@@ -73,11 +73,11 @@ Start-Sleep 5
 Save-Screenshot
 foreach ($run in 1..2) {
 	Get-Process orbit | Stop-Process -Force
-	Wait-Until 'agentd stops with Orbit' { -not (Get-Installed) } 30 | Out-Null
+	Wait-Until 'agentd stops with Skydocked' { -not (Get-Installed) } 30 | Out-Null
 	if ($run -eq 1) { Start-Orbit | Out-Null }
 }
 
 Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
-Wait-Until 'Orbit is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
-if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'Removing Orbit deleted the files of the user' }
-'Orbit installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user.'
+Wait-Until 'Skydocked is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
+if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'Removing Skydocked deleted the files of the user' }
+'Skydocked installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user.'

@@ -30,7 +30,7 @@ const confirmDestroy = ({ id, label }: Cloud, name: string) =>
 const confirmRemoveToken = ({ id, label }: Cloud) =>
   ask({
     title: `Remove the ${label} token?`,
-    text: "Your boxes keep running and keep costing money. Orbit cannot show or stop them until you paste a token again.",
+    text: "Your boxes keep running and keep costing money. Skydocked cannot show or stop them until you paste a token again.",
     confirm: "Remove token",
     danger: true,
     onSubmit: () => void change(client.deleteToken(id)).catch((error: unknown) => toast(troubleOf(error))),
@@ -88,7 +88,7 @@ function TokenForm({ cloud: { id, label, tokenHelp, tokenUrl } }: { cloud: Cloud
         <button className="pill is-solid" disabled={busy}>{busy ? "Checking" : "Save token"}</button>
       </form>
       {trouble && <p className="byo-trouble" role="alert">{trouble}</p>}
-      <p>Orbit checks the token, then stores it encrypted on this computer.</p>
+      <p>Skydocked checks the token, then stores it encrypted on this computer.</p>
     </div>
   );
 }
@@ -117,7 +117,7 @@ export function ByoCloudPage() {
   return (
     <>
       <p className="byo-note">
-        {isSimulated ? "Simulated. Nothing is created here, and the tokens you type are dropped." : "Run Orbit on a server in your own cloud account. The cloud bills you directly."}
+        {isSimulated ? "Simulated. Nothing is created here, and the tokens you type are dropped." : "Run Skydocked on a server in your own cloud account. The cloud bills you directly."}
       </p>
       {trouble && <p className="byo-trouble" role="alert">{trouble}</p>}
       {clouds?.map((cloud) => <CloudSection key={cloud.id} cloud={cloud} />)}
@@ -130,7 +130,7 @@ export function StoredCloudTokens() {
   useEffect(() => void refresh(), []);
   if (stored.length === 0) return null;
   return (
-    <Section title="Used by Orbit itself">
+    <Section title="Used by Skydocked itself">
       {stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it on the BYO Cloud page." />)}
     </Section>
   );

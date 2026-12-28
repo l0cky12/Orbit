@@ -65,7 +65,7 @@ test('stopping the relay shows it offline, and it is online by itself once the r
   expect(reach()).toEqual({ status: 'online' });
   relay.closeAllConnections();
   relay.close();
-  await expect(client.sessions()).rejects.toThrow('Cannot reach Orbit');
+  await expect(client.sessions()).rejects.toThrow('Cannot reach Skydocked');
   expect(reach()).toMatchObject({ status: 'offline', cause: 'unreachable' });
   await new Promise((resolve) => setTimeout(resolve, 2_000));
   expect(reach()).toMatchObject({ status: 'offline', cause: 'unreachable' });
@@ -74,9 +74,9 @@ test('stopping the relay shows it offline, and it is online by itself once the r
   await client.sessions();
 });
 
-test('stopping Orbit behind the relay says that Orbit is not running, and it is online by itself once Orbit runs again', async () => {
+test('stopping Skydocked behind the relay says that Skydocked is not running, and it is online by itself once Skydocked runs again', async () => {
   await stop(daemon);
-  await expect(client.sessions()).rejects.toThrow('Orbit is not running');
+  await expect(client.sessions()).rejects.toThrow('Skydocked is not running');
   expect(reach()).toMatchObject({ status: 'offline', cause: 'stopped' });
   startDaemon();
   await vi.waitFor(() => expect(reach()).toEqual({ status: 'online' }), wait);

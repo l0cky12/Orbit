@@ -22,7 +22,7 @@ const writes = <Input extends z.ZodRawShape>(name: string, description: string, 
 
 export async function asked<T>(schema: z.ZodType<T>, answer: Promise<unknown>): Promise<T> {
   const result = schema.safeParse(await answer);
-  if (!result.success) throw new Error('Google answered in a form that Orbit does not know');
+  if (!result.success) throw new Error('Google answered in a form that Skydocked does not know');
   return result.data;
 }
 

@@ -10,10 +10,11 @@ import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
 import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
+import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -40,6 +41,7 @@ import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, Sugges
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 export const isSimulated = !isNative && !params.agentd;
+export const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
   if (isNative) return desktop;
@@ -112,7 +114,7 @@ export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly restrictedRead?: boolean;
-  /** Null for a routine that was made outside Orbit. */
+  /** Null for a routine that was made outside Skydocked. */
   readonly botId: string | null;
   readonly title: string;
   readonly prompt: string;
@@ -238,7 +240,20 @@ export interface SpeechProvider {
 }
 
 export type ToolRuleChoice = "allow" | "ask" | "deny";
+export type PermissionChoice = ToolRuleChoice | "auto";
+export interface PermissionSettings {
+  mode: "auto" | "run";
+  askFirst: string[];
+  neverAsk: string[];
+  computer: PermissionChoice;
+  groups: Record<string, PermissionChoice>;
+  routeThroughComputer: boolean;
+  certs: string[];
+  routeActive: boolean;
+  cloud: boolean;
+}
 export interface ToolRule {
+  readonly readOnly?: boolean;
   readonly name: string;
   readonly description: string;
   readonly available: boolean;
@@ -370,6 +385,8 @@ export const shell = {
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
+  getPermissions: () => invoke<PermissionSettings>("get_permissions"),
+  setPermissions: (permissions: PermissionSettings) => invoke<PermissionSettings>("set_permissions", { permissions }),
   listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
@@ -466,10 +483,13 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
-  startGoogleLogin: (service: GoogleLoginTarget, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
+  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
+  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
+  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),

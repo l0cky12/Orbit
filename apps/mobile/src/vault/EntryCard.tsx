@@ -14,7 +14,7 @@ import { useVault } from './use-vault';
 
 const ICONS: Record<Category, IconName> = { api_key: 'key', login: 'globe', contact: 'person.crop.circle', card: 'creditcard' };
 const TONES: Record<KeyTest['result'], NonNullable<LabelProps['color']>> = { works: 'good', refused: 'danger', unknown: 'warn' };
-const WEAK = 'This secret is too short or too common for Orbit to hide if a tool prints it. A longer one is safer.';
+const WEAK = 'This secret is too short or too common for Skydocked to hide if a tool prints it. A longer one is safer.';
 
 function TestButton({ id, onTested }: { id: string; onTested: (test: KeyTest | null) => void }) {
   const vault = useVault();

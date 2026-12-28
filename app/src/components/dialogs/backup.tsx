@@ -21,7 +21,7 @@ const FORMATS: readonly Choice<ExportFormat | "html">[] = [
 ];
 
 const STATES = {
-  new: "New", current: "Already in Orbit", imported: "Already imported", repeated: "Twice in this file", empty: "No messages",
+  new: "New", current: "Already in Skydocked", imported: "Already imported", repeated: "Twice in this file", empty: "No messages",
   unloaded: "Not compared yet",
 } satisfies Record<ImportState, string>;
 
@@ -114,7 +114,7 @@ function Preview({ fileName, conversations, saving, onCancel, onImport }: {
 const UNSAVED = {
   full: `was not imported. Imported copies can take up to ${MAX_COPIES_MB} MB together. Remove a copy to make room.`,
   unsaved: "was not imported. The copies could not be saved.",
-  unsure: "may not be imported. The disk confirmed neither the copies nor their removal, so look here again after you restart Orbit.",
+  unsure: "may not be imported. The disk confirmed neither the copies nor their removal, so look here again after you restart Skydocked.",
 };
 
 interface Chosen {
@@ -149,7 +149,7 @@ function ImportSection() {
   return (
     <Section title="Import">
       <Row
-        label="A JSON file from Orbit"
+        label="A JSON file from Skydocked"
         note={`A backup or one conversation, up to ${MAX_COPIES_MB} MB. It is kept as a read-only copy, and your current conversations do not change.`}
       >
         <input
@@ -201,7 +201,7 @@ function viewCopy({ bot, items, exportedAt, importedAt }: ImportedCopy) {
 
 const NOT_REMOVED = {
   unsaved: "could not be removed",
-  unsure: "may not be removed. Look here again after you restart Orbit",
+  unsure: "may not be removed. Look here again after you restart Skydocked",
 };
 
 const confirmRemove = ({ id, bot }: ImportedCopy) =>

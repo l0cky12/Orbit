@@ -25,7 +25,7 @@ func joinJob() error {
 
 func runInJob(args []string) int {
 	if err := joinJob(); err != nil {
-		fmt.Fprintln(os.Stderr, "Orbit could not supervise the command:", err)
+		fmt.Fprintln(os.Stderr, "Skydocked could not supervise the command:", err)
 		return 1
 	}
 	cmd := exec.Command(args[0], args[1:]...)
@@ -35,7 +35,7 @@ func runInJob(args []string) int {
 		if cmd.ProcessState != nil {
 			return cmd.ProcessState.ExitCode()
 		}
-		fmt.Fprintln(os.Stderr, "Orbit could not start the command:", err)
+		fmt.Fprintln(os.Stderr, "Skydocked could not start the command:", err)
 		return 1
 	}
 	return 0

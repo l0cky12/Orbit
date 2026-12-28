@@ -48,7 +48,7 @@ function AddMemory({ onAdded }: { onAdded: () => void }) {
       {state === 'ask-in-chat' ? (
         <>
           <Label variant="small" color="textSoft">
-            The Orbit version on your computer cannot save a memory straight from the app. Orbit can still save it from a chat, and asks for your approval first.
+            The Skydocked version on your computer cannot save a memory straight from the app. Skydocked can still save it from a chat, and asks for your approval first.
           </Label>
           <Button label="Ask in a chat" icon="bubble.left" onPress={askInChat} />
         </>
@@ -102,7 +102,7 @@ export default function MemoryTab() {
   if (isUnsupported(error)) {
     return (
       <Screen title="Memory" resource={resource}>
-        <Notice icon="arrow.down.circle" title="Update Orbit to see its memory" text="The version on your computer does not have this yet. Chats still work." />
+        <Notice icon="arrow.down.circle" title="Update Skydocked to see its memory" text="The version on your computer does not have this yet. Chats still work." />
       </Screen>
     );
   }
@@ -111,7 +111,7 @@ export default function MemoryTab() {
       <AddMemory onAdded={() => void reload()} />
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && data.length > 4 && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
-      {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Orbit uses these facts in every new chat." />}
+      {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Skydocked uses these facts in every new chat." />}
       {present.length > 1 && <CategoryPicker options={[{ value: null, label: 'All' }, ...present.map((value) => ({ value, label: CATEGORY_NAMES[value] }))]} value={category} onPick={setPicked} />}
       {data && data.length > 0 && shown?.length === 0 && <Label color="textSoft">No memory matches.</Label>}
       {shown?.map((memory) => {

@@ -49,9 +49,9 @@ fn menu(app: &AppHandle, desktop: &Desktop, status: &str) -> tauri::Result<Menu<
         }
     }
     menu.append(&item("point", "Point & Chat")?)?;
-    menu.append(&item("main", "Open Orbit")?)?;
+    menu.append(&item("main", "Open Skydocked")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&item("quit", "Quit Orbit")?)?;
+    menu.append(&item("quit", "Quit Skydocked")?)?;
     Ok(menu)
 }
 
@@ -84,8 +84,8 @@ pub async fn run(
                 .bots
                 .iter()
                 .find(|bot| bot.waiting || bot.unread)
-                .map(|bot| format!("Orbit: {} {}", bot.name, if bot.waiting { "needs approval" } else { "has unread replies" }))
-                .unwrap_or_else(|| format!("Orbit: {status}"));
+                .map(|bot| format!("Skydocked: {} {}", bot.name, if bot.waiting { "needs approval" } else { "has unread replies" }))
+                .unwrap_or_else(|| format!("Skydocked: {status}"));
             if let Some(tray) = &icon {
                 tray.set_menu(Some(menu))?;
                 tray.set_tooltip(Some(tip))?;

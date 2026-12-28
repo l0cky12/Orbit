@@ -63,7 +63,9 @@ function typeOf(head: Uint8Array, cutShort: boolean): AttachmentType | null {
   return isText(head, cutShort) ? "text/plain" : null;
 }
 
-function toBase64(bytes: Uint8Array) {
+export function toBase64(bytes: Uint8Array & { toBase64?(): string }) {
+  if (typeof bytes.toBase64 === "function") return bytes.toBase64();
+
   let binary = "";
   for (let at = 0; at < bytes.length; at += 32_768) binary += String.fromCharCode(...bytes.subarray(at, at + 32_768));
   return btoa(binary);

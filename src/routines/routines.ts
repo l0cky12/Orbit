@@ -23,6 +23,8 @@ export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply
 
 type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId' | 'changeAlerts' | 'restrictedRead'> & { schedule: string; paused: number; changeAlerts: number; botId: string | null; restrictedRead: number };
 type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null; alertGeneration: string | null };
+type DatabaseVersion = { local: bigint; external: bigint };
+type HistoryCache = DatabaseVersion & { histories: Map<string, string> };
 
 const ROUTINE_COLUMNS = `id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt,
   (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId,
@@ -42,6 +44,8 @@ const LAST_REPLY = `(SELECT json_extract(block.value, '$.text') FROM events AS s
 const RUN_ROWS = runRows('NULL');
 const RUN_ROWS_WITH_REPLY = runRows(LAST_REPLY);
 const REPLY_LENGTH = 200;
+const CACHED_HISTORIES = 16;
+const CACHED_HISTORY_LENGTH = 64 * 1024;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
 const toRoutine = ({ botId, restrictedRead, ...row }: RoutineRow): Routine => ({
@@ -63,6 +67,11 @@ export class Routines {
   readonly #logger: Logger;
   readonly #suggestions: RoutineSuggestions | undefined;
   readonly #removing = new Set<string>();
+  readonly #routineById;
+  readonly #historyVersion;
+  readonly #historyRows;
+  // Once Secrets replaces its version, the previous cache can be collected.
+  readonly #historyCaches = new WeakMap<object, HistoryCache>();
 
   constructor(deps: { db: Db; engine: Engine; secrets: Secrets; logger: Logger; suggestions?: RoutineSuggestions }) {
     this.#db = deps.db;
@@ -77,6 +86,11 @@ export class Routines {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS routine_slots ON routine_runs(routine_id, scheduled_for) WHERE scheduled_for IS NOT NULL;
     `);
+    this.#routineById = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`);
+    this.#historyVersion = this.#db
+      .prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version')
+      .safeIntegers();
+    this.#historyRows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`);
   }
 
   create({ title, prompt, schedule, botId, changeAlerts = false }: RoutineDraft & { botId?: string | undefined; changeAlerts?: boolean | undefined }, now = new Date()): Routine {
@@ -166,7 +180,29 @@ export class Routines {
   }
 
   runs(id: string): RoutineRun[] {
-    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
+    // A transaction can expose changes that later roll back. Never reuse or store those reads.
+    if (this.#db.inTransaction) return this.#readRuns(id);
+    const redaction = this.#secrets.redactionVersion;
+    const { local, external } = this.#historyVersion.get()!;
+    let cache = this.#historyCaches.get(redaction);
+    if (cache?.local !== local || cache.external !== external) {
+      cache = { local, external, histories: new Map() };
+      this.#historyCaches.set(redaction, cache);
+    }
+    const cached = cache.histories.get(id);
+    if (cached !== undefined) return JSON.parse(cached) as RoutineRun[];
+    const runs = this.#readRuns(id);
+    // Unfinished outcomes depend on the live engine as well as the database.
+    if (cache.histories.size < CACHED_HISTORIES && id.length <= CACHED_HISTORY_LENGTH && runs.length > 0 &&
+      runs.every(({ outcome }) => outcome === 'completed' || outcome === 'stopped' || outcome === 'failed')) {
+      const serialized = JSON.stringify(runs);
+      if (serialized.length <= CACHED_HISTORY_LENGTH) cache.histories.set(id, serialized);
+    }
+    return runs;
+  }
+
+  #readRuns(id: string): RoutineRun[] {
+    const rows = this.#historyRows.all(id);
     return rows.map((row) => this.#toRun(row));
   }
 
@@ -243,7 +279,7 @@ export class Routines {
   }
 
   #stored(id: string): Routine | null {
-    const row = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`).get(id);
+    const row = this.#routineById.get(id);
     return row ? toRoutine(row) : null;
   }
 

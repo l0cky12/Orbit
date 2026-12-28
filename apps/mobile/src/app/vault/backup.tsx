@@ -34,7 +34,7 @@ function BackupCard() {
   return (
     <Card style={styles.card}>
       <Label variant="heading">Back up</Label>
-      <Label color="textSoft">Everything in your Vault in one encrypted file. If you forget the passphrase, nobody can open the file, not even Orbit.</Label>
+      <Label color="textSoft">Everything in your Vault in one encrypted file. If you forget the passphrase, nobody can open the file, not even Skydocked.</Label>
       <VaultField testID="backup-passphrase" label="Passphrase" isSecret value={first} onChangeText={setFirst} editable={!isSharing} />
       <VaultField testID="backup-again" label="Passphrase again" isSecret value={second} onChangeText={setSecond} editable={!isSharing} />
       {hint !== null && (
@@ -87,7 +87,7 @@ function RestoreCard() {
   return (
     <Card style={styles.card}>
       <Label variant="heading">Restore</Label>
-      <Label color="textSoft">Choose a Vault backup. Orbit adds what is missing and keeps the newer version of anything you already have.</Label>
+      <Label color="textSoft">Choose a Vault backup. Skydocked adds what is missing and keeps the newer version of anything you already have.</Label>
       {file && (
         <>
           <Label variant="strong" numberOfLines={2}>

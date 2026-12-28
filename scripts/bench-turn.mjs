@@ -1,5 +1,3 @@
-// After building, run under flock once per fixture and daemon entry point.
-// node scripts/bench-turn.mjs dist/main.js 2000
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,9 +5,11 @@ import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { Agent, until } from './verify/harness.mjs';
 
-const entry = resolve(process.argv[2]);
-const turns = Number(process.argv[3]);
-assert.ok(turns === 20 || turns === 2000);
+const [daemonEntry, historySize, fixture = 'repeated-context'] = process.argv.slice(2);
+assert.ok(daemonEntry && ['20', '2000'].includes(historySize) && ['repeated-context', 'varied-context'].includes(fixture),
+  'usage: node scripts/bench-turn.mjs <built daemon entry> <20|2000> [repeated-context|varied-context]');
+const entry = resolve(daemonEntry);
+const turns = Number(historySize);
 const folder = mkdtempSync(join(tmpdir(), 'bench-turn-'));
 const agent = new Agent({ entry, folder, config: {} });
 
@@ -26,7 +26,11 @@ async function measure(db) {
     for (let i = 1; i < turns; i++) {
       for (const event of sample) {
         const body = { ...event, turnId: 'turn' + i };
-        if (body.kind === 'assistant_message') body.content = [{ type: 'text', text: 'A sample response. '.repeat(54) }];
+        if (fixture === 'varied-context' && body.kind === 'turn_started') {
+          body.context += ' Workspace snapshot ' + i;
+          body.text += ' Prompt ' + i;
+        }
+        if (body.kind === 'assistant_message') body.content = [{ type: 'text', text: 'A sample response. '.repeat(54) + i }];
         insert.run(id, body.kind, JSON.stringify(body), new Date().toISOString());
       }
     }
@@ -57,8 +61,8 @@ async function measure(db) {
   }
 
   // The first real reply updates usage, triggering compaction on the next large turn.
-  await send('usage');
-  await send('prepare', turns === 2000);
+  const usageMs = await send('usage');
+  const prepareMs = await send('prepare', turns === 2000);
   await agent.shutDown();
   await agent.boot();
   const cold = await send('cold');
@@ -66,7 +70,7 @@ async function measure(db) {
   for (let i = 0; i < 6; i++) warm.push(await send('warm' + i));
   await agent.shutDown();
   assert.equal(last.get().seq, cursor);
-  console.log(JSON.stringify({ entry, turns, cold, warm }));
+  console.log(JSON.stringify({ entry, turns, fixture, usageMs, prepareMs, cold, warm }));
 }
 
 try {

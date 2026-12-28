@@ -37,7 +37,7 @@ impl Autostart {
         let user = RegKey::predef(HKEY_CURRENT_USER);
         if on {
             if self.command.encode_wide().count() >= 260 {
-                return Err(io::Error::other("Orbit's path is too long for Windows startup."));
+                return Err(io::Error::other("Skydocked's path is too long for Windows startup."));
             }
             user.create_subkey_with_flags(RUN, KEY_SET_VALUE)?.0.set_value(&self.name, &self.command)
         } else {
@@ -58,6 +58,6 @@ impl Autostart {
 
 #[test]
 fn startup_quotes_the_entire_program_path() {
-    let startup = Autostart::new("test", r"C:\Program Files\Orbit\orbit.exe".into());
-    assert_eq!(startup.command, r#""C:\Program Files\Orbit\orbit.exe" --at-login"#);
+    let startup = Autostart::new("test", r"C:\Program Files\Skydocked\orbit.exe".into());
+    assert_eq!(startup.command, r#""C:\Program Files\Skydocked\orbit.exe" --at-login"#);
 }

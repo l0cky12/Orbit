@@ -43,7 +43,7 @@ export class CloudApi {
     const content: unknown = await response.json().catch(() => null);
     if (!response.ok) throw this.#refused(response.status, content);
     const parsed = answer.safeParse(content);
-    if (!parsed.success) throw new ByoError('failed', `${label} gave an answer that Orbit does not understand (${method} ${path.split('?')[0]})`);
+    if (!parsed.success) throw new ByoError('failed', `${label} gave an answer that Skydocked does not understand (${method} ${path.split('?')[0]})`);
     return parsed.data;
   }
 

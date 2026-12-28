@@ -14,7 +14,7 @@ function PollCard({ service, poll }: { service: string; poll: Poll }) {
       <div className="setting-card">
         <div className="setting-row">
           <span>
-            <b>{`Orbit looks at ${service} about once a minute`}</b>
+            <b>{`Skydocked looks at ${service} about once a minute`}</b>
             <small>{checkedText(poll)}</small>
           </span>
         </div>

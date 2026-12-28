@@ -69,7 +69,7 @@ export function Composer({ text, onChangeText, model, status, isStopping, canSen
         <TextInput
           testID="message"
           accessibilityLabel="Message"
-          placeholder="Message Orbit"
+          placeholder="Message Skydocked"
           placeholderTextColor={theme.textFaint}
           selectionColor={theme.accentFill}
           keyboardAppearance={theme.isDark ? 'dark' : 'light'}

@@ -12,7 +12,7 @@ const TYPES: Readonly<Record<ArtifactKind, string>> = { html: "text/html", svg: 
 
 export const artifactKind = (lang: string): ArtifactKind | null => KINDS.get(lang.trim().toLowerCase()) ?? null;
 
-/** Scripts stay off and the origin stays opaque, so an artifact cannot reach Orbit, its storage or agentd. */
+/** Scripts stay off and the origin stays opaque, so an artifact cannot reach Skydocked, its storage or agentd. */
 export const FRAME_SANDBOX = "";
 const FRAME_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'";
 

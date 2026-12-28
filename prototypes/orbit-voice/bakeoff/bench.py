@@ -18,9 +18,9 @@ MODELS = ROOT / "models"
 AUDIO = ROOT / "audio"
 RESULTS = HERE / "results"
 SAMPLES = HERE / "samples"
-STT = Path.home() / ".cache/orbit-stt-lab/sherpa"  # read-only, Orbit's cached recognizers
+STT = Path.home() / ".cache/orbit-stt-lab/sherpa"  # read-only, Skydocked's cached recognizers
 
-# Same five lines as voices.py so earlier Orbit listening clips stay comparable.
+# Same five lines as voices.py so earlier Skydocked listening clips stay comparable.
 LINES = [
     "Sure. What do you have in mind?",
     "Oh, that's a relief! I was starting to worry we'd missed the train.",
@@ -37,7 +37,7 @@ def pack(name, sub=None):
 
 
 # name -> dict(kind, pack, runtime, voice params). runtime picks the sherpa-onnx wheel version.
-# 1.13.8 is the C library Orbit's desktop app pins. 2.0.4 dropped espeak-ng and needs a lexicon, so it is not comparable.
+# 1.13.8 is the C library Skydocked's desktop app pins. 2.0.4 dropped espeak-ng and needs a lexicon, so it is not comparable.
 CONFIGS = {}
 for rt in ("1.13.8",):
     for sid, v in [(0, "af_maple"), (1, "af_sol"), (2, "bf_vale"), (3, "orbit-sid3")]:

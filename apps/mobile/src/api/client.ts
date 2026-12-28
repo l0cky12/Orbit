@@ -28,7 +28,7 @@ export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupporte
 export class DaemonError extends Error {
   readonly problem: DaemonProblem;
   readonly status: number | undefined;
-  /** Set when Orbit Cloud named the failure with a code that this app knows. */
+  /** Set when Skydocked Cloud named the failure with a code that this app knows. */
   readonly code: CloudCode | undefined;
   constructor(problem: DaemonProblem, message: string, status?: number, code?: CloudCode) {
     super(message);
@@ -62,16 +62,16 @@ const FollowUps = z.object({
 });
 export type FollowUps = z.infer<typeof FollowUps>;
 
-/** Orbit Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
+/** Skydocked Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
 async function failureOf(reply: Reply, isCloud = false): Promise<DaemonError> {
   const said = Failure.safeParse(await reply.json().catch(() => null)).data?.error;
   if (isCloud) {
     const { problem, message, code } = describeCloudFailure(reply.status, said);
     return new DaemonError(problem, message, reply.status, code);
   }
-  if (reply.status === 401) return new DaemonError('refused', 'Orbit refused the token. Copy it again from the computer.', 401);
-  if (reply.status === 404 && said === NO_ENDPOINT) return new DaemonError('unsupported', 'This version of Orbit on your computer does not have this yet.', 404);
-  return new DaemonError('rejected', said ?? `Orbit answered with error ${reply.status}.`, reply.status);
+  if (reply.status === 401) return new DaemonError('refused', 'Skydocked refused the token. Copy it again from the computer.', 401);
+  if (reply.status === 404 && said === NO_ENDPOINT) return new DaemonError('unsupported', 'This version of Skydocked on your computer does not have this yet.', 404);
+  return new DaemonError('rejected', said ?? `Skydocked answered with error ${reply.status}.`, reply.status);
 }
 
 /** Stops a request when the caller gives up, or when `expire` runs. */
@@ -107,7 +107,7 @@ export class DaemonClient {
   constructor({ url, token, account, fetch, randomBytes }: DaemonOptions) {
     if (account) {
       const home = parseHomeAddress(url);
-      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Orbit Cloud address.');
+      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Skydocked Cloud address.');
     }
     this.url = url;
     this.account = account;
@@ -222,7 +222,7 @@ export class DaemonClient {
     limit.extend(SILENCE_MS);
     try {
       const reply = await this.#send(`/v1/sessions/${seg(sessionId)}/stream`, { headers: { accept: 'text/event-stream', 'last-event-id': String(after) }, signal: limit.signal });
-      if (!reply.body) throw new DaemonError('malformed', 'Orbit sent an empty answer.');
+      if (!reply.body) throw new DaemonError('malformed', 'Skydocked sent an empty answer.');
       const reader = reply.body.getReader();
       const decoder = new TextDecoder();
       const read = sseReader();
@@ -261,7 +261,7 @@ export class DaemonClient {
       } finally {
         reader?.cancel().catch(() => {});
       }
-      if (missing > 0) throw new DaemonError('malformed', 'Orbit sent only a part of the file. Try again.');
+      if (missing > 0) throw new DaemonError('malformed', 'Skydocked sent only a part of the file. Try again.');
     } finally {
       limit.done();
     }
@@ -278,7 +278,7 @@ export class DaemonClient {
         ...(body !== undefined && { body: JSON.stringify(body) }),
       });
       const parsed = schema.safeParse(await reply.json().catch(() => undefined));
-      if (!parsed.success) throw new DaemonError('malformed', 'The answer did not come from Orbit, or from a version this app does not know.');
+      if (!parsed.success) throw new DaemonError('malformed', 'The answer did not come from Skydocked, or from a version this app does not know.');
       return parsed.data;
     } finally {
       limit.done();
@@ -289,7 +289,7 @@ export class DaemonClient {
     if (this.url.startsWith('http:') && !this.account) await this.#checkIdentity(init.signal);
     const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
     const reply = await this.#request(path, { ...init, headers });
-    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
+    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Skydocked Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
     if (reply.status === 409 && path.startsWith('/v1/routines/') && (init.method === 'PATCH' || init.method === 'DELETE')) {
       throw new DaemonError('rejected', 'This routine changed on another device. Reopen it to see the latest version.', 409);
     }
@@ -305,10 +305,10 @@ export class DaemonClient {
     const nonce = nonceFrom(this.#randomBytes(32));
     const reply = await this.#request(`/identity?nonce=${nonce}`, { headers: {}, signal });
     if (reply.status === 502) throw await failureOf(reply);
-    if (!reply.ok) throw new DaemonError('unproven', 'This address does not go through the Orbit relay, so the token was not sent. Start the relay on the computer, and use the address it prints.');
+    if (!reply.ok) throw new DaemonError('unproven', 'This address does not go through the Skydocked relay, so the token was not sent. Start the relay on the computer, and use the address it prints.');
     const proof = await this.#guard(reply.text());
     if (proof !== proofOf(this.#token, nonce, new URL(this.url).port || '80')) {
-      throw new DaemonError('unproven', 'The token does not match the Orbit at this address, so it was not sent. Check that Tailscale is on, and copy the token again.');
+      throw new DaemonError('unproven', 'The token does not match the Skydocked at this address, so it was not sent. Check that Tailscale is on, and copy the token again.');
     }
   }
 
@@ -318,8 +318,8 @@ export class DaemonClient {
     try {
       return await work;
     } catch {
-      if (this.account) throw new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check your internet connection.');
-      throw new DaemonError('unreachable', `Cannot reach Orbit at ${this.url}. Check that Tailscale is on, and that the computer and the Orbit relay are running.`);
+      if (this.account) throw new DaemonError('unreachable', 'Cannot reach Skydocked Cloud. Check your internet connection.');
+      throw new DaemonError('unreachable', `Cannot reach Skydocked at ${this.url}. Check that Tailscale is on, and that the computer and the Skydocked relay are running.`);
     }
   }
 }
@@ -328,7 +328,7 @@ function parseEvent(data: string): AgentEvent {
   try {
     return AgentEvent.parse(JSON.parse(data));
   } catch {
-    throw new DaemonError('malformed', 'Orbit sent an event this app cannot read.');
+    throw new DaemonError('malformed', 'Skydocked sent an event this app cannot read.');
   }
 }
 

@@ -147,7 +147,7 @@ export class GoogleOAuth {
     const answer: unknown = await response.json().catch(() => null);
     if (response.ok) {
       const reply = TokenReply.safeParse(answer);
-      if (!reply.success) throw new Error('Google answered in a form that Orbit does not know');
+      if (!reply.success) throw new Error('Google answered in a form that Skydocked does not know');
       return reply.data;
     }
     const refusal = Refusal.safeParse(answer).data;
@@ -155,7 +155,7 @@ export class GoogleOAuth {
     const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
     const rejectedClient = code === 'invalid_client' || (code === 'invalid_request' && refusal?.error_description?.includes('client_secret'));
-    if (this.packagedId && rejectedClient) throw new Error('Google rejected sign-in for this build of Orbit. Check for an update.');
+    if (this.packagedId && rejectedClient) throw new Error('Google rejected sign-in for this build of Skydocked. Check for an update.');
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);
   }

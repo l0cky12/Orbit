@@ -228,8 +228,8 @@ export class Connectors {
   add(input: z.infer<typeof AddConnector>) {
     const { name, server, preset } = 'preset' in input ? this.#fromPreset(input) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
-    if (isGoogleServer(name)) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for a Google service`);
-    if (name === SLACK_SERVER) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for Slack`);
+    if (isGoogleServer(name)) throw new ConnectorProblem('conflict', `Skydocked uses the name ${name} for a Google service`);
+    if (name === SLACK_SERVER) throw new ConnectorProblem('conflict', `Skydocked uses the name ${name} for Slack`);
     const current = this.#store.get(name)?.server.type;
     if (current !== undefined && (current === 'tailnet' || server.type === 'tailnet')) {
       if (current === server.type) return this.update(name, { enabled: true });

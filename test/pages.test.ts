@@ -309,7 +309,7 @@ describe('the Markdown export', () => {
   });
 
   it('leaves an ordinary Page as it was written', ({ expect }) => {
-    const ordinary = `${REPORT}\n\n[Orbit](https://orbit.test) <https://orbit.test> 1 < 2, a: b!\n\n\`<b>\` and \`![x](y)\` and\n\n\`\`\`html\n<script>shown as code</script>\n\`\`\``;
+    const ordinary = `${REPORT}\n\n[Skydocked](https://orbit.test) <https://orbit.test> 1 < 2, a: b!\n\n\`<b>\` and \`![x](y)\` and\n\n\`\`\`html\n<script>shown as code</script>\n\`\`\``;
     expect(safeMarkdown(ordinary)).toBe(ordinary);
   });
 });

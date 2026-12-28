@@ -31,7 +31,7 @@ export const openAttachRemote = () =>
     body: (
       <SubmitForm troubleClass="boxes-trouble" confirm="Attach" busyLabel="Checking" submit={attach}>
         <p>
-          Run <code>scripts/proxmox-box-host.sh</code> on a Debian 13 VM first. It prints the address to paste here. Orbit connects with your SSH key.
+          Run <code>scripts/proxmox-box-host.sh</code> on a Debian 13 VM first. It prints the address to paste here. Skydocked connects with your SSH key.
         </p>
         <NameField placeholder="homelab" />
         <Field label="Address" name="address" placeholder="ssh://orbit@100.101.102.103" required />

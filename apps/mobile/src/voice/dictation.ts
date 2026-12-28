@@ -29,8 +29,8 @@ export type Dictation = {
 export const BARS = 28;
 
 export const notices = {
-  denied: 'Orbit cannot use the microphone. Allow Microphone and Speech Recognition for Orbit in Settings. You can still type.',
-  silent: 'Orbit did not hear anything. Try again.',
+  denied: 'Skydocked cannot use the microphone. Allow Microphone and Speech Recognition for Skydocked in Settings. You can still type.',
+  silent: 'Skydocked did not hear anything. Try again.',
   offline: 'Speech recognition needs the internet on this iPhone. Connect and try again.',
   busy: 'The microphone is in use. Try again in a moment.',
   language: 'Speech recognition does not support the language of this iPhone.',

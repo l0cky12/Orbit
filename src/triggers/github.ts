@@ -65,7 +65,7 @@ export class GitHubApi {
     const answer: unknown = await response.json().catch(() => null);
     if (!response.ok) throw new Error(`GitHub answered ${response.status}: ${(Refusal.safeParse(answer).data?.message ?? 'it gave no reason').slice(0, 200)}`);
     const parsed = schema.safeParse(answer);
-    if (!parsed.success) throw new Error('GitHub answered in a form that Orbit does not know');
+    if (!parsed.success) throw new Error('GitHub answered in a form that Skydocked does not know');
     const etag = response.headers.get('etag');
     if (cache && etag !== null) this.#answers.set(path, { etag, value: parsed.data });
     return parsed.data;
@@ -128,7 +128,7 @@ export async function pollGitHub({ repository, topics }: Source, cursor: GitHubC
       const named = new RegExp(`(?<![\\w@/-])@${login}(?![\\w-])`, 'i');
       const comments = [...(await changed('/issues/comments?', Comment)), ...(await changed('/pulls/comments?', Comment))];
       return [...issues, ...comments]
-        // What Orbit itself writes as this user must not start it again.
+        // What Skydocked itself writes as this user must not start it again.
         .filter((said) => after(said.created_at, since) && nameOf(said.user) !== login && named.test(said.body))
         .map((said) => ({ type: 'mention', dedupeKey: `mention:${said.html_url}`, payload: { repository, sender: nameOf(said.user), url: said.html_url, body: said.body } satisfies GitHubPayloads['mention'] }));
     },

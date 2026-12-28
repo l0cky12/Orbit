@@ -61,7 +61,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
       const device = await alerts.turnOn({ url, token, account });
       if (device) show(device);
       else
-        Alert.alert('iOS blocks notifications from Orbit', 'Allow them in the iPhone settings, then turn them on here.', [
+        Alert.alert('iOS blocks notifications from Skydocked', 'Allow them in the iPhone settings, then turn them on here.', [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Open settings', onPress: () => void Linking.openSettings() },
         ]);
@@ -81,7 +81,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
     <Screen title="Notifications" lead={<BackButton fallback="/settings" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : !data && <ActivityIndicator />}
       {data && !data.device && (
-        <Notice icon="bell" title="Know when Orbit needs you" text="Get a notification when a Bot replies, a routine starts, or a card needs your approval.">
+        <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine starts, or a card needs your approval.">
           <Button label="Turn on notifications" isBusy={isBusy} onPress={() => void turnOn()} />
         </Notice>
       )}
@@ -136,7 +136,7 @@ function Ntfy({ webhook, isBusy, onChange }: { webhook: string | null; isBusy: b
     return (
       <Card style={styles.card}>
         <Label variant="heading">ntfy</Label>
-        <Label color="textSoft">ntfy is a free app from the App Store. It gives a sideloaded Orbit notifications that arrive at once.</Label>
+        <Label color="textSoft">ntfy is a free app from the App Store. It gives a sideloaded Skydocked notifications that arrive at once.</Label>
         <Field label="Server" value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
         <Button label="Set up ntfy" kind="soft" isBusy={isBusy} disabled={next === null} onPress={() => next && onChange({ webhook: next })} />
       </Card>
@@ -199,7 +199,7 @@ function Shortcuts() {
   return (
     <Card style={styles.card}>
       <Label variant="heading">Siri and the share sheet</Label>
-      <Label color="textSoft">Say “Ask Orbit”, or use Ask Orbit and Send to Bot in the Shortcuts app.</Label>
+      <Label color="textSoft">Say “Ask Skydocked”, or use Ask Skydocked and Send to Bot in the Shortcuts app.</Label>
       <Label color="textSoft">
         To share from any app, make a shortcut with Send to Bot. Turn on Show in Share Sheet, and choose Shortcut Input as the message for links and text, or as the image for pictures.
       </Label>

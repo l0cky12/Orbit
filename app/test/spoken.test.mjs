@@ -59,11 +59,11 @@ test("a new recording cannot start before the text of the last one is written", 
 test("cleanup gets the dictionary words that were said, and no other", async () => {
   const sent = [];
   answers.clean_transcript = ({ spoken }) => (sent.push(spoken), spoken.transcript);
-  answers.list_dictionary = () => ["Secret Project", "Ann", "An Orbit Plan"];
-  view.set({ prefs: { ...view.get().prefs, dictionary: ["TypeScript", "Dr. Private", "OrbitPlan"], cleanup: { ...firstCleanup, on: true } } });
+  answers.list_dictionary = () => ["Secret Project", "Ann", "A Skydocked Plan"];
+  view.set({ prefs: { ...view.get().prefs, dictionary: ["TypeScript", "Dr. Private", "SkydockedPlan"], cleanup: { ...firstCleanup, on: true } } });
   prepareSpoken();
-  await tidySpoken(currentBot().id, "the annual type script and an orbit plan");
-  assert.deepEqual(sent.map(({ transcript, words }) => ({ transcript, words })), [{ transcript: "the annual TypeScript and An Orbit Plan", words: ["TypeScript", "An Orbit Plan"] }]);
+  await tidySpoken(currentBot().id, "the annual type script and a skydocked plan");
+  assert.deepEqual(sent.map(({ transcript, words }) => ({ transcript, words })), [{ transcript: "the annual TypeScript and A Skydocked Plan", words: ["TypeScript", "A Skydocked Plan"] }]);
 });
 
 test("a dictation that is cancelled before the cleanup model is known sends nothing", async () => {

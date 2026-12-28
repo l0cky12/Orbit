@@ -204,7 +204,7 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
   }
 }
 
-/** Values that Orbit takes out of every chat, log and answer. */
+/** Values that Skydocked takes out of every chat, log and answer. */
 export const hiddenValues = (entry: Entry): Hidden[] => entry.fields.category === 'form' ? secretsIn(entry) : secretsIn(entry).filter(([, value]) => canHide(value));
 const isWeak = (entry: Entry) => secretsIn(entry).some(([, value]) => !canHide(value));
 

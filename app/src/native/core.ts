@@ -385,7 +385,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
     async saveRoutine({ botId, routine: { id, ...wanted } }) {
       if (id === undefined) return shell.createRoutine(botId, newRoutine(wanted));
       const known = listing?.routines.find((routine) => routine.id === id);
-      if (!known) throw new Error("Orbit could not find this routine. Check your connection and reopen the list.");
+      if (!known) throw new Error("Skydocked could not find this routine. Check your connection and reopen the list.");
       await shell.updateRoutine(id, changeOf(known, wanted));
       return id;
     },
@@ -418,7 +418,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
     settleQuestionCard: ({ botId, callId, settlement }) => shell.settleQuestionCard({ id: botId, isRun: runOf(botId) !== undefined, callId, settlement }),
     isWaiting: (botId) => links.get(botId)?.chat.waiting ?? false,
     setAgentd(state) {
-      const label = state.state === "unavailable" ? `Orbit is not connected. ${state.reason}` : null;
+      const label = state.state === "unavailable" ? `Skydocked is not connected. ${state.reason}` : null;
       const shown = offline?.phase === "ready" ? offline.items[0] : undefined;
       if (label === (shown?.kind === "note" ? shown.label : null)) return;
       offline = label === null ? null : { phase: "ready", items: [{ id: OFFLINE_NOTE, kind: "note", label }] };

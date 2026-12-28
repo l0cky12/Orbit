@@ -121,7 +121,7 @@ func (n *node) writeState(ctx context.Context, state ipn.State) error {
 	case ipn.NeedsLogin:
 		n.write(event{Event: "needs_login"})
 	case ipn.Stopped:
-		n.write(event{Event: "error", Message: "Tailscale stopped this device. A tailnet that collects network flow logs refuses Orbit, because Orbit sends no logs to Tailscale."})
+		n.write(event{Event: "error", Message: "Tailscale stopped this device. A tailnet that collects network flow logs refuses Skydocked, because Skydocked sends no logs to Tailscale."})
 	case ipn.NeedsMachineAuth, ipn.Running:
 		who, err := n.self(ctx)
 		if err != nil {

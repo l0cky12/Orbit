@@ -52,7 +52,7 @@ test('sends each change to its own path', async () => {
   ]);
 });
 
-test('an Orbit without the Vault is recognized', async () => {
+test('a Skydocked without the Vault is recognized', async () => {
   const { vault } = callsTo(() => json({ error: 'there is no such endpoint' }, 404));
   expect(isUnsupported(await vault.list().catch((error: unknown) => error))).toBe(true);
 });

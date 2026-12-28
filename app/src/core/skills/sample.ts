@@ -1,3 +1,4 @@
+import { obsidianSkills } from "./obsidian";
 import type { MarketService } from "./packs";
 import { createSampleMarket } from "./sample-market";
 import type { PulledSkill, PulledSkillService, Skill, SkillSummary, SkillReview, SkillService } from "./types";
@@ -66,8 +67,7 @@ const sampleInstalledLater: SamplePulled = {
 export function createSampleSkills(): SkillService & PulledSkillService & MarketService {
   const market = createSampleMarket();
   let obsidian = false;
-  const bundle: SkillSummary[] = ["obsidian-markdown", "obsidian-bases", "json-canvas", "obsidian-cli", "obsidian-headless", "defuddle", "knap"]
-    .map((slug) => ({ slug, name: slug, description: "Obsidian skill", provider: "Obsidian" }));
+  const bundle: SkillSummary[] = obsidianSkills.map(([slug, description]) => ({ slug, name: slug, description, provider: "Obsidian" }));
   const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {

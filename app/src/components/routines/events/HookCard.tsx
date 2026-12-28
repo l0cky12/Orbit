@@ -8,8 +8,8 @@ import { Row } from "../../dialogs/setting-rows";
 import { triggers } from "./client";
 
 function secretNote(hasSecret: Hook["hasSecret"]): string {
-  if (hasSecret === null) return "The keychain did not open, so Orbit refuses every request until it does.";
-  return hasSecret ? "A secret is set. Orbit can't show it again." : "No secret yet, so Orbit refuses every request.";
+  if (hasSecret === null) return "The keychain did not open, so Skydocked refuses every request until it does.";
+  return hasSecret ? "A secret is set. Skydocked can't show it again." : "No secret yet, so Skydocked refuses every request.";
 }
 
 interface HookCardProps {
@@ -36,7 +36,7 @@ export function HookCard({ routineId, hook, onChanged }: HookCardProps) {
   const rotate = () =>
     ask({
       title: "Rotate the secret?",
-      text: "The old secret stops working at once, so whatever sends events must use the new one. Orbit shows the new secret only once.",
+      text: "The old secret stops working at once, so whatever sends events must use the new one. Skydocked shows the new secret only once.",
       confirm: "Rotate secret",
       danger: true,
       onSubmit: make,
@@ -64,7 +64,7 @@ export function HookCard({ routineId, hook, onChanged }: HookCardProps) {
             <button className="pill is-quiet" data-action="copy-hook-secret" aria-label="Copy the secret" onClick={() => void copyText(secret, "Copied the secret")}>
               Copy
             </button>
-            <p className="fine">Orbit does not show this secret again. Copy it now.</p>
+            <p className="fine">Skydocked does not show this secret again. Copy it now.</p>
           </div>
         )}
       </div>
