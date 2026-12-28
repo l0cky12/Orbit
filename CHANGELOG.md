@@ -33,7 +33,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
-- Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
+- The Ctrl K palette opens skills in Connect apps and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
@@ -55,7 +55,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - Your own dictionary and a shared one, which give names and terms their right spelling in a dictation
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
-- **Play** beside **Copy** on a reply, which reads it aloud with Kokoro, a system voice, xAI, Gemini, ElevenLabs or Deepgram
+- **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
+- **Offline voices** for Play and calls, with a recommendation for your computer. Download, preview, switch and remove Piper, KittenTTS and Kokoro in the **Voice** settings or during a call. A computer without a system voice opens this list instead of an error
 - Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play share the voice under Settings > Voice > Read aloud
 - **Orbit Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Orbit runs for you. It needs the address of an Orbit Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
@@ -78,6 +79,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Daemon and command line
 
+- Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
@@ -91,8 +93,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
 - Background workers, which a Bot starts, checks, redirects, and stops while it stays free to answer you. It hears once when a worker ends, also after a restart
 - Triggers: a routine can start on a signed webhook, on pull requests, failed CI, issues, and mentions on GitHub, or on new mail in Gmail, with a filter, a cooldown, an hourly cap, and a log of every event. A run that an event started asks before every write, command, and connector call, whatever your rules say.
-- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
-- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in **Settings, Skills** or with `agentctl skill approve`
+- Edit Markdown skills in Connect apps or with `agentctl skill`. Pick one for a message with Use a skill in the chat.
+- Search private catalogs in Connect apps. Choose the skills to download and the Bots that can use them. Each update waits for your approval.
+- Edit a template’s name, instructions and avatar before you create a Bot.
+- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in Connect apps under Skills or with `agentctl skill approve`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - Grok and OpenCode as model services, through their installed programs

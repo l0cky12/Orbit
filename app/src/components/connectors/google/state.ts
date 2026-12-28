@@ -3,6 +3,7 @@ import type { GoogleLogin, GoogleLoginTarget, GoogleOverview } from "../../../co
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
+import { routineSuggestions } from "../../../ui/session";
 import { google, type GoogleClient } from "./client";
 
 const WAITING_POLL_MS = 1_000;
@@ -30,6 +31,7 @@ const refresh = () => starting ?? show(google.overview());
 export function signIn(service: GoogleLoginTarget, account?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;
+  routineSuggestions?.invalidate();
   const attempt = crypto.getRandomValues(new Uint32Array(4)).join("-");
   const login: GoogleLogin = { service, attempt, account: account ?? null, state: "pending", url: null, error: null };
   shown.set({ overview: { ...overview, login } });
@@ -50,6 +52,7 @@ export function cancelSignIn(login: GoogleLogin) {
 }
 
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {
+  routineSuggestions?.invalidate();
   await run(google).catch((error: unknown) => toast(troubleOf(error)));
   await refresh();
 }

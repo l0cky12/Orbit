@@ -1,5 +1,5 @@
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview } from "../../core/connectors/types";
-import { isNative, shell } from "../../native/bridge";
+import { selectClient, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
 
@@ -21,8 +21,6 @@ export interface ConnectorsClient {
   removeAccount(name: string, account: string): Promise<Connector>;
 }
 
-export const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
-
 const desktopClient: ConnectorsClient = {
   overview: shell.connectorOverview,
   cliLogin: shell.connectorCliLogin,
@@ -37,9 +35,4 @@ const desktopClient: ConnectorsClient = {
   removeAccount: shell.removeConnectorAccount,
 };
 
-function chooseClient(): ConnectorsClient {
-  if (isNative) return desktopClient;
-  return isSimulated ? sampleClient() : agentdClient();
-}
-
-export const client = chooseClient();
+export const client = selectClient<ConnectorsClient>(desktopClient, sampleClient, agentdClient);

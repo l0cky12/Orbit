@@ -24,6 +24,7 @@ const icon: Parse<IconName> = (input, path = "value") => {
   if (!isIcon(name)) throw new Error(`${path} is not a known icon`);
   return name;
 };
+export const suggestions = list(object<Suggestion>({ icon, label: text }, {}));
 const color = oneOf(COLORS);
 const scene = oneOf(["coast", "berth", "dawn", "chart", "plan"]);
 const sender = oneOf(["bot", "user"]);
@@ -38,14 +39,16 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule, updatedAt: text })),
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {
+      event: eventSchedule, prompt: text, updatedAt: text, restrictedRead: flag, changeAlerts: flag, comparisonValue: text, nextRunAt: text,
+    })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
-    suggestions: list(object<Suggestion>({ icon, label: text }, {})),
+    suggestions,
     voice: object<Voice>({ name: text, speed: number }, {}),
   },
   {
     apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,
-    instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
+    templateId: text, instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
   },
 );
 export const parseBot: Parse<Bot> = (input, path) => {

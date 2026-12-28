@@ -2,12 +2,12 @@ import type { ApprovalItem, Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { build } from "../../ui/build";
+import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
-import { canFork, forkFrom } from "./fork";
 import { canReadAloud, readAloud } from "./reading";
 import { markdownOf, resendOf } from "./resend";
 
@@ -108,7 +108,6 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
     { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
     ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),
-    ...(canFork ? [{ label: "Fork from here", icon: "columns" as const, run: () => void forkFrom(botId, item.id) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     ...(canReadAloud() ? [{ label: "Read aloud", icon: "speaker" as const, disabled: item.kind !== "text", run: () => readAloud(item.id) }] : []),
   ], { width: 212 });
@@ -129,6 +128,7 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
+    { label: "Computer Use", icon: "pointer", run: () => void openComputerUse(botId) },
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });

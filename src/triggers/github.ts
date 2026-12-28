@@ -1,3 +1,4 @@
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
 import { guarded, sendWithoutRedirect, withTimeLimit } from '../mcp/fetch.js';
 import { canFollow, type Found, type SourceOf } from './event.js';
@@ -38,24 +39,25 @@ const nameOf = (user: z.infer<typeof Login> | null | undefined) => user?.login ?
 /** Asks with the ETag of the last answer. GitHub does not count an unchanged answer against the hourly limit. */
 export class GitHubApi {
   readonly #url: string;
-  readonly #token: (signal: AbortSignal) => Promise<string>;
+  readonly #send: FetchLike;
+  readonly current: () => boolean;
   readonly #answers = new Map<string, { etag: string; value: unknown }>();
 
-  constructor(deps: { url: string; token: (signal: AbortSignal) => Promise<string> }) {
+  constructor(deps: { url: string; send: FetchLike; current: () => boolean }) {
     this.#url = deps.url;
-    this.#token = deps.token;
+    this.#send = deps.send;
+    this.current = deps.current;
   }
 
-  async get<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-    const known = this.#answers.get(path);
+  async get<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, { cache = true } = {}): Promise<T> {
+    const known = cache && this.#answers.get(path);
     const headers = {
       accept: 'application/vnd.github+json',
-      authorization: `Bearer ${await this.#token(signal)}`,
       'user-agent': 'orbit-agentd',
       'x-github-api-version': '2022-11-28',
       ...(known && { 'if-none-match': known.etag }),
     };
-    const response = guarded(await sendWithoutRedirect(fetch, `${this.#url}${path}`, withTimeLimit({ headers, signal }, TIMEOUT_MS)));
+    const response = guarded(await sendWithoutRedirect(this.#send, `${this.#url}${path}`, withTimeLimit({ headers, signal }, TIMEOUT_MS)));
     if (known && response.status === 304) {
       await response.body?.cancel();
       return known.value as T;
@@ -65,7 +67,7 @@ export class GitHubApi {
     const parsed = schema.safeParse(answer);
     if (!parsed.success) throw new Error('GitHub answered in a form that Orbit does not know');
     const etag = response.headers.get('etag');
-    if (etag !== null) this.#answers.set(path, { etag, value: parsed.data });
+    if (cache && etag !== null) this.#answers.set(path, { etag, value: parsed.data });
     return parsed.data;
   }
 }

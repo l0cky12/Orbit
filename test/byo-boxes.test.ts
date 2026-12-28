@@ -376,7 +376,7 @@ it('keeps every token out of answers, logs and readable files, from the first sa
   const { connection } = await api.call<{ connection: BoxConnection }>('POST', '/v1/byo-boxes/hetzner/boxes/dev/connect', {});
   const wrong = 'fm2_aWrongTokenThatFlyRepeats';
   expect(await ask('PUT', '/v1/byo-boxes/fly/token', { value: wrong })).toMatch(/^Error: 400: Fly.io refused the token: the token \[redacted:FLY_API_TOKEN\]/);
-  expect(await ask('PUT', '/v1/byo-boxes/aws/token', { value: wrong })).toMatch(/404/);
+  expect(await ask('PUT', '/v1/byo-boxes/aws/token', { value: wrong })).toBe('Error: 404: Orbit does not know this cloud');
   expect(await ask('DELETE', '/v1/byo-boxes/fly/boxes/dev')).toEqual({ removed: true });
   expect(await ask<{ cloud: CloudView }>('DELETE', '/v1/byo-boxes/fly/token')).toMatchObject({ cloud: { status: { state: 'no_token' } } });
   expect(await ask('POST', '/v1/byo-boxes/fly/boxes', SPECS.fly)).toMatch(/Orbit has no API token for Fly.io/);

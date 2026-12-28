@@ -15,7 +15,7 @@ const CALL: &str = r##"call draft_external_message {"slack":{"target":"#team","b
 async fn made_card(client: &Client, bot: &str) -> String {
     let made = Mutex::new(None);
     let look = follow(client, bot, |update| {
-        let Update::Events { events } = update else { return };
+        let Update::Events { events, .. } = update else { return };
         let output = events.iter().find(|event| event["kind"] == "tool_result").and_then(|event| event["output"].as_str());
         if let Some(output) = output {
             let answer: Value = serde_json::from_str(output).unwrap();
@@ -50,21 +50,22 @@ async fn a_draft_card_is_edited_sent_and_discarded_through_agentd() {
     timeout(SOON, linked.clone().wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
     let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
 
-    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "" }).await.unwrap();
+    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "", skill: None }).await.unwrap();
     let id = made_card(&client, "juno").await;
     let card = client.draft_card(&id).await.unwrap();
     assert_eq!((card.state, card.revision), (DraftState::Pending, 0));
 
-    let edited = Draft::Slack { target: "#team".into(), thread_ts: String::new(), body: "Standup moved to eleven.".into() };
+    let edited =
+        Draft::Slack { workspace: None, target: "#team".into(), thread_ts: String::new(), body: "Standup moved to eleven.".into() };
     let changes = BTreeMap::from([("body".to_owned(), "Standup moved to eleven.".to_owned())]);
     let saved = client.save_draft_card(&id, &changes).await.unwrap();
     assert_eq!(saved.draft, edited);
 
     assert!(matches!(client.send_draft_card(&id, &edited, 0).await, Err(ApiError::Busy(reason)) if reason.contains("another device")));
 
-    let failed = client.send_draft_card(&id, &edited, saved.revision).await.unwrap();
-    assert_eq!((failed.state, failed.unconfirmed, failed.draft), (DraftState::Failed, false, edited));
-    assert!(failed.error.unwrap().contains("Slack is not connected"));
+    assert!(
+        matches!(client.review_draft_card(&id, &edited, saved.revision).await, Err(ApiError::Refused(reason)) if reason.contains("Slack posting is unavailable"))
+    );
 
     assert_eq!(client.discard_draft_card(&id).await.unwrap().state, DraftState::Discarded);
     assert!(matches!(client.draft_card("nope").await, Err(ApiError::Missing(_))));

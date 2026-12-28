@@ -589,13 +589,18 @@ describe('renewing tokens', () => {
     const { home, make } = await setUp();
     const accounts = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
     const path = join(home.path, 'google-accounts.json');
-    writeFileSync(path, JSON.stringify({ accounts, gmailDefault: BO.sub }));
+    const original = JSON.stringify({ accounts, gmailDefault: BO.sub });
+    writeFileSync(path, original);
     const loaded = make();
+    expect(readFileSync(path, 'utf8')).toBe(original);
     expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
+    const connection = loaded.get(ANA.sub)?.connections?.calendar;
+    expect(connection).toEqual(expect.any(String));
     expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
     expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
     expect(make().using('gmail')[0]?.email).toBe(BO.email);
+    expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection });
   });
 
   it('loads the first Gmail account when the file has no default or a stale one', async ({ expect }) => {

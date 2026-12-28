@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { isSimulated } from "../../native/bridge";
 import type { CloudAccount, CloudAction, CloudBox } from "../../core/cloud/types";
 import { openMenu } from "../../ui/overlay-state";
-import { isSimulated } from "../connectors/client";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Icon } from "../Icon";

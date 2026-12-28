@@ -30,7 +30,20 @@ function desktop(options) {
       sessionStorage.setItem("revision", String(base + 1));
       return { ...profile(bots.map(({ profile: _, ...bot }) => ({ ...bot, profile: null }))), revision: base + 1 };
     },
-    home_login: () => { if (options.loginError) throw options.loginError; },
+    home_login: () => {
+      if (options.loginError) throw options.loginError;
+    },
+    home_move_follow_ups: ({ cancel }) => {
+      let messages = JSON.parse(stored("queue", "[]"));
+      if (cancel) {
+        const matches = ({ position, revision }) => position === cancel.position && revision === cancel.revision;
+        if (!messages.some(matches)) throw "This queued message changed. Refresh the list to review it again.";
+        messages = messages.filter((message) => !matches(message));
+        if (messages.length) sessionStorage.setItem("queue", JSON.stringify(messages));
+        else sessionStorage.removeItem("queue");
+      }
+      return { messages };
+    },
     save_document: ({ key, text }) => sessionStorage.setItem("doc:" + key, text),
     load_documents: documents,
     cloud_view: () => options.cloud ?? { state: "signed_out" },
@@ -38,7 +51,10 @@ function desktop(options) {
     desktop_status: () => ({ agentd: { state: "connected", url: "https://orbit.test" }, shortcut: { state: "off" } }),
     follow: ({ updates }) => callbacks[updates.id]({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     follow_routines: ({ updates }) => {
-      if (options.routine) callbacks[updates.id]({ index: 0, message: { routines: [options.routine], runs: [] } });
+      if (!options.routine) return;
+      let index = 0;
+      globalThis.publishRoutineRuns = (runs) => callbacks[updates.id]({ index: index++, message: { routines: [options.routine], runs } });
+      globalThis.publishRoutineRuns([]);
     },
     update_routine: () => { throw "This routine changed on another device. Reopen it to see the latest version."; },
     provider_overview: () => options.overview ?? { configured: { provider: "fake" }, cli: [] },
@@ -120,6 +136,24 @@ check("a refused edit stays in the routine form with an explanation", async (t) 
   assert.equal(await t.evaluate("calls.find(c => c.command === 'update_routine').args.change.baseUpdatedAt"), updatedAt);
 }, { query: "theme=dark" });
 
+check("desktop change-only alerts keep the first result, approval, failure and recovery", async (t) => {
+  const routine = { id: "brief", botId: "ada", title: "Weekly", prompt: "Weekly", changeAlerts: true, paused: false, schedule: { kind: "interval", everySeconds: 3600 } };
+  await launch(t, true, { routine });
+  await t.until("typeof publishRoutineRuns === 'function'");
+  const runs = [
+    ["first", "completed", "first"], ["repeat", "completed", "first"], ["decision", "waiting_approval"],
+    ["failed", "failed"], ["recovered", "completed", "recovered"], ["repeated-recovery", "completed", "recovered"],
+  ].map(([sessionId, outcome, alertGeneration], index) => ({
+    id: sessionId, sessionId, outcome, alertGeneration, routineId: routine.id, trigger: "schedule", reply: "", reason: "",
+    startedAt: new Date(Date.UTC(2026, 11, 1, index)).toISOString(),
+  })).reverse();
+  await t.evaluate(`publishRoutineRuns(${JSON.stringify(runs)})`);
+  await t.until("calls.filter(c => c.command === 'notify').length >= 4");
+  assert.deepEqual(await t.evaluate("calls.filter(c => c.command === 'notify').map(c => c.args.notice.threadId)"), ["first", "decision", "failed", "recovered"]);
+  await t.act("open-routines");
+  assert.equal(await t.evaluate("document.querySelectorAll('.dialog-routines [data-run]').length"), runs.length);
+}, { query: "theme=dark" });
+
 for (const move of [false, true]) {
   check(move ? "move sends bots after consent" : "joining a home keeps local bots private", async (t) => {
     await launch(t, false);
@@ -148,6 +182,63 @@ for (const move of [false, true]) {
     assert.equal(await t.evaluate("document.querySelector('[name=password]').value"), "");
   }, { query: "theme=dark", width: move ? 420 : 1100, height: 820 });
 }
+
+check("move reviews, refreshes and cancels queued messages without automatically retrying", async (t) => {
+  await launch(t, false, { cloudUrl: "https://cloud.orbit.test/" });
+  await openSettings(t, "home");
+  const queue = [
+    { sessionId: "old-chat", id: "same", position: "1", revision: "obsolete", text: "Hidden message" },
+    { sessionId: "new-chat", id: "same", position: "2", revision: "new", text: "Reachable message" },
+  ];
+  const storeQueue = (items) => t.evaluate(`sessionStorage.setItem("queue", ${JSON.stringify(JSON.stringify(items))})`);
+  const button = (name) => t.mark(`[...document.querySelectorAll(".home-settings button:not(:disabled)")].find((el) => el.innerText === ${JSON.stringify(name)})`);
+  const enter = async (name, value) => {
+    await t.click(`[name=${name}]`);
+    await t.type(value);
+  };
+  await storeQueue(queue);
+  await t.click("[name=move]");
+  await button("Review queued messages");
+  await t.see(".home-move-review", "Hidden message");
+  await button("Cancel queued message");
+  await button("Keep message");
+  await button("Back to move");
+  assert.equal(await t.evaluate("calls.some(c => c.args?.cancel)"), false);
+
+  await enter("email", "owner@orbit.test");
+  await enter("password", "test-password");
+  await t.click('.home-settings [type="submit"]');
+  await t.see(".home-move-review", "Hidden message");
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'home_login')"), false);
+  assert.equal(await t.evaluate("document.querySelector('[name=password]').value"), "");
+  assert.ok(await t.evaluate(notScrolling));
+  await button("Cancel queued message");
+  await storeQueue([{ ...queue[0], revision: "edited", text: "Edited hidden message" }, queue[1]]);
+  await button("Confirm cancellation");
+  await t.see(".home-move-review [role=alert]", "This queued message changed");
+  await button("Refresh list");
+  await t.see(".home-move-review", "Edited hidden message");
+
+  await button("Cancel queued message");
+  await button("Confirm cancellation");
+  await t.see(".home-move-review", "Reachable message");
+  await t.until("!document.querySelector('.home-move-review').innerText.includes('Edited hidden message')");
+  await button("Cancel queued message");
+  await button("Confirm cancellation");
+  await t.see(".home-move-review", "No queued messages");
+  await button("Back to move");
+  assert.deepEqual(await t.evaluate("calls.filter(c => c.args?.cancel).map(c => c.args.cancel)"), [
+    { position: "1", revision: "obsolete" },
+    { position: "1", revision: "edited" },
+    { position: "2", revision: "new" },
+  ]);
+  assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 0);
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'home_restart')"), false);
+  await enter("password", "test-password");
+  await t.click('.home-settings [type="submit"]');
+  await t.until("calls.some(c => c.command === 'home_restart')");
+  assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 1);
+}, { query: "theme=dark", width: 420, height: 820 });
 
 check("a rejected edit offers the saved home and supports signing out", async (t) => {
   await launch(t, true);

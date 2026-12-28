@@ -1,23 +1,24 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { AppState, Pressable, StyleSheet, View, type TextInputProps } from 'react-native';
+import { AppState, Linking, Pressable, StyleSheet, View, type TextInputProps } from 'react-native';
 import { useClient } from '../../state/app';
 import { useFocusedEffect } from '../../state/use-focused-effect';
 import { useStore } from '../../state/use-store';
 import { Button } from '../../ui/Button';
+import { Choices } from '../../ui/Choices';
 import { Field } from '../../ui/Field';
 import { Card } from '../../ui/Glass';
 import { Icon } from '../../ui/Icon';
 import { Label } from '../../ui/Label';
 import { Chip } from '../../ui/Row';
 import { space, TOUCH, useTheme } from '../../ui/theme';
-import { draftOnScreen, sharedEditor, type DraftEditor, type Shown } from './editor';
+import { draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from './editor';
 import type { Changes, Draft, DraftCard, GmailDraft, SlackDraft } from './schema';
 
 const POLL_MS = 4_000;
 
 const SERVICES = {
   gmail: { app: 'Gmail', icon: 'envelope', reply: 'Replies in an existing conversation' },
-  slack: { app: 'Slack', icon: 'number', reply: 'Replies in a thread' },
+  slack: { app: 'Slack', icon: 'number' },
 } as const;
 
 const ADDRESS: TextInputProps = { autoCapitalize: 'none', autoCorrect: false, keyboardType: 'email-address' };
@@ -63,8 +64,22 @@ function GmailFields({ draft, editable, onEdit }: FieldsProps<GmailDraft>) {
   );
 }
 
-const SlackFields = ({ draft, editable, onEdit }: FieldsProps<SlackDraft>) => (
-  <Field label="To" value={draft.target} editable={editable} placeholder="#channel or @person" autoCapitalize="none" autoCorrect={false} onChangeText={(target) => onEdit({ target })} />
+const workspaceOf = (draft: SlackDraft, workspaces: NonNullable<DraftCard['slackWorkspaces']>) => workspaces.find(({ id, host }) => draft.workspace === id || draft.workspace === host)?.id;
+
+const SlackFields = ({ draft, workspaces, editable, onEdit }: FieldsProps<SlackDraft> & { workspaces: NonNullable<DraftCard['slackWorkspaces']> }) => (
+  <>
+    {workspaces.length > 0 && (
+      <>
+        <Label variant="small" color="textSoft">Workspace</Label>
+        <Choices options={workspaces.map(({ id, name, host }) => ({ value: id, label: `${name} (${host})` }))} chosen={[workspaceOf(draft, workspaces) ?? '']} disabled={!editable}
+          onPick={(workspace) => {
+            const prior = workspaceOf(draft, workspaces);
+            if (workspace !== prior) onEdit({ workspace, ...(draft.workspace && { threadTs: '' }) });
+          }} />
+      </>
+    )}
+    <Field label="To" value={draft.target} editable={editable} placeholder="#channel or @person" autoCapitalize="none" autoCorrect={false} onChangeText={(target) => onEdit({ target, threadTs: '' })} />
+  </>
 );
 
 function Head({ draft, children }: { draft: Draft; children: ReactNode }) {
@@ -89,7 +104,20 @@ const Said = ({ label, text }: { label: string; text: string }) =>
     </Label>
   );
 
-function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: DraftCard }) {
+const channelText = ({ name, id }: NonNullable<DraftCard['slackDelivery']>['channel']) => name.startsWith('@') || name === id ? name : `#${name}`;
+
+const SlackPlace = ({ workspace, channel }: NonNullable<DraftCard['slackDelivery']>) => (
+  <>
+    <Said label="Workspace" text={`${workspace.name} (${workspace.host})`} />
+    <Said label="Channel" text={channelText(channel)} />
+  </>
+);
+
+const SlackLink = ({ url, check = false }: { url: string; check?: boolean }) => (
+  <TextButton label={check ? 'Check in Slack' : 'View message in Slack'} disabled={false} onPress={() => void Linking.openURL(url).catch(() => {})} />
+);
+
+function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery } }: { card: DraftCard }) {
   const theme = useTheme();
   const [isOpened, setOpened] = useState(false);
   return (
@@ -99,7 +127,7 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: Dr
       </Head>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpened }} accessibilityHint="Shows the message" onPress={() => setOpened(!isOpened)} style={styles.summary}>
         <View style={styles.grow}>
-          <Label numberOfLines={isOpened ? 0 : 1}>{recipientOf(draft)}</Label>
+          <Label numberOfLines={isOpened ? 0 : 1}>{slackDelivery ? `${slackDelivery.workspace.name} · ${channelText(slackDelivery.channel)}` : recipientOf(draft)}</Label>
           {sentAt !== null && (
             <Label variant="small" color="textFaint">
               {sentText(sentAt)}
@@ -113,6 +141,7 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: Dr
         </View>
         <Icon name={isOpened ? 'chevron.up' : 'chevron.down'} size={12} color={theme.textFaint} />
       </Pressable>
+      {slackDelivery && (state === 'sent' || unconfirmed) && <SlackLink url={slackDelivery.url} check={unconfirmed} />}
       {isOpened && (
         <>
           {draft.service === 'gmail' && (
@@ -123,6 +152,7 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: Dr
               <Said label="Subject" text={draft.subject} />
             </>
           )}
+          {slackDelivery && <SlackPlace {...slackDelivery} />}
           <Label selectable>{draft.body}</Label>
         </>
       )}
@@ -130,7 +160,7 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: Dr
   );
 }
 
-type ViewProps = Omit<Shown, 'card'> & { card: DraftCard; editor: Pick<DraftEditor, 'edit' | 'flush' | 'send' | 'discard'> };
+type ViewProps = Omit<Shown, 'card'> & { card: DraftCard; editor: Pick<DraftEditor, 'edit' | 'flush' | 'review' | 'send' | 'discard'> };
 
 const FAILED = { note: 'Not sent', tone: 'danger', action: 'Send again' } as const;
 const UNCONFIRMED = { note: 'Not confirmed', tone: 'danger', action: 'Send anyway' } as const;
@@ -141,8 +171,15 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
   if (isSettled(card)) return <SettledCard card={card} />;
   const draft = draftOnScreen(card, unsaved);
   const isSending = card.state === 'sending' || busy === 'send';
-  const editable = !isSending && busy === null;
-  const { note, tone, action } = card.state !== 'failed' ? PENDING : card.unconfirmed ? UNCONFIRMED : FAILED;
+  const isSlack = draft.service === 'slack';
+  const isUnconfirmed = isSlack && card.unconfirmed;
+  const disabled = isSending || busy !== null;
+  const editable = !disabled && !isUnconfirmed;
+  const workspaces = card.slackWorkspaces ?? [];
+  const reviewed = reviewedSlack(card, unsaved);
+  const needsReview = isSlack && !reviewed;
+  const canPost = !isSlack || workspaceOf(draft, workspaces) !== undefined;
+  const { note, tone, action } = card.state !== 'failed' ? { ...PENDING, note: reviewed ? 'Ready to send' : PENDING.note } : card.unconfirmed ? UNCONFIRMED : FAILED;
   const problems = isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
   const fields = { editable, onEdit: editor.edit };
   return (
@@ -150,14 +187,16 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
       <Head draft={draft}>
         <Chip text={isSending ? 'Sending' : note} tone={isSending ? 'quiet' : tone} />
       </Head>
-      {draft.service === 'gmail' ? <GmailFields draft={draft} {...fields} /> : <SlackFields draft={draft} {...fields} />}
+      {draft.service === 'gmail' ? <GmailFields draft={draft} {...fields} /> : <SlackFields draft={draft} workspaces={workspaces} {...fields} />}
+      {reviewed && <SlackPlace {...reviewed} />}
+      {isSlack && workspaces.length === 0 && !isUnconfirmed && <Label variant="small" color="danger">Slack posting is unavailable. Connect a workspace in Connect apps.</Label>}
       <Field label="Message" value={draft.body} editable={editable} multiline onChangeText={(body) => editor.edit({ body })} onBlur={editor.flush} style={styles.message} />
-      {isReply(draft) && (
+      {(isReply(draft) || reviewed) && (
         <View style={styles.reply}>
           <Label variant="small" color="textSoft" style={styles.grow}>
-            {SERVICES[draft.service].reply}
+            {draft.service === 'gmail' ? SERVICES.gmail.reply : draft.threadTs ? `Replies in a thread (${draft.threadTs})` : 'New message'}
           </Label>
-          <TextButton label="Remove reply" disabled={!editable} onPress={() => editor.edit(draft.service === 'gmail' ? { threadId: '' } : { threadTs: '' })} />
+          {isReply(draft) && <TextButton label="Remove reply" disabled={!editable} onPress={() => editor.edit(draft.service === 'gmail' ? { threadId: '' } : { threadTs: '' })} />}
         </View>
       )}
       {problems.map((text) => (
@@ -166,8 +205,10 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
         </Label>
       ))}
       <View style={styles.choices}>
-        <Button label="Discard" kind="soft" disabled={!editable} onPress={() => void editor.discard()} style={styles.choice} />
-        <Button label={action} isBusy={isSending} disabled={busy === 'discard'} onPress={() => void editor.send()} style={styles.choice} />
+        <Button label="Discard" kind="soft" disabled={disabled} onPress={() => void editor.discard()} style={styles.choice} />
+        {isUnconfirmed && card.slackDelivery && <SlackLink url={card.slackDelivery.url} check />}
+        {isSlack && !isUnconfirmed && <Button label="Review" kind="soft" isBusy={busy === 'review'} disabled={disabled || !canPost || !needsReview} onPress={() => void editor.review()} style={styles.choice} />}
+        {!isUnconfirmed && <Button label={action} isBusy={isSending} disabled={disabled || !canPost || needsReview} onPress={() => void editor.send()} style={styles.choice} />}
       </View>
     </Card>
   );

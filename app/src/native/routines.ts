@@ -21,8 +21,10 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, schedule, paused, updatedAt }) => ({
-          id, title, when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }), ...(schedule.kind === "event" && { event: schedule }),
+        .map(({ id, title, prompt, schedule, paused, updatedAt, restrictedRead, changeAlerts, comparisonValue, nextRunAt }) => ({
+          id, title, ...((restrictedRead || prompt !== title) && { prompt }), when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }),
+          ...(restrictedRead && { restrictedRead }), ...(schedule.kind === "event" && { event: schedule }),
+          ...(changeAlerts && { changeAlerts }), ...(comparisonValue && { comparisonValue }), ...(nextRunAt && { nextRunAt }),
         })),
     })),
     runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
@@ -53,7 +55,7 @@ function scheduleOf(when: string): TimedSchedule {
   return schedule;
 }
 
-export const newRoutine = ({ title, when, event }: Wanted): RoutineChange => ({ title, prompt: title, schedule: event ?? scheduleOf(when) });
+export const newRoutine = ({ title, prompt = title, when, event, changeAlerts }: Wanted): RoutineChange => ({ title, prompt, schedule: event ?? scheduleOf(when), ...(changeAlerts && { changeAlerts }) });
 
 /** An event schedule is never rebuilt from its text. It is sent only when the form changed it, and a title or pause leaves it as agentd has it. */
 function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<RoutineChange, "schedule"> {
@@ -61,13 +63,16 @@ function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<Rout
   return when === whenText(known.schedule) ? {} : { schedule: scheduleOf(when) };
 }
 
-/** The form has one text for the title and the prompt. A prompt that was written elsewhere stays as it is. */
+/** For a one-field routine, changing its title also changes the prompt. */
 export function changeOf(known: AgentRoutine, wanted: Wanted): RoutineChange {
-  const { title, on } = wanted;
+  const { title, on, changeAlerts = false } = wanted;
+  const prompt = wanted.prompt ?? (known.prompt === known.title ? title : known.prompt);
   return {
     ...(wanted.updatedAt && { baseUpdatedAt: wanted.updatedAt }),
-    ...(title !== known.title && { title, ...(known.prompt === known.title && { prompt: title }) }),
+    ...(title !== known.title && { title }),
+    ...(prompt !== known.prompt && { prompt }),
     ...scheduleChange(known, wanted),
     ...(on === known.paused && { paused: !on }),
+    ...(changeAlerts !== (known.changeAlerts ?? false) && { changeAlerts }),
   };
 }

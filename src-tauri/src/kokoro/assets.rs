@@ -7,6 +7,10 @@ use std::{
 };
 
 use bzip2::read::BzDecoder;
+use reqwest::{
+    StatusCode,
+    header::{CONTENT_RANGE, RANGE},
+};
 use sha2::{Digest, Sha256};
 use tar::Archive;
 use tempfile::TempDir;
@@ -14,31 +18,91 @@ use tokio::{io::AsyncWriteExt, sync::watch, task::spawn_blocking};
 
 use crate::voice::downloads::Progress;
 
-use super::Answer;
+use super::{Answer, Pack};
 
-pub const CANCELLED: &str = "The Kokoro Heart download was cancelled.";
-pub const MODEL_FOLDER: &str = "kokoro-int8-multi-lang-v1_1";
+pub const CANCELLED: &str = "The offline voice download was cancelled.";
+const STAGE: &str = ".kokoro-download-";
 pub const C_API: &str = "libsherpa-onnx-c-api.so";
 pub const ONNX_RUNTIME: &str = "libonnxruntime.so";
 
-struct Source {
+struct Source<'a> {
     folder: &'static str,
-    url: &'static str,
+    url: &'a str,
     bytes: u64,
     sha256: &'static str,
 }
 
-const MODEL: Source = Source {
-    folder: MODEL_FOLDER,
+const LEGACY: Source<'static> = Source {
+    folder: "kokoro-int8-multi-lang-v1_1",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2",
     bytes: 147_082_503,
     sha256: "6ea79a9e7384721688b715d0fd4075a057559ca98e82b17760ead993918c777c",
 };
 
-const MODEL_FILES: &[(&str, u64)] = &[
-    ("model.int8.onnx", 114_261_456),
-    ("voices.bin", 53_790_720),
-    ("tokens.txt", 1_111),
+const PIPER: Source<'static> = Source {
+    folder: "vits-piper-en_US-kristin-medium",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-kristin-medium.tar.bz2",
+    bytes: 67_259_230,
+    sha256: "c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7",
+};
+
+const KITTEN: Source<'static> = Source {
+    folder: "kitten-nano-en-v0_8-int8",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2",
+    bytes: 31_220_690,
+    sha256: "6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd",
+};
+
+const KOKORO: Source<'static> = Source {
+    folder: "kokoro-multi-lang-v1_0",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
+    bytes: 349_894_751,
+    sha256: "554078e536e7f426be00f3bda601307dbc26b3baa3607af962abe61fe167c25c",
+};
+
+impl Pack {
+    fn source(self) -> &'static Source<'static> {
+        match self {
+            Self::Kokoro => &KOKORO,
+            Self::Piper => &PIPER,
+            Self::Kitten => &KITTEN,
+            Self::Legacy => &LEGACY,
+        }
+    }
+
+    pub fn model_folder(self) -> &'static str {
+        self.source().folder
+    }
+
+    pub fn weights(self) -> (&'static str, u64) {
+        match self {
+            Self::Kokoro => ("model.onnx", 325_560_556),
+            Self::Legacy => ("model.int8.onnx", 114_261_456),
+            Self::Piper => ("en_US-kristin-medium.onnx", 63_531_507),
+            Self::Kitten => ("model.int8.onnx", 24_370_878),
+        }
+    }
+
+    fn files(self) -> &'static [(&'static str, u64)] {
+        match self {
+            Self::Piper => &[("tokens.txt", 940)],
+            Self::Kitten => &[("tokens.txt", 1_064), ("voices.bin", 3_276_800)],
+            Self::Legacy => &[("tokens.txt", 1_111), ("voices.bin", 53_790_720)],
+            Self::Kokoro => &[("tokens.txt", 687), ("voices.bin", 28_200_960), ("espeak-ng-data/lang/gmw/en", 140)],
+        }
+    }
+
+    fn extraction_budget(self) -> u64 {
+        match self {
+            Self::Kokoro => 415_000_000,
+            Self::Legacy => 200_000_000,
+            Self::Piper => 100_000_000,
+            Self::Kitten => 55_000_000,
+        }
+    }
+}
+
+const ESPEAK_FILES: &[(&str, u64)] = &[
     ("espeak-ng-data/en_dict", 166_944),
     ("espeak-ng-data/lang/gmw/en-US", 257),
     ("espeak-ng-data/phondata", 550_424),
@@ -48,7 +112,7 @@ const MODEL_FILES: &[(&str, u64)] = &[
 
 #[derive(Clone, Copy)]
 pub struct Runtime {
-    source: &'static Source,
+    source: &'static Source<'static>,
     libraries: &'static [(&'static str, u64, &'static str)],
 }
 
@@ -80,19 +144,23 @@ impl Runtime {
                     (ONNX_RUNTIME, 34_606_912, "cfc800d4438f15e8d9017521326776ca7117d8783cb847ccccc2fc61ac4d540f"),
                 ],
             }),
-            _ => Err(format!("Kokoro Heart has no download for {ARCH} computers.")),
+            _ => Err(format!("Offline voices have no download for {ARCH} computers.")),
         }
     }
 
-    pub fn installed(self, folder: &Path) -> bool {
+    pub fn installed(self, folder: &Path, pack: Pack) -> bool {
         let libraries = Path::new(self.source.folder).join("lib");
         self.libraries.iter().all(|(name, size, _)| real_file(folder, &libraries.join(name), *size))
-            && MODEL_FILES.iter().all(|(name, size)| real_file(folder, &Path::new(MODEL_FOLDER).join(name), *size))
+            && [pack.weights()]
+                .iter()
+                .chain(pack.files())
+                .chain(ESPEAK_FILES)
+                .all(|(name, size)| real_file(folder, &Path::new(pack.model_folder()).join(name), *size))
     }
 
-    pub fn checked_library(self, folder: &Path) -> Answer<PathBuf> {
-        if !self.installed(folder) {
-            return Err("The Kokoro Heart installation is incomplete.".into());
+    pub fn checked_library(self, folder: &Path, pack: Pack) -> Answer<PathBuf> {
+        if !self.installed(folder, pack) {
+            return Err(format!("The {} installation is incomplete.", pack.label()));
         }
         let libraries = folder.join(self.source.folder).join("lib");
         for (name, _, expected) in self.libraries {
@@ -107,7 +175,7 @@ impl Runtime {
                 file.consume(read);
             }
             if !matches_hash(hash, expected) {
-                return Err("A Kokoro Heart library failed its checksum. Remove Kokoro Heart and install it again.".into());
+                return Err(format!("A runtime library failed its checksum. Remove {} and install it again.", pack.label()));
             }
         }
         Ok(libraries.join(C_API))
@@ -128,20 +196,39 @@ fn real_file(folder: &Path, relative: &Path, bytes: u64) -> bool {
 pub async fn install(
     folder: &Path,
     runtime: Runtime,
+    pack: Pack,
     mut cancelled: watch::Receiver<bool>,
     mut progress: impl FnMut(Progress),
 ) -> Answer<TempDir> {
-    let parent = folder.parent().ok_or("Kokoro Heart has no data folder.")?;
-    let staging_error = |error| format!("Could not prepare the Kokoro Heart download: {error}");
+    let parent = folder.parent().ok_or("Offline voices have no data folder.")?;
+    let model = pack.source();
+    let total = model.bytes + runtime.source.bytes;
+    let staging_error = |error| format!("Could not prepare the {} download: {error}", pack.label());
     fs::create_dir_all(parent).map_err(staging_error)?;
-    let stage = tempfile::Builder::new().prefix(".kokoro-download-").tempdir_in(parent).map_err(staging_error)?;
+    let filesystem = rustix::fs::statvfs(parent).map_err(|error| staging_error(error.into()))?;
+    let available = filesystem.f_bavail.saturating_mul(filesystem.f_frsize);
+    // Both archives may be present while extracting. Allow room for both unpacked trees.
+    let required = total + pack.extraction_budget() + 60_000_000;
+    if available < required {
+        return Err(format!(
+            "Not enough disk space to install {}. Free at least {} MB and try again.",
+            pack.label(),
+            (required - available).div_ceil(1_000_000),
+        ));
+    }
+    // The caller holds the only installation lock, so what is left here comes from an Orbit that ended during a download.
+    for entry in fs::read_dir(parent).map_err(staging_error)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(STAGE) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    let stage = tempfile::Builder::new().prefix(STAGE).tempdir_in(parent).map_err(staging_error)?;
     let http = reqwest::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
         .build()
         .map_err(|error| error.without_url().to_string())?;
-    let total = MODEL.bytes + runtime.source.bytes;
     let mut done = 0;
     let mut shown = 0;
     progress(Progress { done, total });
@@ -155,7 +242,7 @@ pub async fn install(
     };
     let work = async {
         fetch(&http, runtime.source, &stage.path().join("runtime.tar.bz2"), &mut arrived).await?;
-        fetch(&http, &MODEL, &stage.path().join("model.tar.bz2"), &mut arrived).await
+        fetch(&http, model, &stage.path().join("model.tar.bz2"), &mut arrived).await
     };
     tokio::select! {
         biased;
@@ -165,40 +252,69 @@ pub async fn install(
 
     // The task owns the private staging folder even if its caller is dropped during extraction.
     spawn_blocking(move || {
-        for (file, source) in [("runtime.tar.bz2", runtime.source), ("model.tar.bz2", &MODEL)] {
+        for (file, source) in [("runtime.tar.bz2", runtime.source), ("model.tar.bz2", model)] {
             let path = stage.path().join(file);
             let extract = || {
                 let compressed = BzDecoder::new(fs::File::open(&path)?);
                 unpack(CancelledRead { compressed, cancelled: &cancelled }, stage.path(), source.folder)?;
                 fs::remove_file(path)
             };
-            extract().map_err(
-                |error| {
-                    if *cancelled.borrow() { CANCELLED.into() } else { format!("Could not unpack Kokoro Heart: {error}") }
-                },
-            )?;
+            extract().map_err(|error| {
+                if *cancelled.borrow() { CANCELLED.into() } else { format!("Could not unpack {}: {error}", pack.label()) }
+            })?;
         }
-        if !runtime.installed(stage.path()) {
-            return Err("The Kokoro Heart download is missing required files.".into());
+        if !runtime.installed(stage.path(), pack) {
+            return Err(format!("The {} download is missing required files.", pack.label()));
         }
         Ok(stage)
     })
     .await
-    .map_err(|error| format!("Could not unpack Kokoro Heart: {error}"))?
+    .map_err(|error| format!("Could not unpack {}: {error}", pack.label()))?
 }
 
-async fn fetch(http: &reqwest::Client, source: &Source, target: &Path, arrived: &mut impl FnMut(u64)) -> Answer {
-    let failed = |error: reqwest::Error| format!("Could not download Kokoro Heart: {}", error.without_url());
-    let damaged = "The Kokoro Heart download failed its checksum. Try downloading it again.";
+async fn fetch(http: &reqwest::Client, source: &Source<'_>, target: &Path, arrived: &mut impl FnMut(u64)) -> Answer {
+    let failed = |error: reqwest::Error| {
+        if error.is_connect() || error.is_timeout() {
+            "Could not reach the voice download. Check your internet connection and retry.".to_owned()
+        } else {
+            format!("Could not download the offline voice: {}", error.without_url())
+        }
+    };
+    let damaged = "The offline voice download failed its checksum. Try downloading it again.";
     let mut response = http.get(source.url).send().await.and_then(reqwest::Response::error_for_status).map_err(failed)?;
     if response.content_length().is_some_and(|length| length != source.bytes) {
         return Err(damaged.into());
     }
-    let writing = |error| format!("Could not save the Kokoro Heart download: {error}");
+    let writing = |error| format!("Could not save the offline voice download: {error}");
     let mut file = tokio::fs::File::create_new(target).await.map_err(writing)?;
     let mut hash = Sha256::new();
     let mut received = 0;
-    while let Some(bytes) = response.chunk().await.map_err(failed)? {
+    let mut resumed = false;
+    loop {
+        let bytes = match response.chunk().await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) if received == source.bytes => break,
+            _ if !resumed && (1..source.bytes).contains(&received) => {
+                // Resume within this install. The full stream still has to match the pinned hash.
+                resumed = true;
+                response = http
+                    .get(source.url)
+                    .header(RANGE, format!("bytes={received}-"))
+                    .send()
+                    .await
+                    .and_then(reqwest::Response::error_for_status)
+                    .map_err(failed)?;
+                let expected = format!("bytes {received}-{}/{}", source.bytes - 1, source.bytes);
+                if response.status() != StatusCode::PARTIAL_CONTENT
+                    || response.headers().get(CONTENT_RANGE).and_then(|value| value.to_str().ok()) != Some(expected.as_str())
+                {
+                    return Err("Could not resume the offline voice download. Try downloading it again.".into());
+                }
+                continue;
+            }
+            Ok(None) => return Err(damaged.into()),
+            Err(error) => return Err(failed(error)),
+        };
         received += bytes.len() as u64;
         if received > source.bytes {
             return Err(damaged.into());
@@ -240,7 +356,7 @@ fn unpack(compressed: impl Read, target: &Path, folder: &str) -> io::Result<()> 
         let in_folder = parts.next() == Some(Component::Normal(folder.as_ref())) && parts.all(|part| matches!(part, Component::Normal(_)));
         let kind = entry.header().entry_type();
         if !in_folder || !(kind.is_file() || kind.is_dir()) || !entry.unpack_in(target)? {
-            return Err(io::Error::other("Unexpected Kokoro Heart archive entry"));
+            return Err(io::Error::other("Unexpected offline voice archive entry"));
         }
     }
     Ok(())
@@ -262,6 +378,39 @@ mod tests {
         header.set_cksum();
         archive.append(&header, io::empty()).unwrap();
         archive.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_resumes_at_the_first_missing_byte() {
+        use tokio::{io::AsyncReadExt, net::TcpListener};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let source =
+            Source { folder: "test", url: &url, bytes: 6, sha256: "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721" };
+        let server = tokio::spawn(async move {
+            for response in [
+                "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabc",
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/6\r\nConnection: close\r\n\r\ndef",
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                if response.starts_with("HTTP/1.1 206") {
+                    assert!(String::from_utf8(request).unwrap().contains("range: bytes=3-"));
+                }
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().join("test");
+        let mut verified = 0;
+        fetch(&reqwest::Client::new(), &source, &target, &mut |received| verified += received).await.unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"abcdef");
+        assert_eq!(verified, 6);
+        server.await.unwrap();
     }
 
     #[test]

@@ -21,10 +21,16 @@ export interface Routine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
+  readonly restrictedRead?: boolean;
+  /** Saved separately for reviewed reads and whenever the instructions differ from the title. */
+  readonly prompt?: string;
   /** Readable text. For a routine that events start it describes the event, and `event` holds the schedule. */
   readonly when: string;
   readonly on: boolean;
   readonly event?: EventSchedule;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export const OUTCOMES = ["running", "waiting_approval", "completed", "stopped", "failed"] as const;
@@ -69,10 +75,12 @@ export interface Look {
 }
 
 export const BOT_NAME_LIMIT = 40;
+export const ABOUT_LIMIT = 400;
 /** The limit that `agentd` sets. */
 export const INSTRUCTIONS_LIMIT = 4000;
 
 export interface Bot extends Look {
+  readonly templateId?: string;
   readonly id: string;
   readonly preview: string;
   readonly about: string;
@@ -95,6 +103,8 @@ export interface Bot extends Look {
   readonly pinned?: boolean;
   readonly hidden?: boolean;
 }
+
+export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions">>;
 
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
@@ -287,6 +297,8 @@ export interface Send {
   readonly text: string;
   readonly replyTo?: string;
   readonly selection?: Selection;
+  /** The skill the user picked in a menu for this message. */
+  readonly skill?: string;
 }
 
 /**
@@ -299,7 +311,7 @@ export interface Core {
 
   load(): Promise<void>;
   open(botId: string): void;
-  reset(): void;
+  reset(): void | Promise<void>;
 
   send(message: Send): void;
   /** Takes a Bot's id, or a routine run's to end that run. */
@@ -317,10 +329,10 @@ export interface Core {
   react(reaction: ItemRef & { emoji: string | null }): void;
   endVoiceChat(botId: string): void;
 
-  createBot(look: Look): string;
+  createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
-  deleteBot(botId: string): void;
+  deleteBot(botId: string): void | Promise<void>;
   saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
   deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */

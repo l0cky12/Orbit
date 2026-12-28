@@ -1,10 +1,10 @@
 import { useRef, useState, type KeyboardEvent } from "react";
+import { isSimulated } from "../../native/bridge";
 import { matches, type KeyPreset, type VaultEntry } from "../../core/vault";
 import { openMenu } from "../../ui/overlay-state";
 import { StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
 import { WebsiteLogins } from "../dialogs/site-logins";
 import { Icon } from "../Icon";
-import { isSimulated } from "./client";
 import { openEdit, openNew, openNewKey } from "./entry-dialogs";
 import { EntryRow, entryIcons } from "./EntryRow";
 import { useVault } from "./state";

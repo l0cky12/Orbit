@@ -16,11 +16,11 @@ import { SlackTriggerChange, SlackTriggerDraft, SlackTriggers } from '../../trig
 import { SLACK_API, SlackApi, SlackRefusal, type AskSlack } from './api.js';
 import { openSlackDatabase } from './database.js';
 import { claimDelivery, cutOffDelivery, NOT_SENT, planDelivery, plannedDeliveries, settleDelivery, UNPLANNED, UNSURE } from './delivery.js';
-import { findChannel, SlackDirectory } from './directory.js';
+import { findChannel, findDraftChannel, SlackDirectory } from './directory.js';
 import { isFromSlack, type SignedRequest } from './signature.js';
 import { SlackSocket, SOCKET_TIMING, type SocketTiming } from './socket.js';
 import { SLACK_SERVER, TOOLS } from './tools.js';
-import { ConnectWorkspace, SlackWorkspaces, TeamId, UserId, type Tokens, type Workspace } from './workspaces.js';
+import { ChannelId, ConnectWorkspace, SlackWorkspaces, TeamId, UserId, type Channel, type Tokens, type Workspace } from './workspaces.js';
 
 export const SetDelivery = z.strictObject({ channels: z.array(z.string().trim().min(1).max(100)).max(20) });
 
@@ -34,10 +34,18 @@ const GONE = 'there is no such Slack workspace any more, or it was connected aga
 const Identity = z.object({ team: z.string(), team_id: TeamId, user_id: UserId, bot_id: UserId.optional(), url: z.url() });
 const SocketUrl = z.object({ url: z.url({ protocol: /^wss?$/ }) });
 const SentTo = z.object({ team_id: z.string() });
+const DraftPost = z.object({
+  channel: ChannelId,
+  ts: z.string().regex(/^\d{1,12}\.\d{1,9}$/),
+  message: z.object({ thread_ts: z.string().optional() }).optional(),
+});
+const DraftThread = z.object({ messages: z.array(z.object({ ts: z.string(), thread_ts: z.string().optional() })) });
 const HookBody = z.union([z.object({ type: z.literal('url_verification'), challenge: z.string().max(1_000) }), SentTo.extend({ type: z.literal('event_callback') })]);
 
 type Health = { state: 'connected' | 'connecting' | 'waiting' | 'problem'; problem: string | null };
 export type SlackSettings = { api: string; timing: SocketTiming };
+export type DraftWorkspace = Pick<Workspace, 'id' | 'name' | 'host'>;
+export type SlackDestination = { workspace: DraftWorkspace; channel: Channel };
 export const SLACK_SETTINGS: SlackSettings = { api: SLACK_API, timing: SOCKET_TIMING };
 
 /** The Slack connected app: its workspaces, how their events arrive, and what Orbit may post. */
@@ -110,6 +118,41 @@ export class SlackApps {
       triggers: this.#triggers.overview(),
       routines: this.#routines.list().map(({ id, title }) => ({ id, title })),
       deliveryProblem: [this.#cutOff ?? [], this.#deliveryProblem ?? []].flat().join(' ') || null,
+    };
+  }
+
+  draftWorkspaces = (): DraftWorkspace[] => this.#workspaces.all().flatMap(({ id, name, host }) => this.#workspaces.tokensOf(id) ? [{ id, name, host }] : []);
+
+  async prepareDraft({ workspace: wanted, target, threadTs, body }: { workspace: string; target: string; threadTs: string; body: string }, signal: AbortSignal) {
+    const available = this.draftWorkspaces();
+    if (available.length === 0) throw new ConnectorProblem('missing', 'Slack posting is unavailable. Connect a workspace in Connect apps.');
+    const workspace = available.find(({ id, host }) => wanted === id || wanted === host);
+    if (!workspace) throw new ConnectorProblem('invalid', 'Choose a connected Slack workspace before reviewing this draft.');
+    const { tokens } = this.#connected(workspace.id);
+    const ask = this.#api.as(tokens.bot, signal);
+    const channel = await findDraftChannel(ask, target);
+    ChannelId.parse(channel.id);
+    if (threadTs) {
+      const { messages } = await ask('conversations.history', { channel: channel.id, latest: threadTs, inclusive: true, limit: 1 }, DraftThread);
+      if (!messages.some(({ ts, thread_ts }) => ts === threadTs && (thread_ts === undefined || thread_ts === ts))) {
+        throw new ConnectorProblem('invalid', 'Slack did not find the first message of that thread in the selected channel. Check the thread or remove the reply.');
+      }
+    }
+    const stillConnected = () => {
+      if (this.#workspaces.tokensOf(workspace.id) !== tokens) throw new ConnectorProblem('missing', 'The Slack workspace connection changed. Review the destination again.');
+    };
+    stillConnected();
+    return {
+      destination: { workspace, channel },
+      post: async () => {
+        stillConnected();
+        signal.throwIfAborted();
+        const postOnce = this.#api.as(tokens.bot, signal, { retryRateLimit: false });
+        const sent = await postOnce('chat.postMessage', { channel: channel.id, thread_ts: threadTs || undefined, text: body }, DraftPost);
+        if (sent.channel !== channel.id) throw new Error('Slack returned a receipt for a different channel.');
+        if (threadTs && sent.message?.thread_ts !== threadTs) throw new Error('Slack did not confirm the reply thread.');
+        return sent.ts;
+      },
     };
   }
 

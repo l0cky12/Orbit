@@ -1,3 +1,5 @@
+import { openLocalVoices } from "../dialogs/local-voices";
+import { isNative } from "../../native/bridge";
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
@@ -14,6 +16,8 @@ import { Icon } from "../Icon";
 import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
 import { PendingFiles } from "./AttachmentViews";
+import { ChatFollowUpList, useChatFollowUps } from "./ChatFollowUps";
+import { useSelection } from "./use-selection";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
 import { SlashMenu, useSlashMenu } from "./SlashMenu";
@@ -43,22 +47,28 @@ function DictationWave() {
 
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
+  useSelection(draft, (value) => writeMessage(bot.id, value));
+  const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const muted = useView((v) => v.voiceMuted);
+  const replyTo = useView((v) => v.replyTo);
   useEffect(() => hangUp, [bot.id]);
   const files = usePending(bot.id);
+  const followUps = useChatFollowUps(bot, draft);
   useFileDrop(bot.id);
   useLayoutEffect(fitComposer);
   useLayoutEffect(keepEndAboveFiles, [files.length > 0]);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (mode === "idle") sendWithFiles(bot.id, draft);
+    if (mode === "idle" && !followUps.isRetry && !followUps.busy) sendWithFiles(bot.id, draft);
   };
   return (
     <>
       {mode === "dictate" && <DictationStatus />}
       <PendingFiles botId={bot.id} files={files} />
+      {mode === "idle" && <ChatFollowUpList {...followUps} />}
+      {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}
       <form
         className={cx("composer", mode === "idle" && (draft.trim() || files.length > 0) && "has-text", mode === "voice" && muted && "is-muted")}
         id="composer"
@@ -66,13 +76,22 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         onSubmit={onSubmit}
         onPaste={(event) => onPasteFiles(bot.id, event)}
       >
-        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : <Writing dictating={mode === "dictate"} bot={bot} draft={draft} wordWrap={wordWrap} />}
+        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : (
+          <Writing
+            dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
+            canSend={!followUps.isRetry && !followUps.busy}
+            sendNext={followUps.queue && files.length === 0 && draft.trim() && !replyTo ? () => void followUps.change("enqueue") : undefined}
+            sendingNext={followUps.busy}
+          />
+        )}
       </form>
     </>
   );
 }
 
-function Writing({ bot, draft, wordWrap, dictating }: { dictating: boolean; bot: Bot; draft: string; wordWrap: boolean }) {
+function Writing({ bot, draft, spelling, wordWrap, dictating, canSend, sendNext, sendingNext }: {
+  dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean; sendNext?: (() => void) | undefined; sendingNext: boolean;
+}) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -81,7 +100,7 @@ function Writing({ bot, draft, wordWrap, dictating }: { dictating: boolean; bot:
     if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
     event.preventDefault();
-    if (!event.repeat) sendWithFiles(bot.id, draft);
+    if (!event.repeat && canSend) sendWithFiles(bot.id, draft);
   };
   return (
     <>
@@ -99,6 +118,7 @@ function Writing({ bot, draft, wordWrap, dictating }: { dictating: boolean; bot:
         id="composer-input"
         readOnly={dictating}
         rows={1}
+        spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
         placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
@@ -112,12 +132,15 @@ function Writing({ bot, draft, wordWrap, dictating }: { dictating: boolean; bot:
       />
       {!dictating && slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
-      {dictating ? <DictationControls /> : <MessageControls />}
+      {!dictating && sendNext && (
+        <button type="button" className="pill is-quiet send-next" data-action="send-next" disabled={sendingNext} onClick={sendNext}>Send next</button>
+      )}
+      {dictating ? <DictationControls /> : <MessageControls canSend={canSend} />}
     </>
   );
 }
 
-const MessageControls = () => (
+const MessageControls = ({ canSend }: { canSend: boolean }) => (
   <>
     <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
       <Icon name="mic" size={17} />
@@ -126,7 +149,7 @@ const MessageControls = () => (
       <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" onClick={startVoiceChat}>
         <Icon name="voice" size={17} />
       </button>
-      <button type="submit" className="composer-button is-fill send-button" aria-label="Send">
+      <button type="submit" className="composer-button is-fill send-button" aria-label="Send" disabled={!canSend}>
         <Icon name="arrowUp" size={16} />
       </button>
     </span>
@@ -172,13 +195,18 @@ const DictationControls = () => {
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
   const status = useView((v) => v.callStatus);
+  const local = useView((v) => (v.prefs.speech ?? "kokoro") === "kokoro");
+  const offline = useView((v) => v.prefs.offlineCalls);
   return (
     <>
       <span className="voice-face">
         <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
       </span>
       <Wave />
-      <small className="composer-note" role="status">{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      <small className="composer-note" role="status">{offline && isNative && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      {isNative && local && <button type="button" className="composer-button" aria-label="Offline voices" title="Offline voices" onClick={() => openLocalVoices()}>
+        <Icon name="gear" size={17} />
+      </button>}
       <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
         <Icon name="mic" size={17} />
       </button>

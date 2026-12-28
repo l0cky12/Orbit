@@ -9,7 +9,7 @@ export const cssVars = (vars: Record<`--${string}`, string>): CSSProperties => v
 const EYES = [-12, 12];
 
 export interface AvatarProps {
-  bot: Pick<Look, "shape" | "color"> & { id: string };
+  bot: Pick<Look, "shape" | "color"> & { id: string; templateId?: string };
   size: string;
   state?: Mood;
   track?: boolean;
@@ -20,7 +20,8 @@ export interface AvatarProps {
 export function Avatar({ bot, size, state = "idle", track, ring, label }: AvatarProps) {
   const seed = seedOf(bot.id);
   const [mountedAt] = useState(() => (params.frozen ? 0 : performance.now()));
-  const d = outline(bot.shape);
+  const egg = bot.templateId === "dr-eggbot" && bot.shape === "pebble" && bot.color === "amber";
+  const d = egg ? "M50 2C74 2 93 38 93 61C93 85 76 98 50 98S7 85 7 61C7 38 26 2 50 2Z" : outline(bot.shape);
   const [ex, ey] = shapes[bot.shape].eyes;
   return (
     <span
@@ -49,10 +50,17 @@ export function Avatar({ bot, size, state = "idle", track, ring, label }: Avatar
             <path className="avatar-shape" d={d} />
             <path className="avatar-sheen" d={d} />
           </g>
-          <g transform={`translate(${ex} ${ey})`}>
-            <g className="face-gaze">
+          <g transform={egg ? "translate(50 55)" : `translate(${ex} ${ey})`}>
+            {egg && (
+              <g fill="ivory" stroke="#211e1b" strokeWidth="3.5">
+                <path d="M11 -3L7 -6M45 -2h10M89 -3l4 -3" transform="translate(-50)" />
+                <circle cx="-19" r="17" />
+                <circle cx="19" r="17" />
+              </g>
+            )}
+            <g className="face-gaze" style={egg ? { scale: "0.85" } : undefined}>
               <g className="face-eyes">
-                {EYES.map((x) => (
+                {(egg ? [-21, 21] : EYES).map((x) => (
                   <g className="eye" key={x}>
                     <ellipse cx={x} cy="0" rx="6.3" ry="10" />
                     <circle className="eye-glint" cx={x + 2} cy="-4.5" r="2.2" />

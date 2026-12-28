@@ -21,7 +21,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Continue work on a second installation with the first one off | Settings, Orbit Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
-| Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
+| Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
 | Keep unsaved changes on this device | Settings, Orbit Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
 | Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
 
@@ -34,7 +34,6 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
-| Fork a session at a message | `POST /v1/sessions/:id/fork` | `npx vitest run test/fork.test.ts` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
@@ -52,6 +51,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
 
@@ -60,6 +60,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
+| Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
+| Count pending decisions for visible Bots and their routines on return | Desktop sidebar, `GET /v1/decision-counts` | `npx vitest run test/decision-inbox.test.ts -t "groups completed runs by routine"` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -99,6 +101,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List files in the workspace | `list_files` | `npm run verify:live -- sessions` |
 | Read a file in the workspace | `read_file` | `npx vitest run test/confinement.test.ts -t "allows ordinary paths, links inside the workspace and URLs"` |
+| Look up exact text in a long file | `read_file` with `containing` | `npx vitest run test/token-use.test.ts -t "returns every matching line"` |
 | Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
 | File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
@@ -245,12 +248,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Install or remove all seven Obsidian skills in Connect apps | `PUT /v1/skill-bundles/obsidian` | `npx vitest run test/obsidian.test.ts` |
 | Save a skill from a file | `agentctl skill save`, `PUT /v1/skills/:slug` | `npm run verify:live -- skills` |
 | List skills | `agentctl skill list`, `GET /v1/skills`, `skill_list` | `npm run verify:live -- skills` |
 | Read a skill | `agentctl skill show`, `GET /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
+| A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "is in the first request, whole and once"` |
 | Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
 | Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
 | Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
@@ -277,12 +282,17 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| Turn suggestions on or off and reset dismissals | Settings, General, Suggest routines, `GET /v1/routines/suggestions/settings`, `PUT /v1/routines/suggestions/settings` | `npx vitest run test/routine-suggestions.test.ts -t "offers a timed starter only after consent"` |
+| Review or dismiss a starter or a repeat suggestion after a Google read | `POST /v1/sessions/:id/routine-suggestions`, `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `npx vitest run test/routine-suggestions.test.ts -t "uses three local days for repeats"` |
+| Create a timed routine limited to the reviewed read | `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `npx vitest run test/routine-suggestions.test.ts -t "requires the exact offer"` |
+| Review access again after a Google connection or model change | `GET /v1/routines/:id/read-access`, `POST /v1/routines/:id/read-access` | `npx vitest run test/routine-suggestions.test.ts -t "pauses after a lost Google grant"` |
 | List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
 | Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
 | List the 100 newest runs per routine for up to 16 routines at once | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
+| Restore a desktop routine’s Bot so it can use that Bot’s packs | `POST /v1/routine-owners` | `npx vitest run test/skill-packs.test.ts -t "restores a desktop routine owner"` |
 | Give the first line of the last reply of each run | `GET /v1/routines/:id/runs` | `npx vitest run test/routines.test.ts -t "gives the first line of the last reply of each run"` |
 | Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
@@ -293,7 +303,6 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
 | A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
-| Refuse to fork a run that an event started | `POST /v1/sessions/:id/fork` | `npx vitest run test/trigger-hooks.test.ts -t "cannot be forked into a chat"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
@@ -322,6 +331,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
 | Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
 | List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
+| Filter room members without losing the lead, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
 | Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
 | A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
 | Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
@@ -367,6 +377,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
 | Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| Review the Slack destination and keep a receipt for the edited message | `POST /v1/draft-cards/:id/review`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "posts the reviewed edit once to the selected workspace and keeps the receipt"` |
 | A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
 | Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |
 | A send that fails says why, and one that a crash stopped is not repeated | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "says that Gmail or Slack is not connected, and sends after the user connects it"`, `npx vitest run test/draft-send.test.ts -t "does not send again after a crash, and says that it does not know"` |
@@ -479,7 +490,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
 | Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
 | Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
-| Fork a conversation from a message | Message menu | `node tools/visual/saving.mjs "a fork ends at the chosen message, goes on alone and survives a reload" "a fork waits for the turn to end"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
@@ -523,7 +533,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See how many Bots have unread replies | Count on the sidebar button | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` for the mark, and app/test/notifications.test.mjs for the count |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
-| Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Settings" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
+| Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Connect apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 
 ### Details pane
 
@@ -566,6 +576,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
 | Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
+| Download, preview, switch and remove offline voices, in the desktop app | Settings, Voice, Read aloud, or the **Offline voices** button in a call | `node tools/visual/saving.mjs "offline voices install, cancel, retry and keep the chosen speaker after a restart"`, `node --test app/test/speaking.test.mjs` |
+| Get an offline voice when the computer has none | Play, with This computer chosen in Settings, Voice | `node tools/visual/saving.mjs "a missing desktop system voice opens offline downloads and retries locally"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
 | Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
@@ -584,10 +596,15 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |
-| Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
-| Review, approve and reject a provider skill | Settings, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
-| Look for new provider skills | Settings, Skills, Refresh | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
-| See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
+| Search for a pack, select skills and Bots, and approve a download | Connect apps, Skills | `node --test app/test/skill-packs.test.mjs` |
+| Browse an index and preview one skill | `GET /v1/skill-packs`, `POST /v1/skill-packs/refresh`, `POST /v1/skill-packs/preview` | `npx vitest run test/skill-packs.test.ts -t "browses metadata only"` |
+| Keep a downloaded pack offline and review an update before using it | Connect apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |
+| Limit a pack to selected Bots in chats and routines | `skill_list`, `skill_load` | `npx vitest run test/skill-packs.test.ts -t "checks the acting bot"`, `npx vitest run test/skill-packs.test.ts -t "uses the routine owner"` |
+| Edit a Bot template before creating a Bot | Connect apps, Bot templates | `node --test app/test/native.test.mjs` |
+| Create, edit and delete skills | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
+| Review, approve and reject a provider skill | Connect apps, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
+| Look for new provider skills | Connect apps, Skills, Refresh providers | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
+| See where a skill comes from, and why the list is empty | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps shows where a skill comes from" "Connect apps says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
 | Connect Slack, set up its triggers and delivery channels, and see its health | Connect apps, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
@@ -595,6 +612,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
+| Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
+| Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Resize docked panes and remember typing preferences | Drag the edge or focus it and press arrows, double-click to reset. Settings → General → spelling | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
+| Open the room form, zoom or enter full screen | Ctrl+Shift+N, Ctrl+plus/minus/0 and F11 in the desktop window | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` for the unavailable state and [native checks](../replica/test-plan.md) for window controls and room creation |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
 | Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |

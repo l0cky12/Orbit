@@ -29,6 +29,15 @@ export const draftCardRoutes = (cards: DraftCards): Route[] => [
   ],
   [
     'POST',
+    '/v1/draft-cards/:id/review',
+    async ({ params: { id = '' }, body, canStoreText }) => {
+      await canStoreText();
+      const { draft, revision } = await body(SendBody);
+      return answer(() => cards.reviewSlack(id, draft, revision));
+    },
+  ],
+  [
+    'POST',
     '/v1/draft-cards/:id/send',
     async ({ params: { id = '' }, body, canStoreText }) => {
       await canStoreText();

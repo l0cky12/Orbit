@@ -93,9 +93,9 @@ export function messageOf(questions: Question[], settlement: Settlement): string
 
 export const asksQuestion = (tool: string, status: string): boolean => tool === ASK_QUESTION && status === 'ok';
 
-export function cardsIn(events: AgentEvent[]): QuestionCard[] {
+export function cardEntries(events: AgentEvent[]): { card: QuestionCard; opened: { seq: number; at: string } }[] {
   const asked = new Map<string, QuestionCard>();
-  const cards = new Map<string, QuestionCard>();
+  const cards = new Map<string, { card: QuestionCard; opened: { seq: number; at: string } }>();
   for (const event of events) {
     if (event.kind === 'tool_call' && event.tool === ASK_QUESTION) {
       const parsed = AskQuestion.safeParse(event.input);
@@ -103,13 +103,15 @@ export function cardsIn(events: AgentEvent[]): QuestionCard[] {
     }
     if (event.kind === 'tool_result' && event.status === 'ok') {
       const card = asked.get(event.callId);
-      if (card) cards.set(event.callId, card);
+      if (card) cards.set(event.callId, { card, opened: { seq: event.seq, at: event.at } });
     }
     if (event.kind === 'turn_started' && event.card) {
       const { callId, ...settlement } = event.card;
-      const card = cards.get(callId);
-      if (card) cards.set(callId, { ...card, ...settlement });
+      const entry = cards.get(callId);
+      if (entry) entry.card = { ...entry.card, ...settlement };
     }
   }
   return [...cards.values()];
 }
+
+export const cardsIn = (events: AgentEvent[]): QuestionCard[] => cardEntries(events).map(({ card }) => card);

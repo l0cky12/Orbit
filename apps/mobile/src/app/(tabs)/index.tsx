@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import type { Session } from '../../api/schema';
+import { DecisionInbox } from '../../decisions/DecisionInbox';
 import { RoomsCard } from '../../rooms/RoomsCard';
 import { connection, useClient } from '../../state/app';
 import { titleFrom } from '../../state/chat';
@@ -51,6 +52,7 @@ export default function Chats() {
       {reach.status === 'offline' && <OfflineBanner reach={reach} onRetry={connection.reconnect} />}
       {error && reach.status === 'online' ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {client.account && agents.error && !error && reach.status === 'online' ? <Trouble error={agents.error} onRetry={() => void agents.reload()} /> : null}
+      <DecisionInbox />
       {unsentNewChat && (
         <Card>
           <Row icon="bubble.left" title={titleFrom(unsentNewChat.text) || 'New chat'} end={NEW_CHAT in byChat ? NOT_SENT : DRAFT} onPress={() => open('new')} />
@@ -70,6 +72,7 @@ export default function Chats() {
           ))}
         </Card>
       )}
+      <Button label="Goals" kind="soft" onPress={() => router.push("/goals")} />
       <RoomsCard canCreate={(agents.data?.length ?? 0) >= 2} />
       {sessions?.length === 0 && bots.length === 0 && !unsentNewChat && (
         <Notice icon="bubble.left.and.bubble.right" title="No chats yet" text="Ask Orbit something and follow along here.">

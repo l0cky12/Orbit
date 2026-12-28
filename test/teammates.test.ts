@@ -150,16 +150,16 @@ describe.concurrent('send_to_agent', () => {
     expect((await turnsOf(Quill!))[0]?.context).toContain('for Quill only');
   });
 
-  it('takes a forked chat as the chat of a new Bot, which its teammates can wake', async ({ expect }) => {
+  it('lets a teammate wake a Bot added to an existing roster', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
     await Pip!.send(send('Quill', 'the first draft', true));
-    const { seq } = await turnWith(Quill!, 'the first draft');
+    await turnWith(Quill!, 'the first draft');
     await Quill!.settled();
-    const fork = new Session(api, (await api.call<{ id: string }>('POST', `/v1/sessions/${Quill!.id}/fork`, { title: 'Marlow', at: { seq } })).id);
-    await syncBots(api, { Pip: Pip!, Quill: Quill!, Marlow: fork });
+    const marlow = await Session.create(api);
+    await syncBots(api, { Pip: Pip!, Quill: Quill!, Marlow: marlow });
     await Pip!.send(send('Marlow', 'the second draft', true));
-    expect((await turnWith(fork, 'the second draft')).persona).toEqual({ id: 'bot-marlow', instructions: 'You are Marlow.' });
+    expect((await turnWith(marlow, 'the second draft')).persona).toEqual({ id: 'bot-marlow', instructions: 'You are Marlow.' });
     expect((await turnsOf(Quill!)).map(({ text }) => text)).toEqual(['the first draft']);
   });
 

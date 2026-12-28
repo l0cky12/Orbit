@@ -4,7 +4,7 @@ import type { Selection } from "../core/providers/types";
 import type { Store } from "../lib/store";
 import { currentChoice, providers } from "../ui/models";
 import { toast } from "../ui/overlay-state";
-import { core, native, view } from "../ui/session";
+import { chatChange, core, native, view } from "../ui/session";
 import { shell, troubleOf, type DesktopStatus } from "./bridge";
 import { instructionsOf } from "./core";
 
@@ -47,6 +47,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
       looked = true;
       await providers.load();
     }
+    if (chatChange.get().pending) return;
     const bots = rosterOf();
     const text = JSON.stringify({ bots, resets: native?.resets() ?? 0 });
     if (text === sent || text === failed) return;
@@ -65,7 +66,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
   const sync = () => {
     last = last.then(send);
   };
-  for (const source of [core, view, providers]) source.subscribe(sync);
+  for (const source of [core, view, providers, chatChange]) source.subscribe(sync);
   subscribe(() => {
     failed = "";
     looked = false;

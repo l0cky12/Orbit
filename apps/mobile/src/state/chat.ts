@@ -250,12 +250,16 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     draft: () => drafts?.store.get().byChat[savedAs()]?.text ?? '',
     type(text) {
       const earlier = drafts?.store.get().byChat[savedAs()];
-      drafts?.keep(savedAs(), text.trim() ? { text, ...(earlier?.replaces && { replaces: earlier.replaces }) } : null);
+      const followUpId = earlier?.text.trim() === text.trim() ? earlier.followUpId : undefined;
+      drafts?.keep(savedAs(), text.trim() ? {
+        text, ...(earlier?.replaces && { replaces: earlier.replaces }), ...(followUpId && { followUpId }),
+      } : null);
     },
     async send(typed) {
       const text = typed.trim();
       const { outgoing, transcript } = store.get();
       if (!text || outgoing || transcript.turnId !== null || isChecking) return;
+      if (draftFor(text)?.followUpId) return;
       const replaces = draftFor(text)?.replaces;
       if (replaces) {
         isChecking = true;
