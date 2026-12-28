@@ -601,10 +601,23 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
     shell.quit().await;
 }
 
+/// The daemon with a home of its own, so that it does not find the skills on the computer that runs the test.
+fn daemon_without_the_users_skills(home: &Path) -> Launch {
+    let script = home.join("elsewhere.js");
+    let (user_home, main) = (json!(home), json!(url::Url::from_file_path(built()).unwrap().as_str()));
+    let settings = json!(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"]);
+    fs::write(
+        &script,
+        format!("process.env.HOME = {user_home}; if (process.platform === 'win32') process.env.USERPROFILE = process.env.HOME;\nfor (const name of {settings}) delete process.env[name];\nimport({main});\n"),
+    )
+    .unwrap();
+    Launch::at(script)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_skill_is_created_changed_and_deleted_on_disk() {
     let home = home();
-    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let mut shell = Shell::start(home.path(), Some(daemon_without_the_users_skills(home.path())));
     shell.connected().await;
     let client = &shell.client;
     let text = |instructions: &str| SkillText {
@@ -653,15 +666,7 @@ async fn a_provider_skill_is_on_until_the_user_turns_it_off_and_a_refresh_finds_
     };
     let folder = install("trip-plan", "trips");
     fs::write(folder.join("packing.md"), "Pack light.").unwrap();
-    let script = home.path().join("elsewhere.js");
-    let (user_home, main) = (json!(home.path()), json!(url::Url::from_file_path(built()).unwrap().as_str()));
-    let settings = json!(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"]);
-    fs::write(
-        &script,
-        format!("process.env.HOME = {user_home}; if (process.platform === 'win32') process.env.USERPROFILE = process.env.HOME;\nfor (const name of {settings}) delete process.env[name];\nimport({main});\n"),
-    )
-    .unwrap();
-    let mut shell = Shell::start(home.path(), Some(Launch::at(script)));
+    let mut shell = Shell::start(home.path(), Some(daemon_without_the_users_skills(home.path())));
     shell.connected().await;
     let client = &shell.client;
     let usable = async || serde_json::to_value(client.skills().await.unwrap()).unwrap()["skills"].clone();
