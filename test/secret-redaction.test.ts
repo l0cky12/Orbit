@@ -402,6 +402,26 @@ it('leaves no part of secrets that overlap each other or themselves', ({ expect 
   expect(secrets.redact(`${unfinished}-right)`)).toBe('[redacted:LEFT])');
 });
 
+it.each([
+  [16, 'café🦔Mfixture'],
+  [17, '🦔-fMxture-tail'],
+  [18, 'Mafé🦔-fixture'],
+] as const)('preserves streamed redaction with %i clues', (_count, extra) => {
+  const left = 'café🦔-fixture';
+  const secrets = new Secrets({ LEFT: left, RIGHT: '🦔-fixture-tail', EXTRA: extra });
+  const wrapped = Buffer.from(left).toString('hex').replace(/.{6}(?=.)/g, '$&\\r\\n\t');
+  const prefix = 'ordinary text 🦔 before the fixture '.repeat(3);
+
+  for (const value of ['café🦔-fixture-tail', wrapped]) {
+    const text = prefix + value + '!';
+    for (let offset = 0; offset <= value.length; offset++) {
+      const end = prefix.length + offset;
+      const { clean, unfinished } = secrets.redactCut(text.slice(0, end));
+      expect(clean + secrets.redact(unfinished + text.slice(end))).toBe(`${prefix}[redacted:LEFT]!`);
+    }
+  }
+});
+
 it('redacts a secret of thousands of characters in every form, also over lines', ({ expect }) => {
   const long = Array.from({ length: 999 }, (_, index) => `${String(index).padStart(5, '0')}/"+`).join('');
   const secrets = new Secrets({ LONG: long });
