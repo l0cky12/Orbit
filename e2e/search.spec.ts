@@ -74,7 +74,7 @@ test.describe("Skydocked search", () => {
     await expect(page.locator(".msg.from-user", { hasText: "A zinc bookmark would help." })).toBeInViewport();
   });
 
-  test("Find in chat updates highlights after an in-place text change", async ({ page }) => {
+  test("Find in chat updates highlights after text edits and replacement", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+f");
     const input = page.getByRole("textbox", { name: "Find in chat" });
@@ -91,6 +91,17 @@ test.describe("Skydocked search", () => {
     await input.press("Enter");
     await expect(count).toHaveText("2/4");
     await expect.poll(() => currentMatchText(page)).toBe("WINDOWS");
+
+    await paragraph.evaluate((element) => {
+      const text = element.firstChild;
+      if (!(text instanceof Text)) throw new Error("Expected a message text node");
+      text.replaceWith(new Text(text.data));
+    });
+    await expect.poll(() => paragraph.evaluate((element) => {
+      const range = CSS.highlights.get("find-current")?.values().next().value;
+      return range?.startContainer === element.firstChild && range.toString() === "WINDOWS";
+    })).toBe(true);
+    await expect(count).toHaveText("2/4");
   });
 
   test("Find in chat ignores previews and tracks searchable containers", async ({ page }) => {
@@ -103,16 +114,35 @@ test.describe("Skydocked search", () => {
 
     const message = page.locator(".msg.from-user", { hasText: "Mostly shop windows" });
     const paragraph = message.locator("p");
-    const keptHighlights = await paragraph.evaluate((element) => {
+    const visibility = await paragraph.evaluate(async (element) => {
       const highlights = CSS.highlights.get("find");
+      const range = [...(highlights ?? [])].find(({ startContainer }) => element.contains(startContainer));
       const preview = document.createElement("a");
       preview.className = "link-card";
       preview.innerHTML = '<span class="link-card-title">Windows preview</span>';
       element.parentElement?.after(preview);
       element.classList.add("preview-ready");
-      return new Promise((resolve) => requestAnimationFrame(() => resolve(CSS.highlights.get("find") === highlights)));
+      element.setAttribute("hidden", "");
+      await new Promise(requestAnimationFrame);
+      const hidden = range?.getClientRects().length === 0;
+      element.removeAttribute("hidden");
+      await new Promise(requestAnimationFrame);
+      return {
+        hidden,
+        shown: (range?.getClientRects().length ?? 0) > 0,
+        keptHighlights: CSS.highlights.get("find") === highlights,
+      };
     });
-    expect(keptHighlights).toBe(true);
+    expect(visibility).toEqual({ hidden: true, shown: true, keptHighlights: true });
+    await expect(count).toHaveText("1/3");
+
+    const previewTitle = message.locator(".link-card-title");
+    await previewTitle.evaluate((element) => { element.textContent = "WINDOWS preview"; });
+    await expect(count).toHaveText("1/3");
+    await previewTitle.evaluate((element) => element.classList.add("card-title"));
+    await expect(count).toHaveText("1/4");
+    await previewTitle.evaluate((element) => element.classList.remove("card-title"));
+    await expect(count).toHaveText("1/3");
 
     await paragraph.evaluate((element) => element.parentElement?.classList.remove("bubble"));
     await expect(count).toHaveText("1/2");
@@ -137,6 +167,11 @@ test.describe("Skydocked search", () => {
     await expect.poll(() => page.evaluate(() =>
       CSS.highlights.has("find") || CSS.highlights.has("find-current"),
     )).toBe(false);
+    await page.keyboard.press("Control+f");
+    const newQuery = "yesterday's high tide after midnight";
+    await input.fill(newQuery);
+    await expect(count).toHaveText("1/1");
+    await expect.poll(() => currentMatchText(page)).toBe(newQuery);
   });
 
   test("sidebar Search jumps to a message in another conversation", async ({ page }) => {
