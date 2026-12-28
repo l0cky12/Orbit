@@ -123,7 +123,7 @@ test.describe("Permissions settings", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+m");
     const marketplace = page.getByRole("dialog", { name: "Connect apps" });
-    await marketplace.getByRole("searchbox").fill("Tailscale");
+    await marketplace.getByRole("combobox").fill("Tailscale");
     await marketplace.getByRole("button", { name: "Connect Tailscale" }).click();
     const connector = page.getByRole("dialog", { name: "Tailscale", exact: true });
     await connector.getByRole("button", { name: "Connect", exact: true }).click();

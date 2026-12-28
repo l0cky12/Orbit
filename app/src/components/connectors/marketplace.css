@@ -33,7 +33,7 @@
   letter-spacing: 0;
 }
 .apps-heading, .apps-tools, .apps-categories, .apps-group header, .apps-heading button,
-.apps-tools > *, .apps-categories button, .apps-stack {
+.apps-tools label, .apps-tools .apps-templates, .apps-categories button, .apps-stack {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -48,14 +48,15 @@
 .apps-stack .app-tile { width: 28px; height: 28px; margin-left: -7px; border-radius: 7px; box-shadow: 0 0 0 2px var(--dialog); }
 .apps-stack svg { width: 18px; height: 18px; }
 .apps-tools { margin-top: clamp(14px, 2.8vh, 30px); }
-.apps-tools > * {
+.apps-tools label, .apps-tools .apps-templates {
   height: 2.4em;
   padding: 0 16px;
   background: var(--field);
   border: 1px solid var(--panel-border);
   border-radius: 100px;
 }
-.apps-tools label { flex: 1; min-width: 0; color: var(--secondary); }
+.app-search { position: relative; flex: 1; min-width: 0; }
+.apps-tools label { color: var(--secondary); }
 .apps-tools input { width: 100%; min-width: 0; outline: none; color: var(--text); font-size: 1.05em; }
 .apps-tools input::placeholder { color: var(--secondary); }
 .apps-tools label:focus-within { box-shadow: inset 0 0 0 1px var(--panel-border); }
@@ -121,3 +122,40 @@
   .apps-heading h2 { font-size: 1.1em; }
   .apps-demo { font-size: 11px; }
 }
+
+.app-suggestions {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  z-index: 2;
+  max-height: min(30em, 55vh);
+  padding: 6px;
+  border: 1px solid var(--menu-border);
+  border-radius: 16px;
+  background: var(--menu);
+  box-shadow: var(--shadow-menu);
+  overscroll-behavior: contain;
+}
+.app-suggestions [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  padding: .4em .6em;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.app-suggestions [aria-selected="true"] { background: var(--menu-hover); }
+.app-suggestions .app-tile { width: 2em; height: 2em; border-radius: 28%; }
+.app-suggestions .app-tile svg { width: 65%; height: 65%; }
+.app-suggestions [role="option"] > :is(span:not(.avatar), small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-suggestions [role="option"] > span:not(.avatar) { flex: 1; }
+.app-suggestions small { max-width: 36%; font-size: .82em; color: var(--secondary); }
+.app-suggestions [role="option"] > .icon { flex: none; color: var(--secondary); }
+.obsidian-detail { height: 100%; padding: 44px 24px 24px; }
+.obsidian-detail > .setting-row { margin-bottom: 24px; }
+.obsidian-detail > .setting-row b { font-size: 1.3em; }
+.obsidian-detail h3 { margin-bottom: 8px; }

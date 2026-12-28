@@ -144,7 +144,7 @@ function SlackPage() {
   );
 }
 
-const openSlack = () => openDialog({ className: "dialog-connector dialog-slack-page", title: "Slack", body: <SlackPage /> });
+export const openSlack = () => openDialog({ className: "dialog-connector dialog-slack-page", title: "Slack", body: <SlackPage /> });
 
 export function SlackRow({ overview }: { overview: SlackOverview }) {
   const { workspaces } = overview;

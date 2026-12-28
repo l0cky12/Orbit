@@ -6,14 +6,14 @@ async function marketplace(page: Page, theme = "dark") {
   await expect(page.locator("#composer-input")).toBeVisible();
   await page.keyboard.press("Control+Shift+m");
   const dialog = page.getByRole("dialog", { name: "Connect apps" });
-  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await expect(dialog.getByRole("combobox")).toBeFocused();
   await expect(dialog.getByText("Google Sites", { exact: true })).toBeVisible();
   return dialog;
 }
 
 test("search, filter and open a skill or a custom connector", async ({ page }) => {
   const dialog = await marketplace(page);
-  const search = dialog.getByRole("searchbox");
+  const search = dialog.getByRole("combobox");
   await search.fill("no match for this query");
   await expect(dialog.getByText("No apps match that search.")).toBeVisible();
   await search.clear();
@@ -87,8 +87,9 @@ test("a catalog category can show just skills or both skills and templates", asy
 
 test("search, preview, approve a subset and remove a skill pack", async ({ page }) => {
   const dialog = await marketplace(page);
-  const search = dialog.getByRole("searchbox");
+  const search = dialog.getByRole("combobox");
   await search.fill("P-Stack");
+  await search.press("Tab");
   await dialog.locator('[data-category="Skills"]').click();
   await expect(search).toHaveValue("P-Stack");
   const open = dialog.getByRole("button", { name: "Download P-Stack" });
@@ -158,7 +159,7 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
   test(`Obsidian installs as one bundle and can be removed in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const dialog = await marketplace(page, theme);
-    await dialog.getByRole("searchbox").fill("oBsIdIaN");
+    await dialog.getByRole("combobox").fill("oBsIdIaN");
     const row = dialog.locator(".setting-row");
     await expect(row).toHaveCount(1);
     await expect(row.locator("img")).toBeVisible();
@@ -199,4 +200,62 @@ test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ p
   expect(created?.name).toBe("Notes bot");
   expect(created?.instructions).toBe("List open tasks. Never assign an owner.");
   expect(created?.templateId).toBeUndefined();
+});
+
+test("app suggestions wrap, stay visible, and reveal Google controls without signing in", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 570 });
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("combobox", { name: "Search apps" });
+  await search.fill("app");
+  const options = dialog.getByRole("option");
+  await expect(options).toHaveCount(8);
+  await expect(dialog.getByRole("option", { name: "Obsidian" })).toBeVisible();
+  await search.press("ArrowUp");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await expect(options.last()).toBeInViewport({ ratio: 0.95 });
+  await expect(search).toBeFocused();
+  await search.press("ArrowDown");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await search.fill("Google Drive");
+  await search.press("Enter");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog.locator('[data-google-service="drive"]')).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Connect Google Drive" })).toBeEnabled();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+});
+
+test("Obsidian suggestions preview the bundle before adding it", async ({ page }) => {
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("combobox", { name: "Search apps" });
+  await search.fill("ob");
+  await search.press("s");
+  await dialog.getByRole("option", { name: "Obsidian" }).click();
+  const detail = page.getByRole("dialog", { name: "Obsidian" });
+  await expect(detail.getByText("obsidian-markdown", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Add" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("obs");
+  await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await detail.getByRole("button", { name: "Add" }).click();
+  await expect(detail.getByRole("button", { name: "Added" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: "Manage Obsidian" })).toBeVisible();
+});
+
+test("app suggestions obey category, dismiss on Tab and open a matching pack by skill", async ({ page }) => {
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("combobox", { name: "Search apps" });
+  await dialog.locator('[data-category="Communication"]').click();
+  await search.fill("obs");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await dialog.locator('[data-category="All"]').click();
+  await search.fill("sharpen");
+  await expect(dialog.getByRole("option", { name: /P-Stack/ })).toBeVisible();
+  await search.press("Tab");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await search.click();
+  await search.press("Enter");
+  await expect(page.getByRole("dialog", { name: "P-Stack" })).toBeVisible();
 });

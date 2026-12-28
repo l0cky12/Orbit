@@ -8,7 +8,7 @@ for (const service of services.slice(1)) {
     await openApp(page);
     await page.keyboard.press("Control+Shift+M");
     const apps = page.getByRole("dialog", { name: "Connect apps" });
-    await apps.getByRole("searchbox").fill(service);
+    await apps.getByRole("combobox").fill(service);
     const card = apps.locator("[data-google-service]").filter({ hasText: service });
     await expect(card.locator(".app-tile svg")).toBeVisible();
     await card.getByRole("button", { name: `Connect ${service}` }).click();
@@ -27,7 +27,7 @@ test("Connect all lists every permission before sign-in and keeps defaults separ
   await openApp(page);
   await page.keyboard.press("Control+Shift+M");
   const apps = page.getByRole("dialog", { name: "Connect apps" });
-  const search = apps.getByRole("searchbox");
+  const search = apps.getByRole("combobox");
   const connectAll = apps.getByRole("button", { name: "Connect all Google apps" });
   const review = page.locator('dialog[open][aria-label="Connect all Google apps"]');
   const proceed = review.getByRole("button", { name: "Continue to Google" });
