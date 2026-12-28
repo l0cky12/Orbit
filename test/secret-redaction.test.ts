@@ -273,6 +273,70 @@ it.each([0, 64])('preserves exact redaction with %i other secrets', (count) => {
   });
 });
 
+const fixtureValues = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`S${index}`, `x${(index + 50).toString(36)}-fixture-secret/`]));
+
+// Each fixture value adds 6 clues. 0 other values keeps the secret under 18 clues, 3 and 38 are inside 18 to 256, and 43 is over 256.
+describe.each([
+  ['regular expression characters', 'tide.[]\\+$|^(?*){}'],
+  ['characters outside the first 65536', '🦔🌞🦔🌞🦔🌞'],
+  ['mixed scripts', 'café-海-🌞-end'],
+  ['a backslash', 'x\\yzabcd1234'],
+  ['a line break', 'abcd-1\nefgh-2'],
+])('long text that holds a secret with %s', (_label, literal) => {
+  const wrap = (text: string, at: number, join: string) => text.replace(new RegExp(`.{${at}}(?=.)`, 'gs'), `$&${join}`);
+  const hex = Buffer.from(literal).toString('hex');
+  const base64 = Buffer.from(literal).toString('base64').slice(0, Math.floor((Buffer.byteLength(literal) * 8) / 6));
+  const cut = [literal, JSON.stringify(literal).slice(1, -1), encodeURIComponent(literal), hex, wrap(hex, 4, '\\r\\n\n')];
+  const ways = [...cut, base64, wrap(base64, 6, '\r\n')];
+
+  it.each([0, 3, 38, 43])('hides every form at every length and place with %i other secrets', (others) => {
+    const secrets = new Secrets({ KEY: literal, ...fixtureValues(others) });
+    for (const way of ways) {
+      for (const length of [24, 200, 255, 256, 257, 258, 600, 5_000]) {
+        const filler = 'a b\n'.repeat(Math.ceil(length / 4)).slice(0, Math.max(0, length - way.length));
+        for (const at of [0, 1, 2, filler.length]) {
+          expect(secrets.redact(filler.slice(0, at) + way + filler.slice(at))).toBe(`${filler.slice(0, at)}[redacted:KEY]${filler.slice(at)}`);
+        }
+      }
+    }
+  });
+
+  it.each([0, 3, 38, 43])('leaves long text alone when only parts of the secret appear with %i other secrets', (others) => {
+    const secrets = new Secrets({ KEY: literal, ...fixtureValues(others) });
+    const filler = 'a b\n'.repeat(100);
+    const parts = [...cut.flatMap((way) => [way.slice(1), way.slice(0, -1)]), ...ways.map((way) => `${way.slice(0, 5)}Q${way.slice(5)}`)];
+    for (const part of parts) expect(secrets.redact(filler + part + filler)).toBe(filler + part + filler);
+  });
+
+  it.each([3, 38])('keeps hiding the secret as other secrets are added with %i other secrets', (others) => {
+    const secrets = new Secrets({ KEY: literal, ...fixtureValues(others) });
+    const long = `${'a b\n'.repeat(80)}${literal}${'a b\n'.repeat(80)}`;
+    secrets.hide(fixtureValues(60));
+    secrets.hideRotating('ROTATED', ['rotating-value-0123']);
+    expect(secrets.redact(long)).toBe(`${'a b\n'.repeat(80)}[redacted:KEY]${'a b\n'.repeat(80)}`);
+    expect(secrets.redact(`${'a b\n'.repeat(80)}rotating-value-0123${'a b\n'.repeat(80)}`)).toBe(`${'a b\n'.repeat(80)}[redacted:ROTATED]${'a b\n'.repeat(80)}`);
+  });
+
+  it.each([3, 38])('stops a streamed secret at the right place with %i other secrets', (others) => {
+    const secrets = new Secrets({ KEY: literal, ...fixtureValues(others) });
+    const filler = 'a b\n'.repeat(80);
+    const { clean, unfinished } = secrets.redactCut(`${filler}${literal}${filler}${literal.slice(0, 5)}`);
+    expect(clean).toBe(`${filler}[redacted:KEY]${filler}`);
+    expect(secrets.redact(unfinished + literal.slice(5))).toBe('[redacted:KEY]');
+  });
+});
+
+it('hides a value that is added after a long text was already hidden', ({ expect }) => {
+  const filler = 'a b\n'.repeat(100);
+  const secrets = new Secrets({ KEY: 'first-line-of-key', ...fixtureValues(2) });
+  const later = 'added-after-start-0123';
+  expect(secrets.redact(filler + later)).toBe(filler + later);
+  secrets.hide({ LATER: later });
+  expect(secrets.redact(filler + later)).toBe(`${filler}[redacted:LATER]`);
+  secrets.hideAll([['MORE', 'hidden-by-hide-all-0123']]);
+  expect(secrets.redact(`hidden-by-hide-all-0123${filler}`)).toBe(`[redacted:MORE]${filler}`);
+});
+
 it.each([
   [11, undefined],
   [16, 'fixture-only-value'],

@@ -14,6 +14,9 @@ const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
 
 const BREAKS = /\s|\\+[nr]/g;
 const CLUE_LENGTH = MIN_SECRET_LENGTH - 1;
+const FEW_CLUES = 17;
+const MOST_CLUES = 256;
+const LONG_TEXT = 256;
 
 type Form = { name: string; text: string; wraps: boolean; borders: number[] };
 type Span = { start: number; end: number; name: string };
@@ -71,8 +74,13 @@ const headOf = ({ text, wraps }: Form) => {
 /* The first letter stays out, because a backslash before it can make it look like the end of a line break. */
 const clueOf = ({ text }: Form) => text.slice(1, 1 + CLUE_LENGTH);
 
-function hasClue(text: string, clues: ReadonlySet<string>): boolean {
-  if (clues.size <= 17 && text.length >= 24) {
+/** Every form is at least MIN_SECRET_LENGTH long, so each clue is exactly CLUE_LENGTH units and `any` finds what the loop below finds. */
+function hasClue(text: string, clues: ReadonlySet<string>, any: RegExp | null): boolean {
+  if (any !== null && text.length >= LONG_TEXT) {
+    any.lastIndex = 1;
+    return any.test(text);
+  }
+  if (clues.size <= FEW_CLUES && text.length >= 24) {
     for (const clue of clues) if (text.includes(clue, 1)) return true;
     return false;
   }
@@ -132,6 +140,7 @@ export class Secrets {
   readonly #rotating = new Map<string, { value: string; until: number }[]>();
   #forms: Form[] = [];
   #groups: FormGroup[] = [];
+  #anyClue: RegExp | null = null;
   #clues: ReadonlySet<string> = new Set();
   #live: LiveSecrets | null = null;
 
@@ -187,6 +196,7 @@ export class Secrets {
     const forms = [...byText.values()].sort((a, b) => b.text.length - a.text.length);
     this.#forms = forms;
     this.#clues = new Set(forms.map(clueOf));
+    this.#anyClue = this.#clues.size > FEW_CLUES && this.#clues.size <= MOST_CLUES ? new RegExp([...this.#clues].map(escapeRegExp).join('|'), 'g') : null;
     this.#groups = Array.from({ length: Math.ceil(forms.length / FORMS_PER_PATTERN) }, (_, index) => {
       const group = forms.slice(index * FORMS_PER_PATTERN, (index + 1) * FORMS_PER_PATTERN);
       return { forms: group, heads: new RegExp(group.map(headOf).join('|')) };
@@ -246,7 +256,7 @@ export class Secrets {
     return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
   }
 
-  #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues) || hasClue(text.replace(BREAKS, ''), this.#clues);
+  #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues, this.#anyClue) || hasClue(text.replace(BREAKS, ''), this.#clues, this.#anyClue);
 
   #spansIn(text: string): Span[] {
     if (!this.#canHoldSecret(text)) return [];
