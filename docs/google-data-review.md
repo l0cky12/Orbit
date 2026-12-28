@@ -38,6 +38,22 @@ Compare each scope to the shipping client. A single app requests only its own pe
 | Hosted speech | Read Aloud requests permission for the selected reply. Calls identify the playback provider before starting. | Cancel playback and verify the voice provider received no text. Compare with a locally installed voice. |
 | Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Orbit Home](orbit-home.md) migration and remote storage in the assessment. |
 
+## What the automated tests establish
+
+The [sharing tests](../test/google-sharing.test.ts) use a simulated Google account and a local HTTP server that saves model requests. Run `npm test -- test/google-sharing.test.ts test/routine-suggestions.test.ts` with Node 24. The [interface tests](../e2e/google-sharing.spec.ts) run with `npm --prefix e2e test -- google-sharing.spec.ts` after installing the app and browser test dependencies.
+
+| Scenario | Expected result |
+| --- | --- |
+| Cancel the review or fail to save a new grant | No sign-in starts. A failed grant cannot enable sharing in the running daemon. |
+| Approve a recipient and replay a fictional Gmail result | The approved recorder sees the result. A second recipient receives no copy until separately approved. |
+| Stop sharing, restart, change the server or switch OpenCode services | Orbit blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
+| Read saved facts, past summaries, transcripts or room messages | The unapproved recipient gets no Google text, including after a sender leaves the room or roster. |
+| Run a Gmail trigger or a scheduled Google read without permission | The model receives no request containing the result. A scheduled read stops before it contacts Google. |
+
+The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Orbit also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat without granting access.
+
+The tests cover Orbit’s built-in Google connectors. They cannot establish what a provider does after receipt or identify every copy a user or Bot makes in files, pages, skills, screenshots or notifications. Review these paths before public release.
+
 ## Public release checks
 
 - Verify provider terms for each supported destination. Document retention, subprocessors, deletion, human access and training settings. A subscriber's permission cannot authorize training a shared model on Workspace data. Prevent delivery to unreviewed routes, including proxies and configurable command-line tools, before making a compliance claim.
