@@ -10,7 +10,7 @@ import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
 import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
-import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -467,6 +467,8 @@ export const shell = {
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
+  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
+  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
   startGoogleLogin: (service: GoogleLoginTarget, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),

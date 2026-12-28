@@ -25,6 +25,19 @@ export interface GoogleLogin {
   readonly error: string | null;
 }
 
+/** An AI provider that may receive Google data. Granting is separate from signing in to Google. */
+export interface GoogleRecipient {
+  readonly id: string;
+  /** Shown to people exactly as the daemon sends it. */
+  readonly label: string;
+  readonly allowed: boolean;
+}
+
+export interface GoogleSharing {
+  readonly recipients: readonly GoogleRecipient[];
+  readonly defaultId: string | null;
+}
+
 export interface GoogleOverview {
   readonly configured: boolean;
   readonly services: readonly GoogleService[];

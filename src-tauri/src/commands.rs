@@ -23,7 +23,7 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::GoogleOverview,
+    google::{GoogleOverview, GoogleSharing},
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     hyprland::Report,
@@ -140,6 +140,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         goal_chat_source,
         goal_request,
         google_overview,
+        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -212,6 +213,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         chat_follow_ups,
         set_routine_suggestion_settings,
         set_google_default,
+        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -631,6 +633,8 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
+    google_sharing() -> Answer<GoogleSharing> => google_sharing();
+    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]

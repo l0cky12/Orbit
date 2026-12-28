@@ -12,7 +12,8 @@ import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
-import { cancelSignIn, changeGoogle, signIn } from "./state";
+import { connectGoogle } from "./Sharing";
+import { cancelSignIn, changeGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -33,7 +34,7 @@ export const CONNECT_ALL = "Connect all Google apps";
 function reviewPermissions(services: readonly GoogleService[]) {
   ask({
     title: CONNECT_ALL,
-    text: "Orbit will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually.",
+    text: "Orbit will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually. You will also choose whether your AI provider may receive this data, unless you already have.",
     fields: (
       <ul className="google-permissions scrolls">
         {services.map(({ id, label }) => (
@@ -47,7 +48,7 @@ function reviewPermissions(services: readonly GoogleService[]) {
     confirm: "Continue to Google",
     onSubmit: () => {
       closeDialog();
-      signIn("all");
+      void connectGoogle("all");
     },
   });
 }
@@ -101,7 +102,7 @@ function AccountRow({ service, account, login, configured }: { service: GoogleSe
     <Row label={label} note={problem}>
       {!problem && <span className="connector-badge" data-account-state="connected">Connected</span>}
       {problem && (
-        <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} disabled={!configured || pending} onClick={() => signIn(service.id, id)}>
+        <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} disabled={!configured || pending} onClick={() => void connectGoogle(service.id, id)}>
           Reconnect
         </button>
       )}
@@ -126,7 +127,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
     <div className="setting-card google-service" data-google-service={id}>
       <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
         {accounts.length === 0 && current?.state !== "pending" && (
-          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => signIn(id)}>
+          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id)}>
             Connect
           </button>
         )}
@@ -141,7 +142,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
         </Row>
       )}
       {accounts.length > 0 && (
-        <button className="google-add" data-google-add={id} disabled={!configured || pending} aria-label={`Add another account to ${label}`} onClick={() => signIn(id)}>
+        <button className="google-add" data-google-add={id} disabled={!configured || pending} aria-label={`Add another account to ${label}`} onClick={() => void connectGoogle(id)}>
           + Add another account
         </button>
       )}
