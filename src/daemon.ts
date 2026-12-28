@@ -27,6 +27,7 @@ import { Goals } from './goals/goals.js';
 import { addGoalRoutes } from './goals/routes.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
+import { addGoogleSharingRoutes, GoogleSharing } from './google/sharing.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
@@ -206,6 +207,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   rmSync(chromiumProfile(config.home), { recursive: true, force: true });
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
@@ -222,7 +224,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -261,6 +263,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addSuggestionRoutes(server, suggestions, routines);
+  addGoogleSharingRoutes(server, sharing);
   addNotificationRoutes(server, notifications);
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);

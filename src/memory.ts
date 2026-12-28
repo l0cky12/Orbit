@@ -12,6 +12,10 @@ export type Memory = { id: number; text: string; category: MemoryCategory; subje
 export type Fact = { text: string; category?: MemoryCategory | undefined; subject?: string | undefined };
 export type MemoryFilter = { query?: string | undefined; category?: MemoryCategory | undefined; subject?: string | undefined };
 type Source = { sessionId: string; callId: string; scope: Scope };
+/** Tells which saved facts came from a session that held Google data, and whether to leave those out. */
+export type FactOrigins = { isGoogle(sessionId: string): boolean; withhold: boolean };
+/** `google` tells that a kept fact came from a session that held Google data. */
+type Visible = { memories: Memory[]; google: boolean };
 
 export class MemoryRefused extends Error {}
 
@@ -39,18 +43,34 @@ export class MemoryStore {
   }
 
   list(reader: Reader = ALL_SCOPES): Memory[] {
-    const all = this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all();
-    return this.#secrets.redactDeep(reader === ALL_SCOPES ? all : all.filter((memory) => memory.scope === null || memory.scope === reader));
+    return this.#visible(reader).memories;
   }
 
-  search({ query = '', category, subject }: MemoryFilter, reader: Reader): Memory[] {
-    const inScope = this.list(reader).filter(
+  #visible(reader: Reader, origins?: FactOrigins): Visible {
+    const all = this.#db.prepare<[], Memory & { sessionId: string }>(`SELECT ${COLUMNS}, session_id AS sessionId FROM memories ORDER BY id`).all();
+    let google = false;
+    const kept = all.filter(({ scope, sessionId }) => {
+      if (reader !== ALL_SCOPES && scope !== null && scope !== reader) return false;
+      if (!origins?.isGoogle(sessionId)) return true;
+      google ||= !origins.withhold;
+      return !origins.withhold;
+    });
+    return { memories: this.#secrets.redactDeep(kept.map(({ sessionId: _, ...memory }) => memory)), google };
+  }
+
+  search(filter: MemoryFilter, reader: Reader): Memory[] {
+    return this.searchFrom(filter, reader).memories;
+  }
+
+  searchFrom({ query = '', category, subject }: MemoryFilter, reader: Reader, origins?: FactOrigins): Visible {
+    const visible = this.#visible(reader, origins);
+    const inScope = visible.memories.filter(
       (memory) => (!category || memory.category === category) && (!subject || normalized(memory.subject ?? '') === normalized(subject)),
     );
     const phrase = oneLine(query.normalize('NFKC').toLowerCase());
-    if (!phrase) return inScope;
+    if (!phrase) return { ...visible, memories: inScope };
     const terms = [...new Set(phrase.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [phrase])];
-    return inScope
+    const memories = inScope
       .map((memory) => {
         const about = normalized(memory.subject ?? '');
         const text = `${about} ${normalized(memory.text)}`;
@@ -60,6 +80,7 @@ export class MemoryStore {
       .filter(({ rank: [found = 0] }) => found > 0)
       .sort((one, other) => compareRanks(one.rank, other.rank) || newestFirst(one.memory, other.memory))
       .map(({ memory }) => memory);
+    return { ...visible, memories };
   }
 
   check({ text, subject }: Fact): void {
@@ -107,7 +128,15 @@ export class MemoryStore {
   }
 
   section(reader: Scope): string {
-    const newest = this.list(reader).sort(newestFirst);
+    return this.sectionFrom(reader).text;
+  }
+
+  sectionFrom(reader: Scope, origins?: FactOrigins): { text: string; google: boolean } {
+    const { memories, google } = this.#visible(reader, origins);
+    return { text: this.#render(memories.sort(newestFirst)), google };
+  }
+
+  #render(newest: Memory[]): string {
     if (newest.length === 0) return '';
     // Adding a fact can only increase the rendered length. On overflow, find
     // the longest fitting prefix using the same headings and rounding as save.

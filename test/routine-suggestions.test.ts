@@ -59,6 +59,9 @@ async function rig(config: Record<string, unknown> = {}) {
   const home = makeHome({ googleKeepAliveDays: 0, ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
   const reader = new Reader();
   const { daemon, api } = await startInProcess(home, reader, { google: { urls: google.urls } });
+  // Reader stands in for a real provider, so it needs the grant that a user gives in Connect apps.
+  const { recipients } = await api.call<{ recipients: Array<{ id: string }> }>('GET', '/v1/google/sharing');
+  for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
   const session = await Session.create(api);
   const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Orbit Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
@@ -592,4 +595,20 @@ it('still revokes a removed Google grant when its history cannot be cleared', as
   db.exec('DROP TABLE routine_suggestion_reads');
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
   expect(google.revoked).toHaveLength(1);
+});
+
+it('runs no reviewed Google read and sends nothing once the default provider loses its Google grant', async ({ expect }) => {
+  const { api, google, reader, connect, optIn, read, offer, save, rule, run } = await rig();
+  await connect('tasks');
+  await optIn();
+  await rule(TASKS, 'allow');
+  const routine = await save((await offer(await read()))!);
+  const { recipients, defaultId } = await api.call<{ recipients: Array<{ id: string; label: string }>; defaultId: string }>('GET', '/v1/google/sharing');
+  expect(recipients.find(({ id }) => id === defaultId)?.label).toBe('In-process test provider Reader');
+  await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
+  const requested = google.requests.length;
+  const view = await (await run(routine)).settled();
+  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data sharing in Connect apps/) });
+  expect(google.requests).toHaveLength(requested);
+  expect(reader.restricted).toHaveLength(0);
 });
