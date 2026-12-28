@@ -17,7 +17,7 @@ export class Turns {
   }
 
   exists(sessionId: string): boolean {
-    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? LIMIT 1').get(sessionId) !== undefined;
+    return this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind='session_created' AND json_extract(body,'$.origin.kind') IS NOT 'task' LIMIT 1`).get(sessionId) !== undefined;
   }
 
   /** The Bot that the turns of a session belong to, or null when no turn has named one. */
@@ -27,7 +27,9 @@ export class Turns {
         `SELECT json_extract(body, '$.persona.id') AS id FROM events WHERE session_id = ? AND kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL ORDER BY seq DESC LIMIT 1`,
       )
       .get(sessionId);
-    return named?.id ?? null;
+    return named?.id ?? this.#db.prepare<[string], string>(
+      'SELECT bot FROM chat_tasks WHERE parent=? AND bot IS NOT NULL LIMIT 1',
+    ).pluck().get(sessionId) ?? null;
   }
 
   isRunning(sessionId: string): boolean {

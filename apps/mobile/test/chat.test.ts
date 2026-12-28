@@ -296,3 +296,30 @@ test('titles are one short line', () => {
   expect(titleFrom('## Fix **this** `file_name`')).toBe('Fix this file_name');
   expect(titleFrom('x'.repeat(200))).toHaveLength(60);
 });
+
+test('rapid sends survive delayed acknowledgments and stop only the chosen turn', async () => {
+  const { client, say, state, chat, unsent } = open('s1');
+  await ready(state);
+  const ack = later<{ result: 'started' }>();
+  client.post.mockImplementationOnce(async (_, message) => {
+    say({ ...message, kind: 'turn_started' });
+    return ack.promise;
+  });
+  const first = chat.send('Find PDFs');
+  await chat.send('Start T3');
+  await chat.send('Weather');
+  await vi.waitFor(() => expect(state().transcript.active).toHaveLength(3));
+  say({ kind: 'assistant_message', turnId: 't2', content: [{ type: 'text', text: 'Done' }], model: 'fixture' });
+  say({ kind: 'turn_ended', turnId: 't2', status: 'completed', reason: '' });
+  await vi.waitFor(() => expect(texts(state())).toContain('Done'));
+  await chat.stop();
+  expect(client.stop).not.toHaveBeenCalled();
+  await chat.stop('t1');
+  await vi.waitFor(() => expect(state().transcript.active?.map(item => item.turnId)).toEqual(['t3']));
+  client.post.mockRejectedValueOnce(offline());
+  await chat.send('Another');
+  ack.settle({ result: 'started' });
+  await first;
+  expect(unsent.store.get().byChat.s1?.text).toBe('Another');
+  chat.pause();
+});

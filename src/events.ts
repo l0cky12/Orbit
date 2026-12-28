@@ -8,6 +8,7 @@ import type { VoiceCall } from './voice/call-mode.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
+  | { kind: 'task'; parentSessionId: string; original: string; botId?: string }
   | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string; restrictedRead?: true }
   | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
@@ -26,13 +27,17 @@ export type Persona = { id: string; instructions: string };
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
 /** `google` marks an event whose content came from, or was made with, data from a built-in Google service. */
+export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
+  | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
+  | { kind: 'model_deferred'; turnId: string; retryAt: number }
+  | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; google?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; google?: true } & ModelCall
-  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
+  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
@@ -40,7 +45,7 @@ export type EventBody =
   | { kind: 'request_rejected'; turnId: string }
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
 
-export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string };
+export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string; task?: { id: string; parent: string; original: string; bot: string | null } };
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
 
@@ -226,6 +231,24 @@ export class EventLog {
       .all(sessionId, after, limit);
   }
 
+  /** The only merged read. Engine replay always uses read(), scoped to a single session. */
+  readChat(root: string, after = 0, limit = -1): AgentEvent[] {
+    const rows = this.#db.prepare<[string,string,number,number], Row>(`
+      SELECT seq,session_id,body,created_at FROM events
+      WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
+        AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task')
+      ORDER BY seq LIMIT ?`).all(root,root,after,limit);
+    const task = this.#db.prepare<[string], { id: string; parent: string; original: string; bot: string | null }>(
+      'SELECT session_id AS id,parent,original,bot FROM chat_tasks WHERE session_id=?');
+    const owners = new Map<string, AgentEvent['task']>();
+    return this.#load(rows).map(event => {
+      if (event.sessionId === root) return event;
+      if (!owners.has(event.sessionId)) owners.set(event.sessionId,task.get(event.sessionId));
+      const owner = owners.get(event.sessionId);
+      return owner ? { ...event, sessionId: root, task: owner } : event;
+    });
+  }
+
   readAll(after: number, limit: number): AgentEvent[] {
     return this.#load(
       this.#db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit),
@@ -265,8 +288,10 @@ export class EventLog {
   /** Return the newest events in chronological order, with the same live redaction as read(). */
   readNewest(sessionId: string, limit: number): AgentEvent[] {
     const rows = this.#db
-      .prepare<[string, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > 0 ORDER BY seq DESC LIMIT ?')
-      .all(sessionId, limit);
+      .prepare<[string, string, number], Row>(`SELECT seq, session_id, body, created_at FROM events
+        WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
+          AND seq > 0 ORDER BY seq DESC LIMIT ?`)
+      .all(sessionId, sessionId, limit);
     return this.#load(rows.reverse());
   }
 
@@ -289,7 +314,7 @@ export class EventLog {
 
   recentSessionIds(limit: number): string[] {
     return this.#db
-      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent') ORDER BY seq DESC LIMIT ?`)
+      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task') ORDER BY seq DESC LIMIT ?`)
       .all(limit)
       .map((row) => row.session_id);
   }

@@ -16,7 +16,7 @@ export async function enqueueDraftFollowUp(
   await drafts.flush();
   const saved = drafts.store.get();
   if (saved.saving !== 'saved' || saved.byChat[id]?.followUpId !== followUpId) {
-    throw new Error('The follow-up changed or its ID could not be saved. Tap Send next to try again.');
+    throw new Error('The follow-up changed or its ID could not be saved. Tap Send to try again.');
   }
   const updated = await client.enqueueFollowUp(id, { id: followUpId, text: draft.text.trim(), selection: selection ?? undefined });
   if (drafts.store.get().byChat[id]?.followUpId === followUpId) drafts.keep(id, null);

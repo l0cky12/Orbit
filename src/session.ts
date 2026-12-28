@@ -10,6 +10,7 @@ type Approval = { decision: Decision; note: string };
 export type Call = {
   callId: string;
   tool: string;
+  revision?: string;
   input: unknown;
   access: 'safe' | 'needs_approval' | 'rejected';
   review?: import('./permissions.js').Review;
@@ -90,6 +91,7 @@ export function fold(events: AgentEvent[]): SessionState {
           callId: event.callId,
           tool: event.tool,
           input: event.input,
+          ...(event.revision && { revision: event.revision }),
           ...(event.review && { review: event.review }),
           access: event.access,
           approvalReason: '',
@@ -112,6 +114,10 @@ export function fold(events: AgentEvent[]): SessionState {
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':
+        break;
+      case 'chat_pending':
+      case 'chat_cancel':
+      case 'model_deferred':
         break;
       case 'request_rejected':
         state.contextTokens = Infinity;
@@ -140,6 +146,10 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   const call = turn.calls.find((candidate) => !candidate.finished);
   if (call) {
     if (offline) return { kind: 'record_denial', call, reason: OFFLINE_TOOL_DENIAL };
+    if (call.started && turn.origin.kind === 'task' &&
+      (call.tool.startsWith('mcp__') || call.tool === 'write_file' || call.tool.startsWith('run_command'))) {
+      return { kind: 'record_interruption', call };
+    }
     if (call.access === 'safe') return { kind: 'run_tool', call };
     if (call.started) return { kind: 'record_interruption', call };
     if (call.approval === null) return { kind: 'wait_for_approval' };

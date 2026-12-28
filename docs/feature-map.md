@@ -33,6 +33,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Create a session | `agentctl new`, `POST /v1/sessions` | `npm run verify:live -- sessions` |
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
+| [Parallel requests, targeted replies and Stop in one Bot chat](concurrent-chat.md) | `POST /v1/sessions/:id/messages?concurrent=1` | `npx vitest run test/concurrent-chat.test.ts` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |

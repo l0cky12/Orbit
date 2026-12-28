@@ -18,6 +18,7 @@ import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { UsageHistory } from './usage.js';
 import { Vault } from './cards/vault-form/vault.js';
 import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
+import { ChatTasks } from './chat-tasks.js';
 import { ChatFollowUps } from './chat-follow-ups.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
@@ -245,7 +246,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const chrome = findChromium(config.browser.path, true);
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
@@ -282,7 +283,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const moves = new Moves(db, followUps);
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
@@ -311,6 +313,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       google.start(url);
       slack.start(() => !moves.frozen);
       engine.resume();
+      releases.push(tasks.connect(() => !moves.frozen));
       started = true;
     }
     team.start();

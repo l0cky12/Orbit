@@ -24,15 +24,15 @@ const PUSH_CHANNELS = ['apns', 'webhook'] as const;
 const BOTS = `
   SELECT id, title, sessionId, MAX(lastSeq) AS lastSeq FROM (
     SELECT created.session_id AS sessionId, json_extract(created.body, '$.title') AS title,
-      (SELECT MAX(seq) FROM events WHERE session_id = created.session_id) AS lastSeq,
+      (SELECT MAX(seq) FROM events WHERE session_id IN (SELECT created.session_id UNION ALL SELECT session_id FROM chat_tasks WHERE parent=created.session_id)) AS lastSeq,
       COALESCE(
         (SELECT json_extract(started.body, '$.persona.id') FROM events AS started
-          WHERE started.session_id = created.session_id AND started.kind = 'turn_started' AND json_extract(started.body, '$.persona.id') IS NOT NULL
+          WHERE started.session_id IN (SELECT created.session_id UNION ALL SELECT session_id FROM chat_tasks WHERE parent=created.session_id) AND started.kind = 'turn_started' AND json_extract(started.body, '$.persona.id') IS NOT NULL
           ORDER BY started.seq DESC LIMIT 1),
         json_extract(created.body, '$.origin.jobId'),
         created.session_id
       ) AS id
-    FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent')
+    FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task')
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
 /** The Bot rows as of one state of the database. `local` counts the changes of this connection, `external` those of every other connection. */
@@ -112,7 +112,7 @@ export class Notifications {
   card(id: string): { sessionId: string } | null {
     const dot = id.indexOf('.');
     const [sessionId, callId] = [id.slice(0, dot), id.slice(dot + 1)];
-    const found = this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind = 'waiting_approval' AND json_extract(body, '$.callId') = ?`).get(sessionId, callId);
+    const found = this.#db.prepare(`SELECT 1 FROM events WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?) AND kind = 'waiting_approval' AND json_extract(body, '$.callId') = ?`).get(sessionId, sessionId, callId);
     return found === undefined ? null : { sessionId };
   }
 
@@ -240,7 +240,7 @@ export class Notifications {
 
   #isSettled({ sessionId, callId }: Alert): boolean {
     if (callId === null) return false;
-    return this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind IN ('approval_decided', 'tool_result') AND json_extract(body, '$.callId') = ? LIMIT 1`).get(sessionId, callId) !== undefined;
+    return this.#db.prepare(`SELECT 1 FROM events WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?) AND kind IN ('approval_decided', 'tool_result') AND json_extract(body, '$.callId') = ? LIMIT 1`).get(sessionId, sessionId, callId) !== undefined;
   }
 
   #lastSeq(): number {

@@ -11,9 +11,10 @@ const UNSENT_AS = 'orbit.unsent';
 const CHOICE = 'orbit.choice';
 const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional() });
 type Saved = z.infer<typeof Saved>;
-const SavedUnsent = z.record(z.string(), z.object({ turnId: z.string(), text: z.string(), problem: z.string().nullable() }));
+const Delivery = z.object({ turnId: z.string(), text: z.string(), problem: z.string().nullable(), replyTo: z.string().optional(), selection: Selection.optional() });
+const SavedUnsent = z.record(z.string(), Delivery.extend({ more: Delivery.array().optional() }));
 const DRAFTS_AS = 'orbit.drafts';
-const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional(), followUpId: z.string().optional() }));
+const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional(), followUpId: z.string().optional(), replyTo: z.string().optional() }));
 /** Typing waits this long before the draft goes to the keychain, and the last words go at once when the app leaves the front. */
 const DRAFT_SAVE_MS = 400;
 const FIRST_RETRY_MS = 1_000;
@@ -36,7 +37,7 @@ export type Saving = 'saved' | 'saving' | 'failed';
  * Text that you typed and did not send. `replaces` names an earlier send of an edited message, which may have reached Skydocked.
  * `id` is the id that a room message got when you tapped Send, so that sending it again after a restart is dropped by Skydocked if it arrived.
  */
-export type Draft = { text: string; replaces?: string; id?: string; followUpId?: string };
+export type Draft = { text: string; replaces?: string; id?: string; followUpId?: string; replyTo?: string };
 export type Kept<T> = {
   store: Store<{ byChat: Readonly<Record<string, T>>; saving: Saving }>;
   keep(chat: string, value: T | null): void;

@@ -72,6 +72,11 @@ export class MessageSearch {
 
   /* A match alone tells the caller what a message says, so a message with a secret in it is not found at all. */
   find({ query, sessions, limit }: MessageQuery): { hits: MessageHit[]; total: number } {
+    const parents = new Map(this.#db.prepare<[],{session_id:string;parent:string}>('SELECT session_id, parent FROM chat_tasks').all().map(row => [row.session_id,row.parent]));
+    if (sessions && parents.size) {
+      const wanted = new Set(sessions);
+      sessions = [...sessions,...[...parents].filter(([,parent])=>wanted.has(parent)).map(([id])=>id)];
+    }
     const match = matchOf(query);
     if (!match) return { hits: [], total: 0 };
     const statement = sessions?.length === 1
@@ -79,7 +84,7 @@ export class MessageSearch {
       : (this.#many ??= prepareSearch(this.#db, false));
     // A zero-limit caller still needs one row to read the window count.
     const rows = statement.all({ match, limit: limit === 0 ? 1 : limit, within: sessions ? JSON.stringify(sessions) : null, session: sessions?.[0] ?? null });
-    const hits = rows.map(({ marked, title, total, ...hit }) => ({ ...hit, title: this.#secrets.redact(title), snippet: marked.split(MARK) }));
+    const hits = rows.map(({ marked, title, total, ...hit }) => ({ ...hit, sessionId: parents.get(hit.sessionId) ?? hit.sessionId, title: this.#secrets.redact(title), snippet: marked.split(MARK) }));
     return { hits: limit === 0 ? [] : hits, total: rows[0]?.total ?? 0 };
   }
 }

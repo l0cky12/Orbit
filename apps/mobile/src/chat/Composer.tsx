@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { createStore } from '../state/store';
 import { useStore } from '../state/use-store';
-import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
 import { haptics } from '../ui/haptics';
 import { Icon } from '../ui/Icon';
@@ -19,19 +18,15 @@ type Props = {
   onChangeText: (text: string) => void;
   model: string;
   status: string | null;
-  isStopping: boolean;
   canSend: boolean;
   /** Says whether the text is kept on the phone, or null. */
   saved: string | null;
   isSaveFailing: boolean;
   onSend: (text: string) => void;
-  onSendNext?: (() => void) | undefined;
-  sendingNext: boolean;
-  onStop: () => void;
   onPickModel: () => void;
 };
 
-export function Composer({ text, onChangeText, model, status, isStopping, canSend, saved, isSaveFailing, onSend, onSendNext, sendingNext, onStop, onPickModel }: Props) {
+export function Composer({ text, onChangeText, model, status, canSend, saved, isSaveFailing, onSend, onPickModel }: Props) {
   const theme = useTheme();
   const isReady = canSend && text.trim() !== '';
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -57,13 +52,15 @@ export function Composer({ text, onChangeText, model, status, isStopping, canSen
   return (
     <View style={styles.dock}>
       {status !== null && (
-        <Glass style={styles.working}>
-          <ActivityIndicator size="small" color={theme.accent} />
-          <Label variant="small" color="textSoft" numberOfLines={2} style={styles.grow} accessibilityLiveRegion="polite">
+        <View style={styles.working}>
+          <View style={[styles.face, { backgroundColor: theme.accentFill }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={styles.eye} />
+            <View style={styles.eye} />
+          </View>
+          <Label variant="small" color="textSoft" numberOfLines={1} style={styles.grow} accessibilityLiveRegion="polite">
             {status}
           </Label>
-          <Button label={isStopping ? 'Stopping' : 'Stop'} icon="stop.fill" kind="stop" feel="stop" isBusy={isStopping} onPress={onStop} style={styles.stop} />
-        </Glass>
+        </View>
       )}
       <Glass style={styles.box}>
         <TextInput
@@ -102,7 +99,6 @@ export function Composer({ text, onChangeText, model, status, isStopping, canSen
               <Icon name="chevron.down" size={10} color={theme.textFaint} />
             </Pressable>
             <View style={styles.actions}>
-              {onSendNext && <Button label="Send next" kind="soft" isBusy={sendingNext} onPress={onSendNext} />}
               {dictation && (
                 <Pressable
                   accessibilityRole="button"
@@ -152,7 +148,8 @@ const styles = StyleSheet.create({
   dock: { gap: space.s, paddingHorizontal: space.m, paddingTop: space.s },
   working: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingLeft: space.l, paddingRight: 6, paddingVertical: 6 },
   grow: { flex: 1 },
-  stop: { minHeight: TOUCH, paddingHorizontal: 20 },
+  face: { width: 22, height: 22, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  eye: { width: 3, height: 5, borderRadius: 2, backgroundColor: '#fff' },
   box: { padding: space.s, gap: space.xs },
   input: { minHeight: TOUCH, maxHeight: 160, paddingHorizontal: space.s, paddingTop: 10, paddingBottom: 6, fontSize: 16, lineHeight: 22 },
   bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.m },

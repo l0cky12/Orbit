@@ -91,7 +91,7 @@ test('a message that reached a live Home while the phone never heard back is not
     const lossy: Parameters<typeof createConnection>[0]['fetch'] = async (url, init) => {
       const reply = await fetch(url, init);
       // The first message is accepted by Home, and the phone loses the answer.
-      if (isLost && init.method === 'POST' && url.endsWith('/messages')) {
+      if (isLost && init.method === 'POST' && new URL(url).pathname.endsWith('/messages')) {
         isLost = false;
         throw new Error('connection lost');
       }

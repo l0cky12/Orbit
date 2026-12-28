@@ -4,7 +4,7 @@ import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actio
 import { build } from "../../ui/build";
 import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
-import { core, itemsOf, useItems, view } from "../../ui/session";
+import { core, itemsOf, native, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
@@ -101,10 +101,12 @@ function repeat(botId: string, itemId: string) {
 export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
   const markdown = markdownOf(item);
   const again = resendOf(itemsOf(botId), item.id);
+  const stop = native?.stopForMessage(botId, item.id);
   openMenu(anchor, [
     { body: <Reactions anchor={anchor} botId={botId} itemId={item.id} /> },
     "-",
     { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
+    ...(stop ? [{ label: "Stop request", icon: "stop" as const, run: stop }] : []),
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
     { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
     ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),

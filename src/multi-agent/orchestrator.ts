@@ -215,7 +215,9 @@ export class Orchestrator {
   }
 
   #dropSession(sessionId: string): void {
-    const { engine, logger } = this.#deps;
+    const { engine, logger, db, log } = this.#deps;
+    for (const child of db.prepare<[string], { session_id: string }>('SELECT session_id FROM chat_tasks WHERE parent=?').all(sessionId)) this.#dropSession(child.session_id);
+    for (const {turn_id} of db.prepare<[string], {turn_id:string}>('SELECT turn_id FROM chat_pending WHERE session_id=?').all(sessionId)) log.append(sessionId, [{kind:'chat_cancel',turnId:turn_id}]);
     this.#inbox.drop(sessionId);
     this.subagents.halt(sessionId, 'forgotten');
     engine.stopTurn(sessionId).catch((error: unknown) => logger.error('the work of a removed Bot could not be stopped', { sessionId, error: errorMessage(error) }));

@@ -25,14 +25,14 @@ test('follows one call from the question to the result', () => {
   });
   expect(states).toEqual([
     [undefined, null],
-    [undefined, 'Thinking'],
-    [undefined, 'Thinking'],
+    [undefined, 'Putting pen to paper…'],
+    [undefined, 'Putting pen to paper…'],
     ['needs_approval', 'Waiting for your approval'],
     ['needs_approval', 'Waiting for your approval'],
-    ['queued', 'Thinking'],
-    ['running', 'Working'],
-    ['ok', 'Thinking'],
-    ['ok', 'Thinking'],
+    ['queued', 'Putting pen to paper…'],
+    ['running', 'Putting pen to paper…'],
+    ['ok', 'Putting pen to paper…'],
+    ['ok', 'Putting pen to paper…'],
     ['ok', null],
   ]);
 });
@@ -113,4 +113,22 @@ test('only confirmed teammate messages get a receipt and calls stay available in
   const done = addEvents(running, stream.slice(7));
   expect(chatEntries(done)).toMatchObject([{ teammateReceipt: 'Queued a message for Fern' }, { teammateReceipt: 'Sent a message to Fern' }]);
   expect(callsOf(done)).toHaveLength(5);
+});
+
+test('queued requests wait for their turn to show a phrase and replies keep their original text', () => {
+  const batch = events(
+    { kind: 'turn_started', text: 'Find all PDFs in my Obsidian vault' },
+    { kind: 'chat_pending', turnId: 't2', text: 'Start a T3 Code thread' },
+    { kind: 'turn_started', turnId: 't2', text: 'Start a T3 Code thread' },
+    { kind: 'assistant_message', turnId: 't2', content: [{ type: 'text', text: 'Ready' }], model: 'test' },
+    { kind: 'turn_ended', turnId: 't2', status: 'completed', reason: '' },
+  );
+  const queued = addEvents(emptyTranscript, batch.slice(0, 2));
+  expect(statusOf(queued)).toBe('Grabbing PDFs…');
+  const running = addEvents(queued, batch.slice(2, 3));
+  expect(statusOf(running)).toBe('Starting a thread…');
+  const completed = addEvents(running, batch.slice(3));
+  expect(completed.entries).toHaveLength(3);
+  expect(completed.entries.at(-1)).toMatchObject({ kind: 'assistant', text: 'Ready' });
+  expect(statusOf(completed)).toBe('Grabbing PDFs…');
 });

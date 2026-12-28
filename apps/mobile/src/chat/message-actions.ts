@@ -5,6 +5,7 @@ import { statusOf, type Entry } from '../state/transcript';
 type Resend = { label: 'Send again' | 'Ask again'; text: string };
 
 export type MessageAction =
+  | { kind: 'stop'; label: 'Stop request'; turnId: string }
   | { kind: 'copy'; label: 'Copy' | 'Copy as Markdown'; text: string; done: string }
   | ({ kind: 'send'; isDisabled: boolean } & Resend);
 
@@ -29,10 +30,12 @@ export function actionsOf(state: Shown, entryId: string): readonly MessageAction
   if (entry?.kind !== 'user' && entry?.kind !== 'assistant') return [];
   const words = entry.kind === 'user' ? entry.text.replace(REPLY_QUOTE, '') : entry.text;
   const resend = resendOf(entries, at);
+  const active = entry.kind === 'user' && state.transcript.active?.some(item => item.turnId === entry.turnId);
   return [
     { kind: 'copy', label: 'Copy', text: plainTextOf(words), done: 'Copied message' },
     { kind: 'copy', label: 'Copy as Markdown', text: entry.text, done: 'Copied as Markdown' },
     ...(resend ? [{ kind: 'send' as const, ...resend, isDisabled: !canSend(state) }] : []),
+    ...(active ? [{ kind: 'stop' as const, label: 'Stop request' as const, turnId: entry.turnId }] : []),
   ];
 }
 

@@ -1,6 +1,7 @@
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { addChatTasks } from './chat-tables.js';
 import { addFollowUpTables } from './chat-follow-ups.js';
 import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
@@ -157,6 +158,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
     `);
   },
   addSuggestionTables,
+  addChatTasks,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

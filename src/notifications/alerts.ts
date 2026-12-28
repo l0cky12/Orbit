@@ -34,7 +34,7 @@ export const withoutPrefix = (title: string) => title.replace(/^(?:Routine|Sched
 function botOf(events: readonly AgentEvent[]): Bot {
   let bot = { id: '', name: '' };
   for (const event of events) {
-    if (event.kind === 'session_created') bot = 'jobId' in event.origin ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
+    if (event.kind === 'session_created') bot = 'jobId' in event.origin ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.origin.kind === 'task' ? event.origin.parentSessionId : event.sessionId, name: event.title };
     if (event.kind === 'turn_started' && event.persona) bot = { ...bot, id: event.persona.id };
   }
   return bot;
@@ -50,6 +50,10 @@ export function lastReply(events: readonly AgentEvent[], turnId: string): string
 
 /** `readSession` gives the relevant events of the same session as of `event`. It runs only for an event that matters, because a session can be long. */
 export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
+  const chatOf = (events: readonly AgentEvent[]) => {
+    const first = events[0];
+    return first?.kind === 'session_created' && first.origin.kind === 'task' ? first.origin.parentSessionId : event.sessionId;
+  };
   const { sessionId } = event;
   switch (event.kind) {
     case 'session_created':
@@ -58,14 +62,14 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
       const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);
       const tool = call?.kind === 'tool_call' ? call.tool : 'A tool';
-      return { kind: 'approval', bot: botOf(events), sessionId, callId: event.callId, summary: 'A Bot needs your approval', detail: shorten(`Needs your approval: ${tool} ${event.reason}`) };
+      return { kind: 'approval', bot: botOf(events), sessionId: chatOf(events), callId: event.callId, summary: 'A Bot needs your approval', detail: shorten(`Needs your approval: ${tool} ${event.reason}`) };
     }
     case 'turn_ended': {
       if (event.status === 'cancelled') return null;
       const events = readSession();
       if (events.some((other) => other.kind === 'turn_started' && other.turnId === event.turnId && other.voiceCall === 'offline')) return null;
       if (hasNoChat(events)) return null;
-      const about = { kind: 'reply' as const, bot: botOf(events), sessionId, callId: null };
+      const about = { kind: 'reply' as const, bot: botOf(events), sessionId: chatOf(events), callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };
     }

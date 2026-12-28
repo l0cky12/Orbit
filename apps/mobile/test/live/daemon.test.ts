@@ -315,3 +315,28 @@ test('a Page is opened, edited in place, exported and shared through the relay',
   expect(await client.sharePage(id, false)).toBeNull();
   expect((await fetch(link)).status).toBe(404);
 });
+
+test('one phone chat accepts a third message with two unanswered approvals and replays in completion order', async () => {
+  const { id } = await client.createSession('Parallel phone requests');
+  const chat = createChat({ client, sessionId: id, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  try {
+    const transcript = () => chat.store.get().transcript;
+    const requests = ['phone-a', 'phone-b'].map(path => call('write_file', { path, content: 'test' }));
+    await Promise.all(requests.map(text => chat.send(text)));
+    await vi.waitFor(() => expect(callsOf(transcript()).filter(c => c.state === 'needs_approval')).toHaveLength(2), wait);
+    await chat.send('Quick question');
+    await vi.waitFor(() => expect(lines(chat)).toContain('ok'), wait);
+    expect(transcript().active).toHaveLength(2);
+    const [first, second] = callsOf(transcript());
+    await chat.decide(second!.id, 'deny');
+    await vi.waitFor(() => expect(transcript().active).toHaveLength(1), wait);
+    await chat.decide(first!.id, 'approve');
+    await vi.waitFor(() => expect(transcript().turnId).toBeNull(), wait);
+    expect(callsOf(transcript()).map(c => c.state)).toEqual(['ok', 'denied']);
+    const restored = await client.events(id, 0);
+    expect(restored.filter(e => e.kind === 'turn_started')).toHaveLength(3);
+  } finally {
+    chat.pause();
+  }
+});

@@ -24,7 +24,7 @@ export function transcriptLines(log: EventLog, sessionId: string, botName: strin
   const events = log.readNewest(sessionId, window);
   const { lines, missingCall } = format(events, botName, limit);
   // Hidden events can leave the window short, or a result can outlive its call.
-  if (events.length === window && (missingCall || lines.length < limit)) return format(log.read(sessionId), botName, limit).lines;
+  if (events.length === window && (missingCall || lines.length < limit)) return format(log.readChat(sessionId), botName, limit).lines;
   return lines;
 }
 

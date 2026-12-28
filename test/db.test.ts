@@ -10,7 +10,7 @@ import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinis
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 10;
+const CURRENT = 11;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -94,10 +94,19 @@ describe('an upgrade', () => {
     { version: 7, alerts: false, followUps: true },
     { version: 8, alerts: true, followUps: true },
     { version: 9, alerts: true, followUps: true },
+    { version: 10, alerts: true, followUps: true },
   ])('keeps saved data upgrading version $version with alerts $alerts and queues $followUps', ({ version, alerts, followUps }, { expect }) => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
+      DROP TRIGGER chat_task_created;
+      DROP TRIGGER chat_waiting;
+      DROP TRIGGER chat_consumed;
+      DROP INDEX chat_by_turn;
+      DROP TABLE chat_tasks;
+      DROP TABLE chat_pending;
+    `);
+    if (version < 10) old.exec(`
       DROP TABLE routine_suggestion_settings;
       DROP TABLE routine_suggestion_reads;
       DROP TABLE routine_suggestion_starters;
@@ -106,6 +115,8 @@ describe('an upgrade', () => {
       DROP TABLE routine_suggestion_offers;
       DROP INDEX timed_routines_by_google_prompt;
       DROP TABLE routine_read_bindings;
+    `);
+    old.exec(`
       INSERT INTO routines VALUES ('routine', 'Check the report', 'Count rows', '{}', 1, NULL, '2026-01-01', '2026-01-01');
       INSERT INTO routine_runs (id, routine_id, trigger, started_at, session_id)
         VALUES ('run', 'routine', 'manual', '2026-01-01', 'session');

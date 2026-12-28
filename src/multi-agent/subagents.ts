@@ -54,7 +54,9 @@ export class Subagents {
       const earlier = db.prepare<[string, string], { id: string }>('SELECT id FROM subagents WHERE parent_session = ? AND call_id = ?').get(parentSession, callId);
       if (earlier) return earlier.id;
       if (this.isWorker(parentSession)) throw new Refused('conflict', 'a background worker cannot start another one. Do the task yourself.');
-      const running = db.prepare<[string], { count: number }>(`SELECT COUNT(*) AS count FROM subagents WHERE parent_session = ? AND status = 'running'`).get(parentSession);
+      const root = db.prepare<[string],string>('SELECT parent FROM chat_tasks WHERE session_id=?').pluck().get(parentSession) ?? parentSession;
+      const running = db.prepare<[string,string], { count: number }>(`SELECT COUNT(*) AS count FROM subagents
+        WHERE parent_session IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?) AND status = 'running'`).get(root,root);
       if ((running?.count ?? 0) >= MAX_RUNNING) throw new Refused('conflict', `${MAX_RUNNING} background workers already run for this conversation. Wait for one, or stop one.`);
       const parent = fold(log.read(parentSession));
       const chainId = inbox.chainOf(parent.turn?.turnId ?? parentSession);
@@ -102,11 +104,13 @@ export class Subagents {
 
   /** Every worker that runs or waits for an answer, and then the newest that ended. */
   list(parentSessions: string[]): SubagentView[] {
+    const tasks = this.#deps.db.prepare<[string], string>('SELECT session_id FROM chat_tasks WHERE parent IN (SELECT value FROM json_each(?))')
+      .pluck().all(JSON.stringify(parentSessions));
     const cards = this.#deps.cards();
     const rows = (which: string, limit: number) =>
       this.#deps.db
         .prepare<{ parents: string; asking: string; limit: number }, Row>(`SELECT ${COLUMNS} FROM subagents WHERE parent_session IN (SELECT value FROM json_each(@parents)) AND ${which} ORDER BY rowid DESC LIMIT @limit`)
-        .all({ parents: JSON.stringify(parentSessions), asking: JSON.stringify([...cards.sessions]), limit });
+        .all({ parents: JSON.stringify([...parentSessions, ...tasks]), asking: JSON.stringify([...cards.sessions]), limit });
     const open = `(status = 'running' OR session_id IN (SELECT value FROM json_each(@asking)))`;
     return [...rows(open, -1), ...rows(`NOT ${open}`, ENDED_LISTED)].map((row) => this.#toView(row, cards));
   }

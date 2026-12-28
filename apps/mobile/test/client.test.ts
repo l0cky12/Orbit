@@ -20,7 +20,7 @@ test('sends the token and the body, and never follows a redirect', async () => {
   await clientWith((url, init) => (seen(init), fetch(url, init))).post('a/b', { text: 'hi', turnId: 't1', selection: { provider: 'claude-cli', model: 'opus' } });
   expect(sent).toEqual([
     {
-      url: 'http://box:7718/v1/sessions/a%2Fb/messages',
+      url: 'http://box:7718/v1/sessions/a%2Fb/messages?concurrent=1',
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer secret' },
       body: { text: 'hi', turnId: 't1', selection: { provider: 'claude-cli', model: 'opus' } },

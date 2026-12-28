@@ -112,7 +112,7 @@ export class RoutineSuggestions {
 
   /** An opaque owner on the looked-up tool distinguishes Skydocked’s Google connector from a similarly named MCP server. */
   started(tool: Tool, call: Call, turn: Turn): ReadEvidence | null {
-    if (tool.owner !== this.#google || turn.origin.kind !== 'chat' || turn.voiceCall !== undefined || !turn.scope) return null;
+    if (tool.owner !== this.#google || (turn.origin.kind !== 'chat' && turn.origin.kind !== 'task') || turn.voiceCall !== undefined || !turn.scope) return null;
     const consent = this.#consent();
     const read = consent && readRequest(call.tool, call.input);
     if (!read) return null;
@@ -121,6 +121,7 @@ export class RoutineSuggestions {
   }
 
   completed(sessionId: string, turn: Turn, events: AgentEvent[], read: ReadEvidence | undefined, now = Date.now()): void {
+    if (turn.origin.kind === 'task') sessionId = turn.origin.parentSessionId;
     if (!read || !turn.scope || turn.calls.length !== 1 || this.#consent() !== read.consent) return;
     const index = events.findLastIndex((event) => event.kind === 'turn_started');
     const started = events[index];
