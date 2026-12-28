@@ -36,7 +36,7 @@ class MonitorTest(unittest.TestCase):
         monitor = Monitor(surface, "desktop")
 
         def allow():
-            dialog = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == "Review Orbit input")
+            dialog = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == "Review Skydocked input")
             for child in descendants(dialog):
                 if isinstance(child, Gtk.Button) and child.get_label() == "Allow once":
                     child.clicked()

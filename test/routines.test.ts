@@ -6,9 +6,9 @@ import type { PendingApproval, SessionView } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
-import { Secrets } from '../src/secrets.js';
+import { OLD_HIDDEN_MS, Secrets } from '../src/secrets.js';
 import { makeClockRig } from './clock-rig.js';
-import { call, makeHome, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { call, makeHome, processesNaming, Session, shell, sleepTwice, spawnDaemon, startInProcess, uniqueNap, until, writeLine } from './helpers.js';
 
 const at = (time: string, day = '01') => new Date(`2030-01-${day}T${time}Z`);
 const everyFiveMinutes = { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } as const;
@@ -45,6 +45,100 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('refreshes cached histories after local writes, external writes and redaction changes', async ({ expect }) => {
+    const { routines, db, secrets, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, changeAlerts: true });
+    routines.runNow(routine.id);
+    const finished = await latest(routine, 'completed');
+    const text = 'Synthetic first line\nSynthetic second line';
+    const reply = { kind: 'assistant_message', turnId: finished.id, content: [{ type: 'text', text }] };
+    const external = openDatabase(db.name);
+    try {
+      external.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(finished.sessionId, reply.kind, JSON.stringify(reply), finished.startedAt);
+      external.prepare('UPDATE routine_runs SET alert_generation = ? WHERE id = ?').run('generation-one', finished.id);
+    } finally {
+      external.close();
+    }
+    const redact = vi.spyOn(secrets, 'redact');
+    const [first] = routines.runs(routine.id);
+    expect(first?.reply).toBe('Synthetic first line');
+    expect(first?.alertGeneration).toBe('generation-one');
+    redact.mockClear();
+    expect(routines.runs(routine.id)).toEqual([first]);
+    expect(redact).not.toHaveBeenCalled();
+
+    const otherValues = Array.from({ length: 10 }, (_, index) => 'synthetic-token-' + index);
+    secrets.hideRotating('DEMO_ROTATION', [...otherValues, text]);
+    expect(routines.runs(routine.id)).toMatchObject([{ reply: '[redacted:DEMO_ROTATION]' }]);
+    secrets.hideRotating('DEMO_ROTATION', []);
+    expect(routines.runs(routine.id)).toMatchObject([{ reply: '[redacted:DEMO_ROTATION]' }]);
+    const expired = performance.now() + OLD_HIDDEN_MS + 1;
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(expired);
+    try {
+      secrets.hideRotating('DEMO_ROTATION', ['synthetic-replacement']);
+      expect(routines.runs(routine.id)).toMatchObject([{ reply: 'Synthetic first line' }]);
+    } finally {
+      clock.mockRestore();
+    }
+
+    const rename = db.prepare('UPDATE routine_runs SET trigger = ? WHERE id = ?');
+    expect(() => db.transaction(() => {
+      rename.run('event', finished.id);
+      expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'event' }]);
+      throw new Error('rollback');
+    })()).toThrow('rollback');
+    expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'manual' }]);
+    rename.run('event', finished.id);
+    expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'event' }]);
+    expect(await routines.remove(routine.id)).toBe(true);
+    expect(routines.runs(routine.id)).toEqual([]);
+  });
+
+  it('leaves oversized histories and additional routines readable after the cache fills', ({ expect }) => {
+    const { routines, db, secrets } = makeClockRig();
+    const run = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, '', ?)");
+    const event = db.prepare("INSERT INTO events (session_id, kind, body, created_at) VALUES (?, 'turn_ended', ?, '')");
+    const largeReason = 'x'.repeat(64 * 1024);
+    for (let index = 0; index <= 17; index++) {
+      const id = String(index);
+      run.run(id, id, id);
+      event.run(id, JSON.stringify({ turnId: id, status: 'failed', reason: index === 0 ? largeReason : '' }));
+    }
+    expect(routines.runs('0')[0]?.reason).toBe(largeReason);
+    for (let index = 1; index <= 17; index++) expect(routines.runs(String(index))[0]?.id).toBe(String(index));
+
+    const redact = vi.spyOn(secrets, 'redact');
+    expect(routines.runs('16')[0]?.outcome).toBe('failed');
+    expect(redact).not.toHaveBeenCalled();
+    expect(routines.runs('17')[0]?.outcome).toBe('failed');
+    expect(redact).toHaveBeenCalled();
+    redact.mockClear();
+    expect(routines.runs('0')[0]?.reason).toBe(largeReason);
+    expect(redact).toHaveBeenCalled();
+  });
+
+  it('reads live approval state again when the routine history database is unchanged', async ({ expect }) => {
+    const { routines, engine, db, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, prompt: WRITE });
+    routines.runNow(routine.id);
+    const run = await latest(routine, 'waiting_approval');
+    const view = engine.view(run.sessionId);
+    if (!view) throw new Error('missing routine session');
+    const changes = db.prepare('SELECT total_changes()').pluck();
+    const before = changes.get();
+    const version = db.pragma('data_version', { simple: true });
+    expect(routines.runs(routine.id)).toMatchObject([{ id: run.id, outcome: 'waiting_approval' }]);
+    const liveView = vi.spyOn(engine, 'view').mockReturnValue({ ...view, status: 'running' });
+    try {
+      expect(routines.runs(routine.id)).toMatchObject([{ id: run.id, outcome: 'running' }]);
+      expect(liveView).toHaveBeenCalledWith(run.sessionId);
+      expect(changes.get()).toBe(before);
+      expect(db.pragma('data_version', { simple: true })).toBe(version);
+    } finally {
+      liveView.mockRestore();
+    }
+  });
+
   it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {
     const { routines } = makeClockRig();
     const first = routines.create(brief, at('10:00:00'));
@@ -248,16 +342,16 @@ const create = (api: ApiClient, prompt: string) => api.call<Routine>('POST', '/v
 const runNow = (api: ApiClient, routine: Routine) => api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
 const history = async (api: ApiClient, routine: Routine) => (await api.call<{ runs: RoutineRun[] }>('GET', `/v1/routines/${routine.id}/runs`)).runs;
 const approvals = async (api: ApiClient) => (await api.call<{ approvals: PendingApproval[] }>('GET', '/v1/approvals')).approvals;
-const commandGone = (nap: string) => until('the command to be gone', () => processesNaming(nap).length === 0);
+const commandGone = (nap: string) => until('the command to be gone', async () => (await processesNaming(nap)).length === 0);
 
 async function startNap(api: ApiClient) {
   const nap = uniqueNap();
-  const routine = await create(api, [shell(`sleep ${nap} & sleep ${nap}; true`), shell('echo later > later.txt')].join('\n'));
+  const routine = await create(api, [shell(sleepTwice(nap)), shell(writeLine('later.txt', 'later'))].join('\n'));
   const run = await runNow(api, routine);
   const session = new Session(api, run.sessionId);
   const [pending] = (await session.settled()).approvals;
   await session.decide(pending?.callId ?? '', 'approve');
-  await until('the command to start', () => processesNaming(nap).length > 0);
+  await until('the command to start', async () => (await processesNaming(nap)).length > 0);
   return { nap, routine, run };
 }
 
@@ -406,7 +500,7 @@ describe.concurrent('the routines API', () => {
     const { api } = await startInProcess(home);
     const { nap, routine, run } = await startNap(api);
     await api.call('DELETE', `/v1/routines/${routine.id}`);
-    expect(processesNaming(nap)).toEqual([]);
+    expect(await processesNaming(nap)).toEqual([]);
     expect(await api.call<SessionView>('GET', `/v1/sessions/${run.sessionId}`)).toMatchObject({ status: 'idle', lastTurn: { status: 'cancelled' } });
     expect(home.read('later.txt')).toBeNull();
   });

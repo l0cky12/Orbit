@@ -67,7 +67,8 @@ Using an entry never asks, because the user decided that when they saved it. The
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
-On Linux they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Linux and Windows they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Windows, `orbit-storage.exe` does this, because Node cannot open a file relative to a folder. Node opens a file to read it, and then compares its identity with the file that the helper finds.
 
 `run_command` runs each program inside bubblewrap, a small Linux tool that gives a program its own view of the system. The program sees:
 
@@ -79,6 +80,23 @@ On Linux they then open each folder from inside the one before it, so a program 
 Your other files, the daemon's token, and its database do not exist inside.
 Bubblewrap uses the same kernel features that containers use. It needs no image, no background service, and no root access.
 If bubblewrap cannot start, the daemon logs the reason and does not offer `run_command`. The other tools still work.
+
+### On Windows
+
+`orbit-storage.exe` starts each program in an AppContainer. That is the sandbox of the apps from the Microsoft Store, and it needs no administrator. Windows refuses such a program every file, registry key, pipe, and process that does not name the container.
+
+- The workspace names a capability that only the commands of this home get. The first start writes it to every file in the workspace. That took 3 seconds for 20,000 files.
+- Each command has a container and device names of its own, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
+- Windows does not pass these names on to the programs that a program starts. The helper is therefore the debugger of them all. It hears of each program before that runs its first instruction, and gives it the names then. A program can see that it has a debugger. One that throws thousands of exceptions runs several times slower, and a stack overflow can end with another exit code.
+- The command has a window station and a desktop of its own. On yours, it could take a picture of the screen.
+- A job object ends every process with the command, and limits them to half of the memory and 1,024 processes.
+- A command with network access reaches the internet and the local network, but no service on this computer. Windows keeps containers away from it.
+
+A logon session of its own, as `runas /netonly` makes one, would pass the names on without a debugger. It is not an option. Windows then encrypts what other programs of the user save with the password of that session, and nobody can read it again.
+
+A program can read the registry settings of the user. Taking the user out of the token hides them, but then PowerShell does not start, and Node cannot talk to the programs it starts.
+Programs that need the shell of Git for Windows, such as Git hooks, do not start in a container. `cmd.exe` cannot start a program by its full path there, because it looks at `C:\` first.
+Windows Server 2025 and older versions refuse `NUL` to a container. There the command gets a file in its `TEMP` folder as `NUL`.
 
 Some things stay open:
 
@@ -107,7 +125,7 @@ A chat without a Bot has a context of its own.
 - The cookies of a site stay in memory. The profile folder is emptied when Chromium stops, and again when the daemon starts.
 - All traffic goes through a small proxy in the daemon. It looks up each name, and connects only to a public address. Checking the address in the tool alone would miss redirects and what a page loads by itself.
 - The model reads the accessibility tree as text. It is smaller than a picture, works with every model, and gives each control the label that you see when you are asked. The model can ask for a picture when the text is not enough.
-- You see the page in Orbit as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
+- You see the page in Skydocked as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
 - You and the Bot use the same page. The daemon does one action at a time on it, so a click of yours never lands in the middle of one of the Bot. Each action of yours names the document that you saw, and does nothing when the page has moved on. Your own actions need no approval.
 - A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. The sign-in always asks, and works only on the exact site of the login.
 - A page that does not answer in 45 seconds is closed, so it cannot hold up a turn.
@@ -124,7 +142,7 @@ A search ranks facts by the number of words found, then the whole phrase, then a
 Two facts are the same if their text and subject differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and updates its category and time.
 The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash or an error leaves the old version whole. It refuses a database from a newer version, and leaves the database and its write-ahead log as they are.
 Before it changes a database that has tables, the daemon writes a copy of the old version next to it, and does not upgrade without that copy. If saving the upgrade fails and the daemon cannot tell which version is on the disk, the error names the copy. It keeps the three newest copies. An upgrade that was cut off can leave a fourth until the next one, and a copy that the daemon cannot delete stays. A copy still contains facts and conversations that you delete later.
-If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Orbit waits for an answer.
+If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Skydocked waits for an answer.
 
 A tool or MCP server that you add reaches an open session at its next summary. A session from before `memory_write` therefore keeps `remember` until then, and `remember` still works. If `run_command` or a whole MCP server is gone, the session writes a summary before its next message and offers the current tools. If a server only renames or removes one of its tools, an open session offers the old tool until its next summary, and a call to it fails. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
 
@@ -149,7 +167,7 @@ It replaces the value of a secret with its placeholder before it stores or shows
 
 Each CLI provider has a `skills` field in `CliTool`, which lists the skills installed for its program. `PulledSkillStore` calls all of them at startup and on a refresh, and `AvailableSkills` puts the approved ones after the saved ones.
 
-A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Orbit approves a skill only from there.
+A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Skydocked approves a skill only from there.
 The approval is for a hash of the slug, `SKILL.md`, and the helper files. A changed skill has a new hash, so it waits again, and the daemon refuses a helper file that changed after the last look.
 The database keeps only the decisions. The daemon reads the skills into memory and makes no copy on the disk, so a skill that you uninstall is gone at the next look.
 
@@ -256,7 +274,7 @@ It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in th
 
 Each Tailscale account is a separate process, `orbit-tailnet`, that joins the tailnet as its own device. It uses [`tsnet`](https://tailscale.com/kb/1244/tsnet), so it needs neither root nor an installed Tailscale, and it does not touch the network settings of this computer.
 The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
-The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Orbit keeps the folder and tries again at its next start.
+The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Skydocked keeps the folder and tries again at its next start.
 A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
 The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
 
@@ -292,7 +310,7 @@ The daemon can show nonsecret fields such as user names and addresses in tool ou
 
 ### Google accounts
 
-`src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from a complete pair in the environment or `secrets.json`, or from the Desktop client packaged with Orbit. A hash of the packaged client ID separates its account file and keychain entries from manual sign-ins. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
+`src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from a complete pair in the environment or `secrets.json`, or from the Desktop client packaged with Skydocked. A hash of the packaged client ID separates its account file and keychain entries from manual sign-ins. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
 
 The daemon keeps one refresh token for each Google account, in the Secret Service or in the encrypted file of `src/keychain.ts`. The key of that file is next to it with mode `0600`, so it protects a copied file but not a copied home. Access tokens stay in memory.
 

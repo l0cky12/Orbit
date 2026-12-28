@@ -3,7 +3,7 @@ appId: dev.l0cky12.orbit
 - launchApp:
     clearState: true
     clearKeychain: true
-- extendedWaitUntil: { visible: 'Connect to Orbit', timeout: 60000 }
+- extendedWaitUntil: { visible: 'Connect to Skydocked', timeout: 60000 }
 # The simulator can drop a key press when the machine is busy.
 - retry:
     maxRetries: 2
@@ -19,13 +19,13 @@ appId: dev.l0cky12.orbit
       - eraseText: 64
       - inputText: ${TOKEN}
       - assertVisible: { id: token, text: '${TOKEN}' }
-- extendedWaitUntil: { visible: 'Orbit answered in.*', timeout: 30000 }
+- extendedWaitUntil: { visible: 'Skydocked answered in.*', timeout: 30000 }
 - pressKey: Enter
 - assertVisible: { id: token, text: '•{64}' }
 - takeScreenshot: 1-connected
 - scrollUntilVisible: { element: { text: 'Connect' } }
 - tapOn: 'Connect'
-# Orbit must not cause this prompt. The flow closes it to test the other screens, and fails at the end.
+# Skydocked must not cause this prompt. The flow closes it to test the other screens, and fails at the end.
 - evalScript: ${output.askedToSave = false}
 - runFlow:
     when: { visible: 'Save Password\?' }
@@ -251,7 +251,7 @@ appId: dev.l0cky12.orbit
 - takeScreenshot: 16-library-image
 - tapOn: 'Back'
 - tapOn: 'route.bin.*'
-- extendedWaitUntil: { visible: 'Orbit cannot show this type of file.', timeout: 10000 }
+- extendedWaitUntil: { visible: 'Skydocked cannot show this type of file.', timeout: 10000 }
 - tapOn: 'Back'
 - tapOn: 'plan.md.*'
 - extendedWaitUntil: { visible: 'buy tea', timeout: 10000 }

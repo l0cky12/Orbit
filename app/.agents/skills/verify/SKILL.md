@@ -1,9 +1,9 @@
 ---
 name: verify
-description: Verify Orbit's React chat UI in Chromium with Playwright when changing messages, approvals, search or conversation exports. Capture traces against the offline demo.
+description: Verify Skydocked's React chat UI in Chromium with Playwright when changing messages, approvals, search or conversation exports. Capture traces against the offline demo.
 ---
 
-# Verify Orbit
+# Verify Skydocked
 
 Run commands at the repository root. Read [the map](features/README.md) before choosing a journey.
 
@@ -27,7 +27,7 @@ the sidebar and composer. A listening port alone does not establish readiness.
 ## Doctor
 
 Run `app/.agents/skills/verify/run doctor` first and repeat it if the UI looks wrong.
-This read-only smoke test requires the Orbit title, eight Bots, Marlow's composer,
+This read-only smoke test requires the Skydocked title, eight Bots, Marlow's composer,
 the model picker and the simulated conversation notice. Require one pass and exit 0.
 The helper ignores inherited base URLs and disables server reuse. For concurrent
 runs set a separate port, e.g. `export ORBIT_E2E_PORT=4189`. Leave occupied ports alone.
@@ -49,7 +49,7 @@ frames with `e2e/node_modules/.bin/playwright show-trace` followed by the trace 
 Check the download body or reload result for mutations. Inspect the Network tab
 for unexpected requests before claiming an action stayed local.
 
-Use Orbit's built-in simulated provider only. Browser proof covers the React UI.
+Use Skydocked's built-in simulated provider only. Browser proof covers the React UI.
 Native Tauri windows, agentd, agentctl, SQLite persistence, live providers and
 external tool effects need separate checks on a disposable desktop profile.
 

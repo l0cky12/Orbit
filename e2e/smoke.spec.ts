@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { openApp, openOnboarding, SAMPLE_BOT, sendChat, waitForBotReply } from "./helpers";
 
-test.describe("Orbit smoke", () => {
+test.describe("Skydocked smoke", () => {
   test("loads the sample conversation and composer", async ({ page }) => {
     await openApp(page);
-    await expect(page).toHaveTitle("Orbit");
+    await expect(page).toHaveTitle("Skydocked");
     await expect(page.locator("#identity")).toContainText(SAMPLE_BOT);
     await expect(page.locator("#composer-input")).toHaveAttribute("placeholder", `Message ${SAMPLE_BOT}`);
     await expect(page.locator(".msg-note")).toHaveText("Simulated conversation. No model is connected.");
@@ -14,8 +14,8 @@ test.describe("Orbit smoke", () => {
 
   test("walks through onboarding and starts chatting", async ({ page }) => {
     await openOnboarding(page);
-    const wizard = page.getByRole("dialog", { name: "Set up Orbit" });
-    await expect(wizard.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
+    const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
+    await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeVisible();
     await expect(wizard.getByRole("button", { name: "Try the offline demo" })).toBeVisible();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await expect(wizard.getByRole("heading", { name: "Check your setup" })).toBeVisible();

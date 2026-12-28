@@ -48,7 +48,7 @@ export function EventBuilder({ draft, accounts, onChange }: EventBuilderProps) {
               </label>
             ))}
           </div>
-          <p className="fine">Most services send Standard Webhooks. Choose GitHub for a webhook that you add in the settings of a GitHub repository. Orbit makes the address and the secret after you save.</p>
+          <p className="fine">Most services send Standard Webhooks. Choose GitHub for a webhook that you add in the settings of a GitHub repository. Skydocked makes the address and the secret after you save.</p>
         </div>
       )}
       {source === "github" && (
@@ -68,7 +68,7 @@ export function EventBuilder({ draft, accounts, onChange }: EventBuilderProps) {
               ))}
             </div>
           </div>
-          <p className="fine">Orbit looks at the repository about once a minute with the sign-in of the gh program on this computer.</p>
+          <p className="fine">Skydocked looks at the repository about once a minute with the sign-in of the gh program on this computer.</p>
         </div>
       )}
       {source === "gmail" && (
@@ -91,7 +91,7 @@ export function EventBuilder({ draft, accounts, onChange }: EventBuilderProps) {
               </select>
             </label>
           )}
-          <p className="fine">Orbit looks for new mail about once a minute.</p>
+          <p className="fine">Skydocked looks for new mail about once a minute.</p>
         </div>
       )}
       <fieldset className="event-filter">

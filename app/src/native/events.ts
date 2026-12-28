@@ -58,6 +58,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Save the skill ${oneLine(fieldOf(input, "slug"))}`, app: "edit" };
     case "skill_delete":
       return { title: `Delete the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
+    case "web_search":
+      return { title: "Search the public web", app: "globe" };
     case "browser_open":
       return { title: `Open ${oneLine(fieldOf(input, "url"))}`, app: "globe" };
     case "browser_read":
@@ -186,7 +188,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "tool_call": {
         const about = describe(event.tool, event.input);
-        if (event.access === "needs_approval") {
+        if (event.access === "needs_approval" && event.policyReason === undefined) {
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
@@ -196,7 +198,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         } else if (event.access === "rejected") {
           items.push({ id: event.callId, kind: "tool", at, ...about, state: "done", took: "Blocked", steps: [] });
         } else {
-          items.push({ id: event.callId, kind: "tool", at, ...about, state: "running", steps: [{ label: "Waiting" }] });
+          const policyReason = event.policyReason ?? (event.tool === "web_search" ? "Allowed as a public web search" : undefined);
+          items.push({
+            id: event.callId, kind: "tool", at, ...about, state: "running", steps: [{ label: "Waiting" }],
+            ...(policyReason !== undefined && { policyReason }),
+          });
         }
         break;
       }

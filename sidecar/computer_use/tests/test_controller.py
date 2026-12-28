@@ -143,6 +143,8 @@ class ControllerTest(unittest.TestCase):
 
     def test_chrome_bridge(self):
         with tempfile.TemporaryDirectory() as runtime, patch.dict(os.environ, XDG_RUNTIME_DIR=runtime):
+            with self.assertRaisesRegex(RuntimeError, "Skydrop Chrome Extension"):
+                Tab()
             with socket.socket(socket.AF_UNIX) as listener:
                 path = Path(runtime) / "orbital-chrome.sock"
                 listener.bind(str(path))

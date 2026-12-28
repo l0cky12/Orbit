@@ -5,7 +5,7 @@ import { FakeProvider } from '../src/fake.js';
 import { Secrets } from '../src/secrets.js';
 import { composeSkill, MAX_SKILL_BYTES, parseSkill } from '../src/skills/skill-file.js';
 import { renderCatalog, SkillStore, type Skill, type SkillList } from '../src/skills/skills.js';
-import { call, makeHome, runCli, Session, startInProcess, type Home } from './helpers.js';
+import { call, canLinkFiles, makeHome, runCli, Session, startInProcess, type Home } from './helpers.js';
 
 const REPORT = { name: 'Weekly report', description: 'Use when the user asks for a weekly report', instructions: '# Steps\n\n1. Read notes/' };
 const skillPath = (home: Home, ...parts: string[]) => join(home.path, 'skills', ...parts);
@@ -94,10 +94,10 @@ describe.concurrent('skill store', () => {
     const { home, store } = openStore();
     await store.save('mine', REPORT);
     await store.save('other', REPORT);
-    symlinkSync(join(home.path, 'secrets.json'), skillPath(home, 'mine', 'link.json'));
-    symlinkSync(home.path, skillPath(home, 'mine', 'up'));
-    symlinkSync(home.path, skillPath(home, 'linked'));
-    for (const file of ['../../secrets.json', '../other/SKILL.md', 'link.json', 'up/secrets.json', 'a\0b']) {
+    if (canLinkFiles) symlinkSync(join(home.path, 'secrets.json'), skillPath(home, 'mine', 'link.json'));
+    symlinkSync(home.path, skillPath(home, 'mine', 'up'), 'junction');
+    symlinkSync(home.path, skillPath(home, 'linked'), 'junction');
+    for (const file of ['../../secrets.json', '../other/SKILL.md', ...(canLinkFiles ? ['link.json'] : []), 'up/secrets.json', 'a\0b']) {
       await expect(store.readFile('mine', file, 100), file).rejects.toThrow('leads out of the skill mine');
     }
     await expect(store.readFile('mine', '/etc/passwd', 100)).rejects.toThrow('has no file');
@@ -110,7 +110,8 @@ describe.concurrent('skill store', () => {
     expect(existsSync(join(home.path, 'secrets.json'))).toBe(true);
   });
 
-  it('does not write through a linked SKILL.md', async ({ expect }) => {
+  it('does not write through a linked SKILL.md', async ({ expect, skip }) => {
+    skip(!canLinkFiles, 'this account may not link to a file');
     const { home, store } = openStore();
     mkdirSync(skillPath(home, 'trap'));
     symlinkSync(join(home.path, 'config.json'), skillPath(home, 'trap', 'SKILL.md'));
@@ -122,7 +123,7 @@ describe.concurrent('skill store', () => {
   it('refuses a skills directory that is a link', ({ expect }) => {
     const home = makeHome();
     mkdirSync(join(home.path, 'elsewhere'));
-    symlinkSync(join(home.path, 'elsewhere'), skillPath(home));
+    symlinkSync(join(home.path, 'elsewhere'), skillPath(home), 'junction');
     expect(() => new SkillStore(home.path, new Secrets({}))).toThrow('must be a directory, not a symbolic link');
   });
 

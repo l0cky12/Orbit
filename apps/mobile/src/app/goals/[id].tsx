@@ -61,7 +61,7 @@ export default function GoalScreen() {
       <Card>
         <Label variant="heading">{data.goal.outcome}</Label>
         {data.goal.closedAt && <Label>Closed</Label>}
-        <Row title="Owner" detail={data.goal.owner === 'local' ? 'This Orbit profile' : 'This Orbit Home account'} />
+        <Row title="Owner" detail={data.goal.owner === 'local' ? 'This Skydocked profile' : 'This Skydocked Home account'} />
         <Row title="Source" detail={data.sourceTitle === null ? data.goal.source.kind === 'routine' ? 'The original routine and its run history are unavailable.' : 'The original chat is unavailable on this profile.' : data.sourceTitle || 'Chat'}
           onPress={data.sourceTitle === null ? undefined : () => data.goal.source.kind === 'routine'
             ? router.push({ pathname: '/routine/[id]', params: { id: data.goal.source.id } })

@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Db } from '../db.js';
-import type { GoogleApps } from '../google/apps.js';
+import { ConnectionChanged, type GoogleApps } from '../google/apps.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { EventRoutine, Routines } from '../routines/routines.js';
 import type { Secrets } from '../secrets.js';
@@ -9,7 +9,6 @@ import { saveCursor, savedCursor } from './cursors.js';
 import type { Found, Source } from './event.js';
 import { GitHubCursor, pollGitHub, type GitHubApi } from './github.js';
 import { GmailCursor, pollGmail } from './gmail.js';
-import { askAgainAfterReset } from './reset-retry.js';
 import type { Triggers } from './triggers.js';
 
 const POLL_MS = 60_000;
@@ -24,7 +23,7 @@ export type PollState = Pick<State, 'checkedAt' | 'problem'>;
 
 function problemWith(kind: Polled['kind'], error: unknown): string {
   const code = NetworkError.safeParse(error).data?.cause.code;
-  return code === undefined ? errorMessage(error) : `Orbit cannot reach ${NAMES[kind]} (${code})`;
+  return code === undefined ? errorMessage(error) : `Skydocked cannot reach ${NAMES[kind]} (${code})`;
 }
 
 /** Reads GitHub and Gmail once a minute, so these triggers need no address that the internet can reach. */
@@ -32,7 +31,7 @@ export class Pollers {
   readonly #db: Db;
   readonly #routines: Routines;
   readonly #triggers: Triggers;
-  readonly #google: Pick<GoogleApps, 'requestsFor'>;
+  readonly #google: Pick<GoogleApps, 'watchedRequestsFor'>;
   readonly #github: () => GitHubApi;
   readonly #secrets: Secrets;
   readonly #logger: Logger;
@@ -42,7 +41,7 @@ export class Pollers {
   readonly #running = new Map<string, Promise<void>>();
   readonly #closing = new AbortController();
 
-  constructor(deps: { db: Db; routines: Routines; triggers: Triggers; google: Pick<GoogleApps, 'requestsFor'>; github: () => GitHubApi; secrets: Secrets; logger: Logger; ready: () => Promise<void>; clock?: () => Date }) {
+  constructor(deps: { db: Db; routines: Routines; triggers: Triggers; google: Pick<GoogleApps, 'watchedRequestsFor'>; github: () => GitHubApi; secrets: Secrets; logger: Logger; ready: () => Promise<void>; clock?: () => Date }) {
     this.#db = deps.db;
     this.#routines = deps.routines;
     this.#triggers = deps.triggers;
@@ -84,12 +83,13 @@ export class Pollers {
 
   async #poll(routine: EventRoutine, source: Polled): Promise<void> {
     const { id, updatedAt: version } = routine;
+    const routineChanged = () => this.#closing.signal.aborted || this.#routines.onEvents(id)?.updatedAt !== version;
     try {
       await this.#ready();
       if (this.#closing.signal.aborted) return;
-      const { found, cursor, current } = await this.#read(routine, source);
+      const { found, cursor, current } = await this.#read(routine, source, () => !routineChanged());
       // An edit or a pause can move the place to start from, so the next tick reads again. The dedupe key drops what was already taken.
-      const isOutdated = () => this.#closing.signal.aborted || this.#routines.onEvents(id)?.updatedAt !== version || (current && !current());
+      const isOutdated = () => routineChanged() || (current && !current());
       const now = this.#clock();
       for (const event of found) {
         if (isOutdated()) return;
@@ -100,7 +100,7 @@ export class Pollers {
       saveCursor(this.#db, id, cursor);
       this.#states.set(id, { version, nextAt: now.getTime() + POLL_MS, failures: 0, checkedAt: now.toISOString(), problem: null });
     } catch (error) {
-      if (this.#closing.signal.aborted) return;
+      if (this.#closing.signal.aborted || error instanceof ConnectionChanged) return;
       const { failures = 0, checkedAt = null } = this.#states.get(id) ?? {};
       const problem = problemWith(source.kind, error);
       this.#states.set(id, { version, nextAt: this.#clock().getTime() + Math.min(POLL_MS * 2 ** failures, MAX_WAIT_MS), failures: failures + 1, checkedAt, problem });
@@ -108,18 +108,12 @@ export class Pollers {
     }
   }
 
-  /** Whether the trigger a poll started with is still there, running, and as it was. A pause, an edit or a removal makes that poll stale. */
-  #isUnchanged(id: string, version: string): boolean {
-    const routine = this.#routines.onEvents(id);
-    return routine !== null && !routine.paused && routine.updatedAt === version;
-  }
-
   /** A trigger starts from when it was made or resumed, so it never fires for what was there before. */
-  async #read({ id, updatedAt }: EventRoutine, source: Polled): Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor; current?: () => boolean }> {
+  async #read({ id, updatedAt }: EventRoutine, source: Polled, wanted: () => boolean): Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor; current?: () => boolean }> {
     const now = this.#clock();
     if (source.kind === 'gmail') {
-      const google = askAgainAfterReset(this.#google.requestsFor('gmail', source.account, this.#closing.signal), this.#closing.signal, () => this.#isUnchanged(id, updatedAt));
-      return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now);
+      const { google, current } = this.#google.watchedRequestsFor('gmail', source.account, this.#closing.signal, wanted);
+      return { ...(await pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now)), current };
     }
     const cursor = savedCursor(this.#db, id, GitHubCursor) ?? { floor: updatedAt, readAt: updatedAt };
     const github = this.#github();

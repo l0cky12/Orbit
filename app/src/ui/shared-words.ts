@@ -5,7 +5,7 @@ import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { showsSample } from "./params";
 
-const SAMPLE = ["agentd", "Orbit"];
+const SAMPLE = ["agentd", "Skydocked"];
 
 const browserWords = () => createSampleWords([], openDocument<readonly string[]>({
   storage: () => localStorage, key: "dictionary", version: 1, parse: list(text), onTrouble() {},

@@ -4,7 +4,7 @@ import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { openDatabase, SCHEMA, type Db } from '../src/db.js';
 import { secretIn } from '../src/facts.js';
-import { MemoryStore, type Memory } from '../src/memory.js';
+import { ALL_SCOPES, MemoryStore, type Memory } from '../src/memory.js';
 import { estimateTokens } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { buildConversation } from '../src/session.js';
@@ -87,6 +87,44 @@ describe('the memory migration', () => {
 });
 
 describe('saved facts', () => {
+  it('matches exact scope IDs before redaction and keeps ID order', ({ expect }) => {
+    const { db, store } = makeStore();
+    const scope = 'Orbit😀\0private-suffix';
+    const shared = store.save({ text: 'shared first' }, nextSource()).memory;
+    const privateFact = store.save({ text: 'private-suffix note' }, { ...nextSource(), scope }).memory;
+    const prefix = store.save({ text: 'prefix only' }, { ...nextSource(), scope: 'Orbit😀' }).memory;
+    const otherCase = store.save({ text: 'case differs' }, { ...nextSource(), scope: scope.toLowerCase() }).memory;
+    const empty = store.save({ text: 'empty scope' }, { ...nextSource(), scope: '' }).memory;
+    const replacement = store.save({ text: 'replacement character scope' }, { ...nextSource(), scope: '\uFFFD' }).memory;
+    const tail = store.save({ text: 'shared last' }, nextSource()).memory;
+    const later = new MemoryStore(db, new Secrets({ DEMO: 'private-suffix' }), 8_000);
+    expect(later.list(scope)).toEqual([
+      shared,
+      { ...privateFact, scope: 'Orbit😀\0[redacted:DEMO]', text: '[redacted:DEMO] note' },
+      tail,
+    ]);
+    expect(store.list(null)).toEqual([shared, tail]);
+    expect(store.list('')).toEqual([shared, empty, tail]);
+    expect(store.list('\uD800')).toEqual([shared, tail]);
+    expect(store.list('\uFFFD')).toEqual([shared, replacement, tail]);
+    expect(store.list(ALL_SCOPES)).toEqual([shared, privateFact, prefix, otherCase, empty, replacement, tail]);
+  });
+
+  it('checks the visible budget and rolls back private duplicate removal on refusal', ({ expect }) => {
+    const { db, store } = makeStore();
+    const fact = { text: 'A private fact for the review binder' };
+    const privateSource = { ...nextSource(), scope: 'bot-a' };
+    const existing = store.save(fact, privateSource).memory;
+    const constrained = new MemoryStore(db, new Secrets({}), 15);
+    expect(constrained.save({ text: 'Short shared fact' }, nextSource()).isNew).toBe(true);
+    const before = store.list();
+    expect(() => constrained.save(fact, nextSource())).toThrow(/memory is full/);
+    expect(store.list()).toEqual(before);
+    expect(() => constrained.save({ text: 'Another short fact' }, { ...privateSource, callId: nextSource().callId })).toThrow(/memory is full/);
+    expect(store.save(fact, nextSource()).isNew).toBe(true);
+    expect(store.list().some(({ id }) => id === existing.id)).toBe(false);
+  });
+
   it('stores the same fact once and updates its category', ({ expect }) => {
     const { store } = makeStore();
     const first = store.save({ text: 'Prefers short answers', category: 'behavior' }, nextSource());

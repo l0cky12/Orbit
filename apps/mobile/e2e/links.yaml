@@ -3,13 +3,13 @@ appId: dev.l0cky12.orbit
 - openLink: orbit://card/${CARD}
 # iOS asks before it opens the first link. The simulator can drop a tap when the machine is busy.
 - runFlow:
-    when: { visible: 'Open in .Orbit.\?' }
+    when: { visible: 'Open in .Skydocked.\?' }
     commands:
       - retry:
           maxRetries: 3
           commands:
             - tapOn: 'Open'
-            - extendedWaitUntil: { notVisible: 'Open in .Orbit.\?', timeout: 10000 }
+            - extendedWaitUntil: { notVisible: 'Open in .Skydocked.\?', timeout: 10000 }
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
 - takeScreenshot: 31-link-to-card
 - tapOn: { text: 'Back', retryTapIfNoChange: true }

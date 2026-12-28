@@ -64,7 +64,7 @@ export function openDocument<T>({ storage, key, version, parse, onTrouble, seria
         if (saved.version !== version) throw new Error(`${key} has version ${saved.version}, not ${version}`);
         return parse(saved.value, key);
       } catch (error) {
-        console.warn("Orbit found saved data that it cannot read.", error);
+        console.warn("Skydocked found saved data that it cannot read.", error);
         if (store(freeCopyName(), raw)) {
           storage().removeItem(key);
           onTrouble("unreadable");

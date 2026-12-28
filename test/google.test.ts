@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
@@ -11,7 +11,7 @@ import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/o
 import { scopesOf, type ServiceId } from '../src/google/services.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
-import { call, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
+import { call, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 
 type Overview = ReturnType<GoogleApps['overview']>;
@@ -132,7 +132,7 @@ describe('signing in to Google', () => {
   });
 });
 
-describe('cancelling while Orbit saves', () => {
+describe('cancelling while Skydocked saves', () => {
   it('says that it is too late, and keeps the account', async ({ expect }) => {
     const { api, vault } = await start();
     let open = () => {};
@@ -250,7 +250,7 @@ describe('one refresh token for each account', () => {
     expect(google.live.has(token)).toBe(true);
     const files = ['google-accounts.json', 'secrets.json', 'keychain/secrets.enc'].map((name) => readFileSync(join(home.path, name), 'utf8'));
     expect(files.join('')).not.toContain(token);
-    expect(statSync(join(home.path, 'google-accounts.json')).mode & 0o077).toBe(0);
+    expectPrivateFile(join(home.path, 'google-accounts.json'));
     const shown = JSON.stringify(await overview(api));
     for (const hidden of [token, CLIENT.secret]) expect(shown).not.toContain(hidden);
     const session = await Session.create(api);
@@ -596,11 +596,13 @@ describe('renewing tokens', () => {
     expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
     const connection = loaded.get(ANA.sub)?.connections?.calendar;
+    const gmailConnection = loaded.get(ANA.sub)?.connections?.gmail;
     expect(connection).toEqual(expect.any(String));
+    expect(gmailConnection).toEqual(expect.any(String));
     expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
     expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
     expect(make().using('gmail')[0]?.email).toBe(BO.email);
-    expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection });
+    expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection, gmail: gmailConnection });
   });
 
   it('loads the first Gmail account when the file has no default or a stale one', async ({ expect }) => {

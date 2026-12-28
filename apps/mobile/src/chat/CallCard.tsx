@@ -31,7 +31,7 @@ export function ApprovalCard({ call, isDeciding, onDecide }: { call: Call; isDec
       </View>
       {call.reason !== '' && (
         <Label variant="small" color="textSoft">
-          {`Orbit asks first, because this ${call.reason}.`}
+          {`Skydocked asks first, because this ${call.reason}.`}
         </Label>
       )}
       <CodeBox text={call.input} title={call.tool} />

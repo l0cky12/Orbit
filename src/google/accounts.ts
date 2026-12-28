@@ -8,6 +8,9 @@ import type { Secrets } from '../secrets.js';
 import { AccountId, EndedReason, GrantEnded, type GoogleOAuth, type SignIn, type Tokens } from './oauth.js';
 import { labelOf, scopesOf, ServiceId } from './services.js';
 
+/** Whether a read has renewed access already, so a refusal that follows is not answered with a second renewal. */
+export type ReadRenewals = { renewed: boolean };
+
 export const RENEW_BEFORE_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -39,7 +42,7 @@ export type LoginService = z.infer<typeof LoginService>;
 export const requestedServices = (service: LoginService) => (service === 'all' ? ServiceId.options : [service]);
 
 type Held = { token: string; expiresAt: number };
-/** What a sign-in still lacks before Orbit can keep it. */
+/** What a sign-in still lacks before Skydocked can keep it. */
 export type Missing = { scopes: string[]; consent: boolean };
 
 /** Holds one refresh token for each Google account, whatever the number of services. The file on disk names the accounts, and only the keychain has the tokens. */
@@ -97,10 +100,16 @@ export class GoogleAccounts {
   }
 
   /** A token that lives for at least five more minutes. Calls for one account wait for each other, so they share one renewal. */
-  async accessToken(id: string, rejected?: string): Promise<string> {
+  async accessToken(id: string, rejected?: string, read?: ReadRenewals): Promise<string> {
     const held = this.#fresh(id, rejected);
     if (held !== null) return held;
-    return this.#alone(id, async () => this.#fresh(id, rejected) ?? this.#renew(id, rejected));
+    return this.#alone(id, async () => {
+      const fresh = this.#fresh(id, rejected);
+      if (fresh !== null) return fresh;
+      // The first token of a daemon is an acquisition. Only a renewal of a token that was held uses up the allowance of a read.
+      if (read && this.#held.has(id)) read.renewed = true;
+      return this.#renew(id, rejected);
+    });
   }
 
   /** Keeps a sign-in only if it covers every service of the account, so a narrower token never replaces a wider one. */
@@ -109,11 +118,11 @@ export class GoogleAccounts {
       const { id, email } = signIn;
       const requested = requestedServices(service);
       if (!scopesOf(requested).every((scope) => signIn.scopes.includes(scope))) {
-        const label = service === 'all' ? 'Orbit' : labelOf(service);
+        const label = service === 'all' ? 'Skydocked' : labelOf(service);
         throw new Error(`Google did not allow everything that ${label} needs. Sign in again and leave every box ticked.`);
       }
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
-        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
+        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Skydocked, then sign in again.`);
       }
       const previous = this.get(id);
       const existing = previous?.services ?? [];
@@ -272,7 +281,7 @@ export class GoogleAccounts {
 }
 
 function connectionIds(services: ServiceId[], previous?: GoogleAccount['connections']): GoogleAccount['connections'] {
-  const sources = services.filter((service) => service === 'calendar' || service === 'tasks');
+  const sources = services.filter((service) => service === 'calendar' || service === 'tasks' || service === 'gmail');
   if (!sources.length) return undefined;
   return Object.fromEntries(sources.map((service) => [service, previous?.[service] ?? randomUUID()]));
 }

@@ -26,11 +26,11 @@ Window scope
     Actions are rejected when the window is gone, not viewable, no longer the window that was
     selected (pid/WM_CLASS changed), or resized since the last capture().
 
-Never act on Orbit's own windows (approvals)
+Never act on Skydocked's own windows (approvals)
     The contract is enforced here, in front of every input event, by looking at the X
     windows. A window is "protected" if any of these holds:
-      - its _NET_WM_PID is this process or one of its ancestors (the sidecar runs inside Orbit);
-      - its WM_CLASS or title contains "orbit" (case-insensitive);
+      - its _NET_WM_PID is this process or one of its ancestors (the sidecar runs inside Skydocked);
+      - its WM_CLASS or title contains "orbit" or "skydocked" (case-insensitive);
       - it matches the `protected` argument or the ORBIT_X11_PROTECTED environment variable
         (comma separated: a pid number, a window id such as 0x600025, or a text that is
         matched against WM_CLASS and title);
@@ -39,7 +39,7 @@ Never act on Orbit's own windows (approvals)
     protected, both before the move and again right before every button press; every key press
     is refused when the window that has the keyboard focus is protected. A protected window
     never appears in windows() and can never be selected. Window scope sends nothing to any
-    other window. The parent must make sure every approval window of Orbit matches one of the
+    other window. The parent must make sure every approval window of Skydocked matches one of the
     rules above, and approvals must never rely on a surface that X11 cannot see.
 
 Interruption
@@ -80,7 +80,7 @@ XK.load_keysym_group("xf86")
 MAX_TEXT = 2000
 MAX_SCROLL_TICKS = 200
 PROTECTED_ENV = "ORBIT_X11_PROTECTED"
-DEFAULT_PROTECTED_TEXT = ("orbit",)
+DEFAULT_PROTECTED_TEXT = ("orbit", "skydocked")
 POINTER_TOLERANCE = 3
 CHORD_GRACE = 0.3  # seconds a held Ctrl/Alt may still grow into the stop chord
 STEP_SECONDS = 0.008
@@ -316,7 +316,7 @@ def _own_pids() -> set[int]:
 
 
 class _Protection:
-    """Decides which windows must never receive input (Orbit's own windows)."""
+    """Decides which windows must never receive input (Skydocked's own windows)."""
 
     def __init__(self, d: xdisplay.Display, atoms: _Atoms, extra: Iterable[Any] = ()):
         self.d, self.atoms = d, atoms
@@ -431,7 +431,7 @@ def _selectable(d, atoms, prot: _Protection) -> list[tuple[Any, str]]:
 
 
 def windows(display: Optional[str] = None, protected: Iterable[Any] = ()) -> list[dict]:
-    """Visible top-level application windows, without Orbit's own protected windows."""
+    """Visible top-level application windows, without Skydocked's own protected windows."""
     d = _open(display)
     try:
         atoms = _Atoms(d)

@@ -67,3 +67,27 @@ test("a long query is still marked whole", () => {
   const query = "tide ".repeat(40).trim();
   assert.deepEqual(snippet(`start ${query} end`, query), ["start ", query, " end"]);
 });
+
+test("search reads edited text and keeps the original item and bot references", () => {
+  const edited = says("p1", "Early tide");
+  const next = says("p2", "Second tide");
+  const data = world({ pip: ready(edited, next) });
+  assert.equal(findMessages("tide", data).shown[0].item, edited);
+  edited.md = "Low water";
+  const { shown, total } = findMessages("tide", data);
+  assert.equal(total, 1);
+  assert.equal(shown[0].item, next);
+  assert.equal(shown[0].bot, data.bots[0]);
+});
+
+test("search collapses repeated spaces, tabs and Unicode whitespace before highlighting", () => {
+  const data = world({ pip: ready(
+    says("p1", "Report: **High**  tide"),
+    says("p2", "Report: **High**\t\u00a0\u2028tide"),
+    says("p3", "Report: **High** tide"),
+  ) });
+  const { shown, total } = findMessages("high tide", data);
+  assert.equal(total, 3);
+  assert.deepEqual(shown.map(({ text }) => snippet(text, "high tide")),
+    Array.from({ length: 3 }, () => ["Report: ", "High tide", ""]));
+});

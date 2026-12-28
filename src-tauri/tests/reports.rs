@@ -51,7 +51,7 @@ async fn the_report_goes_to_the_worker_unchanged() {
     let (url, mut requests) = serve(json_answer("201 Created", r#"{"number":42}"#)).await;
     let body = json!({
         "id": ID,
-        "description": "Orbit closed when I opened a chat. The ending is not trimmed away.",
+        "description": "Skydocked closed when I opened a chat. The ending is not trimmed away.",
         "diagnostics": { "version": "0.2.0", "node": "24.1.0", "platform": "linux", "arch": "x64", "daemon": "running", "config": "readable", "sandbox": true, "errors": 3 },
     });
 

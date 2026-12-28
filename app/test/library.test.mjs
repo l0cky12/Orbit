@@ -127,10 +127,10 @@ test("the Library shows the files, or tells an empty workspace, a cut list and a
   assert.doesNotMatch(notice({ truncated: true }), /Nothing here yet|0 files/);
   const down = notice({ items, trouble: { reason: "agentd took too long", isUnreachable: true } });
   assert.match(down, /role="alert"/);
-  assert.match(down, /Orbit cannot reach agentd.*when agentd is running.*Try again/);
+  assert.match(down, /Skydocked cannot reach agentd.*when agentd is running.*Try again/);
   assert.doesNotMatch(down, /took too long/);
   const failed = notice({ trouble: { reason: "the disk failed", isUnreachable: false } });
-  assert.match(failed, /Orbit cannot read the workspace.*the disk failed.*Try again/);
+  assert.match(failed, /Skydocked cannot read the workspace.*the disk failed.*Try again/);
   assert.doesNotMatch(failed, /agentd/);
 });
 

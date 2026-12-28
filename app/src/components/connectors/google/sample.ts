@@ -1,4 +1,4 @@
-import type { GoogleAccount, GoogleLoginTarget, GoogleOverview, GoogleService } from "../../../core/google/types";
+import type { GoogleAccount, GoogleLoginTarget, GoogleOverview, GoogleRecipient, GoogleService, GoogleSharing } from "../../../core/google/types";
 import type { GoogleClient } from "./client";
 
 const SIGN_IN_MS = 2500;
@@ -22,14 +22,26 @@ const services: readonly GoogleService[] = [
   { id: "contacts", label: "Google Contacts", description: "List and search contacts by name, email or phone number", accounts: [] },
 ];
 
+const recipients: readonly GoogleRecipient[] = [
+  { id: "claude", label: "Claude (Anthropic)", allowed: false },
+  { id: "codex", label: "Codex (OpenAI)", allowed: false },
+];
+
 /** Simulated like the rest of the browser build: nobody signs in, and each new account is the next fictional person. */
-export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
+export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly string[] } = {}): GoogleClient {
   let state: GoogleOverview = { configured: true, services, login: null };
+  let sharing: GoogleSharing = { recipients: recipients.map((each) => ({ ...each, allowed: allowed.includes(each.id) })), defaultId: "claude" };
   const setAccounts = (service: GoogleLoginTarget, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
     state = { ...state, services: state.services.map((each) => (service === "all" || each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
   };
   return {
     overview: async () => state,
+    sharing: async () => sharing,
+    async setSharing(recipient, allowed) {
+      if (!sharing.recipients.some(({ id }) => id === recipient)) throw new Error("That AI provider is not set up here.");
+      sharing = { ...sharing, recipients: sharing.recipients.map((each) => (each.id === recipient ? { ...each, allowed } : each)) };
+      return sharing;
+    },
     async startLogin(service, attempt, account) {
       if (state.login?.state === "pending") throw new Error("Finish or cancel the current Google sign-in first.");
       const login = { service, attempt, account: account ?? null, state: "pending", url: null, error: null } as const;

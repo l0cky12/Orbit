@@ -203,7 +203,7 @@ export class FlyProvider implements ByoBoxProvider {
       await this.#tokens.forget(name);
       return cause;
     } catch {
-      return new ByoError('failed', `${errorMessage(cause)}. Orbit could not remove what it had created, so destroy the box in the list to stop its cost.`);
+      return new ByoError('failed', `${errorMessage(cause)}. Skydocked could not remove what it had created, so destroy the box in the list to stop its cost.`);
     }
   }
 }

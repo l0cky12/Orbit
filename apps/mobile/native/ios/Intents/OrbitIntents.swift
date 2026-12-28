@@ -30,15 +30,15 @@ struct OrbitBotQuery: EntityStringQuery {
 }
 
 struct AskOrbitIntent: AppIntent {
-  static var title: LocalizedStringResource = "Ask Orbit"
-  static var description = IntentDescription("Starts a new chat in Orbit with your question.")
+  static var title: LocalizedStringResource = "Ask Skydocked"
+  static var description = IntentDescription("Starts a new chat in Skydocked with your question.")
   static var openAppWhenRun: Bool = true
 
   @Parameter(title: "Question", requestValueDialog: "What do you want to ask?")
   var question: String
 
   static var parameterSummary: some ParameterSummary {
-    Summary("Ask Orbit \(\.$question)")
+    Summary("Ask Skydocked \(\.$question)")
   }
 
   @MainActor
@@ -81,7 +81,7 @@ struct SendToBotIntent: AppIntent {
 
 struct OrbitShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
-    AppShortcut(intent: AskOrbitIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"], shortTitle: "Ask Orbit", systemImageName: "sparkles")
+    AppShortcut(intent: AskOrbitIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"], shortTitle: "Ask Skydocked", systemImageName: "sparkles")
     AppShortcut(intent: SendToBotIntent(), phrases: ["Send to a Bot in \(.applicationName)", "Message a Bot in \(.applicationName)"], shortTitle: "Send to Bot", systemImageName: "paperplane")
   }
 }

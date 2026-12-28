@@ -28,7 +28,7 @@ const commands: Record<CommandId, () => void> = {
   palette: () => openPalette(),
   create: () => openCreateBot(),
   room() {
-    if (!team.get().supported) return toast("Rooms need a connected Orbit desktop");
+    if (!team.get().supported) return toast("Rooms need a connected Skydocked desktop");
     if (core.snapshot().bots.length < 2) return toast("A room needs two Bots");
     openNewRoom();
   },

@@ -86,7 +86,7 @@ function read(text: string): { source: Source; found: Found[] } {
   const table = tableIn(text);
   if (table) return { source: table.layout.source, found: readLogins(table) };
   const found = readEnv(text);
-  if (found.every(({ title }) => !/^\w+$/.test(title))) throw new VaultProblem('invalid', "Orbit can't read this. Use a .env file, or a CSV export from 1Password, Bitwarden or Chrome.");
+  if (found.every(({ title }) => !/^\w+$/.test(title))) throw new VaultProblem('invalid', "Skydocked can't read this. Use a .env file, or a CSV export from 1Password, Bitwarden or Chrome.");
   return { source: 'env', found };
 }
 
@@ -114,7 +114,7 @@ export function readImport(text: string, saved: Fields[]): ImportRead {
   return { source, rows };
 }
 
-/** An export can lack what the user added in Orbit, so an empty field never erases a saved one. The title and the address stay as they are, because the identity already matches. */
+/** An export can lack what the user added in Skydocked, so an empty field never erases a saved one. The title and the address stay as they are, because the identity already matches. */
 export function mergedInto(before: Fields, after: Fields): Fields {
   const kept = Object.entries(after).filter(([name, value]) => value !== null && value !== '' && name !== 'title' && name !== 'url');
   return Fields.parse({ ...before, ...Object.fromEntries(kept) });

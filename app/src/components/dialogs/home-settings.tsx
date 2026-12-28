@@ -47,7 +47,7 @@ function BotStatus({ sync }: { sync: Sync }) {
   const { label, note } = syncWords(status);
   const reload = () => ask({
     title: "Reload saved bots?",
-    text: "This discards bot changes on this device and loads the version in Orbit Home. Message drafts stay on this device.",
+    text: "This discards bot changes on this device and loads the version in Skydocked Home. Message drafts stay on this device.",
     confirm: "Reload saved bots",
     danger: true,
     onSubmit: () => void sync.refresh(true),
@@ -74,29 +74,29 @@ function Drafts() {
       label={<span role="status">{count === 0 ? "No message drafts" : count === 1 ? "1 message draft" : `${count} message drafts`}</span>}
       note={count === 0
         ? "A message you start writing is kept on this device until you send it."
-        : "Kept on this device only. Orbit Home does not receive a draft until you send it."}
+        : "Kept on this device only. Skydocked Home does not receive a draft until you send it."}
     />
   );
 }
 
-/** Orbit Home runs on a box that belongs to an Orbit Cloud plan, so that plan is the one thing to explain before signing in. */
-const PLAN = "Orbit Home is a shared workspace powered by Orbit Cloud. It needs an Orbit Cloud plan and runs on one box from that plan.";
+/** Skydocked Home runs on a box that belongs to a Skydocked Cloud plan, so that plan is the one thing to explain before signing in. */
+const PLAN = "Skydocked Home is a shared workspace powered by Skydocked Cloud. It needs a Skydocked Cloud plan and runs on one box from that plan.";
 
 function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
   if (mode.kind !== "home") return null;
   const confirm = () => ask({
     title: "Sign out on this device?",
-    text: "Orbit will restart in local mode. Your bots stay in Orbit Home."
-      + (sync.status.get().unsaved ? " Bot changes that have not saved to Orbit Home will not appear in local mode." : "")
+    text: "Skydocked will restart in local mode. Your bots stay in Skydocked Home."
+      + (sync.status.get().unsaved ? " Bot changes that have not saved to Skydocked Home will not appear in local mode." : "")
       + " Message drafts and unsaved bot changes stay on this device for this account, and come back when you sign in to it again."
-      + " If you moved this installation, Orbit keeps the old backup inactive and starts a new local workspace.",
+      + " If you moved this installation, Skydocked keeps the old backup inactive and starts a new local workspace.",
     confirm: "Sign out and restart",
     onSubmit: signOut,
   });
   return (
     <>
-      <Section title="Orbit Home">
-        <Row label={mode.account.email} note={`Orbit Cloud, ${domainOf(mode.server)}`}>
+      <Section title="Skydocked Home">
+        <Row label={mode.account.email} note={`Skydocked Cloud, ${domainOf(mode.server)}`}>
           <button className="pill" onClick={confirm}>Sign out</button>
         </Row>
       </Section>
@@ -109,28 +109,28 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
   );
 }
 
-/** The Orbit Cloud page while signed in to Orbit Home. It shows no plan or billing controls, because they cannot be changed from here. */
+/** The Skydocked Cloud page while signed in to Skydocked Home. It shows no plan or billing controls, because they cannot be changed from here. */
 export function HomeCloud({ go }: { go: (page: SettingsPage) => void }) {
   if (mode.kind !== "home") return null;
   return (
     <div className="home-settings">
-      <Section title="Orbit Cloud">
-        <Row label="Orbit Home is on" note={`${mode.account.email} on ${domainOf(mode.server)}`}>
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Orbit Home settings</button>
+      <Section title="Skydocked Cloud">
+        <Row label="Skydocked Home is on" note={`${mode.account.email} on ${domainOf(mode.server)}`}>
+          <button className="pill" data-action="open-home" onClick={() => go("home")}>Skydocked Home settings</button>
         </Row>
       </Section>
-      <p>{PLAN} Plan and billing cannot be changed while you are signed in to Orbit Home. Sign out of Orbit Home to manage them in local mode.</p>
+      <p>{PLAN} Plan and billing cannot be changed while you are signed in to Skydocked Home. Sign out of Skydocked Home to manage them in local mode.</p>
     </div>
   );
 }
 
-/** Shown under the Orbit Cloud plan and boxes of a local Orbit, so the plan page leads to the shared workspace. */
+/** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan page leads to the shared workspace. */
 export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }) {
   return (
     <div className="home-settings home-link">
-      <Section title="Orbit Home">
-        <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Orbit Cloud plan.">
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Sign in to Orbit Home</button>
+      <Section title="Skydocked Home">
+        <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Skydocked Cloud plan.">
+          <button className="pill" data-action="open-home" onClick={() => go("home")}>Sign in to Skydocked Home</button>
         </Row>
       </Section>
     </div>
@@ -217,7 +217,7 @@ export function HomeSettings() {
 
   async function restart() {
     setRestartError("");
-    setBusy("Restarting Orbit…");
+    setBusy("Restarting Skydocked…");
     try {
       await shell.homeRestart();
     } catch (reason) {
@@ -227,7 +227,7 @@ export function HomeSettings() {
 
   async function change(form?: FormData) {
     if (busy) return;
-    setBusy(form ? move ? "Moving to Orbit Home. This can take a few minutes." : "Signing in…" : "Signing out…");
+    setBusy(form ? move ? "Moving to Skydocked Home. This can take a few minutes." : "Signing in…" : "Signing out…");
     setError("");
     try {
       if (form && move) {
@@ -238,7 +238,7 @@ export function HomeSettings() {
           return;
         }
       }
-      if ((!home || home.loaded()) && !(await saveNow())) throw new Error("Orbit could not save changes on this device. Try again.");
+      if ((!home || home.loaded()) && !(await saveNow())) throw new Error("Skydocked could not save changes on this device. Try again.");
       if (form) {
         await shell.homeLogin({
           server: cloud?.address ?? textIn(form, "server").trim(), email: textIn(form, "email").trim(), password: textIn(form, "password"),
@@ -266,20 +266,20 @@ export function HomeSettings() {
           }}>
             {cloud ? (
               <Section>
-                <Row label="Orbit Cloud" note={`You will sign in to ${cloud.domain}. Use your Orbit Cloud email and password.`} />
+                <Row label="Skydocked Cloud" note={`You will sign in to ${cloud.domain}. Use your Skydocked Cloud email and password.`} />
               </Section>
             ) : (
-              <Field required label="Orbit Cloud service address" name="server" type="url" placeholder="https://" />
+              <Field required label="Skydocked Cloud service address" name="server" type="url" placeholder="https://" />
             )}
             <Field required label="Email" name="email" type="email" autoComplete="username" />
             <Field ref={password} required label="Password" name="password" type="password" autoComplete="off" />
             <Section>
               <label className="home-move">
                 <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setReview(null); }} />
-                Move this installation to an empty Orbit Home
+                Move this installation to an empty Skydocked Home
               </label>
               <p>{move
-                ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routines, run history and tasks to Orbit Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
+                ? "Finish active chats first. Skydocked sends bots, chats, memories, rooms, routines, run history and tasks to Skydocked Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
                 : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
               {move && !review && <button className="pill home-review-button" type="button" disabled={!!busy}
                 onClick={() => void reviewQueues()}>Review queued messages</button>}
@@ -292,9 +292,9 @@ export function HomeSettings() {
       {error && <p role="alert">{error}</p>}
       {busy && (
         <dialog className="dialog dialog-small home-progress" ref={(node) => { if (node && !node.open) node.showModal(); }}
-          aria-label="Orbit Home" onCancel={(event) => event.preventDefault()}>
+          aria-label="Skydocked Home" onCancel={(event) => event.preventDefault()}>
           <p role="status">{restartError || busy}</p>
-          {restartError && <button className="pill" onClick={() => void restart()}>Restart Orbit</button>}
+          {restartError && <button className="pill" onClick={() => void restart()}>Restart Skydocked</button>}
         </dialog>
       )}
     </div>

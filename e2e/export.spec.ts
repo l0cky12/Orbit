@@ -12,7 +12,7 @@ async function exportConversation(page: Page, bot: string, format: "Markdown" | 
   return { name, text: await readFile(await download.path(), "utf8") };
 }
 
-test.describe("Orbit export", () => {
+test.describe("Skydocked export", () => {
   test("exports a conversation as Markdown", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
     const firstUserMessage = (await page.locator(".msg.from-user .bubble").first().innerText()).trim();

@@ -129,7 +129,7 @@ function CardForm({ entry }: { entry?: CardEntry }) {
         <Field label="Expires" name="expiry" defaultValue={entry?.expiry} placeholder="08/29" pattern="\s*(0[1-9]|1[0-2])\/[0-9]{2}\s*" title="Month and year, such as 08/29" inputMode="numeric" required />
         <Field label="Billing ZIP" name="billingZip" defaultValue={entry?.billingZip} maxLength={20} />
       </div>
-      <p>Orbit doesn't store the security code.</p>
+      <p>Skydocked doesn't store the security code.</p>
     </VaultForm>
   );
 }

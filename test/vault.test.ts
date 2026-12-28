@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
@@ -9,7 +9,7 @@ import type { EntryView } from '../src/vault/entries.js';
 import type { ImportRow } from '../src/vault/imports.js';
 import type { TotpCode } from '../src/vault/totp.js';
 import type { Saved } from '../src/vault/vault-store.js';
-import { call, everythingServer, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { call, everythingServer, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 
 const KEY = 'sk-dummy-4f9a81c27be0';
 const PASSWORD = 'Dummy-Pa55/word+tail';
@@ -88,7 +88,7 @@ describe.concurrent('vault entries', () => {
     const first = await startInProcess(home);
     for (const entry of ALL) await add(first.api, entry);
     await first.daemon.stop();
-    expect(statSync(join(home.path, 'vault.enc')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'vault.enc'));
     for (const secret of [...SECRETS, 'ana@example.com']) expect(filesIn(home.path).some((text) => text.includes(secret))).toBe(false);
     const again = await startInProcess(home);
     expect(await list(again.api)).toHaveLength(4);
@@ -415,7 +415,7 @@ describe.concurrent('encrypted backup', () => {
     expect(visible).toContain('[redacted:PROJECT_TOKEN]');
   });
 
-  it('restores every entry on a new Orbit, and restoring again changes nothing', async ({ expect }) => {
+  it('restores every entry on a new Skydocked, and restoring again changes nothing', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);
     const bundle = await backup(api);
@@ -443,7 +443,7 @@ describe.concurrent('encrypted backup', () => {
     const costly = JSON.stringify({ ...parsed, kdf: { ...parsed.kdf, N: 2 ** 24 } });
     await expect(restore(api, bundle, 'a wrong passphrase')).rejects.toThrow('This passphrase does not open the backup. Nothing was changed.');
     await expect(restore(api, changed)).rejects.toThrow('does not open the backup');
-    for (const text of [costly, '{}', 'hello']) await expect(restore(api, text)).rejects.toThrow('not an Orbit Vault backup');
+    for (const text of [costly, '{}', 'hello']) await expect(restore(api, text)).rejects.toThrow('not a Skydocked Vault backup');
     expect(file()).toBe(before);
     expect(await list(api)).toHaveLength(2);
   });

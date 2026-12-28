@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { writePrivateJson } from '../config.js';
+import { assertPrivate, writePrivateJson } from '../config.js';
 import type { Db } from '../db.js';
+import { windowsPrivateStorage } from '../windows-storage.js';
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const Account = z.object({ id: z.uuid(), email: Email });
@@ -23,7 +24,8 @@ export const sessionPath = (home: string) => join(home, 'home-session.json');
 function readPrivate<T>(path: string, schema: z.ZodType<T>): T | null {
   const stats = lstatSync(path, { throwIfNoEntry: false });
   if (!stats) return null;
-  if (!stats.isFile() || (stats.mode & 0o077) !== 0) throw new Error(`${path} must be a private file with mode 600`);
+  if (!stats.isFile()) throw new Error(`${path} must be a regular file`);
+  assertPrivate(path);
   try {
     return schema.parse(JSON.parse(readFileSync(path, 'utf8')));
   } catch {
@@ -33,6 +35,7 @@ function readPrivate<T>(path: string, schema: z.ZodType<T>): T | null {
 
 export function createPrivate(home: string, path: string, value: unknown): void {
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
   writeFileSync(path, JSON.stringify(value) + '\n', { mode: 0o600, flag: 'wx', flush: true });
 }
 
@@ -50,19 +53,19 @@ function requireEmpty(db: Db) {
     'home_owner', 'home_departure', 'home_profile', 'agents', 'events', 'memories', 'routines', 'cron_jobs', 'dictionary_words', 'rooms',
     'skill_pack_downloads', 'skill_pack_sources',
   ];
-  if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Orbit Home in an empty daemon directory. Do not replace an existing account.');
+  if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Skydocked Home in an empty daemon directory. Do not replace an existing account.');
 }
 
 // The database can outlive its settings file or be restored from a backup.
 export function bindAccount(home: string, db: Db, managedId?: string) {
   const owner = loadAccount(home);
   if (managedId !== undefined && (owner || !Account.shape.id.safeParse(managedId).success)) {
-    throw new Error('Orbit Cloud needs a dedicated workspace and a valid account ID.');
+    throw new Error('Skydocked Cloud needs a dedicated workspace and a valid account ID.');
   }
   const accountId = managedId ?? owner?.account.id;
   if (hasRows(db, 'home_owner')) {
     const match = db.prepare('SELECT 1 FROM home_owner WHERE account_id = ?').get(accountId ?? '');
-    if (!match) throw new Error('Restore the original Orbit Home account for this database.');
+    if (!match) throw new Error('Restore the original Skydocked Home account for this database.');
   } else if (accountId) {
     requireEmpty(db);
     db.exec('CREATE TABLE IF NOT EXISTS home_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL) STRICT');

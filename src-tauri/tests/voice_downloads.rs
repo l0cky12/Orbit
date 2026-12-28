@@ -32,7 +32,7 @@ fn content(bytes: &[u8]) -> serde_json::Value {
 
 type Entry<'a> = (&'a str, &'a [u8], u32);
 const PROGRAM: Entry = ("release/bin/sherpa-onnx-offline", b"#!/bin/sh\n", 0o755);
-/// It has more programs than the one that Orbit needs.
+/// It has more programs than the one that Skydocked needs.
 const RELEASE: &[Entry] = &[
     ("release/bin/another-program", b"no", 0o755),
     PROGRAM,
@@ -257,13 +257,20 @@ async fn a_model_from_elsewhere_is_linked_when_its_content_is_right() {
     let model = write(&elsewhere, "model.ort", WEIGHTS);
     write(&elsewhere, "tokens.txt", b"the t0kens");
     let folder = format!(" {} ", elsewhere.display());
-    assert!(store.downloads.adopt(&folder).await.unwrap_err().contains("holds no model that Orbit can use"));
+    assert!(store.downloads.adopt(&folder).await.unwrap_err().contains("holds no model that Skydocked can use"));
 
     write(&elsewhere, "tokens.txt", TOKENS);
     assert_eq!(store.downloads.adopt(&folder).await.unwrap(), Adopted::Model("small".into()));
     assert_eq!(store.downloads.adopt(&model).await.unwrap(), Adopted::Model("small".into()));
     assert_eq!(store.downloads.installed(), ["small"]);
+    #[cfg(unix)]
     assert_eq!(fs::read_link(store.home.path().join("models/small-model/model.ort")).unwrap(), elsewhere.join("model.ort"));
+    #[cfg(windows)]
+    {
+        fs::write(&model, b"same file").unwrap();
+        assert_eq!(store.read("small-model/model.ort"), "same file");
+        fs::write(&model, WEIGHTS).unwrap();
+    }
 
     let own = store.home.path().join("models/small-model");
     assert_eq!(store.downloads.adopt(own.to_str().unwrap()).await.unwrap(), Adopted::Model("small".into()));
@@ -272,5 +279,5 @@ async fn a_model_from_elsewhere_is_linked_when_its_content_is_right() {
     let whisper = write(&elsewhere, "mine.bin", b"lmgg and the weights");
     assert_eq!(store.downloads.adopt(&whisper).await.unwrap(), Adopted::File(whisper.into()));
     assert!(store.downloads.adopt("elsewhere").await.unwrap_err().contains("not a full path"));
-    assert!(store.downloads.adopt("/no/such/place").await.unwrap_err().contains("cannot be read"));
+    assert!(store.downloads.adopt(store.home.path().join("no-such-place").to_str().unwrap()).await.unwrap_err().contains("cannot be read"));
 }

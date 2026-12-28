@@ -89,7 +89,7 @@ export function Dictionaries() {
       />
       <WordList
         title="Shared dictionary" name="shared" words={shared.words} trouble={shared.trouble}
-        note="Saved with this workspace, so every Orbit app that connects to it uses these words. Your own spelling goes first."
+        note="Saved with this workspace, so every Skydocked app that connects to it uses these words. Your own spelling goes first."
         onAdd={sharedWords.add} onRemove={sharedWords.remove}
       />
     </>

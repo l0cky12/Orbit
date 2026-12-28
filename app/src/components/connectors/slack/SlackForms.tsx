@@ -37,7 +37,7 @@ export function WorkspaceForm({ mode: first = "socket" }: { mode?: SlackMode }) 
       {mode === "events" ? (
         <>
           <Secret label="Signing secret, from Basic Information" name="signingSecret" />
-          <p>Turn Socket Mode off in the Slack app. After you connect, Orbit shows the path for its request URL.</p>
+          <p>Turn Socket Mode off in the Slack app. After you connect, Skydocked shows the path for its request URL.</p>
         </>
       ) : (
         <Secret label="App-level token with connections:write, from Basic Information (xapp-)" name="appToken" />
@@ -53,7 +53,7 @@ const DeliveryForm = ({ workspace: { id, deliverTo } }: { workspace: SlackWorksp
     busyLabel="Saving"
     submit={(form) => changeSlack((client) => client.setDelivery(id, readTerms(textIn(form, "channels"))))}
   >
-    <p>Orbit posts here without asking, but only the last reply of a routine whose instructions have a line such as <code>Deliver to Slack: #daily</code>.</p>
+    <p>Skydocked posts here without asking, but only the last reply of a routine whose instructions have a line such as <code>Deliver to Slack: #daily</code>.</p>
     <Field label="Channels, separated by commas" name="channels" placeholder="#daily, #team-news" defaultValue={deliverTo.map(({ name }) => `#${name}`).join(", ")} />
   </SubmitForm>
 );
@@ -109,7 +109,7 @@ export function TriggerForm({ overview: { workspaces, routines }, trigger }: { o
       <Field label="From, or empty for everybody" name="senders" placeholder="@ana, U012AB3CD" defaultValue={senders.join(", ")} />
       <Field label="Any of these words or emoji names, or empty for all" name="keywords" placeholder="deploy, outage" defaultValue={keywords.join(", ")} />
       <Check name="bots" label="Also react to other bots" on={bots} />
-      <p>Orbit checks this on your computer, so an event that does not match uses no model. It never reacts to its own messages.</p>
+      <p>Skydocked checks this on your computer, so an event that does not match uses no model. It never reacts to its own messages.</p>
     </SubmitForm>
   );
 }

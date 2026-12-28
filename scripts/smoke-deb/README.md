@@ -1,6 +1,6 @@
 # Debian and Ubuntu smoke tests
 
-These scripts check that Orbit can work on a Debian or Ubuntu machine: that `bwrap` can start a sandbox, that a `.deb` is put together correctly, and that `agentd` starts and reports healthy. By default they install nothing, remove nothing and change no settings. They never call `sudo`.
+These scripts check that Skydocked can work on a Debian or Ubuntu machine: that `bwrap` can start a sandbox, that a `.deb` is put together correctly, and that `agentd` starts and reports healthy. By default they install nothing, remove nothing and change no settings. They never call `sudo`.
 
 ## Run everything
 
@@ -45,11 +45,11 @@ scripts/smoke-deb/verify-deb-install.sh path/to/orbit.deb
 
 Reads the package with `dpkg-deb` and checks:
 
-- the name (`orbit` or `orbit-desktop`), the version and the architecture (`amd64`). Use `--expect-name`, `--expect-version` and `--expect-arch` to require other values.
+- the name (`skydocked`, `orbit` or `orbit-desktop`), the version and the architecture (`amd64`). Use `--expect-name`, `--expect-version` and `--expect-arch` to require other values.
 - that it depends on `libwebkit2gtk-4.1-0`, and depends on or recommends `bubblewrap`.
 - that it contains `/usr/bin/orbit`, `/usr/bin/agentd` and a desktop entry, and puts files only in `/usr`, `/etc` and `/opt`.
 
-`does not contain /usr/bin/agentd` means the package has the app without its daemon. Orbit then finds no `agentd` unless the user installs one separately.
+`does not contain /usr/bin/agentd` means the package has the app without its daemon. Skydocked then finds no `agentd` unless the user installs one separately.
 
 `verify-deb-install.test.mjs` tests this script on small packages that it builds itself, with folders listed the way Tauri and `dpkg-deb` each write them. CI runs it. To run it yourself, use `node --test scripts/smoke-deb/*.test.mjs`.
 

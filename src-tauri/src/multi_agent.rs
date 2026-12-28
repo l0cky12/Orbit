@@ -73,7 +73,7 @@ impl Client {
     /// waits, and is not given a new session by this sync.
     async fn sync_agents(&self, bots: &[Bot]) -> Result<Value, ApiError> {
         if self.sessions.is_home() {
-            return Err(ApiError::Refused("Save bots through your Orbit Home profile.".into()));
+            return Err(ApiError::Refused("Save bots through your Skydocked Home profile.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
         let mut repaired = false;
