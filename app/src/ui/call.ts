@@ -159,7 +159,9 @@ export function offerCall(bot: Bot) {
   ask({
     title: "Call " + bot.name + "?",
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
-      + ". History includes prior offline calls. " + (speech === "kokoro" ? packs[localSpeech(view.get().prefs).pack].name : speechNames[speech]) + " reads the replies. Providers may charge for use. Use headphones to avoid echo.",
+      + ". History includes prior offline calls. " + (speech === "kokoro" ? packs[localSpeech(view.get().prefs).pack].name : speechNames[speech]) + " reads the replies."
+      + (speech === "kokoro" || speech === "system" ? "" : " This sends reply text, including any Google data, to " + speechNames[speech] + " for this call.")
+      + " Providers may charge for use. Use headphones to avoid echo.",
     confirm: "Start call", onSubmit: start,
   });
 }
