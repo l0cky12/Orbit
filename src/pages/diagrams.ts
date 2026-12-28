@@ -28,8 +28,8 @@ function themed(drawn: Drawn): Drawing {
 
 /** Edits to one Page come in bursts, so a thread that has just drawn stays for the next one. Then it is ended and gives its memory back. */
 export const IDLE_MS = 3_000;
-/** A thread that is reused keeps what it has built up, so it is replaced after this many batches. */
-export const MAX_BATCHES = 50;
+/** A thread that is reused keeps what it has built up, and the memory of a busy process grows with its age. So it is replaced after this many batches. */
+export const MAX_BATCHES = 5;
 
 type Job = { id: number; drawn: (next: Drawn) => void; failed: (error: NodeJS.ErrnoException) => void };
 
@@ -55,7 +55,9 @@ class DrawThread {
       } else if (message.job === this.#job?.id) this.#job.drawn(message.drawn);
     });
     this.#worker.on('error', (error: NodeJS.ErrnoException) => (this.#job ? this.#job.failed(error) : this.close()));
-    this.#worker.on('exit', () => (this.closed = true));
+    // A thread that stops by itself, or whose message cannot be read, will never answer. The batch ends now, not when its timer runs out.
+    this.#worker.on('exit', () => this.#stopped());
+    this.#worker.on('messageerror', () => this.#stopped());
     // A batch in progress keeps the process alive through its timer. A thread that waits for the next one must not.
     // A message listener that is added later takes the thread back, so this comes last.
     this.#worker.unref();
@@ -96,6 +98,12 @@ class DrawThread {
         start();
       };
     });
+  }
+
+  #stopped(): void {
+    const job = this.#job;
+    if (job) job.failed(new Error('the thread that draws diagrams stopped'));
+    this.close();
   }
 
   close(): void {

@@ -134,13 +134,50 @@ describe('the thread that draws diagrams', () => {
     expect(spawned.length - before).toBe(1);
   });
 
+  it('ends a batch at once when its thread stops, and draws the next batch in a new thread', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw([diagram('Warm')], SAVE);
+    const { worker } = spawned[before] ?? expect.unreachable();
+    const pending = diagrams.draw([diagram('Stopped')], 20_000);
+    const result = expect(pending).rejects.toThrow('stopped');
+    await new Promise((resolve) => setImmediate(resolve));
+    void worker.terminate();
+    await result;
+    expect((await diagrams.draw([diagram('After stop')], SAVE)).get(diagram('After stop'))).toHaveProperty('light');
+    expect(spawned.length - before).toBe(2);
+    expect(liveSince(before)).toBe(1);
+  });
+
+  it('ends a batch at once when a message from its thread cannot be read', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw([diagram('Warm')], SAVE);
+    const first = spawned[before] ?? expect.unreachable();
+    const pending = diagrams.draw([diagram('Unreadable')], 20_000);
+    const result = expect(pending).rejects.toThrow('stopped');
+    await new Promise((resolve) => setImmediate(resolve));
+    first.worker.emit('messageerror', new Error('cannot be read'));
+    await result;
+    await exitOf(first);
+    expect((await diagrams.draw([diagram('After error')], SAVE)).get(diagram('After error'))).toHaveProperty('light');
+    expect(spawned.length - before).toBe(2);
+  });
+
   it('lets the process exit while a thread waits for the next edit', async ({ expect }) => {
+    // The child times itself from its last drawing to the end of its work, so starting the process is not in the number.
     const script = `const { Diagrams } = await import(${JSON.stringify(join(import.meta.dirname, '../dist/pages/diagrams.js'))});
 const diagrams = new Diagrams();
-for (const label of ['one', 'two']) await diagrams.draw(['graph TD\\nA[' + label + '] --> B'], 5000);`;
-    const started = performance.now();
-    const exit = await new Promise<number | null>((resolve) => execFile(process.execPath, ['--input-type=module', '-e', script], { timeout: IDLE_MS * 3 }).on('exit', resolve));
+for (const label of ['one', 'two']) await diagrams.draw(['graph TD\\nA[' + label + '] --> B'], 5000);
+const drawn = performance.now();
+process.once('beforeExit', () => console.log(performance.now() - drawn));`;
+    const { exit, waited } = await new Promise<{ exit: number | null; waited: number }>((resolve) => {
+      let out = '';
+      const child = execFile(process.execPath, ['--input-type=module', '-e', script], { timeout: 60_000 });
+      child.stdout?.on('data', (chunk: string) => (out += chunk));
+      child.on('exit', (code) => resolve({ exit: code, waited: out.trim() ? Number(out) : Number.NaN }));
+    });
     expect(exit).toBe(0);
-    expect(performance.now() - started).toBeLessThan(IDLE_MS);
+    expect(waited).toBeLessThan(IDLE_MS / 2);
   });
 });
