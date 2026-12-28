@@ -244,6 +244,15 @@ test.describe("agentd", () => {
     ]);
   });
 
+  test("Connect on an app's own page also goes straight to the connected account", async ({ page }) => {
+    const { writes } = await daemon(page, { allowed: true });
+    await apps(page).getByRole("button", { name: "View Google Tasks details" }).click();
+    const detail = page.getByRole("dialog", { name: "Google Tasks" });
+    await detail.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await expect(detail.getByRole("button", { name: "Use another account" })).toBeVisible();
+    expect(writes).toEqual([["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String), account: "1001" }]]);
+  });
+
   for (const [name, setup] of [
     ["two accounts work", { others: [{ id: "1002", email: "bo@example.com", problem: null }] }],
     ["the only account is signed out", { signedOut: true }],
