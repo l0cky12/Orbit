@@ -18,7 +18,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your decisions about [provider skills](#skills-from-your-providers), and [downloaded skill packs](#skill-packs-and-bot-templates). |
+| `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -289,8 +289,8 @@ The daemon does not follow a symbolic link in `skills/`.
 
 The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
 When you pick a skill in the picker or the slash menu, the daemon reads it before the model starts. This saves one model call. If a rule asks about or denies `skill_load`, or the skill cannot be read, the model gets your message without it and can call `skill_load` itself. A message that waits in the queue, or that only names a skill in its text, works that way too.
-This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
-Changes to a Bot’s pack access refresh its catalog before its next model request. Other changes usually appear after the next summary.
+This catalog has up to 8,000 bytes, with up to 300 bytes for each description. If the descriptions do not fit, each skill has a short summary instead. Skills that still do not fit are listed by name only, and `skill_list` describes them.
+Changes to who can use a pack, a provider skill or an Obsidian skill refresh the catalog of a Bot before its next model request. Other changes usually appear after the next summary.
 
 ### Skill packs and bot templates
 
@@ -307,7 +307,7 @@ Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputL
 
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
-Updates and saved packs appear first. In a long list, choose Manage skills to jump to your personal and provider skills. To change access or remove a download, select Manage on the pack, even offline.
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To change access or remove a download, select Manage on the pack, even offline.
 
 When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
 
@@ -334,16 +334,31 @@ The daemon also finds the skills that you installed for the CLI providers, which
 
 If the environment of the daemon sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR`, or `XDG_CONFIG_HOME`, the daemon uses that folder.
 
-A skill that the daemon finds waits for you. To read it, open Connect apps, choose Skills and select Review, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
+Your Bots can use each of these skills right away, on every provider. You do not approve them. Open Settings, Skills to see them, sorted into Work, Personal and Other:
 
-- The daemon looks once when it starts, and again when you choose Refresh providers in Connect apps or run `agentctl skill refresh`.
-- You approve one version. If `SKILL.md` or a helper file changes, the Bots lose the skill at the next look, and the new version waits for you.
-- A chat keeps the text of a skill that it has already read, also after you reject the skill or it changes. Start a new chat to leave that text out.
-- If two providers have different skills with the same slug, you can approve one of them. A new approval replaces the old one.
-- If a saved skill has the same slug, the Bots get the saved skill.
+- The switch on a category or a skill keeps it from every Bot. A skill that you turn off stays off when it changes.
+- The Bot menu limits a category or a skill to the Bots that you pick. The switch keeps that choice. Picking Bots for a category sets them for each skill in it.
+- Select a skill to see what it does, read its files, or move it to another category.
+
+The provider of `approvalReviewer`, or your default provider, chooses the category and writes the summary of a new skill. It gets the name and the description. A skill that has no category yet is in Other.
+
+**Read a skill before you install it.** Whatever is in these folders can give instructions to all your Bots. See [who can write to those folders](design.md#who-can-write-to-those-folders).
+
+- The daemon looks once when it starts, and again when you open Settings, Skills or run `agentctl skill refresh`.
+- A chat keeps the text of a skill that it has already read, also after you turn the skill off or it changes. Start a new chat to leave that text out.
+- If two providers have different skills with the same slug, the Bots get the one that comes first in the table. The page names the providers whose version is not used.
+- If a saved skill, a pack or a connected Obsidian skill has the same slug, the Bots get that one.
 - The daemon never changes the files of a provider. It leaves out a skill with `disable-model-invocation: true`, because only you may start it. It also leaves out the skills of plugins and projects, and the ones that come with a program.
 - `SKILL.md` can have up to 131,072 bytes here, and a helper file up to 1 MiB. `skill_load` cuts a text that is longer than `outputLimitBytes`.
 - A skill can be a symbolic link to a folder elsewhere. The daemon then opens only files inside that folder.
+
+### Obsidian
+
+Connect in the Obsidian row of Connect apps turns on seven skills for notes, Bases and Canvas. It does not link a vault, and it gives your Bots no new files to read.
+
+Four of the skills need a separate program: `defuddle` needs Defuddle, `knap` needs Knap, `obsidian-headless` needs Obsidian Headless, and `obsidian-cli` needs the Obsidian app with its command line turned on.
+
+The Obsidian page has one switch and one Bot menu for all of them, and a switch for each skill. Turning everything off leaves Obsidian connected. Disconnect removes the skills and forgets those choices, so all seven are on when you connect again.
 
 ## Boxes in your own cloud
 
@@ -389,11 +404,11 @@ An `unhealthy` box did not start, or is not complete. Its `region` and `size` ar
 | `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
 | `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
 | `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
-| `agentctl skill pulled` | Lists the [skills of your providers](#skills-from-your-providers), with the state and the id of each. |
+| `agentctl skill pulled` | Lists the [skills of your providers](#skills-from-your-providers), with the id and the category of each, and whether it is on. |
 | `agentctl skill refresh` | Looks for the skills of your providers again, then lists them. |
 | `agentctl skill review <id>` | Prints the `SKILL.md`, the helper files, and the folder of a provider skill. The start of the id is enough, if no other skill has the same start. |
-| `agentctl skill approve <id>` | Lets every Bot use a provider skill. |
-| `agentctl skill reject <id>` | Keeps a provider skill from the Bots. |
+| `agentctl skill on <slug>` | Turns a provider skill on again. |
+| `agentctl skill off <slug>` | Keeps a provider skill from every Bot. |
 | `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Skydocked version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Skydocked app. With `--follow`, prints new entries until you press Ctrl+C. |
@@ -507,10 +522,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/skill-packs/refresh` | `{}` | The same overview after reading the configured catalog indexes |
 | `POST /v1/skill-packs/preview` | `{repository, packId, version, skillId}` | `{source}` for one reviewed file |
 | `POST /v1/skill-packs/decision` | `{kind, repository, packId, previous}` plus the fields for the action | Updated overview. Send the previous download’s `revision`, or `null` for a first download. Both `download` and `access` take `skills` and `bots` as lists of IDs. Use `bots: null` for all Bots. Only `download` takes the reviewed `version`. Use `remove` to delete the copy. |
-| `GET /v1/pulled-skills` | | `{skills, broken}`. Each skill has an `id`, its `provider` and `folder`, and a `state`: `pending`, `approved` or `rejected`. `isUpdate` is true if it changed after you approved it. |
+| `GET /v1/pulled-skills` | | `{skills, broken, groups, obsidian, isSorting}`. Each skill has an `id`, its `provider` and `folder`, a `category` and a `summary`, `enabled`, `bots`, and `others`: the providers with a different version that is not used. `bots` is `null` for all Bots. `groups` has the switch and the Bots of `work`, `personal`, `other` and `obsidian`. `state` and `isUpdate` are for older desktop apps. |
 | `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
-| `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
+| `POST /v1/pulled-skills/access` | `{kind: "skill", slug, enabled?, bots?, category?}`, `{kind: "obsidian", slug, enabled?, bots?}` or `{kind: "group", group, enabled?, bots?}`. `bots` for a group applies to each skill in it. | The same list, after the change |
+| `POST /v1/pulled-skills/:id/decision` | | 409. Provider skills need no approval since the switches. The error says where to turn a skill off. |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
 | `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. |
 | `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
