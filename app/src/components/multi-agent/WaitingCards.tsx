@@ -3,6 +3,7 @@ import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { QuestionCardView } from "../question-card/QuestionCardView";
 import { client, type Approval, type WaitingCard } from "./client";
+import { tell } from "./state";
 
 export function WaitingCardView({ card, busy, onChange }: { card: WaitingCard; busy: boolean; onChange: () => Promise<void> }) {
   const { sessionId, callId } = card;
@@ -32,7 +33,13 @@ export function VaultApproval({ approval: { sessionId, callId }, form, onChange 
       item={{ id: callId, state: "open" }}
       form={form}
       onAnswer={async (values) => {
-        await client?.fillForm(sessionId, callId, values);
+        try {
+          await client?.fillForm(sessionId, callId, values);
+        } catch (error) {
+          // A refused form leaves the list, and the message inside its card goes with it.
+          tell(error);
+          throw error;
+        }
         await onChange();
       }}
     />
