@@ -133,9 +133,34 @@ async function makeRig(gmail: FakeGmail) {
 
 const EVERYTHING = MESSAGES.map((id) => `${id}@example.com`);
 const read = (id: string) => `messages/${id}`;
+const LAST = MESSAGES.at(-1) ?? '';
+
+/**
+ * How often each route was asked, whatever the order. A poll may read its messages one after another or a few together,
+ * so these tests count what was asked and never assume which independent read arrives first.
+ */
+function asked(gmail: FakeGmail): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const route of gmail.requests) counts[route] = (counts[route] ?? 0) + 1;
+  return counts;
+}
+
+/** A poll in which every message was read once, and `again` was read `times` times. */
+function everyReadOnce(again: string, times: number): Record<string, number> {
+  return { history: 1, ...Object.fromEntries(MESSAGES.map((id) => [read(id), 1])), [read(again)]: times };
+}
+
+/** Reads that start beside a failing one may or may not have started, but none of them is ever asked twice. */
+function othersAskedAtMostOnce(gmail: FakeGmail, target: string) {
+  return Object.entries(asked(gmail)).every(([route, count]) => route === read(target) || count === 1);
+}
 
 describe('a Gmail read that loses its connection before Google answers', () => {
-  it.for(['drop', 'reset', 'part-of-headers'] as const)('asks again once after a connection that %s, and the poll takes each mail once, in order', async (fault, { expect }) => {
+  it.for([
+    ['is dropped', 'drop'],
+    ['is reset', 'reset'],
+    ['breaks off inside the headers', 'part-of-headers'],
+  ] as const)('asks once more when the connection %s, and the poll takes each mail once, in order', async ([, fault], { expect }) => {
     const gmail = await FakeGmail.start();
     gmail.plan = (route, nth) => (route === read('m3') && nth === 1 ? fault : undefined);
     const rig = await makeRig(gmail);
@@ -144,7 +169,7 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     expect(rig.senders()).toEqual(EVERYTHING);
     expect(rig.seen()).toBe(5);
     expect(rig.cursor()).toEqual({ floor: rig.floor, historyId: NEXT_HISTORY, readAt: at(1).toISOString() });
-    expect(gmail.requests).toEqual(['history', 'messages/m1', 'messages/m2', 'messages/m3', 'messages/m3', 'messages/m4', 'messages/m5']);
+    expect(asked(gmail)).toEqual(everyReadOnce('m3', 2));
   });
 
   it('keeps the normal cadence after the retry: no read before a minute passes, then one read, and nothing twice', async ({ expect }) => {
@@ -161,33 +186,41 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     expect(rig.seen()).toBe(5);
   });
 
-  it('asks again at each step of a poll that starts over from the time, once for each', async ({ expect }) => {
+  it('asks once more at each step of a poll that starts over from the time, and only once at each', async ({ expect }) => {
     const gmail = await FakeGmail.start();
     gmail.plan = (route, nth) => (route === 'history' ? (nth === 1 ? 'reset' : 404) : route === 'profile' || route === 'messages' ? (nth === 1 ? 'drop' : undefined) : undefined);
     const rig = await makeRig(gmail);
     await rig.poll(1);
-    expect(gmail.requests.slice(0, 8)).toEqual(['history', 'history', 'profile', 'profile', 'messages', 'messages', 'messages/m1', 'messages/m2']);
+    // The steps before the messages are read one after another.
+    expect(gmail.requests.slice(0, 6)).toEqual(['history', 'history', 'profile', 'profile', 'messages', 'messages']);
+    expect(asked(gmail)).toEqual({ history: 2, profile: 2, messages: 2, ...Object.fromEntries(MESSAGES.map((id) => [read(id), 1])) });
     expect(rig.senders()).toEqual(EVERYTHING);
     expect(rig.state().problem).toBeNull();
   });
 
-  it('goes on to the poller backoff when the retry drops too, with nothing taken and the cursor where it was', async ({ expect }) => {
+  it.for([
+    ['the last message', LAST],
+    ['a message in the middle', 'm3'],
+  ] as const)('goes on to the poller backoff when the retry drops too (%s), with nothing taken and the cursor where it was', async ([, target], { expect }) => {
     const gmail = await FakeGmail.start();
     let persistent = true;
-    gmail.plan = (route) => (route === read('m3') && persistent ? 'drop' : undefined);
+    gmail.plan = (route) => (route === read(target) && persistent ? 'drop' : undefined);
     const rig = await makeRig(gmail);
     const before = rig.cursor();
     await rig.poll(1);
-    expect(gmail.count(read('m3'))).toBe(2);
-    expect(gmail.requests).toEqual(['history', 'messages/m1', 'messages/m2', 'messages/m3', 'messages/m3']);
+    expect(gmail.count(read(target))).toBe(2);
+    expect(gmail.count('history')).toBe(1);
+    // Failing on the last message, every other read has been asked, once. Failing in the middle, reads beside it may not have started.
+    if (target === LAST) expect(asked(gmail)).toEqual(everyReadOnce(target, 2));
+    else expect(othersAskedAtMostOnce(gmail, target)).toBe(true);
     expect(rig.state()).toEqual({ checkedAt: null, problem: 'Orbit cannot reach Gmail (UND_ERR_SOCKET)' });
     expect(rig.senders()).toEqual([]);
     expect(rig.cursor()).toEqual(before);
 
     // The existing backoff holds: one minute after the first failure, nothing is asked.
-    const asked = gmail.requests.length;
+    const askedSoFar = gmail.requests.length;
     await rig.poll(1, 59);
-    expect(gmail.requests).toHaveLength(asked);
+    expect(gmail.requests).toHaveLength(askedSoFar);
 
     persistent = false;
     await rig.poll(3);
@@ -207,12 +240,27 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     ['the answer is no JSON', 'not-json'],
     ['the answer has an unknown shape', 'wrong-shape'],
   ] as const)('does not ask again when %s', async ([, fault], { expect }) => {
+    // The last message fails, so every other read has been asked by the time the poll gives up, one after another or a few together.
+    const gmail = await FakeGmail.start();
+    gmail.plan = (route) => (route === read(LAST) ? fault : undefined);
+    const rig = await makeRig(gmail);
+    const before = rig.cursor();
+    await rig.poll(1);
+    expect(asked(gmail)).toEqual(everyReadOnce(LAST, 1));
+    expect(rig.state().problem).not.toBeNull();
+    expect(rig.senders()).toEqual([]);
+    expect(rig.cursor()).toEqual(before);
+  });
+
+  it.for(['part-of-body', 500] as const)('does not ask again when a message in the middle fails (%s), and asks no other read twice', async (fault, { expect }) => {
     const gmail = await FakeGmail.start();
     gmail.plan = (route) => (route === read('m3') ? fault : undefined);
     const rig = await makeRig(gmail);
     const before = rig.cursor();
     await rig.poll(1);
-        expect(gmail.requests).toEqual(['history', 'messages/m1', 'messages/m2', 'messages/m3']);
+    expect(gmail.count(read('m3'))).toBe(1);
+    expect(gmail.count('history')).toBe(1);
+    expect(othersAskedAtMostOnce(gmail, 'm3')).toBe(true);
     expect(rig.state().problem).not.toBeNull();
     expect(rig.senders()).toEqual([]);
     expect(rig.cursor()).toEqual(before);
@@ -224,6 +272,7 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     const rig = await makeRig(gmail);
     await rig.poll(1);
     expect(gmail.count(read('m3'))).toBe(2);
+    expect(othersAskedAtMostOnce(gmail, 'm3')).toBe(true);
     expect(rig.state().problem).toBe('Google answered 401: fake 401');
     expect(rig.senders()).toEqual([]);
   });
@@ -236,6 +285,7 @@ describe('a Gmail read that loses its connection before Google answers', () => {
     const before = rig.cursor();
     await rig.poll(1);
     expect(gmail.count(read('m3'))).toBe(1);
+    expect(othersAskedAtMostOnce(gmail, 'm3')).toBe(true);
     expect(rig.senders()).toEqual([]);
     expect(rig.cursor()).toEqual(before);
     expect(rig.state()).toEqual({ checkedAt: null, problem: null });
