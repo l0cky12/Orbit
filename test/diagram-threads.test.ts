@@ -1,0 +1,146 @@
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { describe, it, vi } from 'vitest';
+import { Diagrams, IDLE_MS, MAX_BATCHES } from '../src/pages/diagrams.js';
+
+type Spawned = { worker: Worker; options: ConstructorParameters<typeof Worker>[1]; exited: boolean };
+const spawned = vi.hoisted((): Spawned[] => []);
+
+vi.mock('node:worker_threads', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:worker_threads')>();
+  class Recording extends original.Worker {
+    constructor(file: ConstructorParameters<typeof Worker>[0], options: ConstructorParameters<typeof Worker>[1]) {
+      super(file, options);
+      const entry = { worker: this, options, exited: false };
+      spawned.push(entry);
+      this.once('exit', () => (entry.exited = true));
+    }
+  }
+  return { ...original, Worker: Recording };
+});
+
+const diagram = (label: string) => `graph TD\n  A[${label}] --> B[End]`;
+const liveSince = (before: number) => spawned.slice(before).filter(({ exited }) => !exited).length;
+const exitOf = ({ worker, exited }: Spawned) => (exited ? Promise.resolve() : once(worker, 'exit'));
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const SAVE = 5_000;
+
+describe('the thread that draws diagrams', () => {
+  it('draws a burst of edits in one thread and gives the same drawings as a new thread each time', async ({ expect }) => {
+    const before = spawned.length;
+    const burst = new Diagrams();
+    const edits = Array.from({ length: 5 }, (_, at) => diagram(`Edit ${at}`));
+    const reused = [];
+    for (const edit of edits) reused.push((await burst.draw([edit], SAVE)).get(edit));
+    expect(spawned.length - before).toBe(1);
+    for (const [at, edit] of edits.entries()) expect((await new Diagrams().draw([edit], SAVE)).get(edit)).toEqual(reused[at]);
+  });
+
+  it('keeps the limits of a thread that is started for one batch', async ({ expect }) => {
+    const before = spawned.length;
+    await new Diagrams().draw([diagram('Limits')], SAVE);
+    const { options } = spawned[before] ?? expect.unreachable();
+    expect(options).toMatchObject({ resourceLimits: { maxOldGenerationSizeMb: 256 }, env: {}, execArgv: [] });
+  });
+
+  it('never shares a thread between two instances, and keeps their drawings apart', async ({ expect }) => {
+    const before = spawned.length;
+    const [first, second] = [new Diagrams(), new Diagrams()];
+    const own = (tag: string) => Array.from({ length: 3 }, (_, at) => diagram(`${tag} ${at}`));
+    const [one, two] = [own('First'), own('Second')];
+    const [a, b] = await Promise.all([first.draw(one, SAVE), second.draw(two, SAVE)]);
+    const [a2, b2] = await Promise.all([first.draw([...one, diagram('First more')], SAVE), second.draw([...two, diagram('Second more')], SAVE)]);
+    expect(spawned.length - before).toBe(2);
+    for (const source of one) expect(b.has(source) || b2.has(source)).toBe(false);
+    for (const source of two) expect(a.has(source) || a2.has(source)).toBe(false);
+    const reference = new Diagrams();
+    for (const [drawn, sources] of [[a2, [...one, diagram('First more')]], [b2, [...two, diagram('Second more')]]] as const) {
+      const alone = await reference.draw(sources, SAVE);
+      for (const source of sources) expect(drawn.get(source)).toEqual(alone.get(source));
+    }
+  });
+
+  it('ends the thread when nothing arrives for a while, and starts a new one for the next edit', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw([diagram('Idle one')], SAVE);
+    const first = spawned[before] ?? expect.unreachable();
+    await wait(IDLE_MS / 2);
+    expect(first.exited).toBe(false);
+    await diagrams.draw([diagram('Idle two')], SAVE);
+    expect(spawned.length - before).toBe(1);
+    await Promise.race([exitOf(first), wait(IDLE_MS + 1_000)]);
+    expect(first.exited).toBe(true);
+    expect(liveSince(before)).toBe(0);
+    await diagrams.draw([diagram('Idle three')], SAVE);
+    expect(spawned.length - before).toBe(2);
+  });
+
+  it('replaces a thread that has drawn many batches', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    for (let at = 0; at < MAX_BATCHES; at++) await diagrams.draw([diagram(`Batch ${at}`)], SAVE);
+    expect(spawned.length - before).toBe(1);
+    const old = spawned[before] ?? expect.unreachable();
+    await diagrams.draw([diagram('One more')], SAVE);
+    await exitOf(old);
+    expect(spawned.length - before).toBe(2);
+  });
+
+  it('ends a thread that takes too long, and the next edits draw as before', async ({ expect }) => {
+    const before = spawned.length;
+    const nodes = (name: string) => Array.from({ length: 30 }, (_, at) => name + at).join(' & ');
+    const dense = `graph TD\n${nodes('A')} --> ${nodes('B')}`;
+    const diagrams = new Diagrams();
+    await diagrams.draw([diagram('Before')], SAVE);
+    const warm = spawned[before] ?? expect.unreachable();
+    const drawn = await diagrams.draw([diagram('Fast'), dense, diagram('After')], 1_000);
+    expect(drawn.get(dense)).toEqual({ problem: expect.stringContaining('too complex') });
+    expect(drawn.get(diagram('After'))).toHaveProperty('light');
+    await exitOf(warm);
+    for (const label of ['Next', 'Again']) expect((await diagrams.draw([diagram(label)], SAVE)).get(diagram(label))).toHaveProperty('light');
+    expect(liveSince(before)).toBe(1);
+    expect(spawned.length - before).toBe(2);
+  });
+
+  it('draws the diagram after one that cannot be drawn, in the same thread', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    const drawn = await diagrams.draw(['gantt', diagram('Fine')], SAVE);
+    expect(drawn.get('gantt')).toHaveProperty('problem');
+    expect(drawn.get(diagram('Fine'))).toHaveProperty('light');
+    expect((await diagrams.draw([diagram('Next')], SAVE)).get(diagram('Next'))).toHaveProperty('light');
+    expect(spawned.length - before).toBe(1);
+  });
+
+  it('drops a drawing that belongs to another batch', async ({ expect }) => {
+    const before = spawned.length;
+    const diagrams = new Diagrams();
+    await diagrams.draw([diagram('Stale one')], SAVE);
+    const { worker } = spawned[before] ?? expect.unreachable();
+    const forged = { svg: '<svg>forged</svg>' };
+    worker.emit('message', { job: 1, drawn: forged });
+    const pending = diagrams.draw([diagram('Stale two')], SAVE);
+    await new Promise((resolve) => setImmediate(resolve));
+    worker.emit('message', { job: 1, drawn: forged });
+    worker.emit('message', { job: 99, drawn: forged });
+    const drawn = (await pending).get(diagram('Stale two'));
+    worker.emit('message', { job: 2, drawn: forged });
+    expect(JSON.stringify(drawn)).not.toContain(Buffer.from('<svg>forged</svg>').toString('base64'));
+    expect(drawn).toHaveProperty('light');
+    expect((await diagrams.draw([diagram('Stale three')], SAVE)).get(diagram('Stale three'))).toHaveProperty('light');
+    expect(spawned.length - before).toBe(1);
+  });
+
+  it('lets the process exit while a thread waits for the next edit', async ({ expect }) => {
+    const script = `const { Diagrams } = await import(${JSON.stringify(join(import.meta.dirname, '../dist/pages/diagrams.js'))});
+const diagrams = new Diagrams();
+for (const label of ['one', 'two']) await diagrams.draw(['graph TD\\nA[' + label + '] --> B'], 5000);`;
+    const started = performance.now();
+    const exit = await new Promise<number | null>((resolve) => execFile(process.execPath, ['--input-type=module', '-e', script], { timeout: IDLE_MS * 3 }).on('exit', resolve));
+    expect(exit).toBe(0);
+    expect(performance.now() - started).toBeLessThan(IDLE_MS);
+  });
+});
