@@ -4,14 +4,36 @@ import { TEMPLATE_SITE, botTemplate } from "../core/templates";
 import type { BotDraft } from "../core/types";
 import { createBot, selectBot } from "../ui/actions";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
-import { core, home } from "../ui/session";
+import { core, home, mode, uiStorage } from "../ui/session";
 import { troubleOf } from "./bridge";
 
-let pending: string | undefined;
+// A protocol URL carries no browser origin. Only a recent return to the same
+// profile can create a bot without asking, even if Orbit restarted in between.
+const key = "template-return";
+const lifetime = 15 * 60_000;
+const profile = mode.kind === "home" ? JSON.stringify([mode.server, mode.account.id]) : "local";
 
 export function openTemplates() {
-  pending = crypto.randomUUID();
-  window.open(`${TEMPLATE_SITE}#from=${pending}`, "_blank", "noopener,noreferrer");
+  const code = crypto.randomUUID();
+  try {
+    uiStorage().setItem(key, JSON.stringify({ code, profile, expires: Date.now() + lifetime }));
+  } catch {
+    // With storage unavailable, the link still opens Orbit for confirmation.
+  }
+  window.open(`${TEMPLATE_SITE}#from=${code}`, "_blank", "noopener,noreferrer");
+}
+
+function matchesReturn(code: string) {
+  try {
+    const storage = uiStorage();
+    const saved = storage.getItem(key);
+    if (!saved) return false;
+    const pending = JSON.parse(saved);
+    if (pending?.code !== code) return false;
+    return pending.profile === profile && typeof pending.expires === "number" && pending.expires > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 function install(bot: BotDraft) {
@@ -28,17 +50,23 @@ function install(bot: BotDraft) {
 }
 
 function receive(address: string) {
-  const requested = pending && botTemplate(address, pending);
-  if (requested) pending = undefined;
-  if (requested && !home) return install(requested);
-
-  const bot = botTemplate(address.replace(/\?from=[a-f0-9-]{36}$/, ""));
-  if (!bot) return toast("This template is unavailable in this version of Orbit.");
-  const existing = core.snapshot().bots.find((other) => other.templateId === bot.templateId);
+  const code = address.match(/\?from=([a-f0-9-]{36})$/)?.[1];
+  const bot = botTemplate(address, code);
+  if (!bot) return toast("Update Orbit to use this template, then try Get bot again.");
+  const existing = core.snapshot().bots.some((other) => other.templateId === bot.templateId);
+  if (code && matchesReturn(code)) {
+    install(bot);
+    // A blocked install (for example while Home syncs) must still be retryable.
+    if (core.snapshot().bots.some((other) => other.templateId === bot.templateId && !other.hidden)) {
+      uiStorage().removeItem(key);
+    }
+    return;
+  }
+  if (existing) return install(bot);
   ask({
-    title: existing ? `Open ${existing.name}?` : `Add ${bot.name}${home ? " to Orbit Home" : ""}?`,
-    text: existing ? "This template is already installed. Your edits will stay in place." : bot.about ?? "",
-    confirm: existing ? "Open bot" : "Add bot",
+    title: `Add ${bot.name}${home ? " to Orbit Home" : ""}?`,
+    text: bot.about ?? "",
+    confirm: "Add bot",
     onSubmit: () => install(bot),
   });
 }
