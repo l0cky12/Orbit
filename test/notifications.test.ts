@@ -629,7 +629,8 @@ describe.concurrent('dispatch', () => {
     expect(notifications.card('missing')).toBeNull();
   });
 
-  describe('the Bot list between changes', () => {
+  // Keep synchronous database setup out of the daemon and approval tests' wait loops.
+  describe('the Bot list between changes', { concurrent: false }, () => {
     /** Counts the times that the Bot list is read from the events, which is the cost that the reuse saves. */
     function watched() {
       const rig = openNotifications(null);
@@ -761,8 +762,8 @@ describe.concurrent('dispatch', () => {
     });
 
     it('lists the newest 200 Bots and keeps that limit on reuse', ({ expect }) => {
-      const { notifications, create, reads } = watched();
-      const chats = Array.from({ length: 205 }, (_, i) => create(`Chat ${i}`));
+      const { log, notifications, create, reads } = watched();
+      const chats = log.transaction(() => Array.from({ length: 205 }, (_, i) => create(`Chat ${i}`)));
       const first = notifications.bots();
       expect(ids(first)).toEqual(chats.slice(5).reverse());
       expect(notifications.bots()).toEqual(first);
