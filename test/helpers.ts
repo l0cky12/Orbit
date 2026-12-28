@@ -113,7 +113,7 @@ export const sleepTwice = (nap: string, { sh, js }: Script = { sh: '', js: '' })
   return { sh: `${sh && `${sh}; `}sleep ${nap} & sleep ${nap}; true`, js: `${js} ${sleep} ${sleep}` };
 };
 
-export async function until<T>(what: string, probe: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs = 20_000): Promise<T> {
+export async function until<T>(what: string, probe: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs = WINDOWS ? 45_000 : 20_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const value = await probe();

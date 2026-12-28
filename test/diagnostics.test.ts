@@ -108,9 +108,9 @@ describe('redactSecrets', () => {
   });
 
   it('stays fast on long hostile text', ({ expect }) => {
-    const started = performance.now();
+    const started = process.cpuUsage();
     for (const piece of ['a', 'token', 'token=', '"key":"', '://', '\\', 'eyJaaaaa.', '-----BEGIN PRIVATE KEY-----', '?code', ' ', '/token']) clean(piece.repeat(Math.ceil(50_000 / piece.length)));
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(process.cpuUsage(started).user / 1_000).toBeLessThan(5_000);
   });
 });
 

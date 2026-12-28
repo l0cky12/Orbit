@@ -1,11 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { homedir, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { runCommand, sandboxProblem, type Command } from '../src/process.js';
+import { windowsPrivateStorage } from '../src/windows-storage.js';
 import { makeHome, onFileFinished, sleepers, sleepTwice, scripted, uniqueNap, until, type Home } from './helpers.js';
 
 const succeeded = { kind: 'exited', code: 0 };
@@ -209,6 +212,26 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     expect(containersOf(String(gone.pid))).toHaveLength(1);
     expect(await sandboxProblem(home.path, home.workspace)).toBeNull();
     expect(containersOf(String(gone.pid))).toEqual([]);
+  });
+
+  it('does not disturb the encryption keys of the user', async ({ expect }) => {
+    const home = await openHome();
+    const masterKeys = () => readdirSync(join(process.env.APPDATA ?? '', 'Microsoft/Protect'), { recursive: true }).sort();
+    const before = masterKeys();
+    let isDone = false;
+    const commands = Promise.all([1, 2, 3].map(async () => {
+      while (!isDone) expect((await run(home, 'cmd.exe', ['/d', '/c', 'exit'])).outcome).toEqual(succeeded);
+    }));
+    for (let round = 0; round < 60; round++) {
+      const key = randomBytes(32);
+      const keyPath = join(home.path, `key-${round}`);
+      writeFileSync(keyPath, windowsPrivateStorage([home.path], { action: 'protect', key, secure: false }));
+      await sleep(10);
+      expect(windowsPrivateStorage([home.path], { action: 'unprotect', keyPath })).toEqual(key);
+    }
+    isDone = true;
+    await commands;
+    expect(masterKeys()).toEqual(before);
   });
 
   it('may use half of the memory and 1,024 processes', async ({ expect }) => {
