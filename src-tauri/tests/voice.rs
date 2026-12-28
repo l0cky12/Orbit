@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 mod stand_in;
 
 use std::{
@@ -487,7 +489,7 @@ async fn a_recorder_that_a_launcher_script_started_ends_with_the_dictation() {
     }
 }
 
-/// The signal comes when the thread that started the program ends, as each thread of Orbit does when Orbit crashes.
+/// The signal comes when the thread that started the program ends, as each thread of Skydocked does when Skydocked crashes.
 #[tokio::test]
 async fn a_crash_ends_the_recorder() {
     let computer = Computer::ready(HEARS);

@@ -91,7 +91,7 @@ describe('sending to a room', () => {
       client: {
         postToRoom: async (_room: string, _text: string, id: string) => {
           ids.push(id);
-          if (left-- > 0) throw new DaemonError('unreachable', 'Cannot reach Orbit.');
+          if (left-- > 0) throw new DaemonError('unreachable', 'Cannot reach Skydocked.');
           return { result: 'posted' };
         },
       },
@@ -105,7 +105,7 @@ describe('sending to a room', () => {
     const { send, ids } = failing(1);
     send.type('  hello @Pip ');
     expect(await send.send()).toBe(false);
-    expect(send.store.get()).toMatchObject({ text: '  hello @Pip ', problem: 'Cannot reach Orbit.', isSending: false });
+    expect(send.store.get()).toMatchObject({ text: '  hello @Pip ', problem: 'Cannot reach Skydocked.', isSending: false });
     expect(await send.send()).toBe(true);
     expect(ids).toEqual(['id-1', 'id-1']);
     expect(send.store.get()).toMatchObject({ text: '', id: null, problem: null });

@@ -80,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "goal_chat_source",
     "goal_request",
     "google_overview",
+    "google_sharing",
     "hide_quick_chat",
     "home_login",
     "home_logout",
@@ -108,6 +109,7 @@ const COMMANDS: &[&str] = &[
     "load_skill",
     "login_status",
     "looking_at",
+    "meeting",
     "multi_agent",
     "mute_voice_call",
     "notify",
@@ -150,6 +152,7 @@ const COMMANDS: &[&str] = &[
     "send_draft_card",
     "send_message",
     "set_google_default",
+    "set_google_sharing",
     "set_obsidian_skills",
     "set_open_at_login",
     "set_routine_suggestion_settings",
@@ -193,6 +196,7 @@ const COMMANDS: &[&str] = &[
     "vault_overview",
     "voice_preflight",
     "voice_status",
+    "weekly_usage",
 ];
 
 fn main() {

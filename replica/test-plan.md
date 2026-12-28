@@ -29,9 +29,9 @@ Keep the same test directory on restart. Use a window manager for F11. The nativ
 |F04-H1|In a wide layout drag both borders. Tab to a separator and use arrows, Home and End. Reload to verify persistence and double-click to reset.|
 |F04-E1|At 1100px check for at least 480px of chat after maximizing each pane. At 390×844 check the controls disappear and keyboard help has no horizontal overflow.|
 |F05-N1/H1|With one Bot Ctrl+Shift+N explains the minimum. With two, open it, enter planning, pick the lead, search for a name with no matches, clear with Escape, filter to the second Bot, pick it, clear and create. Reopen on restart. Ctrl+Shift+W opens the catalog even without configured providers. Type cal. Escape clears the search, then closes the dialog.|
-|F06-H1|Disable spelling in General, reload and inspect the textarea's spellcheck property. Ctrl+= enlarges the app, Ctrl+- reduces it and Ctrl+0 resets it. F11 twice sets then clears the fullscreen state. Verify with xprop on the Orbit window.|
+|F06-H1|Disable spelling in General, reload and inspect the textarea's spellcheck property. Ctrl+= enlarges the app, Ctrl+- reduces it and Ctrl+0 resets it. F11 twice sets then clears the fullscreen state. Verify with xprop on the Skydocked window.|
 
-The browser tests exercise DOM behavior with Orbit's existing preview dataset. The room recording uses agentd. No test equates a preview response with provider delivery.
+The browser tests exercise DOM behavior with Skydocked's existing preview dataset. The room recording uses agentd. No test equates a preview response with provider delivery.
 
 ## Additional room checks
 

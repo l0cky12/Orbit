@@ -39,7 +39,7 @@ function readRange(file: number, start: number, end: number): Buffer {
 type LogOptions = { home: string; lines: number; follow: boolean };
 
 /**
- * Orbit empties its log in place at each start of agentd, and the new log can soon be as long as the old one.
+ * Skydocked empties its log in place at each start of agentd, and the new log can soon be as long as the old one.
  * So the follower keeps the bytes just before its place, and starts over from the beginning when they change.
  */
 export async function* readLogLines(path: string, { home, lines, follow }: LogOptions): AsyncGenerator<string> {
@@ -59,9 +59,15 @@ export async function* readLogLines(path: string, { home, lines, follow }: LogOp
       [offset, pending, anchor] = [end, parts.pop() ?? '', Buffer.concat([anchor, bytes]).subarray(-ANCHOR_BYTES)];
       return parts;
     };
-    const tail = drain(size).slice(size > TAIL_BYTES ? 1 : 0);
-    const shown = (follow ? tail : [...tail, pending]).flatMap(show);
-    yield* shown.slice(Math.max(0, shown.length - lines));
+    const tail = drain(size);
+    if (size > TAIL_BYTES) tail.shift();
+    if (!follow) tail.push(pending);
+    const shown: string[] = [];
+    for (const line of tail.reverse()) {
+      if (shown.length >= lines) break;
+      shown.push(...show(line));
+    }
+    yield* shown.reverse();
     while (follow) {
       await sleep(POLL_MS);
       if (!readRange(file, offset - anchor.length, offset).equals(anchor)) {

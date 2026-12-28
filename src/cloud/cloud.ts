@@ -5,7 +5,7 @@ import type { Secrets } from '../secrets.js';
 const TOKEN_NAME = 'ORBIT_CLOUD_TOKEN';
 const ANSWER_WITHIN_MS = 30_000;
 
-/** Orbit Cloud is updated on its own, so names that this Orbit does not know must not break the page. */
+/** Skydocked Cloud is updated on its own, so names that this Skydocked does not know must not break the page. */
 const Name = z.string().max(32);
 const PlanId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 const BoxId = z.string().regex(/^[a-z0-9]{1,64}$/);
@@ -41,7 +41,7 @@ const isLocal = (hostname: string) => ['localhost', '127.0.0.1', '[::1]'].includ
 const Page = z.url().refine((text) => {
   const { protocol, hostname, username, password } = new URL(text);
   return (protocol === 'https:' || (protocol === 'http:' && isLocal(hostname))) && username === '' && password === '';
-}, 'is not a page that Orbit may open');
+}, 'is not a page that Skydocked may open');
 
 const SessionAnswer = z.object({ token: z.string().regex(/^ocs_[\w-]{20,200}$/), account: Account });
 const PageAnswer = z.object({ url: Page });
@@ -96,7 +96,7 @@ export class OrbitCloud {
   }
 
   async act(action: CloudAction): Promise<CloudAnswer> {
-    if (this.#url === undefined) throw new CloudProblem('refused', 'Orbit Cloud has no address: set cloudUrl in config.json and restart the daemon');
+    if (this.#url === undefined) throw new CloudProblem('refused', 'Skydocked Cloud has no address: set cloudUrl in config.json and restart the daemon');
     if (action.kind === 'sign_in' || action.kind === 'sign_up') {
       const { email, password } = action;
       const { token, account } = await this.#call(SessionAnswer, 'POST', action.kind === 'sign_in' ? '/v1/sessions' : '/v1/accounts', null, { email, password });
@@ -157,15 +157,15 @@ export class OrbitCloud {
       });
       content = await response.json();
     } catch {
-      throw new CloudProblem('unreachable', 'Orbit Cloud did not answer. Check the connection, then try again.');
+      throw new CloudProblem('unreachable', 'Skydocked Cloud did not answer. Check the connection, then try again.');
     }
     if (response.status === 401 && token !== null) throw new SignedOut();
     if (!response.ok) {
       const refusal = Refusal.safeParse(content);
-      throw new CloudProblem(response.status < 500 ? 'refused' : 'unreachable', refusal.data?.message ?? `Orbit Cloud answered with HTTP ${response.status}.`);
+      throw new CloudProblem(response.status < 500 ? 'refused' : 'unreachable', refusal.data?.message ?? `Skydocked Cloud answered with HTTP ${response.status}.`);
     }
     const parsed = answer.safeParse(content);
-    if (!parsed.success) throw new CloudProblem('unreachable', 'Orbit Cloud gave an answer that this Orbit cannot read. Update Orbit.');
+    if (!parsed.success) throw new CloudProblem('unreachable', 'Skydocked Cloud gave an answer that this Skydocked cannot read. Update Skydocked.');
     return parsed.data;
   }
 

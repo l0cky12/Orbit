@@ -115,7 +115,7 @@ impl Tray for OrbitTray {
     }
 
     fn title(&self) -> String {
-        "Orbit".into()
+        "Skydocked".into()
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
@@ -135,7 +135,7 @@ impl Tray for OrbitTray {
             Daemon::Connected => self.summary(),
             Daemon::Offline(label) => label.clone(),
         };
-        ToolTip { title: "Orbit".into(), description, ..Default::default() }
+        ToolTip { title: "Skydocked".into(), description, ..Default::default() }
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -164,9 +164,9 @@ impl Tray for OrbitTray {
             Layout::Strip => menu.push(SubMenu { label: "Ask".into(), submenu: self.chats().collect(), ..Default::default() }.into()),
         }
         menu.push(Self::item("Point & Chat", Action::TogglePointAndChat));
-        menu.push(Self::item("Open Orbit", Action::Main(None)));
+        menu.push(Self::item("Open Skydocked", Action::Main(None)));
         menu.push(MenuItem::Separator);
-        menu.push(Self::item("Quit Orbit", Action::Quit));
+        menu.push(Self::item("Quit Skydocked", Action::Quit));
         menu
     }
 
@@ -299,7 +299,7 @@ mod tests {
             Layout::Strip => names.map(|name| format!("Ask > {name}")).collect(),
         };
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        let expected = [top, &["---"], &own, &["Point & Chat", "Open Orbit", "---", "Quit Orbit"]].concat();
+        let expected = [top, &["---"], &own, &["Point & Chat", "Open Skydocked", "---", "Quit Skydocked"]].concat();
         assert_eq!(labels(&tray(layout, daemon, bots).0.menu()), expected, "{layout:?}");
     }
 

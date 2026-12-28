@@ -1,3 +1,4 @@
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
@@ -14,7 +15,7 @@ const LONGEST_LINK: usize = 4096;
 pub enum Request {
     /// The page itself wants to go somewhere. A script can cause this without a click.
     Navigation,
-    /// The page wants a new window, as every external link in Orbit does. WebKit asks only after a click or a key press.
+    /// The page wants a new window, as every external link in Skydocked does. WebKit asks only after a click or a key press.
     NewWindow,
 }
 
@@ -27,6 +28,17 @@ pub enum Route {
 
 pub fn route(request: Request, url: &Url) -> Route {
     match request {
+        // WebView2 maps Tauri's custom protocol to this local origin.
+        #[cfg(windows)]
+        Request::Navigation
+            if url.scheme() == "http"
+                && url.host_str() == Some("tauri.localhost")
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            Route::Page
+        }
         Request::Navigation if matches!(url.scheme(), "tauri" | "blob") => Route::Page,
         // WebKit asks permission for each sandboxed Page or artifact iframe with inline HTML.
         Request::Navigation if url.as_str() == "about:srcdoc" => Route::Page,
@@ -74,7 +86,7 @@ pub fn builder<'a, R: Runtime>(
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {
-    builder(app, MAIN, &[]).title("Orbit").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
+    builder(app, MAIN, &[]).title("Skydocked").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
 }
 
 pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Result<()> {
@@ -118,10 +130,24 @@ pub fn open_web_page(url: &Url) {
     }
 }
 
+#[cfg(not(windows))]
 fn open_in_browser(url: &Url) {
     let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     match opened {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => eprintln!("orbit: cannot open the browser: {error}"),
+    }
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &Url) {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+
+    let address: Vec<_> = url.as_str().encode_utf16().chain([0]).collect();
+    // SAFETY: the validated web URL stays NUL-terminated and alive throughout this call.
+    let result = unsafe { ShellExecuteW(null_mut(), windows_sys::w!("open"), address.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    if result as isize <= 32 {
+        eprintln!("orbit: Windows could not open the browser (code {})", result as isize);
     }
 }

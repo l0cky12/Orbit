@@ -16,8 +16,8 @@ interface SpeakingEvents {
 }
 
 const VOICES_MS = 1_500;
-export const NO_VOICES = "Orbit found no voice on this computer. Install a system voice, or choose another speech provider in Voice settings.";
-const NO_SOUND = "Orbit could not start the sound. Check the sound output of this computer.";
+export const NO_VOICES = "Skydocked found no voice on this computer. Install a system voice, or choose another speech provider in Voice settings.";
+const NO_SOUND = "Skydocked could not start the sound. Check the sound output of this computer.";
 
 /** WebKitGTK only has voices of this computer, but reports `localService: false` for each of them. */
 const isWebKitGtk = () => /Linux.*AppleWebKit(?!.*Chrome)/.test(navigator.userAgent);
@@ -112,9 +112,9 @@ function speakHere(passages: readonly string[], speed: number, { onPassage, onEn
 // speak_kokoro prefixes its mono PCM with the native sample rate. Hosted PCM is raw 24 kHz.
 function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean): AudioBuffer {
   const offset = local ? 4 : 0;
-  if (pcm.byteLength <= offset || pcm.byteLength % 2) throw new Error("Orbit received an incomplete audio clip.");
+  if (pcm.byteLength <= offset || pcm.byteLength % 2) throw new Error("Skydocked received an incomplete audio clip.");
   const rate = local ? new DataView(pcm).getUint32(0, true) : 24_000;
-  if (rate < 8_000 || rate > 96_000) throw new Error("Orbit received an invalid audio sample rate.");
+  if (rate < 8_000 || rate > 96_000) throw new Error("Skydocked received an invalid audio sample rate.");
   const view = new DataView(pcm, offset);
   const samples = Float32Array.from({ length: view.byteLength / 2 }, (_, at) => view.getInt16(at * 2, true) / 32_768);
   const buffer = context.createBuffer(1, samples.length, rate);

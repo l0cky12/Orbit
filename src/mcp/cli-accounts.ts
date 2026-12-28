@@ -23,7 +23,7 @@ const signedOut = (program: CliProgram) => new SignInNeeded(`${program} is not s
 
 const textOf = ({ bytes }: CommandResult['stderr']) => bytes.toString('utf8').replace(ESCAPE_CODES, '').trim();
 
-/** Leaves out stdout, where these tools print tokens, and hides what looks like a token: Orbit does not know its value yet, so it cannot redact it. */
+/** Leaves out stdout, where these tools print tokens, and hides what looks like a token: Skydocked does not know its value yet, so it cannot redact it. */
 function reasonFrom(result: CommandResult): string {
   const said = textOf(result.stderr).replace(LIKE_A_TOKEN, '[hidden]').slice(0, MAX_SAID_LENGTH);
   return said || 'it gave no reason';
@@ -33,11 +33,11 @@ function parseJson<T>(program: CliProgram, text: string, schema: z.ZodType<T>): 
   try {
     return schema.parse(JSON.parse(text));
   } catch {
-    throw new Error(`${program} answered in a form that Orbit does not know; update ${program}`);
+    throw new Error(`${program} answered in a form that Skydocked does not know; update ${program}`);
   }
 }
 
-/** Uses the sign-ins of the command-line tools on this computer. Orbit never saves their tokens. */
+/** Uses the sign-ins of the command-line tools on this computer. Skydocked never saves their tokens. */
 export class CliAccounts {
   readonly #runner: CliRunner;
 

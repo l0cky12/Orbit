@@ -40,7 +40,7 @@ test('when the new version cannot be saved, the old one is never touched', async
 
 test('a daemon without the add route asks for an update', async () => {
   const { edited } = edit(() => json({ error: 'there is no such endpoint' }, 404), { text: 'likes green tea' });
-  expect(saveProblem(await edited.catch((error: unknown) => error))).toContain('Update Orbit');
+  expect(saveProblem(await edited.catch((error: unknown) => error))).toContain('Update Skydocked');
 });
 
 test('when the old version cannot be forgotten, the edit reports that both versions are kept', async () => {

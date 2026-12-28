@@ -32,7 +32,7 @@ const problems = {
   throttled: "Too many reports. Please wait a few minutes and try again.",
   uncertain: "GitHub may have received this report. Try again in a minute with the same text or search for it before starting a new one.",
   unavailable: "Reporting is temporarily unavailable. Try again later.",
-  offline: "Orbit could not reach the reporting service. Check your connection and try again.",
+  offline: "Skydocked could not reach the reporting service. Check your connection and try again.",
 };
 
 async function submit(report: BugReport) {
@@ -100,8 +100,8 @@ function ReportForm() {
   if (attempt?.status === "sent") {
     return (
       <div className="report-content">
-        <p role="status">Orbit opened <IssueLink id={attempt.number} /> on GitHub.</p>
-        <p>{attempt.saved ? "Check its status in About Orbit under My reports." : "Save this link. Orbit could not save it on this device."}</p>
+        <p role="status">Skydocked opened <IssueLink id={attempt.number} /> on GitHub.</p>
+        <p>{attempt.saved ? "Check its status in About Skydocked under My reports." : "Save this link. Skydocked could not save it on this device."}</p>
         <div className="dialog-actions"><button className="pill is-solid" onClick={closeDialog}>Done</button></div>
       </div>
     );

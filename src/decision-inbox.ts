@@ -39,7 +39,7 @@ export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
       const owner = owners.get(sessionId);
       if (!owner) return [];
       const { bot, routineId } = owner;
-      return [secrets.redactDeep({ ...reference, ...(routineId && { routineId }), bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Orbit' } })];
+      return [secrets.redactDeep({ ...reference, ...(routineId && { routineId }), bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Skydocked' } })];
     });
   }
 

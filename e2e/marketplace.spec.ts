@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allowGoogleSharing } from "./helpers";
 
 async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
@@ -39,6 +40,7 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
 test("connect and remove a simulated account, then start a bot from a template", async ({ page }) => {
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
+  await allowGoogleSharing(page);
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
   await dialog.getByRole("button", { name: "1 connected" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
@@ -52,7 +54,7 @@ test("connect and remove a simulated account, then start a bot from a template",
   await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
   await catalog.close();
   await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
-  await page.getByRole("menuitem", { name: "Browse in Orbit" }).click();
+  await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();
   await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
   const draft = page.getByRole("dialog", { name: "Create new Bot" });
   await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");
@@ -127,6 +129,8 @@ for (const width of [390, 1280, 1766, 2048]) {
     const positions = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
     expect(new Set(positions).size).toBe(width < 950 ? 1 : 2);
     if (width === 1766) {
+      const searchWidth = process.platform === "win32" ? 1018 : 1016;
+      const pillWidth = process.platform === "win32" ? 99 : 98;
       await expect.poll(() => dialog.evaluate((el) => {
         const boxes = el.querySelectorAll(".apps-tools label, .apps-group:first-child .app-tile, .apps-group:first-child .pill");
         return [el, ...boxes].map((item) => {
@@ -134,10 +138,10 @@ for (const width of [390, 1280, 1766, 2048]) {
           return [x, y, width, height].map(Math.round);
         });
       })).toEqual([
-        [110, 71, 1352, 938], [159, 223, 1016, 48],
+        [110, 71, 1352, 938], [159, 223, searchWidth, 48],
         ...[442, 541, 640, 739, 838].flatMap((y) => [
-          [159, y, 60, 60], [664, y + 12, 98, 36],
-          [810, y, 60, 60], [1315, y + 12, 98, 36],
+          [159, y, 60, 60], [762 - pillWidth, y + 12, pillWidth, 36],
+          [810, y, 60, 60], [1413 - pillWidth, y + 12, pillWidth, 36],
         ]),
       ]);
     }

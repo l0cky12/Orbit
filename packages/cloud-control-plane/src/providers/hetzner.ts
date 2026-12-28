@@ -31,7 +31,7 @@ export const DOCKER_FLAGS =
 
 /** The user data of the server holds the token of the box, so nothing in the box may read it from the metadata address. */
 const serviceFor = ({ image, port }: BoxImage) => `[Unit]
-Description=Orbit box
+Description=Skydocked box
 Requires=docker.service
 Wants=network-online.target
 After=docker.service network-online.target

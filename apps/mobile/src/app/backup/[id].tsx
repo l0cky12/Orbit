@@ -48,7 +48,7 @@ export default function ImportedCopyScreen() {
         <>
           <Card>
             <Label variant="strong">Read-only copy</Label>
-            <Label color="textSoft">{`Exported ${dayOf(copy.exportedAt)} and imported ${dayOf(copy.importedAt)}. It is only on this phone. You cannot reply in it, and Orbit does not see it.`}</Label>
+            <Label color="textSoft">{`Exported ${dayOf(copy.exportedAt)} and imported ${dayOf(copy.importedAt)}. It is only on this phone. You cannot reply in it, and Skydocked does not see it.`}</Label>
           </Card>
           <CopyTranscript bot={copy.bot} items={copy.items} />
         </>

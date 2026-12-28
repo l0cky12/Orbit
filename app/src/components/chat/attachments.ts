@@ -57,7 +57,7 @@ async function addFiles(botId: string, chosen: Chosen, resets: number) {
 }
 
 export async function attachFiles(botId: string, chosen: Chosen) {
-  if (!isMainWindow) return toast("Quick Chat can't take files yet. Attach them in the main Orbit window.");
+  if (!isMainWindow) return toast("Quick Chat can't take files yet. Attach them in the main Skydocked window.");
   const { resets } = pending.get();
   const work = (adding.get(botId) ?? Promise.resolve()).then(() => addFiles(botId, chosen, resets));
   adding.set(botId, work);
@@ -105,7 +105,7 @@ export function onPasteFiles(botId: string, event: ClipboardEvent) {
   const files = [...event.clipboardData.files];
   const isPictureOfText = types.includes("text/plain") && types.includes("text/html") && files.every(({ name }) => name === "image.png");
   // WebKitGTK names the type of a copied file, but hides its address.
-  if (isNative && types.includes("text/uri-list") && !event.clipboardData.getData("text/uri-list")) toast("Orbit can't read copied files here. Drop them on the chat instead.");
+  if (isNative && types.includes("text/uri-list") && !event.clipboardData.getData("text/uri-list")) toast("Skydocked can't read copied files here. Drop them on the chat instead.");
   if (!files.length || isPictureOfText) return;
   event.preventDefault();
   void attachFiles(botId, files);

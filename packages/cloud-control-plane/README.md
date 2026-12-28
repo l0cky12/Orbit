@@ -1,10 +1,10 @@
-# Orbit Cloud control plane
+# Skydocked Cloud control plane
 
-The service behind **Settings > Orbit Cloud**. It keeps accounts, sells plans through Stripe, and runs a limited number of Debian 13 boxes for each customer on Fly.io or Hetzner, with the credentials of the operator.
+The service behind **Settings > Skydocked Cloud**. It keeps accounts, sells plans through Stripe, and runs a limited number of Debian 13 boxes for each customer on Fly.io or Hetzner, with the credentials of the operator.
 
 Nothing deploys it yet. The tests use stand-ins for Stripe, Fly.io and Hetzner, so make one real purchase in Stripe test mode, and one real box, before you sell anything.
 
-[Orbit Home](../../docs/orbit-home.md) uses a dedicated, headless box per account. Its bridge verifies signed requests from this service. Ordinary interactive boxes still need the browser `/connect` exchange described [below](#what-a-box-must-do).
+[Skydocked Home](../../docs/orbit-home.md) uses a dedicated, headless box per account. Its bridge verifies signed requests from this service. Ordinary interactive boxes still need the browser `/connect` exchange described [below](#what-a-box-must-do).
 
 ## Run it
 
@@ -17,7 +17,7 @@ You need Node 24, a Stripe account, and a Fly.io organization or a Hetzner proje
 	openssl genpkey -algorithm ed25519
 	```
 
-2. In Stripe, make a product with a recurring price for each plan. In the settings of the customer portal, let customers change their card, cancel, and switch between these prices. **Upgrade** in Orbit opens this portal.
+2. In Stripe, make a product with a recurring price for each plan. In the settings of the customer portal, let customers change their card, cancel, and switch between these prices. **Upgrade** in Skydocked opens this portal.
 3. In Stripe, add the webhook endpoint `<PUBLIC_ORIGIN>/v1/stripe/webhook` with these events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.payment_failed`.
 4. Write the settings to `.env`, which Git ignores. Put the PEM key between double quotes.
 5. Start it behind a proxy that adds TLS:
@@ -85,7 +85,7 @@ Account and billing errors are `{error, message}`. Use a control plane session f
 | `GET /.well-known/jwks.json` | | The public key for connection tokens |
 | `GET /healthz` | | `{status}` |
 
-### Managed Orbit Home
+### Managed Skydocked Home
 
 Deploy the matching box image before you enable Home. Set `BOX_IMAGE` to that image. Make sure the box can reach `PUBLIC_ORIGIN/.well-known/jwks.json` over HTTPS. Allow streaming responses and up to 128 MiB for a move through the reverse proxy. Allow at least 150 seconds for the upstream call. Keep the control plane database and signing key across restarts.
 
@@ -129,7 +129,7 @@ A new host needs the four methods of `BoxProvider` in `src/provider.ts`. Each on
 - Nobody can reset a password, and email addresses are not verified.
 - The database is SQLite, so run one instance.
 - Boxes of an ended plan are never deleted. Decide how long you keep them.
-- The iPhone app can join Orbit Home. Manage plans and billing on the desktop.
+- The iPhone app can join Skydocked Home. Manage plans and billing on the desktop.
 
 ## Check it
 

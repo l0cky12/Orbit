@@ -34,7 +34,7 @@ const Network = z.object({ Driver: z.string(), Options: z.record(z.string(), z.s
 const engineFailed = (answer: EngineAnswer) => new BoxError('engine_failed', `Docker refused: ${messageOf(answer)}`);
 function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
   const answer = schema.safeParse(body);
-  if (!answer.success) throw new BoxError('engine_failed', `Docker gave an answer that Orbit cannot read: ${z.prettifyError(answer.error)}`);
+  if (!answer.success) throw new BoxError('engine_failed', `Docker gave an answer that Skydocked cannot read: ${z.prettifyError(answer.error)}`);
   return answer.data;
 }
 const missing = (name: string) => new BoxError('missing', `there is no box named ${name}`);
@@ -80,7 +80,7 @@ function containerFor(name: string, port: number, token: string, publishOn: stri
   };
 }
 
-/** Docker holds the whole state of the boxes, so two computers can use one host and Orbit has nothing to keep in step. */
+/** Docker holds the whole state of the boxes, so two computers can use one host and Skydocked has nothing to keep in step. */
 export class DockerHostProvider implements BoxProvider {
   readonly #host: DockerHost;
   readonly #tunnels = new Map<number, Tunnel>();
@@ -164,7 +164,7 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts.
-   * If its delete fails, it stays: nothing shows that an old one is Orbit's and that no other computer reads it, and it holds no files. */
+   * If its delete fails, it stays: nothing shows that an old one is Skydocked's and that no other computer reads it, and it holds no files. */
   async #defaultMasks(name: string): Promise<string[]> {
     /* Without the tmpfs mounts, the engine makes a volume for each volume path of the image. */
     const container = { Image: IMAGE, Labels: { 'orbit.probe': name }, HostConfig: { Tmpfs: { '/workspace': '', '/home/orbit': '' } } };
@@ -242,7 +242,7 @@ export class DockerHostProvider implements BoxProvider {
       throw new BoxError('engine_failed', `boxes could reach each other on the Docker network ${NETWORK}. Remove it with "docker network rm ${NETWORK}", then try again.`);
   }
 
-  /** The label keeps every action away from containers that Orbit did not create. */
+  /** The label keeps every action away from containers that Skydocked did not create. */
   async #rows(name?: string): Promise<Row[]> {
     return parsed(z.array(Row), await this.#call('GET', `/containers/json?all=true&filters=${ownedBy(name)}`));
   }

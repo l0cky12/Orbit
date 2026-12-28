@@ -32,7 +32,7 @@ export function openOnboarding() {
   if (overlays.get().dialogs.some(({ className }) => className === CLASS)) return;
   openDialog({
     className: CLASS,
-    label: "Set up Orbit",
+    label: "Set up Skydocked",
     body: <Wizard onDemo={startDemo} onDone={startChat} />,
     onClose: firstRun.complete,
   });
@@ -66,7 +66,7 @@ export function Onboarding() {
   return (
     <div className="demo-bar" role="note">
       Offline demo
-      <button className="link-button" data-action="leave-demo" onClick={() => location.assign("?onboarding")}>Set up Orbit</button>
+      <button className="link-button" data-action="leave-demo" onClick={() => location.assign("?onboarding")}>Set up Skydocked</button>
     </div>
   );
 }

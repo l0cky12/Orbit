@@ -229,7 +229,7 @@ test('a message that was on its way when the app closed is offered again, and go
   const unsent = createUnsent(memoryVault());
   unsent.keep('s1', { turnId: 'a1', text: 'arrived', problem: null });
   const arrived = open('s1', daemon, unsent);
-  expect(arrived.state().outgoing).toEqual({ turnId: 'a1', text: 'arrived', problem: 'It may not have reached Orbit.' });
+  expect(arrived.state().outgoing).toEqual({ turnId: 'a1', text: 'arrived', problem: 'It may not have reached Skydocked.' });
   await vi.waitFor(() => expect(arrived.state().outgoing).toBeNull());
   expect(unsent.store.get().byChat).toEqual({});
   arrived.chat.pause();
@@ -237,7 +237,7 @@ test('a message that was on its way when the app closed is offered again, and go
   unsent.keep('s1', { turnId: 'lost', text: 'lost', problem: null });
   const lost = open('s1', daemon, unsent);
   await ready(lost.state);
-  expect(lost.state().outgoing).toEqual({ turnId: 'lost', text: 'lost', problem: 'It may not have reached Orbit.' });
+  expect(lost.state().outgoing).toEqual({ turnId: 'lost', text: 'lost', problem: 'It may not have reached Skydocked.' });
   await lost.chat.retry();
   expect(lost.client.post).toHaveBeenLastCalledWith('s1', expect.objectContaining({ turnId: 'lost', text: 'lost' }));
 });

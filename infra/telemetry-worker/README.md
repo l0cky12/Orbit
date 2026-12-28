@@ -1,9 +1,9 @@
-# Orbit telemetry Worker
+# Skydocked telemetry Worker
 
-This Cloudflare Worker accepts crash and health reports from people who turned them on in Orbit.
+This Cloudflare Worker accepts crash and health reports from people who turned them on in Skydocked.
 It checks each report against a strict schema, removes text that could identify a person, and stores the rest in [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/).
 
-Orbit does not send reports yet, and nothing deploys this Worker. The desktop settings already save the choice, as the install id in `prefs.telemetryId`. Without that id, reports are off.
+Skydocked does not send reports yet, and nothing deploys this Worker. The desktop settings already save the choice, as the install id in `prefs.telemetryId`. Without that id, reports are off.
 
 ## Opt-in model
 

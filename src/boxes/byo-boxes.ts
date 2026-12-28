@@ -61,8 +61,8 @@ export class ByoBoxes {
 
   async create(id: CloudId, spec: ByoBoxSpec): Promise<ByoBox> {
     const cloud = CLOUDS[id];
-    if (!cloud.regions.some((region) => region.id === spec.region)) throw new ByoError('invalid', `${cloud.label} has no region ${spec.region} in Orbit`);
-    if (!cloud.sizes.some((size) => size.id === spec.size)) throw new ByoError('invalid', `${cloud.label} has no size ${spec.size} in Orbit`);
+    if (!cloud.regions.some((region) => region.id === spec.region)) throw new ByoError('invalid', `${cloud.label} has no region ${spec.region} in Skydocked`);
+    if (!cloud.sizes.some((size) => size.id === spec.size)) throw new ByoError('invalid', `${cloud.label} has no size ${spec.size} in Skydocked`);
     if (cloud.needsTailscaleKey !== (spec.tailscaleKey !== undefined)) {
       throw new ByoError('invalid', `a box on ${cloud.label} ${cloud.needsTailscaleKey ? 'needs a' : 'does not use a'} Tailscale auth key`);
     }
@@ -80,13 +80,13 @@ export class ByoBoxes {
 
   async provider(cloud: CloudId): Promise<ByoBoxProvider> {
     const token = await this.#read(tokenEntry(cloud));
-    if (token === null) throw new ByoError('token_refused', `Orbit has no API token for ${CLOUDS[cloud].label}`);
+    if (token === null) throw new ByoError('token_refused', `Skydocked has no API token for ${CLOUDS[cloud].label}`);
     return this.#connect(cloud, token);
   }
 
   /** A box that is destroyed while it is created would keep running without its key. */
   async #exclusive<T>(id: CloudId, run: () => Promise<T>): Promise<T> {
-    if (this.#busy.has(id)) throw new ByoError('busy', `Orbit is still creating or destroying a box on ${CLOUDS[id].label}. Try again when it is done.`);
+    if (this.#busy.has(id)) throw new ByoError('busy', `Skydocked is still creating or destroying a box on ${CLOUDS[id].label}. Try again when it is done.`);
     this.#busy.add(id);
     try {
       return await run();

@@ -58,10 +58,10 @@ function parseImport(content: string): ImportResult {
   }
   const header = Header.safeParse(input).data;
   const format = FORMATS.get(header?.format);
-  if (!format) return refused('This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.');
+  if (!format) return refused('This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.');
   if (header?.version !== EXPORT_VERSION) {
     const version = typeof header?.version === 'number' ? `version ${header.version}` : 'an unknown version';
-    return refused(`This file has ${version}. This Orbit reads only version ${EXPORT_VERSION}.`);
+    return refused(`This file has ${version}. This Skydocked reads only version ${EXPORT_VERSION}.`);
   }
   const { data: conversations, error } = format.safeParse(input);
   if (!conversations) return refused(damage(error));

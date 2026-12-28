@@ -45,7 +45,7 @@ function pathWith(path: string, query: Record<string, string | number | undefine
 
 export function picked<T>(label: string, schema: z.ZodType<T>, answer: unknown): T {
   const result = schema.safeParse(answer);
-  if (!result.success) throw new Error(`${label} answered in a form that Orbit does not know`);
+  if (!result.success) throw new Error(`${label} answered in a form that Skydocked does not know`);
   return result.data;
 }
 
@@ -102,7 +102,7 @@ export function vercelService({ url, auth }: ServiceServer, accounts: CliAccount
   });
 }
 
-/** Serves tools of Orbit as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. The check runs on our side, because a SignInNeeded does not survive the trip through JSON-RPC. */
+/** Serves tools of Skydocked as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. The check runs on our side, because a SignInNeeded does not survive the trip through JSON-RPC. */
 export function openService(name: string, { check, tools }: Service, failed: (error: unknown) => void): Transport {
   const mcp = new McpServer({ name, version: '0.1.0' });
   for (const { name: toolName, description, input, readOnly, run } of tools) {

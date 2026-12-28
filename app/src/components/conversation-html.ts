@@ -116,11 +116,11 @@ export function exportHtml(world: World, botId: string, now = new Date()): Expor
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${POLICY}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${name} · Orbit conversation</title>
+<title>${name} · Skydocked conversation</title>
 <style>${pageStyles}${transcriptStyles}</style>
 </head>
 <body>
-<header><h1>${name}</h1><p>Exported from Orbit on ${exported}</p></header>
+<header><h1>${name}</h1><p>Exported from Skydocked on ${exported}</p></header>
 <main class="transcript">
 ${conversationHtml(items, bot.name, nameOf)}
 </main>

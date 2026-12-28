@@ -128,9 +128,11 @@ export class Notifications {
   #announce(event: AgentEvent): void {
     if (event.kind === 'session_created' && 'jobId' in event.origin && this.#db.prepare('SELECT 1 FROM routine_alerts WHERE routine_id = ?').get(event.origin.jobId)) return;
     let events: AgentEvent[] | undefined;
-    const read = () => events ??= event.kind === 'turn_ended'
-      ? this.#log.readForReply(event)
-      : this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq);
+    const read = () => {
+      if (event.kind === 'turn_ended') return events ??= this.#log.readForReply(event);
+      if (event.kind === 'waiting_approval') return events ??= this.#log.readForApproval(event);
+      return [];
+    };
     const comparison = event.kind === 'turn_ended' ? this.#recordResult(event, read) : undefined;
     const devices = this.#devices.all();
     if (!devices.length) return;

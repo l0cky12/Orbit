@@ -90,7 +90,7 @@ export function messageOf(alert: Alert, showPreview: boolean): Message {
   const { kind, bot, sessionId, summary, detail } = alert;
   return {
     kind,
-    title: (showPreview && shorten(bot.name)) || 'Orbit',
+    title: (showPreview && shorten(bot.name)) || 'Skydocked',
     body: showPreview ? detail : summary,
     link: linkOf(alert),
     sessionId,

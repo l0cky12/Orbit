@@ -27,6 +27,7 @@ const { instructionsOf } = await load("/src/native/core.ts");
 const { core, start, view } = await load("/src/ui/session.ts");
 const { selectBot, startOver } = await load("/src/ui/actions.ts");
 const { runMainWindow } = await load("/src/native/desktop.ts");
+const { registeredBots } = await load("/src/native/roster.ts");
 const { client, httpClient, isMissing } = await load("/src/components/multi-agent/client.ts");
 const state = await load("/src/components/multi-agent/state.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
@@ -227,11 +228,16 @@ test("a room is made, renamed and deleted through its own actions", async () => 
 
 test("agentd gets no roster while it is not connected, and then the whole one", async () => {
   assert.equal(syncs().length, 0);
+  const saved = Promise.withResolvers();
+  answers.answer = ({ kind }) => kind === "syncAgents" ? saved.promise : {};
   connected = true;
   await emit("desktop-changed");
-  await settled();
   assert.equal(syncs().length, 1);
+  assert.equal(registeredBots.get().ids.size, 0);
+  saved.resolve({});
+  await settled();
   const bots = core.snapshot().bots;
+  assert.deepEqual([...registeredBots.get().ids], bots.map(({ id }) => id));
   assert.deepEqual(lastSync().bots.map(({ id }) => id), bots.map(({ id }) => id));
   for (const sent of lastSync().bots) {
     const bot = bots.find(({ id }) => id === sent.id);

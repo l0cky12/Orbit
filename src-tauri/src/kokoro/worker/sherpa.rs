@@ -2,7 +2,6 @@
 
 use std::{
     ffi::{CString, c_char, c_void},
-    os::unix::ffi::OsStrExt,
     path::Path,
     ptr::{self, NonNull},
     slice, thread,
@@ -36,7 +35,7 @@ impl Engine {
     pub fn load(folder: &Path, pack: Pack) -> Answer<Self> {
         let library = Runtime::current()?.checked_library(folder, pack)?;
         let model = folder.join(pack.model_folder());
-        let path = |name| CString::new(model.join(name).as_os_str().as_bytes()).map_err(|error| error.to_string());
+        let path = |name| CString::new(model.join(name).as_os_str().as_encoded_bytes()).map_err(|error| error.to_string());
         let weights = path(pack.weights().0)?;
         let tokens = path("tokens.txt")?;
         let phonemizer = path("espeak-ng-data")?;

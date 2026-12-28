@@ -15,6 +15,6 @@ while IFS=$'\t' read -r name bytes sha; do
   mkdir -p "$dir" && tar -xjf "$tar_path" -C "$dir"
   echo "ready $name"
 done < "$here/assets.tsv"
-# Orbit's desktop app pins the sherpa-onnx C library at 1.13.8. 2.0.x dropped espeak-ng, so Kokoro would not match Orbit.
+# Skydocked's desktop app pins the sherpa-onnx C library at 1.13.8. 2.0.x dropped espeak-ng, so Kokoro would not match Skydocked.
 venv="$root/venv-1.13.8"
 [ -x "$venv/bin/python" ] || { uv venv -q --python 3.13 "$venv"; uv pip install -q --python "$venv/bin/python" "sherpa-onnx==1.13.8" numpy soundfile; }

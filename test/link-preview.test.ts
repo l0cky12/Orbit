@@ -26,7 +26,7 @@ async function serve(routes: Record<string, Handler>) {
 const html = (body: string, headers: Record<string, string> = {}): Handler => (response) =>
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers }).end(body);
 const redirect = (location: string): Handler => (response) => response.writeHead(302, { location, 'set-cookie': 'session=secret' }).end();
-const PAGE = '<html><head><title>Fallback</title><meta property="og:title" content="Orbit &amp; friends"><meta name="description" content="A desktop agent."></head><body>Hi</body></html>';
+const PAGE = '<html><head><title>Fallback</title><meta property="og:title" content="Skydocked &amp; friends"><meta name="description" content="A desktop agent."></head><body>Hi</body></html>';
 
 const onlyTheTestServer: PreviewOptions = { isAllowed: (address) => address === '127.0.0.1' };
 
@@ -35,7 +35,7 @@ describe.concurrent('link previews', () => {
     const { url } = await serve({ '/page': html(PAGE) });
     expect(await new LinkPreviews(onlyTheTestServer).preview(`${url}/page#part`)).toEqual({
       url: `${url}/page`,
-      preview: { url: `${url}/page`, domain: '127.0.0.1', title: 'Orbit & friends', description: 'A desktop agent.' },
+      preview: { url: `${url}/page`, domain: '127.0.0.1', title: 'Skydocked & friends', description: 'A desktop agent.' },
     });
   });
 
@@ -95,7 +95,7 @@ describe.concurrent('link previews', () => {
   it('follows a few redirects, then stops', async ({ expect }) => {
     const { url, seen } = await serve({ '/a': redirect('/b'), '/b': redirect('/page'), '/page': html(PAGE), '/loop': redirect('/loop') });
     const previews = new LinkPreviews(onlyTheTestServer);
-    expect((await previews.preview(`${url}/a`)).preview).toMatchObject({ url: `${url}/page`, title: 'Orbit & friends' });
+    expect((await previews.preview(`${url}/a`)).preview).toMatchObject({ url: `${url}/page`, title: 'Skydocked & friends' });
     expect(await previews.preview(`${url}/loop`)).toMatchObject({ preview: null, reason: 'too_many_redirects' });
     expect(seen.filter(({ path }) => path === '/loop')).toHaveLength(4);
   });

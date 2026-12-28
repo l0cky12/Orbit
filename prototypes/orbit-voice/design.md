@@ -36,13 +36,13 @@ src/live-call/calls.ts already frames 24 kHz audio, but src/daemon.ts:229 instal
 
 Three independent sketches and a separate review favored desktop control. Combine their strongest safeguards. Wait for settlement before submitting another turn, check every offline route, and share one audio queue. Require exact-turn stop instead of stopping whichever turn is visible. Test late acceptance, replay, interrupted synthesis, network denial and capture teardown.
 
-The lab measures model and scheduling choices independently of Orbit. It must not claim live device, provider or application performance.
+The lab measures model and scheduling choices independently of Skydocked. It must not claim live device, provider or application performance.
 
 ## What the prototype changed
 
 The desktop [build switch](../../app/src/ui/build.ts) leads to [a toast](../../app/src/ui/actions.ts) before a call can begin. The daemon installs [loopback](../../src/live-call/loopback.ts) in [daemon.ts](../../src/daemon.ts). Flipping that switch would not produce a bot conversation.
 
-The full Orbit model request is expensive even on a GPU. Prepare the local model on call start. Where a local backend can cache a prompt without executing a turn, prepare the stable instructions and tools in that backend while the user begins to speak. Scope any cache to the selected bot, session, permissions, model, persona and context revision. Invalidate it on changes. Never emit a user message, call a tool or write history during preparation. Do not pre-send context to a paid endpoint. Expose the preparation delay instead of counting it as a speedup when the caller has to wait for it.
+The full Skydocked model request is expensive even on a GPU. Prepare the local model on call start. Where a local backend can cache a prompt without executing a turn, prepare the stable instructions and tools in that backend while the user begins to speak. Scope any cache to the selected bot, session, permissions, model, persona and context revision. Invalidate it on changes. Never emit a user message, call a tool or write history during preparation. Do not pre-send context to a paid endpoint. Expose the preparation delay instead of counting it as a speedup when the caller has to wait for it.
 
 Start with committed text split into sentences using the existing [passage code](../../app/src/core/voice/read-aloud.ts). If the provider can guarantee that an earlier sentence is final user-visible text, synthesize it while generation continues. If a provider can revise or reject that text, wait. Test abbreviations, numbers, Markdown, hidden reasoning and text before tool requests. The prototype's punctuation heuristic is unsafe for general use. Confirmed text can still be rendered one sentence at a time when live deltas are unavailable.
 

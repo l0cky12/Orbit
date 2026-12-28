@@ -8,7 +8,7 @@ import { chipOf, previewOf } from './room';
 
 const REFRESH_MS = 10_000;
 
-/** Rooms above the chats. It shows nothing when Orbit on the computer has no rooms, or has fewer than two Bots to put in one. */
+/** Rooms above the chats. It shows nothing when Skydocked on the computer has no rooms, or has fewer than two Bots to put in one. */
 export function RoomsCard({ canCreate }: { canCreate: boolean }) {
   const router = useRouter();
   const client = useClient();

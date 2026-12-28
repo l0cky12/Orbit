@@ -36,8 +36,8 @@ const OUTCOMES: readonly { readonly label: string; readonly outcome: ApprovalOut
 const GAPS = {
   loading: { empty: "Loading activity", filtered: "Looking through activity" },
   offline: {
-    empty: "Orbit is not connected, so it can't show this activity yet.",
-    filtered: "Orbit is not connected, so some activity is missing",
+    empty: "Skydocked is not connected, so it can't show this activity yet.",
+    filtered: "Skydocked is not connected, so some activity is missing",
   },
 };
 
@@ -68,6 +68,7 @@ function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost:
         <span>
           <b title={title}>{title}</b>
           <small>{outcome}</small>
+          {entry.kind === "tool" && entry.item.policyReason && <small>{entry.item.policyReason}</small>}
           <small>{[placeOf(entry), ...when].join(" · ")}</small>
         </span>
         {inline && <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />}

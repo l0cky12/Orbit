@@ -24,7 +24,7 @@ const { runMainWindow } = await load("/src/native/desktop.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 const { openTemplates, watchTemplates } = await load("/src/native/templates.ts");
 
-test("Orbit Home asks for direct links, waits for sync and accepts returns to the same account", async (t) => {
+test("Skydocked Home asks for direct links, waits for sync and accepts returns to the same account", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let catalog;
   window.open = (url) => { catalog = new URL(url); };
@@ -36,7 +36,7 @@ test("Orbit Home asks for direct links, waits for sync and accepts returns to th
   await emit("deep-link://new-url", [link]);
   assert.deepEqual(core.snapshot().bots.map(({ name }) => name), ["Ada"]);
   const dialog = overlays.get().dialogs.at(-1);
-  assert.equal(dialog.title, "Add Dr. Eggbot to Orbit Home?");
+  assert.equal(dialog.title, "Add Dr. Eggbot to Skydocked Home?");
 
   overlays.set({ dialogs: [] });
   openTemplates();
@@ -46,7 +46,7 @@ test("Orbit Home asks for direct links, waits for sync and accepts returns to th
   core.updateBot({ botId: "ada", patch: { name: "Ada B" } });
   assert.notEqual(home.status.get().state, "saved");
   await emit("deep-link://new-url", [returnLink]);
-  assert.match(overlays.get().toast.text, /Wait for Orbit Home/);
+  assert.match(overlays.get().toast.text, /Wait for Skydocked Home/);
   assert.equal(core.snapshot().bots.length, 1);
 
   release();

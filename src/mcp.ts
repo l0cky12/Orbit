@@ -65,7 +65,15 @@ export function serverEnv(workspace: string): Record<string, string> {
   return { ...inherited, PATH: folders.join(delimiter) || '/usr/bin:/bin' };
 }
 
-type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
+export function openStdio(command: string, args: string[], cwd: string, env: Record<string, string>) {
+  if (process.platform === 'win32' && isAbsolute(command) && !existsSync(command)) {
+    const extensions = (env.PATHEXT ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(delimiter);
+    if (!extensions.some((ext) => existsSync(command + ext))) throw new Error(`ENOENT: cannot find MCP server ${command}`);
+  }
+  return new StdioClientTransport({ command, args, env, cwd, stderr: 'pipe' });
+}
+
+type Entry = { reads?: Set<string>; name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
 const lastCheck = new AsyncLocalStorage<() => void>();
 export const checkBeforeSend = (): void => lastCheck.getStore()?.();
@@ -171,6 +179,7 @@ export class McpServers {
     if (!entry) return null;
     return {
       ...(entry.server.owner && { owner: entry.server.owner }),
+      readOnly: entry.reads?.has(toolName) ?? false,
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
@@ -234,7 +243,7 @@ export class McpServers {
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
         const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
-        return new StdioClientTransport({ command: server.command, args: server.args, env, cwd, stderr: 'pipe' });
+        return openStdio(server.command, server.args, cwd, env);
       },
     };
   }
@@ -307,7 +316,10 @@ export class McpServers {
     const started = this.#listServer(entry, connection.client, signal).then((listing) => {
       if (connection.listing !== started) return listing;
       connection.wasListed = true;
-      if (!signal.aborted) entry.server.listed?.(listing.listed);
+      if (!signal.aborted) {
+        entry.reads = new Set(listing.listed.filter((tool) => tool.readOnly).map((tool) => tool.name));
+        entry.server.listed?.(listing.listed);
+      }
       return listing;
     });
     return started;

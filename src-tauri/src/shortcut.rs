@@ -38,7 +38,7 @@ pub async fn run(
     let refused = if register_app(&app_id).await {
         "The desktop did not register it."
     } else {
-        "The desktop did not register it. It may need Orbit to be installed with a desktop file."
+        "The desktop did not register it. It may need Skydocked to be installed with a desktop file."
     };
     loop {
         if desktop.wait_for(|desktop| desktop.shortcut).await.is_err() {
