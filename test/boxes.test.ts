@@ -1,10 +1,8 @@
 import { once } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHostAddress } from '../src/boxes/address.js';
@@ -27,18 +25,14 @@ async function startEngine(): Promise<DockerEngine> {
 function providerAt(address: string): DockerHostProvider {
   const parsed = parseHostAddress(address);
   if (!parsed) throw new Error(`cannot parse ${address}`);
-  return new DockerHostProvider(new DockerHost(parsed, tmpdir()));
+  return new DockerHostProvider(new DockerHost(parsed, tmpdir(), [process.execPath, join(root, 'test/stub-ssh.mjs')]));
 }
 
 function installStubSsh(env: Record<string, string>): void {
-  const folder = mkdtempSync(join(tmpdir(), 'stub-ssh-'));
-  onFileFinished(() => rm(folder, { recursive: true, force: true }));
-  writeFileSync(join(folder, 'ssh'), `#!/bin/sh\nexec '${process.execPath}' '${join(root, 'test/stub-ssh.mjs')}' "$@"\n`, { mode: 0o755 });
-  vi.stubEnv('PATH', `${folder}${delimiter}${process.env.PATH}`);
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 }
 
-describe('a Docker host at a Unix socket', () => {
+describe('a Docker host at a local socket', () => {
   boxProviderContract(async () => providerAt((await startEngine()).address));
 });
 
@@ -366,7 +360,7 @@ describe('the boxes API', () => {
     await first.api.call('POST', '/v1/boxes/hosts', { name: 'on', address: on.address });
     await first.api.call('POST', '/v1/boxes/hosts', { name: 'off', address: off.address });
     await first.daemon.stop();
-    await rm(off.socket);
+    await off.close();
     const { api } = await startInProcess(home);
     expect(await overview(api)).toMatchObject([
       { name: 'on', status: { state: 'ready' } },

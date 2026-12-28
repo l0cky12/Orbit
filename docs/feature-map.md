@@ -105,7 +105,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
 | File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
-| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"` |
+| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
 | Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it } from 'vitest';
 import { collectDiagnostics, redactSecrets } from '../src/diagnostics.js';
@@ -13,10 +13,13 @@ const clean = (text: string) => redactSecrets(text, { env: {}, userHome: USER_HO
 const logLine = (fields: Record<string, unknown>) => `${JSON.stringify({ time: '2026-01-02T03:04:05.000Z', level: 'error', ...fields })}\n`;
 const writeLog = (home: Home, ...lines: string[]) => writeFileSync(join(home.path, 'agentd.log'), lines.join(''));
 
-function fakeBwrap(home: Home, script: string): string {
+/* Orbit brings the sandbox of Windows itself, so nothing on PATH changes it. */
+const WINDOWS_SANDBOX = process.platform === 'win32' && { available: true, version: null };
+
+function fakeBwrap(home: Home, works: boolean): string {
   const folder = join(home.path, 'bin');
   mkdirSync(folder);
-  writeFileSync(join(folder, 'bwrap'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  writeFileSync(join(folder, 'bwrap'), `#!/bin/sh\n${works ? 'echo bubblewrap 1.2.3' : 'exit 1'}\n`, { mode: 0o755 });
   return folder;
 }
 
@@ -100,14 +103,14 @@ describe('redactSecrets', () => {
     const home = makeHome();
     const link = join(home.path, 'link');
     mkdirSync(join(home.path, 'real'));
-    symlinkSync(join(home.path, 'real'), link);
-    expect(redactSecrets(`${link}/a ${home.path}/real/b`, { env: {}, userHome: link })).toBe('~/a ~/b');
+    symlinkSync(join(home.path, 'real'), link, 'junction');
+    expect(redactSecrets(`${link}/a ${join(home.path, 'real')}/b`, { env: {}, userHome: link })).toBe('~/a ~/b');
   });
 
   it('stays fast on long hostile text', ({ expect }) => {
-    const started = performance.now();
+    const started = process.cpuUsage();
     for (const piece of ['a', 'token', 'token=', '"key":"', '://', '\\', 'eyJaaaaa.', '-----BEGIN PRIVATE KEY-----', '?code', ' ', '/token']) clean(piece.repeat(Math.ceil(50_000 / piece.length)));
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(process.cpuUsage(started).user / 1_000).toBeLessThan(5_000);
   });
 });
 
@@ -116,16 +119,16 @@ describe('collectDiagnostics', () => {
     const home = makeHome();
     writeLog(home, logLine({ message: 'daemon started', url: 'http://127.0.0.1:7717' }));
     writeFileSync(join(home.path, 'endpoint.json'), JSON.stringify({ url: 'http://127.0.0.1:7717' }));
-    const report = await collectDiagnostics({ home: home.path, userHome: home.path, env: { PATH: fakeBwrap(home, 'echo bubblewrap 1.2.3') } });
+    const report = await collectDiagnostics({ home: home.path, userHome: home.path, env: { PATH: fakeBwrap(home, true) } });
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
     expect(report).toEqual({
       collectedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       orbitVersion: version,
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
-      bwrap: { available: true, version: '1.2.3' },
-      daemon: { home: '~', state: 'stopped', url: 'http://127.0.0.1:7717', workspace: '~/workspace', config: 'readable', provider: 'fake' },
-      log: { path: '~/agentd.log', entries: [{ time: '2026-01-02T03:04:05.000Z', level: 'error', message: 'daemon started', url: 'http://127.0.0.1:7717' }], omittedLines: 0 },
+      bwrap: WINDOWS_SANDBOX || { available: true, version: '1.2.3' },
+      daemon: { home: '~', state: 'stopped', url: 'http://127.0.0.1:7717', workspace: join('~', 'workspace'), config: 'readable', provider: 'fake' },
+      log: { path: join('~', 'agentd.log'), entries: [{ time: '2026-01-02T03:04:05.000Z', level: 'error', message: 'daemon started', url: 'http://127.0.0.1:7717' }], omittedLines: 0 },
     });
     expect(JSON.parse(JSON.stringify(report))).toEqual(report);
   });
@@ -136,8 +139,8 @@ describe('collectDiagnostics', () => {
     const before = snapshot(home.path);
     const report = await collectDiagnostics({ home: missing, userHome: home.path, env: { PATH: missing } });
     expect(report).toMatchObject({
-      bwrap: { available: false, version: null },
-      daemon: { home: '~/missing', state: 'stopped', url: null, workspace: '~/missing/workspace', config: 'missing', provider: null },
+      bwrap: WINDOWS_SANDBOX || { available: false, version: null },
+      daemon: { home: join('~', 'missing'), state: 'stopped', url: null, workspace: join('~', 'missing/workspace'), config: 'missing', provider: null },
       log: null,
     });
     expect(snapshot(home.path)).toEqual(before);
@@ -147,16 +150,16 @@ describe('collectDiagnostics', () => {
     const home = makeHome();
     for (const name of ['config.json', 'endpoint.json', 'secrets.json']) writeFileSync(join(home.path, name), '{"broken');
     mkdirSync(join(home.path, 'agentd.log'));
-    const report = await collectDiagnostics({ home: home.path, env: { PATH: fakeBwrap(home, 'exit 1') } });
-    expect(report).toMatchObject({ bwrap: { available: false }, daemon: { url: null, workspace: null, config: 'invalid', provider: null }, log: null });
+    const report = await collectDiagnostics({ home: home.path, env: { PATH: fakeBwrap(home, false) } });
+    expect(report).toMatchObject({ bwrap: WINDOWS_SANDBOX || { available: false }, daemon: { url: null, workspace: null, config: 'invalid', provider: null }, log: null });
   });
 
   it('names the workspace that config.json chooses, relative to the home', async ({ expect }) => {
     const home = makeHome({ workspace: 'projects/../files' });
     mkdirSync(join(home.path, 'files'));
-    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe('~/files');
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(join('~', 'files'));
     writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/orbit' }));
-    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe('/srv/orbit');
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/orbit'));
   });
 
   it('tells a running daemon from a stopped one', async ({ expect }) => {
@@ -251,11 +254,11 @@ describe('agentd diagnostics', () => {
     const logFile = join(home.path, 'desktop.log');
     writeFileSync(logFile, logLine({ message: 'request failed', error: `it said saved-placeholder and environment-placeholder and sk-ant-${FILLER}`, prompt: 'private chat' }));
     const before = snapshot(home.path);
-    const env = { PATH: process.env.PATH, HOME: home.path, AGENTD_HOME: home.path, EXAMPLE_TOKEN: 'environment-placeholder' };
+    const env = { PATH: process.env.PATH, HOME: home.path, USERPROFILE: home.path, AGENTD_HOME: home.path, EXAMPLE_TOKEN: 'environment-placeholder' };
     const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(root, 'dist/main.js'), 'diagnostics', logFile], { env, timeout: 20_000 });
     expect(JSON.parse(stdout)).toMatchObject({
       daemon: { home: '~', state: 'stopped' },
-      log: { path: '~/desktop.log', entries: [{ message: 'request failed', error: 'it said [redacted:DEMO] and [redacted:EXAMPLE_TOKEN] and [redacted]' }] },
+      log: { path: join('~', 'desktop.log'), entries: [{ message: 'request failed', error: 'it said [redacted:DEMO] and [redacted:EXAMPLE_TOKEN] and [redacted]' }] },
     });
     for (const secret of ['saved-placeholder', 'environment-placeholder', FILLER, 'private chat', home.path]) expect(stdout).not.toContain(secret);
     expect(stderr).toBe('');

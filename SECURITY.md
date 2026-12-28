@@ -74,9 +74,17 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 - See its own processes only
 
 It has no capabilities. Your other files, the token, the saved keys, and the database do not exist inside the sandbox. When the command ends or runs out of time, everything it started ends too.
-If bubblewrap cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+On Windows, the program runs in an [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) instead, with a drive, a desktop, and named pipes of its own. It can:
 
-The file tools do not use bubblewrap. They run in `agentd`, and refuse every path that leads out of the workspace.
+- Change files in the workspace folder, which it sees as the drive `W:`, and in a `TEMP` folder that is deleted afterwards
+- Read Windows and most of `Program Files`
+- Read your settings in the registry, which include the environment variables that you saved for your account
+
+It cannot open your other files, reach other programs, use the clipboard, or take pictures of your screen. Do not save API keys as environment variables of your Windows account if a Bot may run commands with network access.
+
+If the sandbox cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+
+The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
 
 ### The browser
 

@@ -39,7 +39,8 @@ function readArguments() {
 
 async function npm(...args) {
   console.log(`> npm ${args.join(' ')}`);
-  const [code] = await once(spawn('npm', ['--silent', ...args], { cwd: root, stdio: 'inherit' }), 'close');
+  const [file, ...prefix] = process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ['npm'];
+  const [code] = await once(spawn(file, [...prefix, '--silent', ...args], { cwd: root, stdio: 'inherit' }), 'close');
   if (code !== 0) throw new Error(`npm ${args.join(' ')} exited with ${code}`);
 }
 
@@ -49,7 +50,7 @@ async function buildApp() {
 }
 
 async function buildTailnet() {
-  await npm('run', 'build:tailnet');
+  await npm('run', process.platform === 'win32' ? 'build:tailnet:windows' : 'build:tailnet');
   execFileSync('go', ['build', '-o', controlServer, './testnet/serve'], { cwd: join(root, 'sidecar/tailnet'), stdio: 'inherit' });
 }
 

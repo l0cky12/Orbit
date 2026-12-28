@@ -8,6 +8,9 @@ const SYSTEM_SETTINGS = [
 
 const NULL_IN_OPTIONS = 'a path or an environment variable contains a null character';
 
+/** Where a command finds the workspace on Windows. Only the programs of that command see the drive. */
+export const WINDOWS_WORKSPACE = 'W:\\';
+
 export type Sandbox = { home: string; workspace: string; cwd: string; env: Record<string, string>; network?: boolean };
 
 export const LIMITED_SCOPE = [
@@ -36,6 +39,14 @@ export function sandboxOptions({ home, workspace, cwd, env, network = false }: S
   return options.map((option) => `${option}\0`).join('');
 }
 
+const isNull = (word: string) => word.includes('\0');
+
+export function checkWords(program: string, args: string[], env: Record<string, string>) {
+  if ([program, ...args].some(isNull)) throw new Error('the program or an argument contains a null character');
+  if (program.startsWith('-')) throw new Error('the name of a program cannot start with "-": write its path instead');
+  if (Object.entries(env).flat().some(isNull)) throw new Error(NULL_IN_OPTIONS);
+}
+
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
 export const READY_FD = 4;
@@ -43,11 +54,9 @@ export const REPORT_READY = `echo >&${READY_FD}; exec ${READY_FD}>&-\n`;
 
 export function programScript(program: string, args: string[], env: Record<string, string>): string {
   const words = [program, ...args];
-  if (words.some((word) => word.includes('\0'))) throw new Error('the program or an argument contains a null character');
-  if (program.startsWith('-')) throw new Error('the name of a program cannot start with "-": write its path instead');
+  checkWords(program, args, env);
   const variables = Object.entries(env).map(([name, value]) => {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`a shell cannot set the environment variable ${JSON.stringify(name)}`);
-    if (value.includes('\0')) throw new Error(NULL_IN_OPTIONS);
     return `export ${name}=${quote(value)}\n`;
   });
   return `${variables.join('')}exec ${words.map(quote).join(' ')} </dev/null\n`;

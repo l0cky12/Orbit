@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
-import { call, makeHome, processesNaming, Session, shell, startInProcess, uniqueNap, until, type Home } from './helpers.js';
+import { call, makeHome, processesNaming, Session, shell, sleepers, sleepTwice, startInProcess, uniqueNap, until, withLookup, writeLine, type Home } from './helpers.js';
 
 const schedule = { kind: 'interval', everySeconds: 3_600 };
 
@@ -63,7 +63,7 @@ describe.concurrent.for(PLACES)('permission levels in $place', ({ start, stopped
   it.for([
     { why: 'an unknown tool', prompt: call('delete_everything', {}) },
     { why: 'wrong arguments', prompt: call('write_file', { path: 7 }) },
-    { why: 'a secret that does not exist', prompt: shell('echo hi > report.txt', { secretEnv: ['NOPE'] }) },
+    { why: 'a secret that does not exist', prompt: shell(writeLine('report.txt', 'hi'), { secretEnv: ['NOPE'] }) },
   ])('never runs a blocked call, and does not offer it for approval: $why', async ({ prompt }, { expect }) => {
     const { home, session } = await open(prompt);
     expect(await session.settled()).toMatchObject({ status: 'idle', approvals: [] });
@@ -74,7 +74,7 @@ describe.concurrent.for(PLACES)('permission levels in $place', ({ start, stopped
   });
 
   it('keeps a safe tool and an approved command out of the files of agentd', async ({ expect }) => {
-    const { session } = await open([call('read_file', { path: '../secrets.json' }), shell('cat ../secrets.json')].join('\n'));
+    const { session } = await open([call('read_file', { path: '../secrets.json' }), shell({ sh: 'cat ../secrets.json', js: "process.stdout.write(fs.readFileSync('../secrets.json'));" })].join('\n'));
     await session.approveAll();
     expect(await accessOf(session)).toEqual(['rejected', 'needs_approval']);
     expect((await session.results()).map(({ status }) => status)).toEqual(['error', 'error']);
@@ -82,13 +82,13 @@ describe.concurrent.for(PLACES)('permission levels in $place', ({ start, stopped
 
   it('Stop kills an approved command and everything it started', async ({ expect }) => {
     const nap = uniqueNap();
-    const { home, session, stop, outcome } = await open([shell(`sleep ${nap} & sleep ${nap}; true`), shell('echo later > later.txt')].join('\n'));
+    const { home, session, stop, outcome } = await open([shell(sleepTwice(nap)), shell(writeLine('later.txt', 'later'))].join('\n'));
     const [pending] = (await session.settled()).approvals;
     await session.decide(pending?.callId ?? '', 'approve');
-    await until('both sleeps', () => processesNaming(`sleep\0${nap}`).length === 2);
+    await until('both sleeps', async () => (await sleepers(nap)).length === 2);
 
     expect(await stop()).toBe('stopped');
-    await until('every process to be gone', () => processesNaming(nap).length === 0, 2_000);
+    await until('every process to be gone', async () => (await processesNaming(nap)).length === 0, withLookup(2_000));
     expect(await outcome()).toBe(stopped);
     expect(home.read('later.txt')).toBeNull();
   });
