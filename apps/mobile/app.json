@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Orbit",
+    "name": "Skydocked",
     "slug": "orbit",
     "version": "0.1.0",
     "scheme": "orbit",
@@ -14,7 +14,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocalNetworkUsageDescription": "Orbit connects to the computer that runs your Orbit daemon.",
+        "NSLocalNetworkUsageDescription": "Skydocked connects to the computer that runs your Skydocked daemon.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true,
@@ -33,8 +33,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Orbit uses the microphone when you tap the microphone button in a chat, and types what you say in the message. You check the text before you send it.",
-          "speechRecognitionPermission": "Orbit turns what you say into text for your message. When this iPhone can, it does this on the iPhone, so the recording does not leave it."
+          "microphonePermission": "Skydocked uses the microphone when you tap the microphone button in a chat, and types what you say in the message. You check the text before you send it.",
+          "speechRecognitionPermission": "Skydocked turns what you say into text for your message. When this iPhone can, it does this on the iPhone, so the recording does not leave it."
         }
       ],
       ["expo-splash-screen", { "image": "./assets/splash.png", "imageWidth": 120, "backgroundColor": "#f7f8fd", "dark": { "image": "./assets/splash.png", "backgroundColor": "#0f111a" } }]

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -233,14 +232,7 @@ func TestSignInOutlivesARestartAndEndsAtLogout(t *testing.T) {
 	who := first.signIn()
 	first.stop()
 
-	info, err := os.Stat(dir)
-	if err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("the state folder has mode %v, %v", info.Mode(), err)
-	}
-	state, err := os.Stat(filepath.Join(dir, "tailscaled.state"))
-	if err != nil || state.Mode().Perm() != 0o600 {
-		t.Fatalf("the state file has mode %v, %v", state.Mode(), err)
-	}
+	checkStatePermissions(t, dir)
 
 	again := start(t, control, dir, "orbit-one")
 	if same := again.running(); *same != *who {

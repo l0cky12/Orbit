@@ -186,8 +186,9 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shows('.room-row');
     await shoot('6-rail');
     await tab.resize(500, 912);
+    await shows('#menu-button');
     await tab.click('#menu-button');
-    await shows('.room-row');
+    await shows('.has-drawer .room-row');
     await shoot('7-drawer');
     await tab.click('#sidebar [data-bot="pip"]');
     await hides('.room-pane');

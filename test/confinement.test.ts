@@ -10,27 +10,31 @@ import { describe, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { Workspace } from '../src/workspace.js';
-import { call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, uniqueNap, until, type Home } from './helpers.js';
+import { call, canLinkFiles, makeHome, onFileFinished, processesNaming, Session, shell, sleepers, sleepTwice, startInProcess, uniqueNap, until, withLookup, type Home } from './helpers.js';
 
-/* A write creates `dir` again whenever it finds neither the folder nor the link, so the swapper has to clear that folder and go on. */
+const WINDOWS = process.platform === 'win32';
+
+/* A write creates `dir` again whenever it finds neither the folder nor the link, so the swapper has to clear that folder and go on.
+   Windows also refuses to move a folder for as long as a file in it is open. */
 const SWAP_FOREVER = `
   const { renameSync, rmSync, symlinkSync, unlinkSync } = require('node:fs');
   const [dir, outside] = process.argv.slice(1);
-  const inPlaceOfDir = (put) => {
+  const busy = process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [];
+  const insist = (step, clear) => {
     for (;;) {
       try {
-        return put();
+        return step();
       } catch (error) {
-        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
-        try { rmSync(dir, { recursive: true, force: true }); } catch {}
+        if (![...busy, ...(clear ? ['EEXIST', 'ENOTEMPTY'] : [])].includes(error.code)) throw error;
+        if (clear) try { rmSync(dir, { recursive: true, force: true }); } catch {}
       }
     }
   };
   for (;;) {
-    renameSync(dir, dir + '-kept');
-    inPlaceOfDir(() => symlinkSync(outside, dir));
-    unlinkSync(dir);
-    inPlaceOfDir(() => renameSync(dir + '-kept', dir));
+    insist(() => renameSync(dir, dir + '-kept'));
+    insist(() => symlinkSync(outside, dir, 'junction'), true);
+    insist(() => unlinkSync(dir));
+    insist(() => renameSync(dir + '-kept', dir), true);
   }
 `;
 
@@ -40,25 +44,25 @@ describe.concurrent('workspace confinement', () => {
     mkdirSync(home.workspace);
     const outside = mkdtempSync(join(home.path, 'outside-'));
     writeFileSync(join(outside, 'private.txt'), 'private');
-    symlinkSync(outside, home.file('linked-dir'));
-    symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
-    symlinkSync(join(outside, 'missing'), home.file('dangling'));
+    symlinkSync(outside, home.file('linked-dir'), 'junction');
+    symlinkSync(join(outside, 'missing'), home.file('dangling'), 'junction');
+    if (canLinkFiles) symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
     mkdirSync(`${home.workspace}-sibling`);
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const escapes = [
       call('read_file', { path: '../config.json' }),
       call('read_file', { path: join(home.path, 'token') }),
-      call('read_file', { path: 'linked-file' }),
       call('read_file', { path: 'linked-dir/private.txt' }),
       call('list_files', { path: 'linked-dir' }),
       call('list_files', { path: '../workspace-sibling' }),
-      call('write_file', { path: 'linked-file', content: 'x' }),
+      ...(canLinkFiles ? [call('read_file', { path: 'linked-file' }), call('write_file', { path: 'linked-file', content: 'x' })] : []),
       call('write_file', { path: 'linked-dir/new.txt', content: 'x' }),
       call('write_file', { path: 'dangling', content: 'x' }),
       call('run_command', { program: 'ls', cwd: '..' }),
       call('run_command', { program: 'ls', cwd: 'linked-dir' }),
       call('run_command', { program: '../evil.sh' }),
+      ...(WINDOWS ? ['..\\\\evil.exe', 'C:\\\\Windows\\\\System32\\\\cmd.exe'].map((program) => call('run_command', { program })) : []),
     ];
     const view = await session.send(escapes.join('\n'));
     expect(view).toMatchObject({ status: 'idle', approvals: [] });
@@ -74,7 +78,7 @@ describe.concurrent('workspace confinement', () => {
     const outside = mkdtempSync(join(home.path, 'outside-'));
     const session = await Session.create(api);
     await session.send(call('write_file', { path: 'later/file.txt', content: 'x' }));
-    symlinkSync(outside, home.file('later'));
+    symlinkSync(outside, home.file('later'), 'junction');
     await session.decideNext('approve');
     expect(await session.results()).toEqual([{ status: 'error', output: 'later/file.txt is outside the workspace' }]);
   });
@@ -122,14 +126,25 @@ describe.concurrent('workspace confinement', () => {
     const home = makeHome();
     const { api } = await startInProcess(home);
     writeFileSync(home.file('real.txt'), 'real');
-    symlinkSync('real.txt', home.file('alias.txt'));
+    if (canLinkFiles) symlinkSync('real.txt', home.file('alias.txt'));
+    else symlinkSync(home.workspace, home.file('alias'), 'junction');
     const session = await Session.create(api);
-    await session.post([call('read_file', { path: 'alias.txt' }), call('run_command', { program: 'echo', args: ['https://example.com/a/b', './real.txt', '-n', home.file('real.txt'), 'long '.repeat(1_000)] })].join('\n'));
+    const args = ['https://example.com/a/b', './real.txt', '-n', home.file('real.txt'), 'long '.repeat(1_000)];
+    const echo = WINDOWS ? { program: 'node', args: ['-e', 'console.log(...process.argv)', ...args] } : { program: 'echo', args };
+    await session.post([call('read_file', { path: canLinkFiles ? 'alias.txt' : 'alias/real.txt' }), call('run_command', echo)].join('\n'));
     await session.approveAll();
     expect((await session.results()).map((result) => result.status)).toEqual(['ok', 'ok']);
   });
 
-  it('does not hang on a named pipe', async ({ expect }) => {
+  it.runIf(WINDOWS)('does not hang on the name of a device', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const session = await Session.create(api);
+    const devices = ['NUL', 'CON', 'COM1', '\\\\.\\pipe\\orbit', '\\\\?\\C:\\Windows\\win.ini'];
+    await session.send(devices.map((path) => call('read_file', { path })).join('\n'));
+    expect((await session.results()).map(({ status }) => status)).toEqual(devices.map(() => 'error'));
+  });
+
+  it.runIf(!WINDOWS)('does not hang on a named pipe', async ({ expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
@@ -139,7 +154,10 @@ describe.concurrent('workspace confinement', () => {
   });
 });
 
-describe.concurrent('the sandbox around a command', () => {
+/* windows-sandbox.test.ts checks these promises for the sandbox of Windows. */
+describe.runIf(!WINDOWS).concurrent('the sandbox around a command', () => {
+  const command = (sh: string) => call('run_command', { program: 'sh', args: ['-c', sh] });
+
   async function approved(home: Home, ...calls: string[]) {
     const { daemon, api } = await startInProcess(home);
     const session = await Session.create(api);
@@ -157,7 +175,7 @@ describe.concurrent('the sandbox around a command', () => {
     symlinkSync(outside, home.file('link'));
     const paths = ['../token', '../secrets.json', '../agentd.sqlite', join(home.path, 'config.json'), join(outside, 'private.txt'), 'link/private.txt', '/etc/shadow', fileURLToPath(import.meta.url)];
     const cat = (path: string) => call('run_command', { program: 'cat', args: [path] });
-    const { results } = await approved(home, ...paths.map(cat), shell('ls -A ..'));
+    const { results } = await approved(home, ...paths.map(cat), command('ls -A ..'));
     for (const [index, path] of paths.entries()) {
       expect(existsSync(resolve(home.workspace, path)), path).toBe(true);
       expect(results[index], path).toEqual({ status: 'error', output: expect.stringMatching(/^exit code 1\nstdout:\n\nstderr:\ncat: .*No such file or directory\n$/) });
@@ -169,13 +187,13 @@ describe.concurrent('the sandbox around a command', () => {
     const home = makeHome();
     const name = `agentd-write-${uniqueNap()}`;
     const targets = [`../${name}`, `/${name}`, `/usr/${name}`, `/etc/${name}`, `/var/tmp/${name}`];
-    const { results } = await approved(home, ...targets.map((path) => shell(`echo x > ${path}`)), shell(`echo x > /tmp/${name} && echo x > ${name}`));
+    const { results } = await approved(home, ...targets.map((path) => command(`echo x > ${path}`)), command(`echo x > /tmp/${name} && echo x > ${name}`));
     expect(results.map(({ status }) => status)).toEqual([...targets.map(() => 'error'), 'ok']);
     for (const path of [...targets, `/tmp/${name}`]) expect(existsSync(resolve(home.workspace, path)), path).toBe(false);
     expect(home.read(name)).toBe('x\n');
   });
 
-  it('has no network, unless the user approves a call that asks for it', async ({ expect }) => {
+  it('keeps run_command offline and allows network commands by default', async ({ expect }) => {
     let connections = 0;
     const server = createServer((socket) => {
       connections++;
@@ -187,15 +205,22 @@ describe.concurrent('the sandbox around a command', () => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
 
-    await session.send([call('run_command', reach), call('run_command', { ...reach, network: true }), call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
-    await session.decideNext('approve');
-    await session.decideNext('deny');
+    await session.send([call('run_command', reach), call('run_command', { ...reach, network: true })].join('\n'));
+    await session.approveAll();
     expect(connections).toBe(0);
-    await session.decideNext('approve');
+    expect(await session.send(call('run_command_with_network', reach))).toMatchObject({ status: 'idle', approvals: [] });
     expect(connections).toBe(1);
+
+    await api.call('PUT', '/v1/tools/run_command_with_network/rule', { rule: 'ask' });
+    await session.send([call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
+    await session.decideNext('deny');
+    expect(connections).toBe(1);
+    await session.decideNext('approve');
+    expect(connections).toBe(2);
     expect(await session.results()).toEqual([
       { status: 'error', output: expect.stringContaining('Connection refused') },
       { status: 'error', output: expect.stringMatching(/^Not run: .*network/s) },
+      { status: 'ok', output: 'exit code 0\nstdout:\nreached the host\nstderr:\n' },
       { status: 'denied', output: 'The user denied this call.' },
       { status: 'ok', output: 'exit code 0\nstdout:\nreached the host\nstderr:\n' },
     ]);
@@ -207,7 +232,7 @@ describe.concurrent('the sandbox around a command', () => {
   });
 
   it('shows a command no process but its own', async ({ expect }) => {
-    const { results } = await approved(makeHome(), shell(`kill -0 ${process.pid}`), shell('cat /proc/[0-9]*/cmdline | tr "\\0" " "'));
+    const { results } = await approved(makeHome(), command(`kill -0 ${process.pid}`), command('cat /proc/[0-9]*/cmdline | tr "\\0" " "'));
     expect(results[0]).toMatchObject({ status: 'error', output: expect.stringContaining('No such process') });
     expect(results[1]?.output).not.toMatch(/node|vitest/);
   });
@@ -232,17 +257,18 @@ describe.concurrent('the sandbox around a command', () => {
 
 describe.concurrent('commands', () => {
   it('kills everything a command started when it times out, including children in their own session', async ({ expect }) => {
-    const home = makeHome({ commandTimeoutMs: 3_000 });
+    const limit = WINDOWS ? 12_000 : 3_000;
+    const home = makeHome({ commandTimeoutMs: limit });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const nap = uniqueNap();
-    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & wait`));
+    await session.post(shell({ ...sleepTwice(nap), sh: `sleep ${nap} & env -i setsid sleep ${nap} & wait` }));
     await session.settled();
     const finished = session.approveAll();
-    await until('both children to start', () => processesNaming(`sleep\0${nap}`).length === 2);
+    await until('both children to start', async () => (await sleepers(nap)).length === 2);
     await finished;
-    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringMatching(/^killed after 3000 ms/) });
-    await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
+    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringMatching(new RegExp(`^killed after ${limit} ms`)) });
+    await until('the children to be gone', async () => (await processesNaming(nap)).length === 0, withLookup(3_000));
   });
 
   it('kills background children when a command exits', async ({ expect }) => {
@@ -250,21 +276,24 @@ describe.concurrent('commands', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const nap = uniqueNap();
-    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & until [ -e go ]; do sleep 0.05; done`));
+    await session.post(shell({
+      sh: `sleep ${nap} & env -i setsid sleep ${nap} & until [ -e go ]; do sleep 0.05; done`,
+      js: `${sleepTwice(nap).js} setInterval(() => fs.existsSync('go') && process.exit(), 50);`,
+    }));
     await session.settled();
     const finished = session.approveAll();
-    await until('both children to start', () => processesNaming(`sleep\0${nap}`).length === 2);
+    await until('both children to start', async () => (await sleepers(nap)).length === 2);
     writeFileSync(home.file('go'), '');
     await finished;
     expect((await session.results())[0]).toMatchObject({ status: 'ok' });
-    await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
+    await until('the children to be gone', async () => (await processesNaming(nap)).length === 0, withLookup(3_000));
   });
 
   it('caps stdout and stderr separately and keeps the exit code', async ({ expect }) => {
     const home = makeHome({ outputLimitBytes: 1_000 });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    await session.post(shell('yes a | head -c 5000000; echo short >&2; exit 3'));
+    await session.post(shell({ sh: 'yes a | head -c 5000000; echo short >&2; exit 3', js: "process.stdout.write('a\\n'.repeat(2_500_000)); console.error('short'); process.exitCode = 3;" }));
     await session.approveAll();
     const [result] = await session.results();
     expect(result?.status).toBe('error');
@@ -281,8 +310,8 @@ describe.concurrent('commands', () => {
     const home = makeHome();
     const { api } = await startInProcess(home, new SameId());
     const [slow, fast] = [await Session.create(api), await Session.create(api)];
-    await slow.send(shell('touch started; sleep 1; echo survived'));
-    await fast.send(shell('true'));
+    await slow.send(shell({ sh: 'touch started; sleep 1; echo survived', js: "fs.writeFileSync('started', ''); setTimeout(() => console.log('survived'), 1_000);" }));
+    await fast.send(shell({ sh: 'true', js: '' }));
     const running = slow.decideNext('approve');
     await until('the slow command to start', () => home.read('started') !== null);
     await fast.decideNext('approve');

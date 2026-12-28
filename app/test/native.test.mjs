@@ -561,3 +561,42 @@ test("a call to the browser names the page, or the control and its site", () => 
     ["browser_screenshot", {}, "Take a picture of the open web page"],
   ]) assert.match(JSON.stringify(card(tool, input)), new RegExp(`"title":${JSON.stringify(title)}`));
 });
+
+test("routine public search is quiet in chat and keeps its reason with the tool result", () => {
+  const callId = "public-search";
+  const chat = addEvents(emptyChat, [
+    started(2, "Find public information"),
+    { seq: 3, at: at(0), kind: "tool_call", callId, tool: "web_search", input: { query: "public records" }, access: "safe" },
+    { seq: 4, at: at(0), kind: "tool_started", callId },
+    { seq: 5, at: at(0), kind: "tool_result", callId, status: "ok", output: "Public result" },
+    ended(6),
+  ]);
+  assert.equal(chat.items.some(({ kind }) => kind === "approval"), false);
+  const search = chat.items.find(({ kind }) => kind === "tool");
+  assert.equal(hasChatCard(search), false);
+  assert.equal(search.policyReason, "Allowed as a public web search");
+  assert.equal(search.steps[0].label, "Public result");
+});
+
+test("a daemon-approved action with a policy reason becomes a tool without an approval receipt", () => {
+  const callId = "auto-approved";
+  const call = {
+    ...asks(3, callId)[0],
+    policyReason: "Allowed by the tool rule",
+  };
+  const chat = addEvents(emptyChat, [started(2, "Save notes"), call]);
+  assert.equal(chat.waiting, false);
+  assert.equal(chat.items.some(({ kind }) => kind === "approval"), false);
+
+  const done = addEvents(chat, [
+    { seq: 4, at: at(0), kind: "approval_decided", callId, decision: "approve" },
+    { seq: 5, at: at(0), kind: "tool_started", callId },
+    { seq: 6, at: at(0), kind: "tool_result", callId, status: "ok", output: "Saved" },
+  ]);
+  const actions = done.items.filter(({ kind }) => kind === "tool" || kind === "approval");
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].kind, "tool");
+  assert.equal(actions[0].state, "done");
+  assert.equal(actions[0].policyReason, "Allowed by the tool rule");
+  assert.equal(hasChatCard(actions[0]), false);
+});

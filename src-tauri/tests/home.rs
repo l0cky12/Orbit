@@ -2,7 +2,6 @@ mod stand_in;
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::Path,
     sync::{
         Arc,
@@ -10,6 +9,9 @@ use std::{
     },
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use orbit_desktop::{
     agentd::{ApiError, Link, Message},
@@ -92,6 +94,9 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     assert_eq!(json!(local.status()), json!({"kind":"local"}));
     assert!(local.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
     let file = root.join("home.json");
+    #[cfg(windows)]
+    assert!(!fs::read_to_string(&file).unwrap().contains(DEVICE));
+    #[cfg(unix)]
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(!fs::read_to_string(&file).unwrap().contains(PASSWORD));
     let home = open(root);
@@ -429,11 +434,21 @@ async fn damaged_or_public_device_settings_never_select_the_local_daemon() {
     open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let file = root.join("home.json");
     let try_open = || Connection::open(root.to_owned(), root.join("agentd"));
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(try_open().is_err());
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-    let contents = fs::read_to_string(&file).unwrap().replace(&address(&gateway), "http://example.test");
-    fs::write(&file, contents).unwrap();
+    #[cfg(windows)]
+    {
+        use base64::{Engine as _, prelude::BASE64_STANDARD};
+        let mut bytes = BASE64_STANDARD.decode(fs::read(&file).unwrap()).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&file, BASE64_STANDARD.encode(bytes)).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(try_open().is_err());
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let contents = fs::read_to_string(&file).unwrap().replace(&address(&gateway), "http://example.test");
+        fs::write(&file, contents).unwrap();
+    }
     assert!(try_open().is_err());
     fs::write(&file, "{").unwrap();
     assert!(try_open().is_err());

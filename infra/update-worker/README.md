@@ -1,6 +1,6 @@
-# Orbit update Worker
+# Skydocked update Worker
 
-This Cloudflare Worker answers Orbit's update checks.
+This Cloudflare Worker answers Skydocked's update checks.
 It reads one manifest per channel from R2, and tells each install whether an update applies.
 You control a rollout, a kill switch, and a rollback by changing that manifest. None of them needs a deploy.
 
@@ -20,7 +20,7 @@ This is the [dynamic update server](https://v2.tauri.app/plugin/updater/#dynamic
 | `current_version` | The installed semantic version |
 | `?bundle_type=` | Optional. The package type from Tauri, such as `deb` or `appimage` |
 
-Orbit ships two packages for `linux-x86_64`, so its endpoint must send `bundle_type`:
+Skydocked ships two packages for `linux-x86_64`, so its endpoint must send `bundle_type`:
 
 ```text
 https://<worker host>/stable/{{target}}/{{arch}}/{{current_version}}?bundle_type={{bundle_type}}
@@ -75,8 +75,8 @@ A manifest is Tauri's static `latest.json` with two more fields, `killed` and `r
 	"pub_date": "2026-12-20T10:00:00Z",
 	"platforms": {
 		"linux-x86_64-deb": {
-			"url": "https://github.com/l0cky12/grok-bot-clone/releases/download/v1.2.0/Orbit_1.2.0_amd64.deb",
-			"signature": "<content of Orbit_1.2.0_amd64.deb.sig>"
+			"url": "https://github.com/l0cky12/grok-bot-clone/releases/download/v1.2.0/Skydocked_1.2.0_amd64.deb",
+			"signature": "<content of Skydocked_1.2.0_amd64.deb.sig>"
 		}
 	}
 }

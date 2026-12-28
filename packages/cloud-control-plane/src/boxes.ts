@@ -18,11 +18,11 @@ export interface BoxView {
   readonly name: string;
   readonly status: BoxStatus;
   readonly createdAt: string;
-  /** Only on the private box that Orbit itself keeps for the account. */
+  /** Only on the private box that Skydocked itself keeps for the account. */
   readonly isHome?: true;
 }
 
-const HOME_NAME = 'Orbit Home';
+const HOME_NAME = 'Skydocked Home';
 
 export function stepFor({ box: { status, url }, allowed, mayCreate }: Placed): Step | null {
   if (status === 'deleting') return 'destroy';
@@ -114,10 +114,10 @@ export class Boxes {
     await this.#options.confirm(accountId);
     if (this.#keepHome(accountId)) return;
     const { standing, quota } = this.entitlement(accountId);
-    if (standing === 'past_due') throw new ApiError(402, 'payment_due', 'Your last payment failed. Update it under Manage billing, then set up your Orbit home.');
-    if (quota === 0) throw new ApiError(402, 'no_plan', 'Choose a plan before you set up your Orbit home.');
+    if (standing === 'past_due') throw new ApiError(402, 'payment_due', 'Your last payment failed. Update it under Manage billing, then set up your Skydocked home.');
+    if (quota === 0) throw new ApiError(402, 'no_plan', 'Choose a plan before you set up your Skydocked home.');
     if (!this.#options.store.addHomeWithin(quota, accountId, HOME_NAME)) {
-      throw new ApiError(409, 'quota_reached', `Your plan includes ${quota} ${quota === 1 ? 'box' : 'boxes'}, and they are all in use. Your Orbit home needs one of them. Delete a box or change your plan.`);
+      throw new ApiError(409, 'quota_reached', `Your plan includes ${quota} ${quota === 1 ? 'box' : 'boxes'}, and they are all in use. Your Skydocked home needs one of them. Delete a box or change your plan.`);
     }
     this.poke(accountId);
   }
@@ -125,12 +125,12 @@ export class Boxes {
   /** The address of the Home box, once it runs and the plan covers it. */
   home(accountId: string): { id: string; url: string } {
     const placed = this.#placed(accountId).find(({ box }) => box.home);
-    if (!placed) throw new ApiError(404, 'no_home', 'This account has no Orbit home yet.');
+    if (!placed) throw new ApiError(404, 'no_home', 'This account has no Skydocked home yet.');
     const { box, allowed } = placed;
-    if (box.status === 'deleting') throw new ApiError(409, 'home_unavailable', 'Your Orbit home is not available.');
-    if (!allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover your Orbit home now. Its files are kept.');
-    if (box.status === 'failed') throw new ApiError(503, 'home_failed', 'Your Orbit home did not start. Orbit Cloud will try again.');
-    if (box.status !== 'running' || box.url === null) throw new ApiError(503, 'home_starting', 'Your Orbit home is starting. Try again in a minute.');
+    if (box.status === 'deleting') throw new ApiError(409, 'home_unavailable', 'Your Skydocked home is not available.');
+    if (!allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover your Skydocked home now. Its files are kept.');
+    if (box.status === 'failed') throw new ApiError(503, 'home_failed', 'Your Skydocked home did not start. Skydocked Cloud will try again.');
+    if (box.status !== 'running' || box.url === null) throw new ApiError(503, 'home_starting', 'Your Skydocked home is starting. Try again in a minute.');
     return { id: box.id, url: box.url };
   }
 
@@ -138,8 +138,8 @@ export class Boxes {
   #keepHome(accountId: string): boolean {
     const placed = this.#placed(accountId).find(({ box }) => box.home);
     if (!placed) return false;
-    if (placed.box.status === 'deleting') throw new ApiError(409, 'home_unavailable', 'Your Orbit home is not available.');
-    if (!placed.allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover your Orbit home now. Its files are kept.');
+    if (placed.box.status === 'deleting') throw new ApiError(409, 'home_unavailable', 'Your Skydocked home is not available.');
+    if (!placed.allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover your Skydocked home now. Its files are kept.');
     this.poke(accountId);
     return true;
   }
@@ -154,14 +154,14 @@ export class Boxes {
 
   remove(accountId: string, id: string): void {
     if (this.#find(accountId, id).box.home) {
-      throw new ApiError(409, 'home_box', 'This box is your always-on Orbit home and holds your shared history. It cannot be deleted here.');
+      throw new ApiError(409, 'home_box', 'This box is your always-on Skydocked home and holds your shared history. It cannot be deleted here.');
     }
     this.#options.store.setBox(id, 'deleting');
     this.poke(accountId);
   }
 
   async connect(accountId: string, id: string): Promise<ConnectToken & { url: string }> {
-    if (this.#find(accountId, id).box.home) throw new ApiError(403, 'home_box', 'This box is your private Orbit home. It cannot be opened from a browser.');
+    if (this.#find(accountId, id).box.home) throw new ApiError(403, 'home_box', 'This box is your private Skydocked home. It cannot be opened from a browser.');
     const { status, url } = this.#findAllowed(accountId, id);
     if (status !== 'running' || url === null) throw new ApiError(409, 'box_not_ready', 'The box is not ready yet.');
     return { url, ...(await this.#options.tokens.sign(accountId, id)) };

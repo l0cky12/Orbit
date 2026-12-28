@@ -86,7 +86,7 @@ test("Ctrl+L carries selected text once, keeps the existing draft and ignores di
 
 test("Escape clears catalog search before dismissing the dialog", async ({ page }) => {
   await page.keyboard.press("Control+Shift+w");
-  const search = page.getByRole("searchbox", { name: "Search apps" });
+  const search = page.getByRole("combobox", { name: "Search apps" });
   await search.fill("calendar");
   await search.press("Escape");
   await expect(search).toHaveValue("");
@@ -163,7 +163,7 @@ test("chat keeps its minimum width throughout a window resize with both panes ma
 
 test("Ctrl+Enter submits once from the header, never while editing another field", async ({ page }) => {
   const draft = page.locator("#composer-input");
-  const message = "Orbit keyboard submission";
+  const message = "Skydocked keyboard submission";
   await draft.fill(message);
   await page.keyboard.press("Control+f");
   await expect(page.locator("#find-input")).toBeFocused();
@@ -185,6 +185,6 @@ test("read aliases toggle the same Bot and an unavailable room cannot be created
   await page.keyboard.press("Control+Shift+u");
   await expect(unread).toHaveCount(0);
   await page.keyboard.press("Control+Shift+n");
-  await expect(page.getByText("Rooms need a connected Orbit desktop")).toBeVisible();
+  await expect(page.getByText("Rooms need a connected Skydocked desktop")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

@@ -49,7 +49,7 @@ export const answerTo = ({ settlement }: QuestionCard, { id }: Question): Answer
 
 const STATES = { answered: "answered", dismissed: "skipped" } as const;
 
-/** One plain question for each step, which is what an export holds and what an older Orbit can import. */
+/** One plain question for each step, which is what an export holds and what an older Skydocked can import. */
 export const plainQuestions = (card: QuestionCard): readonly QuestionItem[] =>
   card.questions.map((question, i) => {
     const answer = answerTo(card, question);

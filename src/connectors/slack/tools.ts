@@ -69,7 +69,7 @@ export const TOOLS: SlackTool[] = [
   tool(
     false,
     'post_message',
-    'Posts a message to a channel or a thread. The user sees the exact text and channel first, and approves or denies it. Do not use this for a routine that has a "Deliver to Slack" line: Orbit posts its last reply there by itself.',
+    'Posts a message to a channel or a thread. The user sees the exact text and channel first, and approves or denies it. Do not use this for a routine that has a "Deliver to Slack" line: Skydocked posts its last reply there by itself.',
     {
       channel: ChannelName,
       thread: Timestamp.optional().describe('The ts of the message to answer in its thread'),

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from '../abort.js';
 import { PageClosed, type CdpEvent } from './cdp.js';
 import type { Chromium } from './chromium.js';
-import { HAS_FOCUS, IS_LOADED, IS_ON_TOP, PUT_TEXT, type Login } from './page-scripts.js';
+import { HAS_FOCUS, HAS_PAINTED, IS_LOADED, IS_ON_TOP, PUT_TEXT, type Login } from './page-scripts.js';
 import { inOneLine, isControl, labelOf, pageLines, type AxNode, type ControlRef } from './page-text.js';
 import { keyEvent, RULES, type PersonAction } from './person.js';
 
@@ -24,6 +24,7 @@ const QUIET_MS = 500;
 const LOAD_MS = 15_000;
 const FRAME_MS = 100;
 const LOCATION_MS = 500;
+const REDRAW_MS = 3_000;
 const SCREENCAST = { format: 'jpeg', quality: 60 };
 const SCREENSHOT = { format: 'jpeg', quality: 70 };
 const DIALOGS_KEPT = 5;
@@ -43,6 +44,7 @@ export class Page {
   #picture: Picture | null = null;
   #frame: Frame | null = null;
   #lookingForLocation: NodeJS.Timeout | undefined;
+  #nextRedraw = 0;
   #lastAnswer: Promise<unknown> = Promise.resolve();
   #lastInput: Promise<unknown> = Promise.resolve();
   #isLoading = false;
@@ -83,7 +85,10 @@ export class Page {
     if (this.#watchers.size === 1) {
       this.#tell('Page.startScreencast', SCREENCAST);
       // Chromium sends no frame and no event for a new title.
-      this.#lookingForLocation = setInterval(() => this.#show(), LOCATION_MS).unref();
+      this.#lookingForLocation = setInterval(() => {
+        this.#show();
+        this.#replaceOldPicture().catch(() => {});
+      }, LOCATION_MS).unref();
     } else if (this.#frame) emit(this.#frame);
     return () => {
       if (!this.#watchers.delete(emit) || this.#watchers.size > 0) return;
@@ -92,6 +97,19 @@ export class Page {
       this.#frame = null;
       this.#tell('Page.stopScreencast');
     };
+  }
+
+  /**
+   * Chromium can send the first picture of a document before the event that names it, and a page that stands still sends no other one.
+   * A new screencast begins with a picture. It is only asked for when the document is drawn, so that it cannot show the one before.
+   */
+  async #replaceOldPicture(): Promise<void> {
+    const { id } = this;
+    const isOld = () => this.#picture !== null && this.#picture.page !== id && this.id === id;
+    if (!isOld() || Date.now() < this.#nextRedraw || !(await this.#says(AbortSignal.timeout(REDRAW_MS), HAS_PAINTED)) || !isOld()) return;
+    this.#nextRedraw = Date.now() + REDRAW_MS;
+    this.#tell('Page.stopScreencast');
+    this.#tell('Page.startScreencast', SCREENCAST);
   }
 
   #receiveFrame({ data, metadata, sessionId }: Screencast): void {
@@ -134,13 +152,13 @@ export class Page {
     for (let quiet = 0; Date.now() < deadline; ) {
       await sleep(POLL_MS, undefined, { signal });
       quiet = this.#isLoading ? 0 : quiet + POLL_MS;
-      if (quiet >= QUIET_MS && (await this.#isLoaded(signal))) return;
+      if (quiet >= QUIET_MS && (await this.#says(signal, IS_LOADED))) return;
     }
   }
 
   async read(signal: AbortSignal): Promise<PageText> {
     const { url, title } = await this.#location(signal);
-    const isLoading = !(await this.#isLoaded(signal));
+    const isLoading = !(await this.#says(signal, IS_LOADED));
     const lines = await this.#lines(signal);
     const dialogs = this.#dialogs;
     this.#dialogs = [];
@@ -298,9 +316,9 @@ export class Page {
     return locationIn(await this.#history(signal));
   }
 
-  async #isLoaded(signal: AbortSignal): Promise<boolean> {
+  async #says(signal: AbortSignal, expression: string): Promise<boolean> {
     try {
-      const { result } = await this.#send<{ result: { value?: unknown } }>(signal, 'Runtime.evaluate', { expression: IS_LOADED, contextId: await this.#ownWorld(signal) });
+      const { result } = await this.#send<{ result: { value?: unknown } }>(signal, 'Runtime.evaluate', { expression, contextId: await this.#ownWorld(signal) });
       return result.value === true;
     } catch (error) {
       if (signal.aborted || error instanceof PageClosed) throw error;

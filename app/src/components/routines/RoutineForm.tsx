@@ -147,7 +147,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
         </div>
       </div>}
       {shared && routine?.event && <p>{kind === "event"
-        ? "Event triggers stay on the original computer. You can still use Run now in Orbit Home."
+        ? "Event triggers stay on the original computer. You can still use Run now in Skydocked Home."
         : "This replaces the event trigger. Choose Resume after saving to start the schedule."}</p>}
       {kind === "schedule" ? (
         <>

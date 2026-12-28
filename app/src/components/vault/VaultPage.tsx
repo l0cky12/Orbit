@@ -1,9 +1,10 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
 import { matches, type KeyPreset, type VaultEntry } from "../../core/vault";
 import { openMenu } from "../../ui/overlay-state";
 import { StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
 import { WebsiteLogins } from "../dialogs/site-logins";
+import { moveTab } from "../move-tab";
 import { Icon } from "../Icon";
 import { openEdit, openNew, openNewKey } from "./entry-dialogs";
 import { EntryRow, entryIcons } from "./EntryRow";
@@ -30,18 +31,6 @@ function addItem(anchor: HTMLElement, presets: readonly KeyPreset[]) {
     "-",
     { label: "Import", icon: "page", run: openImport },
   ], { className: "vault-menu", width: 200, side: "end" });
-}
-
-const STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
-
-function moveTab(event: KeyboardEvent<HTMLElement>) {
-  const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
-  const at = tabs.findIndex((tab) => tab === event.target);
-  const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : STEPS[event.key] ? tabs.at((at + (STEPS[event.key] ?? 0)) % tabs.length) : undefined;
-  if (!next) return;
-  event.preventDefault();
-  next.focus();
-  next.click();
 }
 
 /** A service with a saved key opens that key, because its name is taken. */
@@ -121,7 +110,7 @@ export function VaultPage() {
         <StoredCloudTokens />
         <WebsiteLogins />
       </details>
-      {isSimulated && <p>Simulated. Orbit discards any secrets you enter here.</p>}
+      {isSimulated && <p>Simulated. Skydocked discards any secrets you enter here.</p>}
     </div>
   );
 }

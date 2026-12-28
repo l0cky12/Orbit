@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { Engine, PendingApproval } from '../engine.js';
-import type { EventLog, TurnStatus } from '../events.js';
+import type { AgentEvent, EventLog, TurnStatus } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import { fold } from '../session.js';
@@ -160,8 +160,11 @@ export class Subagents {
   #toView({ id, title, status, sessionId, result, createdAt, finishedAt }: Row): SubagentView {
     const { engine, log, secrets } = this.#deps;
     const running = status === 'running';
-    const last = running ? log.read(sessionId).findLast((event) => event.kind === 'tool_call' || textOf(event) !== '') : undefined;
+    // The view reads the whole log on a first turn. Reuse that read for the activity line in this call only.
+    let whole: AgentEvent[] | undefined;
+    const approvals = running ? (engine.view(sessionId, (events) => (whole = events))?.approvals ?? []) : [];
+    const last = running ? (whole ?? log.read(sessionId)).findLast((event) => event.kind === 'tool_call' || textOf(event) !== '') : undefined;
     const activity = last?.kind === 'tool_call' ? `Using ${last.tool}` : last ? (textOf(last).split('\n')[0] ?? '').slice(0, ACTIVITY_CHARS) : '';
-    return { id, title: secrets.redact(title), status, sessionId, result: secrets.redact(result), createdAt, finishedAt, activity, approvals: running ? (engine.view(sessionId)?.approvals ?? []) : [] };
+    return { id, title: secrets.redact(title), status, sessionId, result: secrets.redact(result), createdAt, finishedAt, activity, approvals };
   }
 }

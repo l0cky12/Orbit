@@ -18,7 +18,7 @@ import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
-  unreadable: "Saved data could not be read. Orbit started over and kept the old copy.",
+  unreadable: "Saved data could not be read. Skydocked started over and kept the old copy.",
   unsaved: "Changes are not being saved in this window",
 } satisfies Record<StorageTrouble, string>;
 
@@ -59,7 +59,7 @@ async function readMode(): Promise<HomeStatus | { kind: "error"; message: string
   try {
     const status = await shell.homeStatus();
     if (status.kind === "local" || status.kind === "home") return status;
-    throw new Error("Unknown Orbit Home status.");
+    throw new Error("Unknown Skydocked Home status.");
   } catch (error) {
     return { kind: "error", message: troubleOf(error) };
   }

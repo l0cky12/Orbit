@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createHttp2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -12,13 +12,14 @@ import type { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type EventBody } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
+import { alertFor, messageOf } from '../src/notifications/alerts.js';
 import { Apns } from '../src/notifications/apns.js';
 import { Notifications, type BotView, type DeviceView } from '../src/notifications/notifications.js';
 import { isQuiet, Registration } from '../src/notifications/registration.js';
 import { Secrets } from '../src/secrets.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { call, closeLater, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
+import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
 type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
@@ -131,7 +132,7 @@ describe.concurrent('device registration', () => {
     const overview = await second.api.call('GET', '/v1/notifications');
     expect(overview).toEqual({ devices: [device] });
     expect(JSON.stringify(overview)).not.toContain(APNS_TOKEN);
-    expect(statSync(join(home.path, 'notifications.json')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'notifications.json'));
   });
 
   it('changes the same device when it registers again, and replaces another one with the same target', async ({ expect }) => {
@@ -220,15 +221,15 @@ describe.concurrent('dispatch', () => {
     const chat = await Session.create(api);
     await chat.send('the wifi code is tulip');
     await until('the reply', () => ntfy.published.length === 1);
-    expect(ntfy.published[0]).toEqual({ topic: TOPIC, title: 'Orbit', message: 'A Bot replied', click: `orbit://chat/${chat.id}`, priority: 3 });
+    expect(ntfy.published[0]).toEqual({ topic: TOPIC, title: 'Skydocked', message: 'A Bot replied', click: `orbit://chat/${chat.id}`, priority: 3 });
 
     const routine = await api.call<{ id: string }>('POST', '/v1/routines', { title: 'Water the plants', prompt: call('write_file', { path: 'a.md', content: 'a' }), schedule: { kind: 'interval', everySeconds: 3_600 } });
     const run = await api.call<{ sessionId: string }>('POST', `/v1/routines/${routine.id}/run`, {});
     await until('the wake and the approval', () => ntfy.published.length === 3);
     const card = `${run.sessionId}.${(await new Session(api, run.sessionId).settled()).approvals[0]?.callId}`;
     expect(ntfy.published.slice(1)).toEqual([
-      { topic: TOPIC, title: 'Orbit', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
-      { topic: TOPIC, title: 'Orbit', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
+      { topic: TOPIC, title: 'Skydocked', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
+      { topic: TOPIC, title: 'Skydocked', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
     ]);
     expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId });
   });
@@ -312,7 +313,7 @@ describe.concurrent('dispatch', () => {
     say(chat);
     const [push] = await until('the push', () => pushed.length > 0 && pushed);
     await until('the local message', () => notifications.collect(withoutToken.id)?.length);
-    expect(push?.body).toEqual({ aps: { alert: { title: 'Orbit', body: 'A Bot replied' }, sound: 'default' }, body: { link: `orbit://chat/${chat}`, sessionId: chat } });
+    expect(push?.body).toEqual({ aps: { alert: { title: 'Skydocked', body: 'A Bot replied' }, sound: 'default' }, body: { link: `orbit://chat/${chat}`, sessionId: chat } });
     expect(push?.headers).toMatchObject({ ':path': `/3/device/${APNS_TOKEN}`, 'apns-topic': 'dev.l0cky12.orbit', 'apns-push-type': 'alert' });
     const [header = '', claims = '', signature = ''] = String(push?.headers.authorization).replace('bearer ', '').split('.');
     expect(verify('sha256', Buffer.from(`${header}.${claims}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true);
@@ -604,6 +605,64 @@ describe.concurrent('dispatch', () => {
     const waiting = await until('both cards', () => (notifications.collect(id)?.length === 2 ? notifications.collect(id) : null));
     const cards = (waiting ?? []).map(({ message }) => notifications.card(decodeURIComponent(message.link.replace('orbit://card/', ''))));
     expect(cards).toEqual(chats.map((sessionId) => ({ sessionId })));
+  });
+
+  it('uses the earliest live-redacted tool call and the persona as of the approval', async ({ expect }) => {
+    const { log, notifications, secrets, create, register } = openNotifications(null);
+    const chat = create('Notes about private-title');
+    const other = create('Other chat');
+    const { id } = register({ showPreview: true, mutedBots: [chat, 'later'] });
+    log.append(chat, [
+      { kind: 'turn_started', turnId: 'first', text: '', context: '', persona: { id: 'first', instructions: '' } },
+      { kind: 'tool_call', turnId: 'first', callId: 'private-first', tool: 'first-tool', input: {}, access: 'needs_approval' },
+      { kind: 'turn_ended', turnId: 'first', status: 'cancelled', reason: '' },
+    ]);
+    log.append(other, [{ kind: 'tool_call', turnId: 'other', callId: 'private-second', tool: 'other-tool', input: {}, access: 'needs_approval' }]);
+    log.append(chat, [
+      { kind: 'turn_started', turnId: 'second', text: '', context: '' },
+      { kind: 'tool_call', turnId: 'second', callId: 'private-second', tool: 'second-tool', input: {}, access: 'needs_approval' },
+      { kind: 'waiting_approval', turnId: 'second', callId: 'private-second', reason: 'writes private-title' },
+      { kind: 'turn_started', turnId: 'later', text: '', context: '', persona: { id: 'later', instructions: '' } },
+    ]);
+    secrets.hideAll([['call', 'private-first'], ['call', 'private-second'], ['title', 'private-title']]);
+    const events = log.read(chat);
+    const approval = events.find((event) => event.kind === 'waiting_approval');
+    const alert = approval && alertFor(approval, () => events.filter(({ seq }) => seq <= approval.seq));
+    if (!alert) throw new Error('missing reference alert');
+    const [waiting] = await until('the approval', () => {
+      const messages = notifications.collect(id);
+      return messages?.length ? messages : null;
+    });
+    expect(waiting?.message).toEqual(messageOf(alert, true));
+    expect(waiting?.message).toMatchObject({
+      title: 'Notes about [redacted:title]',
+      body: 'Needs your approval: first-tool writes [redacted:title]',
+    });
+    log.append(chat, [{ kind: 'approval_decided', turnId: 'second', callId: 'private-second', decision: 'deny', note: '' }]);
+    expect(notifications.collect(id)).toEqual([]);
+  });
+
+  it('reads the stored event body for recovered calls and ignores a call that arrived after its approval', async ({ expect }) => {
+    const { db, log, notifications, create, register } = openNotifications(null);
+    const chat = create('Recovered chat');
+    const { id } = register({ showPreview: true });
+    // The body is authoritative on replay, even for a row with a legacy kind column.
+    db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(chat, 'legacy', JSON.stringify({
+      kind: 'tool_call', turnId: 't', callId: 'recovered', tool: 'recovered-tool', input: {}, access: 'needs_approval',
+    }), new Date().toISOString());
+    log.append(chat, [
+      { kind: 'waiting_approval', turnId: 't', callId: 'recovered', reason: 'writes' },
+      { kind: 'waiting_approval', turnId: 't', callId: 'late', reason: 'writes' },
+      { kind: 'tool_call', turnId: 't', callId: 'late', tool: 'late-tool', input: {}, access: 'needs_approval' },
+    ]);
+    const waiting = await until('both approvals', () => {
+      const messages = notifications.collect(id);
+      return messages?.length === 2 ? messages : null;
+    });
+    expect(waiting.map(({ message }) => message.body)).toEqual([
+      'Needs your approval: recovered-tool writes',
+      'Needs your approval: A tool writes',
+    ]);
   });
 
   it('still finds a Bot after many newer routine runs', ({ expect }) => {

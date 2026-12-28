@@ -310,7 +310,7 @@ describe('sending a draft card', () => {
     expect(gmail).not.toHaveBeenCalled();
   });
 
-  it('refuses to store a secret that Orbit keeps, and a field of another service', async ({ expect }) => {
+  it('refuses to store a secret that Skydocked keeps, and a field of another service', async ({ expect }) => {
     const { cards } = open({}, undefined, new Secrets({ DOOR_CODE: 'orchid-9914-gate' }));
     const { id } = cards.create(slackDraft, source);
     expect(() => cards.save(id, { body: 'It is orchid-9914-gate' })).toThrow('contains a secret');

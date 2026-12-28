@@ -63,10 +63,10 @@ function parseImport(content: string): ImportResult {
     return refused("This file is not complete JSON. It may be damaged or cut off.");
   }
   const parse = FORMATS.get(input?.format);
-  if (!parse) return refused("This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.");
+  if (!parse) return refused("This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.");
   if (input?.version !== EXPORT_VERSION) {
     const version = typeof input?.version === "number" ? `version ${input.version}` : "an unknown version";
-    return refused(`This file has ${version}. This Orbit reads only version ${EXPORT_VERSION}.`);
+    return refused(`This file has ${version}. This Skydocked reads only version ${EXPORT_VERSION}.`);
   }
   try {
     const conversations = parse(input, "file");

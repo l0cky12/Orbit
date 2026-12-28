@@ -24,7 +24,7 @@ export async function refreshStatus() {
   desktop.set({ status });
   if (status.agentd.state === "unavailable" && view.get().voiceChat) {
     hangUp();
-    toast("Call ended. Orbit lost its connection to the bot.");
+    toast("Call ended. Skydocked lost its connection to the bot.");
   }
   native?.setAgentd(status.agentd);
 }
@@ -92,7 +92,7 @@ function syncDesktop() {
 function trackUnread() {
   const mark = (botId: string, unread: boolean) => core.updateBot({ botId, patch: { unread } });
   let readInQuickChat: string | null = null;
-  /** Core counts the chosen Bot as read, also when Orbit is in the background. */
+  /** Core counts the chosen Bot as read, also when Skydocked is in the background. */
   let missed: string | null = null;
   onQuickChatRead((botId) => {
     readInQuickChat = botId;
@@ -127,7 +127,7 @@ const onScreen = ({ bot, run }: News) =>
 function openThread(id: string) {
   const world = core.snapshot();
   const place = placeOfRun(world, id);
-  if (!place && !world.bots.some((bot) => bot.id === id)) return toast("That conversation is no longer in Orbit");
+  if (!place && !world.bots.some((bot) => bot.id === id)) return toast("That conversation is no longer in Skydocked");
   if (topDialog()?.classList.contains("dialog-routines")) closeDialog();
   if (place) openRoutines(place.bot.id, place.routine.id, id);
   else selectBot(id);

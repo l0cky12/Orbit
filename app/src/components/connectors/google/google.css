@@ -3,6 +3,7 @@
 .google-service .setting-row a.pill { text-decoration: none; }
 .google-service .setting-row:not(:first-child) { margin-left: 62px; }
 .google-login { margin: 0; padding: 10px 14px 10px 62px; }
+.google-login > .connector-trouble { margin: 0 0 8px; padding: 0; }
 .google-add { margin: 0 14px 0 62px; padding: 11px 0 13px; color: var(--text-soft); font-size: var(--label-size); }
 .google-add:hover { color: var(--text); }
 .google-reconnect::before { content: ""; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -12,10 +13,47 @@
   .google-service .setting-row:not(:first-child) { flex-wrap: wrap; }
   .google-service .setting-row:not(:first-child):has(.google-reconnect) > span { flex-basis: 100%; }
 }
-.dialog[open]:has(.google-permissions) { display: flex; flex-direction: column; width: 490px; }
-.dialog-small form:has(.google-permissions) { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
-.google-permissions { flex: 0 1 auto; min-height: 72px; margin-top: 12px; padding: 0 6px; }
-.google-permissions li { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--text-soft); }
-.google-permissions li + li { border-top: 1px solid var(--hairline); }
-.google-permissions svg { display: block; width: 24px; height: 24px; }
-.google-permissions b { display: block; color: var(--text); font-weight: 500; }
+.google-sharing .connector-note { margin: 0; padding: 10px 14px; }
+.google-sharing-terms { flex: 0 1 auto; min-height: 72px; margin: 12px 0 0; padding: 0 6px; list-style: none; }
+.google-sharing-terms li { padding: 8px 0; color: var(--text-soft); }
+.google-sharing-terms li + li { border-top: 1px solid var(--hairline); }
+.google-sharing-terms b { display: block; color: var(--text); font-weight: 500; }
+.dialog-google-sharing[open] { display: flex; flex-direction: column; }
+.dialog-small form:has(.google-sharing-terms) { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+@media (max-width: 560px) {
+  .google-sharing .setting-row:not(:first-child) { flex-wrap: wrap; }
+}
+.apps-grid .google-sharing { grid-column: 1 / -1; margin: 0; min-width: 0; }
+.apps-grid .google-sharing .setting-row { padding: 12px 16px; overflow-wrap: anywhere; }
+.google-sharing [data-sharing-state="allowed"]::before { background: var(--bot-green); }
+.google-sharing [data-sharing-chosen]::before { display: none; }
+.dialog.dialog-google-sharing { width: 490px; overflow-wrap: anywhere; }
+.dialog-google-sharing .dialog-head { flex-shrink: 0; padding-block: 12px; }
+.dialog-google-sharing .dialog-head h2 { white-space: normal; }
+.dialog-google-sharing .dialog-actions .pill { white-space: normal; height: auto; min-height: 32px; padding-block: 6px; }
+.dialog-google-sharing .dialog-actions [type="button"] { flex: none; }
+
+.dialog-app-detail:has(.google-details) { --google-top: max(12px, (100dvh - 680px) / 2); margin-top: var(--google-top); }
+.google-details { display: flex; flex-direction: column; max-height: calc(100dvh - var(--google-top) - 62px); }
+.google-details .app-detail { max-height: none; overflow: visible; }
+.google-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 24px 18px;
+  max-height: 35dvh;
+  overflow-y: auto;
+  flex: none;
+}
+.google-tabs button {
+  border-radius: 100px;
+  padding: 7px 10px;
+  font-size: var(--label-size);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.google-tabs button[aria-selected="false"]:hover { background: var(--menu-hover); }
+.google-tabs [aria-selected="true"] { background: var(--text); color: var(--dialog); }
+@media (max-width: 540px) {
+  .google-tabs { padding-inline: 16px; }
+}

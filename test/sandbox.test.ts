@@ -9,6 +9,8 @@ import { LIMITED_SCOPE, sandboxOptions } from '../src/sandbox.js';
 import { commandProcesses } from './command-processes.js';
 import { makeHome, onFileFinished, type Home } from './helpers.js';
 
+/* windows-sandbox.test.ts checks the same promises for the sandbox of Windows. */
+const LINUX = process.platform !== 'win32';
 const PATH = '/usr/bin:/bin';
 /* Node 20 pads a shorter abstract socket name with null characters. */
 const ABSTRACT_NAME_LENGTH = 107;
@@ -45,7 +47,7 @@ afterEach(() => void vi.unstubAllEnvs());
 
 const succeeded = { kind: 'exited', code: 0 };
 
-describe('the network of a command', () => {
+describe.runIf(LINUX)('the network of a command', () => {
   const socketName = `orbit-network-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
   const reachAbstract = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${socketName}"); print(s.recv(99).decode())`;
   const interfaces = (devices: string) => devices.split('\n').slice(2).flatMap((line) => line.split(':')[0]?.trim() || []);
@@ -85,14 +87,14 @@ describe('the network of a command', () => {
 });
 
 describe('the arguments of a command', () => {
-  it('arrive unchanged', async ({ expect }) => {
+  it.runIf(LINUX)('arrive unchanged', async ({ expect }) => {
     const args = ['', ' ', "it's", '"', '\\', '\\0', '$HOME `id` $(id)', '*', '-n', 'a\nb\r\n', '\u0001\u0081\u0088 \u20ac \u{1f600}', "'\\''", '</dev/null', '#', ';'];
     const { outcome, stdout } = await run(makeHome(), 'printf', ['%s\\0', ...args]);
     expect(outcome).toEqual(succeeded);
     expect(stdout.split('\0').slice(0, -1)).toEqual(args);
   });
 
-  it('can be many and long', async ({ expect }) => {
+  it.runIf(LINUX)('can be many and long', async ({ expect }) => {
     const args = [...Array.from({ length: 9_000 }, () => 'x'.repeat(100)), 'y'.repeat(130_000)];
     const { outcome, stdout } = await run(makeHome(), 'printf', ['%s', ...args]);
     expect(outcome).toEqual(succeeded);
@@ -107,24 +109,24 @@ describe('the arguments of a command', () => {
     await expect(run(makeHome(), '-c', ['true'])).rejects.toThrow('the name of a program cannot start with "-"');
   });
 
-  it('leave the input of the program empty', async ({ expect }) => {
+  it.runIf(LINUX)('leave the input of the program empty', async ({ expect }) => {
     expect(await run(makeHome(), 'cat', [])).toEqual({ outcome: succeeded, stdout: '', stderr: '' });
   });
 });
 
 describe('the environment of a command', () => {
-  it('arrives unchanged', async ({ expect }) => {
+  it.runIf(LINUX)('arrives unchanged', async ({ expect }) => {
     const env = { PATH, PWD: '/elsewhere', EMPTY: '', QUOTED: `it's "$HOME" \`id\`\n#;` };
     const { stdout } = await run(makeHome(), 'env', ['-0'], { env });
     expect(stdout.split('\0')).toEqual(expect.arrayContaining(Object.entries(env).map(([name, value]) => `${name}=${value}`)));
   });
 
-  it('cannot have a name that a shell does not accept', async ({ expect }) => {
+  it.runIf(LINUX)('cannot have a name that a shell does not accept', async ({ expect }) => {
     await expect(run(makeHome(), 'true', [], { env: { PATH, 'a.b': '1' } })).rejects.toThrow('a shell cannot set the environment variable "a.b"');
   });
 });
 
-describe('a command that stops before its sandbox is ready', () => {
+describe.runIf(LINUX)('a command that stops before its sandbox is ready', () => {
   const untilStarted = (home: Home) => vi.waitUntil(() => existsSync(join(home.path, 'launching')), { timeout: 10_000 });
   const slowLaunch = (home: Home) =>
     stubSystemdRun(home, `touch '${join(home.path, 'launching')}'\nwhile [ ! -e '${join(home.path, 'go')}' ]; do sleep 0.05; done\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"`);
@@ -168,7 +170,7 @@ describe('a command that stops before its sandbox is ready', () => {
   });
 });
 
-describe('a launcher that fails but leaves a process behind', () => {
+describe.runIf(LINUX)('a launcher that fails but leaves a process behind', () => {
   function failLeavingOpen(home: Home, closed: string): () => boolean {
     const pidFile = join(home.path, 'left-behind');
     stubSystemdRun(home, `PATH=${PATH}\nsetsid sh -c 'echo $$ > "${pidFile}"; exec sleep 30' ${closed} &\nwhile [ ! -s '${pidFile}' ]; do sleep 0.02; done\necho 'setup failed' >&2\nexit 1`);
@@ -199,7 +201,7 @@ describe('a launcher that fails but leaves a process behind', () => {
   });
 });
 
-describe('the limits of a command', () => {
+describe.runIf(LINUX)('the limits of a command', () => {
   it.runIf(hasUserSession())('come from a systemd scope', async ({ expect }) => {
     const home = makeHome();
     const running = run(home, 'sh', ['-c', 'cat /proc/self/cgroup > cgroup; touch started; until [ -e go ]; do sleep 0.05; done']);

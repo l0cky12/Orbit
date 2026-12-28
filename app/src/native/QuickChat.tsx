@@ -43,7 +43,7 @@ const Dock = ({ bot }: BotProps) => (
 
 const Corner = () => (
   <span className="quick-corner">
-    <button className="quick-button" aria-label="Open in Orbit" onClick={openInOrbit}>
+    <button className="quick-button" aria-label="Open in Skydocked" onClick={openInOrbit}>
       <Icon name="expand" size={15} />
     </button>
     <button className="quick-button" aria-label="Close" onClick={() => void shell.hideQuickChat()}>
@@ -124,7 +124,7 @@ function Palette({ bot }: BotProps) {
       <footer className="quick-keys">
         <Hint keys={["↑", "↓"]}>Choose Bot</Hint>
         <Hint keys={["Enter"]}>Send</Hint>
-        <Hint keys={["Ctrl", "O"]}>Open Orbit</Hint>
+        <Hint keys={["Ctrl", "O"]}>Open Skydocked</Hint>
         <Hint keys={["Esc"]}>Close</Hint>
       </footer>
     </>

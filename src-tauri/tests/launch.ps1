@@ -1,0 +1,83 @@
+# Installs Skydocked for the current user, checks the window, agentd and the command sandbox, and removes Skydocked.
+# It replaces an installed Skydocked, so run it only on a computer without one.
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Screenshot)
+$ErrorActionPreference = 'Stop'
+
+$folder = Join-Path $env:LOCALAPPDATA 'Skydocked'
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skydocked'
+$links = 'HKCU:\Software\Classes\orbit-bot'
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Skydocked.lnk'
+if (Test-Path $folder) { throw "$folder exists already" }
+
+$env:AGENTD_HOME = Join-Path ([IO.Path]::GetTempPath()) "orbit launch $PID"
+New-Item -ItemType Directory $env:AGENTD_HOME | Out-Null
+Set-Content "$env:AGENTD_HOME\config.json" '{"port":0,"provider":{"kind":"fake"}}'
+
+function Wait-Until([string]$What, [scriptblock]$Test, [int]$Seconds = 60) {
+	$end = (Get-Date).AddSeconds($Seconds)
+	while ((Get-Date) -lt $end) {
+		$found = try { & $Test } catch { $null }
+		if ($found) { return $found }
+		Start-Sleep -Milliseconds 500
+	}
+	throw "Timed out: $What"
+}
+
+function Invoke-Agentd([string]$Method, [string]$Route, $Body) {
+	$url = (Get-Content "$env:AGENTD_HOME\endpoint.json" -Raw | ConvertFrom-Json).url
+	$request = @{ Method = $Method; Uri = "$url$Route"; Headers = @{ Authorization = "Bearer $(Get-Content "$env:AGENTD_HOME\token")" }; TimeoutSec = 10 }
+	if ($null -ne $Body) { $request += @{ ContentType = 'application/json'; Body = ConvertTo-Json $Body -Depth 9 } }
+	Invoke-RestMethod @request
+}
+
+function Get-Installed { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$folder\*" } }
+
+function Start-Orbit {
+	Start-Process "$folder\orbit.exe" -WorkingDirectory $env:SystemRoot
+	Wait-Until 'agentd answers' { Invoke-Agentd GET '/v1/health' } | Out-Null
+	Wait-Until 'the window appears' { Get-Process orbit | Where-Object MainWindowTitle }
+}
+
+function Save-Screenshot {
+	Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+	$screen = [Windows.Forms.SystemInformation]::VirtualScreen
+	$picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+	[Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+	$picture.Save((Join-Path $PWD $Screenshot))
+}
+
+function Test-CommandSandbox {
+	$session = (Invoke-Agentd POST '/v1/sessions' @{}).id
+	$command = @{ program = 'cmd.exe'; args = @('/d', '/c', 'cd & echo made> made.txt & type ..\token C:\Windows\System32\config\SAM') }
+	Invoke-Agentd POST "/v1/sessions/$session/messages" @{ text = "call run_command $(ConvertTo-Json $command -Compress)" } | Out-Null
+	$call = Wait-Until 'the command waits for approval' { (Invoke-Agentd GET "/v1/sessions/$session").approvals[0].callId }
+	Invoke-Agentd POST "/v1/sessions/$session/approvals/$call" @{ decision = 'approve'; note = '' } | Out-Null
+	Wait-Until 'the turn ends' { (Invoke-Agentd GET "/v1/sessions/$session").lastTurn } | Out-Null
+	$result = (Invoke-Agentd GET "/v1/sessions/$session/events").events | Where-Object kind -eq 'tool_result'
+	if ($result.output -notlike "exit code 1`nstdout:`nW:\*") { throw "Unexpected output of the command: $($result.output)" }
+	if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'The command did not write to the workspace' }
+}
+
+foreach ($run in 'install', 'install again') {
+	Start-Process $Installer -ArgumentList '/S' -Wait
+	foreach ($path in "$folder\orbit.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $links, $shortcut) {
+		if (-not (Test-Path $path)) { throw "$run did not create $path" }
+	}
+	$opens = (Get-Item "$links\shell\open\command").GetValue('')
+	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
+}
+
+Start-Orbit | Out-Null
+Test-CommandSandbox
+Start-Sleep 5
+Save-Screenshot
+foreach ($run in 1..2) {
+	Get-Process orbit | Stop-Process -Force
+	Wait-Until 'agentd stops with Skydocked' { -not (Get-Installed) } 30 | Out-Null
+	if ($run -eq 1) { Start-Orbit | Out-Null }
+}
+
+Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
+Wait-Until 'Skydocked is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
+if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'Removing Skydocked deleted the files of the user' }
+'Skydocked installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user.'

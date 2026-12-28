@@ -31,14 +31,14 @@ const Failure = z.object({ error: z.string() });
 async function loginProblem(response: Response) {
   const failure = Failure.safeParse(await response.json().catch(() => null));
   switch (failure.data?.error) {
-    case 'no_plan': return 'Choose a plan in Orbit Cloud before you sign in to Home.';
-    case 'quota_reached': return 'Orbit Home needs one free box. Check your plan in Orbit Cloud.';
-    case 'payment_due': return 'Update your payment details in Orbit Cloud before you set up Home.';
-    case 'box_suspended': return 'Your plan no longer covers this workspace. Orbit Cloud has kept your files.';
-    case 'home_starting': return 'Orbit Cloud is starting your workspace. Try signing in again in a minute.';
+    case 'no_plan': return 'Choose a plan in Skydocked Cloud before you sign in to Home.';
+    case 'quota_reached': return 'Skydocked Home needs one free box. Check your plan in Skydocked Cloud.';
+    case 'payment_due': return 'Update your payment details in Skydocked Cloud before you set up Home.';
+    case 'box_suspended': return 'Your plan no longer covers this workspace. Skydocked Cloud has kept your files.';
+    case 'home_starting': return 'Skydocked Cloud is starting your workspace. Try signing in again in a minute.';
     case 'home_failed':
-    case 'home_unavailable': return 'Your Orbit Cloud workspace is unavailable. Try signing in again in a minute.';
-    default: return `Orbit Home returned HTTP ${response.status}.`;
+    case 'home_unavailable': return 'Your Skydocked Cloud workspace is unavailable. Try signing in again in a minute.';
+    default: return `Skydocked Home returned HTTP ${response.status}.`;
   }
 }
 
@@ -48,15 +48,15 @@ async function contact(server: string, path: string, options: RequestInit): Prom
   if (response.status === 401) throw new Error(path === 'login' ? 'Incorrect email or password.' : 'Run agentctl home logout, then sign in again.');
   if (response.status === 429) throw new Error('Too many sign-in attempts. Try again later.');
   if (!response.ok && path === 'login') throw new Error(await loginProblem(response));
-  if (!response.ok) throw new Error(`Orbit Home returned HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`Skydocked Home returned HTTP ${response.status}.`);
   return response.json().catch(() => {
-    throw new Error('Orbit Home did not return valid JSON.');
+    throw new Error('Skydocked Home did not return valid JSON.');
   });
 }
 
 function restoreLocal(home: string) {
   const file = join(home, 'agentd.sqlite');
-  const missing = new Error('This directory has no paused Orbit Home move.');
+  const missing = new Error('This directory has no paused Skydocked Home move.');
   if (!existsSync(file)) throw missing;
   const lock = lockHome(home);
   try {
@@ -90,7 +90,7 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
   if (command === 'init') {
     if (!first || args.length > 3 || (second !== undefined && !/^\d{1,5}$/.test(second))) throw new Error('Usage: agentctl home init <email> [port]');
     const { account, port } = await initHome(home, first, await password(), second === undefined ? undefined : Number(second));
-    return `Created Orbit Home for ${account.email}. Restart agentd to listen on 127.0.0.1:${port}.`;
+    return `Created Skydocked Home for ${account.email}. Restart agentd to listen on 127.0.0.1:${port}.`;
   }
   const session = readSession(home);
   if (command === 'login') {
@@ -103,21 +103,21 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
       body: JSON.stringify({ email: second, password: await password() }),
     });
     const login = Login.safeParse(reply);
-    if (!login.success || login.data.account.email !== second.trim().toLowerCase()) throw new Error('Unexpected Orbit Home sign-in response.');
+    if (!login.success || login.data.account.email !== second.trim().toLowerCase()) throw new Error('Unexpected Skydocked Home sign-in response.');
     createPrivate(home, sessionPath(home), { server, token: login.data.token });
     return `Signed in to ${server} as ${login.data.account.email}.`;
   }
   if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore>');
-  if (!session) return 'Not signed in to Orbit Home.';
+  if (!session) return 'Not signed in to Skydocked Home.';
   const headers = { authorization: `Bearer ${session.token}` };
   if (command === 'status') {
     const reply = await contact(session.server, 'account', { method: 'GET', headers });
     const identity = Identity.safeParse(reply);
-    if (!identity.success) throw new Error('Unexpected Orbit Home account response.');
+    if (!identity.success) throw new Error('Unexpected Skydocked Home account response.');
     return `Signed in to ${session.server} as ${identity.data.account.email}.`;
   }
   unlinkSync(sessionPath(home));
   const reply = await contact(session.server, 'session', { method: 'DELETE', headers }).catch(() => null);
-  if (!SignedOut.safeParse(reply).success) throw new Error('Signed out locally. Orbit Home did not confirm that it revoked this device.');
-  return 'Signed out of Orbit Home.';
+  if (!SignedOut.safeParse(reply).success) throw new Error('Signed out locally. Skydocked Home did not confirm that it revoked this device.');
+  return 'Signed out of Skydocked Home.';
 }

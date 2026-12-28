@@ -1,13 +1,14 @@
-import { chmodSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { Engine } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { shortTranscript } from '../src/session.js';
-import { call, everythingServer, makeHome, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { appendLine, call, everythingServer, expectPrivateFile, makeHome, mcpArgs, mcpProcesses, processesNaming, runCli, Session, shell, sleepTwice, spawnDaemon, startInProcess, touch, uniqueNap, until, writeLine } from './helpers.js';
 
-const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
+const everything = { command: process.execPath, args: mcpArgs(everythingServer), safeTools: ['echo'] };
 const SILENT_SERVER = `
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
@@ -70,16 +71,22 @@ describe.concurrent('daemon', () => {
   it('keeps its files private and refuses a readable secrets file', async ({ expect }) => {
     const home = makeHome();
     const { daemon } = await startInProcess(home);
-    for (const name of ['token', 'agentd.sqlite', 'endpoint.json']) expect(statSync(join(home.path, name)).mode & 0o077, name).toBe(0);
+    for (const name of ['token', 'agentd.sqlite', 'endpoint.json']) expectPrivateFile(join(home.path, name));
     await daemon.stop();
-    chmodSync(join(home.path, 'secrets.json'), 0o644);
-    await expect(startInProcess(home)).rejects.toThrow('is readable by other users');
+    const secrets = join(home.path, 'secrets.json');
+    if (process.platform === 'win32') {
+      execFileSync('icacls.exe', [secrets, '/grant', '*S-1-1-0:R']);
+      await expect(startInProcess(home)).rejects.toThrow('open to other users');
+    } else {
+      chmodSync(secrets, 0o644);
+      await expect(startInProcess(home)).rejects.toThrow('is readable by other users');
+    }
   });
 
   it('starts a turn once when a client repeats its request', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
-    const answers = await Promise.all([1, 2, 3].map(() => session.post(shell('true'), 'same-turn')));
+    const answers = await Promise.all([1, 2, 3].map(() => session.post(call('write_file', { path: 'once', content: 'ok' }), 'same-turn')));
     expect(answers.map((answer) => answer.result).sort()).toEqual(['duplicate', 'duplicate', 'started']);
     await session.settled();
     await expect(session.post('another')).rejects.toThrow('409');
@@ -176,7 +183,7 @@ describe.concurrent('daemon', () => {
     const { api } = await startInProcess(home, provider);
     const session = await Session.create(api);
     for (let turn = 0; turn < 2; turn++) {
-      await session.post(shell('echo ran >> runs'));
+      await session.post(shell(appendLine('runs', 'ran')));
       expect((await session.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
     }
     expect(home.read('runs')).toBe('ran\n'.repeat(4));
@@ -273,18 +280,18 @@ describe.concurrent('daemon', () => {
   });
 });
 
-it('works without run_command when bubblewrap is missing', async ({ expect }) => {
+it('works without run_command when the sandbox cannot start', async ({ expect }) => {
   const home = makeHome();
   const first = await spawnDaemon(home);
   const session = await Session.create(first.api);
-  await session.send(shell('touch ran'));
+  await session.send(call('run_command', touch('ran')));
   await first.kill();
 
   const { api, log } = await spawnDaemon(home, { env: { PATH: '/nonexistent' } });
-  expect(log.join('\n')).toContain('run_command is off, because bubblewrap (bwrap) cannot start');
+  expect(log.join('\n')).toContain(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`);
   const resumed = new Session(api, session.id);
   expect(await resumed.decideNext('approve')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
-  expect(await resumed.send([shell('touch ran'), call('list_files', { path: '.' })].join('\n'))).toMatchObject({ status: 'idle', approvals: [] });
+  expect(await resumed.send([call('run_command', touch('ran')), call('list_files', { path: '.' })].join('\n'))).toMatchObject({ status: 'idle', approvals: [] });
   const [approved, asked, listed] = await resumed.results();
   expect(approved).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
   expect(asked).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
@@ -318,8 +325,8 @@ describe.concurrent('MCP servers', () => {
     const warnings: string[] = [];
     process.on('warning', (warning) => warnings.push(warning.name));
     const provider = new FakeProvider();
-    const endless = { command: process.execPath, args: ['-e', ENDLESS_SERVER] };
-    const mute = { command: 'sleep', args: ['300'], timeoutMs: 500 };
+    const endless = { command: process.execPath, args: mcpArgs('-e', ENDLESS_SERVER) };
+    const mute = { command: process.execPath, args: mcpArgs('-e', 'setTimeout(() => {}, 300000)'), timeoutMs: 500 };
     const home = makeHome({ mcpServers: { missing: { command: 'no-such-program' }, mute, endless, everything } });
     const { api } = await startInProcess(home, provider);
     const session = await Session.create(api);
@@ -364,7 +371,7 @@ it('accepts MCP results that follow the 2020-12 schema rules', async ({ expect }
 });
 
 it('stops at once while an MCP server keeps it waiting for a tool list', async ({ expect }) => {
-  const home = makeHome({ mcpServers: { silent: { command: process.execPath, args: ['-e', SILENT_SERVER], timeoutMs: 60_000 } } });
+  const home = makeHome({ mcpServers: { silent: { command: process.execPath, args: mcpArgs('-e', SILENT_SERVER), timeoutMs: 60_000 } } });
   const { daemon, api } = await startInProcess(home);
   const session = await Session.create(api);
   await session.post('hello');
@@ -380,15 +387,15 @@ it('kills a running command when it stops', async ({ expect }) => {
   const { daemon, api } = await startInProcess(home);
   const session = await Session.create(api);
   const nap = uniqueNap();
-  await session.post(shell(`touch started; sleep ${nap}`));
+  await session.post(shell(sleepTwice(nap, writeLine('started'))));
   const [pending] = (await session.settled()).approvals;
   await session.decide(pending?.callId ?? '', 'approve');
   await until('the command to start', () => home.read('started') !== null);
-  expect(processesNaming(nap)).not.toEqual([]);
+  expect(await processesNaming(nap)).not.toEqual([]);
   const started = Date.now();
   await daemon.stop();
   expect(Date.now() - started).toBeLessThan(10_000);
-  expect(processesNaming(nap)).toEqual([]);
+  expect(await processesNaming(nap)).toEqual([]);
 });
 
 it('shows characters that could disguise a line as escapes', async ({ expect }) => {
@@ -438,7 +445,7 @@ it('still reports a command whose processes it may not signal', async ({ expect 
   const home = makeHome();
   const { api } = await startInProcess(home);
   const session = await Session.create(api);
-  await session.send(shell('echo done'));
+  await session.send(shell({ sh: 'echo done', js: "console.log('done');" }));
   const spy = vi.spyOn(process, 'kill').mockImplementation(() => {
     throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
   });

@@ -13,7 +13,7 @@ export type Frame = z.infer<typeof Frame>;
 const common = {
   opted_in: z.literal(true),
   install_id: z.uuidv4(),
-  // Other prerelease and build labels are free text, so only Orbit's own labels pass.
+  // Other prerelease and build labels are free text, so only Skydocked's own labels pass.
   app_version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,3})?$/),
   os: z.enum(['linux', 'macos', 'windows']),
   arch: z.enum(['x86_64', 'aarch64']),

@@ -10,7 +10,7 @@ import { createConnection } from '../../src/state/connection';
 import { saveDraft, draftOf } from '../../src/routines/edit';
 import { memoryVault, randomBytes } from '../helpers';
 
-/** Starts a real Orbit Home with one account, runs `scenario` against it, and stops it. */
+/** Starts a real Skydocked Home with one account, runs `scenario` against it, and stops it. */
 async function withHome(scenario: (home: { server: string; email: string; password: string }) => Promise<void>) {
   const home = mkdtempSync(join(tmpdir(), 'orbit-phone-home-'));
   const dist = fileURLToPath(new URL('../../../../dist/', import.meta.url));
@@ -26,7 +26,7 @@ async function withHome(scenario: (home: { server: string; email: string; passwo
   try {
     const server = await vi.waitFor(() => {
       const address = /"homeUrl":"([^"]+)"/.exec(log)?.[1];
-      if (!address) throw new Error('Waiting for Orbit Home');
+      if (!address) throw new Error('Waiting for Skydocked Home');
       return address;
     }, { timeout: 10_000 });
     await scenario({ server, email, password });
@@ -121,7 +121,7 @@ test('a message that reached a live Home while the phone never heard back is not
     await vi.waitFor(async () => expect((await next.client.events(id, 0)).some(({ kind }) => kind === 'turn_ended')).toBe(true));
 
     await reopened.send('Plan the trip to Lisbon');
-    expect(reopened.store.get().problem).toMatch(/already reached Orbit/);
+    expect(reopened.store.get().problem).toMatch(/already reached Skydocked/);
     expect(reopened.draft()).toBe('Plan the trip to Lisbon');
     const before = await next.client.events(id, 0);
     expect(before.filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);

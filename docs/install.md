@@ -1,6 +1,6 @@
-# Install Orbit on Linux
+# Install Skydocked on Linux
 
-This page shows how to install, start, update, and remove Orbit, and how to [publish a release](#publish-a-release). Orbit supports 64-bit x86 (`x86_64`) only.
+This page shows how to install, start, update, and remove Skydocked, and how to [publish a release](#publish-a-release). Skydocked supports 64-bit x86 (`x86_64`) only.
 
 Version 1.0 is not released yet. Until then, [build the Arch package](#arch-linux) yourself. The release workflow already builds the `.deb` and the `AppImage`, but no release has them yet.
 
@@ -11,9 +11,9 @@ Version 1.0 is not released yet. Until then, [build the Arch package](#arch-linu
 | `.deb` | Debian 13 or later, Ubuntu 24.04 or later | Download it when v1.0 is released | Yes |
 | Signed `AppImage` | Other distributions with glibc 2.39 or later | Download it when v1.0 is released | No |
 
-Every package contains the Orbit app, the `agentd` daemon, and its own copy of Node 24. The package manager of your distribution does not update this copy. It changes only when you install a newer version of Orbit.
+Every package contains the Skydocked app, the `agentd` daemon, and its own copy of Node 24. The package manager of your distribution does not update this copy. It changes only when you install a newer version of Skydocked.
 
-After you install Orbit, [start your first chat](../README.md#start-your-first-chat).
+After you install Skydocked, [start your first chat](../README.md#start-your-first-chat).
 
 ## Check your download
 
@@ -23,7 +23,7 @@ This section applies to the files on the v1.0 release page. The release will hav
 
 2. Check the signature of `SHA256SUMS`. The release notes will name the signature file, the public key, and the command.
 
-	The signature shows that the list comes from the Orbit project. If the check fails, stop and delete the files.
+	The signature shows that the list comes from the Skydocked project. If the check fails, stop and delete the files.
 
 3. Compare the package with the list.
 
@@ -37,7 +37,7 @@ A checksum without a valid signature shows only that the download is complete. I
 
 ## Arch Linux
 
-The `orbit-desktop` package contains the Orbit app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
+The `orbit-desktop` package contains the Skydocked app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
 
 ### Build the package from this repository
 
@@ -60,7 +60,7 @@ The `orbit-desktop` package contains the Orbit app, the `agentd` daemon, and the
 	makepkg -si
 	```
 
-Orbit is now in your application launcher. You can also start it with `orbit`.
+Skydocked is now in your application launcher. You can also start it with `orbit`.
 
 `makepkg` builds the last commit of your clone. It ignores changes that you have not committed.
 
@@ -77,7 +77,7 @@ When v1.0 is on the [release page](https://github.com/l0cky12/grok-bot-clone/rel
 2. Install the file. The `./` tells `apt` to install a local file with its dependencies. One of them is bubblewrap, which Bots need to run commands.
 
 	```sh
-	sudo apt install ./Orbit_*_amd64.deb
+	sudo apt install ./Skydocked_*_amd64.deb
 	```
 
 3. On Ubuntu 24.04, [allow bubblewrap in AppArmor](troubleshooting.md#bots-cannot-run-commands-on-ubuntu).
@@ -88,16 +88,16 @@ The `AppImage` is one file that runs without installation. When v1.0 is on the [
 
 1. Download the `.AppImage` file, and [check your download](#check-your-download).
 
-2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Orbit does not work. Without bubblewrap, Orbit works, but Bots cannot run commands.
+2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands.
 
 3. Make the file executable, and start it.
 
 	```sh
-	chmod +x Orbit_*_amd64.AppImage
-	./Orbit_*_amd64.AppImage
+	chmod +x Skydocked_*_amd64.AppImage
+	./Skydocked_*_amd64.AppImage
 	```
 
-	If it reports that FUSE is missing, start it with `./Orbit_*_amd64.AppImage --appimage-extract-and-run`.
+	If it reports that FUSE is missing, start it with `./Skydocked_*_amd64.AppImage --appimage-extract-and-run`.
 
 4. On Ubuntu 24.04, [allow bubblewrap in AppArmor](troubleshooting.md#bots-cannot-run-commands-on-ubuntu).
 
@@ -105,9 +105,9 @@ Some desktops refuse the Quick Chat shortcut for a program without an installed 
 
 ## Choose how agentd runs
 
-Orbit starts `agentd` when no daemon is running, and stops it when you quit Orbit. To use only the app, you do not need to do anything else.
+Skydocked starts `agentd` when no daemon is running, and stops it when you quit Skydocked. To use only the app, you do not need to do anything else.
 
-To run routines while Orbit is closed, run `agentd` as a user service. The Arch package and the `.deb` contain the unit file for it. The `AppImage` does not. The service starts when you log in and stops when you log out. Orbit connects to it.
+To run routines while Skydocked is closed, run `agentd` as a user service. The Arch package and the `.deb` contain the unit file for it. The `AppImage` does not. The service starts when you log in and stops when you log out. Skydocked connects to it.
 
 1. If you wrote `~/.config/systemd/user/agentd.service` yourself, stop that service and delete the file. Otherwise systemd uses your file instead of the packaged one.
 
@@ -116,7 +116,7 @@ To run routines while Orbit is closed, run `agentd` as a user service. The Arch 
 	rm ~/.config/systemd/user/agentd.service
 	```
 
-2. Quit Orbit from its tray menu. Closing the window can leave Orbit and its daemon running, and two daemons cannot use the same `~/.agentd` directory.
+2. Quit Skydocked from its tray menu. Closing the window can leave Skydocked and its daemon running, and two daemons cannot use the same `~/.agentd` directory.
 
 3. Start the service, and enable it at login.
 
@@ -132,11 +132,11 @@ To run routines while Orbit is closed, run `agentd` as a user service. The Arch 
 
 To stop the service, run `systemctl --user stop agentd`. To stop it from starting at login, run `systemctl --user disable agentd`. To read its log, run `journalctl --user -u agentd`.
 
-## Update Orbit
+## Update Skydocked
 
-Orbit contains an updater, but the app does not look for updates and has no button for it yet. Until it does, install each new version yourself.
+Skydocked contains an updater, but the app does not look for updates and has no button for it yet. Until it does, install each new version yourself.
 
-1. Quit Orbit from its tray menu.
+1. Quit Skydocked from its tray menu.
 
 2. Install the new version.
 
@@ -155,7 +155,7 @@ Orbit contains an updater, but the app does not look for updates and has no butt
 	systemctl --user restart agentd
 	```
 
-### How Orbit checks an update
+### How Skydocked checks an update
 
 The updater reads `latest.json` from the latest release on GitHub, over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
 
@@ -165,13 +165,13 @@ The updater reads `latest.json` from the latest release on GitHub, over HTTPS. T
 
 3. The version inside the signature must be the version in `latest.json`. Nobody can offer an old package as a new version, even though `latest.json` itself is not signed.
 
-If a check fails, the updater installs nothing, and the installed version stays. Orbit has no setting that turns these checks off.
+If a check fails, the updater installs nothing, and the installed version stays. Skydocked has no setting that turns these checks off.
 
-The public key in this repository is still a placeholder. A copy of Orbit that you build today therefore refuses every update. A maintainer adds the real key when they [set up signing](#set-up-signing).
+The public key in this repository is still a placeholder. A copy of Skydocked that you build today therefore refuses every update. A maintainer adds the real key when they [set up signing](#set-up-signing).
 
 The updater has no beta channel. The [update Worker](../infra/update-worker/README.md) in this repository has one, but the app does not use that Worker yet.
 
-## Remove Orbit
+## Remove Skydocked
 
 1. If you enabled the service, disable it first. `systemctl` made a link in your home directory that the package manager does not remove.
 
@@ -179,11 +179,11 @@ The updater has no beta channel. The [update Worker](../infra/update-worker/READ
 	systemctl --user disable --now agentd
 	```
 
-2. Quit Orbit from its tray menu, then remove the package.
+2. Quit Skydocked from its tray menu, then remove the package.
 
 	- Arch Linux: `sudo pacman -R orbit-desktop`
 
-	- Debian and Ubuntu: `sudo apt remove orbit`
+	- Debian and Ubuntu: `sudo apt remove skydocked`
 
 	- AppImage: delete the file.
 
@@ -192,7 +192,7 @@ This removes the program. Your own data stays in these directories:
 | Directory | Contents |
 |---|---|
 | `~/.agentd` | Conversations, memories, routines, API keys, and the default workspace |
-| `~/.local/share/io.github.l0cky12.Orbit` | Orbit's Bots, settings, and `agentd` log |
+| `~/.local/share/io.github.l0cky12.Orbit` | Skydocked's Bots, settings, and `agentd` log |
 
 Delete these directories only if you no longer want that data. You cannot undo it.
 
@@ -202,7 +202,7 @@ This section is for maintainers. The `Package` workflow builds the three package
 
 ### Set up signing
 
-Do this once, before the first release. [How Orbit checks an update](#how-orbit-checks-an-update) explains what the updater does with the key.
+Do this once, before the first release. [How Skydocked checks an update](#how-skydocked-checks-an-update) explains what the updater does with the key.
 
 1. Make a key pair. Choose a password when the command asks for one.
 
@@ -211,7 +211,7 @@ Do this once, before the first release. [How Orbit checks an update](#how-orbit-
 	npm --prefix app run tauri -- signer generate -w ~/.tauri/orbit.key
 	```
 
-2. Back up `~/.tauri/orbit.key` and its password outside the repository. If you lose either one, installed copies of Orbit cannot update, and people must install the next version by hand. Never commit the key.
+2. Back up `~/.tauri/orbit.key` and its password outside the repository. If you lose either one, installed copies of Skydocked cannot update, and people must install the next version by hand. Never commit the key.
 
 3. Add the two repository secrets. The second command asks for the password.
 
@@ -232,7 +232,7 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 2. Push a tag for that version, for example `v1.0.0`. The workflow fails if the tag does not match.
 
-3. When the workflow is done, download its files and publish them. Orbit looks for `latest.json` in the latest release, so upload it with the packages.
+3. When the workflow is done, download its files and publish them. Skydocked looks for `latest.json` in the latest release, so upload it with the packages.
 
 	```sh
 	gh run download <run-id> --dir release

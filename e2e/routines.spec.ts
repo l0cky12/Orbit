@@ -9,7 +9,7 @@ async function openRoutines(page: Page, bot: string) {
   return dialog;
 }
 
-test.describe("Orbit routines", () => {
+test.describe("Skydocked routines", () => {
   test("lists a Bot's routines and opens one with its run history", async ({ page }) => {
     const dialog = await openRoutines(page, "pip");
     const nav = dialog.getByRole("navigation", { name: "Routines" });

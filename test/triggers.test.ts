@@ -70,7 +70,8 @@ describe('the event filter', () => {
       return { verdict: evaluate(filter, { type: 'x', payload: { text } }), took: performance.now() - started };
     };
     let slow = `${'a'.repeat(12)}!`;
-    while (timed(slow).took < 40) slow = `a${slow}`;
+    // One pause of a busy computer makes a fast text look slow, so the fastest of three counts.
+    while (Math.min(...[1, 2, 3].map(() => timed(slow).took)) < 40) slow = `a${slow}`;
     const { verdict, took } = timed(Array.from({ length: 200 }, () => slow));
     expect(verdict).toMatchObject({ reason: '$.text: the pattern ^(a+)+$ took too long' });
     expect(took).toBeLessThan(4_000);

@@ -41,14 +41,14 @@ test("the switch follows the login entry", async () => {
 test("a change that fails says why and leaves the switch as it was", async () => {
   for (const on of [false, true]) {
     entry = on;
-    trouble = `Orbit cannot change an entry that is ${on}`;
+    trouble = `Skydocked cannot change an entry that is ${on}`;
     await setOpenAtLogin(!on);
     assert.deepEqual([entry, shown()], [on, on]);
     assert.equal(overlays.get().toast.text, trouble);
   }
 });
 
-test("an entry that was removed outside Orbit turns the switch off at the next look", async () => {
+test("an entry that was removed outside Skydocked turns the switch off at the next look", async () => {
   await setOpenAtLogin(true);
   entry = false;
   await refreshStatus();

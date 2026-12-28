@@ -1,4 +1,4 @@
-"""Compare first-sentence readiness with the full Orbit prompt, offline and without tool execution."""
+"""Compare first-sentence readiness with the full Skydocked prompt, offline and without tool execution."""
 
 import urllib.request, re, shutil, subprocess
 from concurrent.futures import ThreadPoolExecutor

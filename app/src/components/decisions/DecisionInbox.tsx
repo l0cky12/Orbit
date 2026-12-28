@@ -68,7 +68,7 @@ function EventCard({ decision, refresh }: { decision: Exclude<DecisionTarget, { 
     }
   };
 
-  if (trouble) return <p role="status">Source unavailable. Orbit will try again.</p>;
+  if (trouble) return <p role="status">Source unavailable. Skydocked will try again.</p>;
   if (!chat) return <p role="status">Loading original card…</p>;
 
   if (decision.kind === "question") {
@@ -140,7 +140,7 @@ function Inbox({ view }: { view: DecisionView }) {
 
   return (
     <div className="decision-inbox">
-      {trouble && <p role="status">{decisions ? "Decision list may be out of date. Orbit will try again." : "Decision list unavailable. Orbit will try again."}</p>}
+      {trouble && <p role="status">{decisions ? "Decision list may be out of date. Skydocked will try again." : "Decision list unavailable. Skydocked will try again."}</p>}
       {!trouble && !decisions && <p role="status">Loading decisions…</p>}
       {!trouble && decisions?.length === 0 && <p role="status">No pending decisions</p>}
       {snoozed && <button className="pill is-quiet" onClick={decisionReminders.reset}>Show reminders again</button>}

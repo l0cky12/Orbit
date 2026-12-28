@@ -860,10 +860,10 @@ def test_window_scope_actions_do_not_pause_themselves(stage):
             assert x.interrupted() is None
 
 
-# --------------------------------------------------------------------------- Orbit protection
+# --------------------------------------------------------------------------- Skydocked protection
 
 
-def orbit_pair(stage, *, orbit_title="Orbit Approval", orbit_cls="probeapp"):
+def orbit_pair(stage, *, orbit_title="Skydocked Approval", orbit_cls="probeapp"):
     app = stage.probe("notes", 80, 80, 300, 250)
     orbit = stage.probe(orbit_title, 450, 300, 300, 250, cls=orbit_cls)
     return app, orbit
@@ -899,7 +899,7 @@ def test_orbit_window_is_not_reachable_even_when_it_appears_under_the_pointer(st
     target = (gx + 300, gy + 250)
     with desk(stage) as x:
         x.perform({"kind": "move", **norm(*target)})
-        orbit = stage.probe("Orbit Approval", target[0] - 100, target[1] - 100, 300, 300)
+        orbit = stage.probe("Skydocked Approval", target[0] - 100, target[1] - 100, 300, 300)
         time.sleep(0.4)
         with pytest.raises(X11Error, match="protected"):
             x.perform({"kind": "click", **norm(*target)})
@@ -929,7 +929,7 @@ def test_keyboard_input_is_refused_while_an_orbit_window_has_focus(stage):
 
 
 def test_clicking_an_orbit_window_cannot_be_done_by_clicking_through_the_app_window(stage):
-    """Clicking an ordinary window never hands focus to Orbit's window, and typing follows focus."""
+    """Clicking an ordinary window never hands focus to Skydocked's window, and typing follows focus."""
     app, orbit = orbit_pair(stage)
     ax, ay, aw, ah = app.mapped_geometry()
     with desk(stage) as x:
@@ -943,12 +943,14 @@ def test_clicking_an_orbit_window_cannot_be_done_by_clicking_through_the_app_win
 
 @pytest.mark.parametrize(
     "how",
-    ["title", "class", "pid_arg", "pid_env", "text_arg", "window_id", "own_process", "parent_process"],
+    ["title", "legacy_title", "class", "pid_arg", "pid_env", "text_arg", "window_id", "own_process", "parent_process"],
 )
 def test_orbit_windows_are_recognised_by_every_rule(stage, monkeypatch, how):
     kw, pid = {}, None
     title, cls = "Calendar", "probeapp"
     if how == "title":
+        title = "Please Approve - SKYDOCKED"
+    elif how == "legacy_title":
         title = "Please Approve - ORBIT"
     elif how == "class":
         cls = "OrbitDialog"
@@ -982,7 +984,7 @@ def test_orbit_windows_are_recognised_by_every_rule(stage, monkeypatch, how):
 
 def test_dialogs_transient_for_an_orbit_window_are_protected_too(stage):
     app = stage.probe("notes", 80, 80, 300, 250)
-    orbit = stage.probe("Orbit Approval", 450, 300, 300, 250)
+    orbit = stage.probe("Skydocked Approval", 450, 300, 300, 250)
     child = stage.probe("Are you sure?", 500, 400, 250, 150, cls="dialogapp")
     stage.run("xprop", "-id", str(child.id), "-f", "WM_TRANSIENT_FOR", "32x", "-set", "WM_TRANSIENT_FOR",
               f"{orbit.id:#x}")
@@ -999,7 +1001,7 @@ def test_a_window_becoming_orbit_after_selection_is_refused(stage):
     with scoped(stage, p.wid) as x:
         x.capture()
         x.perform({"kind": "type", "text": "a"})
-        stage.run("xdotool", "set_window", "--name", "Orbit Approval", str(p.id))
+        stage.run("xdotool", "set_window", "--name", "Skydocked Approval", str(p.id))
         time.sleep(0.3)
         p.clear()
         with pytest.raises(X11Error, match="protected"):
@@ -1010,7 +1012,7 @@ def test_a_window_becoming_orbit_after_selection_is_refused(stage):
 
 
 def test_window_scope_cannot_select_a_protected_window_by_id(stage):
-    orbit = stage.probe("Orbit Approval")
+    orbit = stage.probe("Skydocked Approval")
     with pytest.raises(X11Error):
         scoped(stage, orbit.wid)
     with pytest.raises(X11Error):

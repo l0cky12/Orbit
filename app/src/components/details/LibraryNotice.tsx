@@ -22,7 +22,7 @@ export function LibraryNotice({ items, truncated, trouble, onRetry, children }: 
   if (trouble) {
     return (
       <div role="alert">
-        <Empty title={trouble.isUnreachable ? "Orbit cannot reach agentd" : "Orbit cannot read the workspace"}>
+        <Empty title={trouble.isUnreachable ? "Skydocked cannot reach agentd" : "Skydocked cannot read the workspace"}>
           <p>{trouble.isUnreachable ? "Your files show up here when agentd is running." : trouble.reason}</p>
           <button className="mini" data-action="library-retry" onClick={onRetry}>Try again</button>
         </Empty>

@@ -6,7 +6,7 @@ import { isTime, newWebhook, topicOf } from '../src/notifications/settings';
 import { memoryVault } from './helpers';
 
 const link = { url: 'http://100.64.0.1:7718', token: 'secret' };
-const message = (body: string): Message => ({ title: 'Orbit', body, link: 'orbit://chat/a', sessionId: 'a', collapseId: body });
+const message = (body: string): Message => ({ title: 'Skydocked', body, link: 'orbit://chat/a', sessionId: 'a', collapseId: body });
 
 function setup({ allowed = true, token = null as string | null } = {}) {
   const devices = new Map<string, Device>();
@@ -26,7 +26,7 @@ function setup({ allowed = true, token = null as string | null } = {}) {
       return device;
     },
     async remove(id) {
-      if (!computer.answers) throw new DaemonError('unreachable', 'Cannot reach Orbit.');
+      if (!computer.answers) throw new DaemonError('unreachable', 'Cannot reach Skydocked.');
       if (!devices.delete(id)) throw missing();
     },
     test: async () => 'local',
@@ -98,7 +98,7 @@ test('stays on when the computer cannot be told to stop, and goes off when it ca
   const { alerts, computer, devices, vault, watching } = setup();
   await alerts.turnOn(link);
   computer.answers = false;
-  await expect(alerts.turnOff()).rejects.toThrow('Cannot reach Orbit');
+  await expect(alerts.turnOff()).rejects.toThrow('Cannot reach Skydocked');
   expect(watching.current).toBe(true);
   computer.answers = true;
   await alerts.turnOff();

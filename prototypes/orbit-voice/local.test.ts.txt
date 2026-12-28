@@ -1,10 +1,10 @@
-// Run only in the disposable Orbit export, inside a loopback-only network.
+// Run only in the disposable Skydocked export, inside a loopback-only network.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
 import { makeHome, startInProcess, Session } from './helpers.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
 
-it('returns four distinct assistant events from one Orbit session using the local server', async () => {
+it('returns four distinct assistant events from one Skydocked session using the local server', async () => {
   const baseURL = process.env.LOCAL_TEST_MODEL!;
   expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
   const options = {kind:'openai-compatible' as const, model:'qwen3-4b', baseURL};

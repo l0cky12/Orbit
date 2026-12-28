@@ -7,15 +7,15 @@ import { test } from 'node:test';
 
 const SCRIPT = join(import.meta.dirname, 'verify-deb-install.sh');
 const SKIPPED = 77;
-const CONTROL = `Package: orbit
+const CONTROL = `Package: skydocked
 Version: 1.2.3
 Architecture: amd64
-Maintainer: Orbit
+Maintainer: Skydocked
 Depends: bubblewrap, libwebkit2gtk-4.1-0
 Description: test package
 `;
 const FOLDERS = ['usr', 'usr/bin', 'usr/share', 'usr/share/applications'];
-const FILES = ['usr/bin/orbit', 'usr/bin/agentd', 'usr/share/applications/Orbit.desktop'];
+const FILES = ['usr/bin/orbit', 'usr/bin/agentd', 'usr/share/applications/Skydocked.desktop'];
 
 /* The tar and ar files are written by hand, because GNU tar always ends a folder name with a slash and Tauri never does. */
 function tarEntry(name, type, content = '') {

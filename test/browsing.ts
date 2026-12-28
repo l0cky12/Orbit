@@ -1,12 +1,14 @@
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
+import { chromiumProfile } from '../src/config.js';
 import { findChromium } from '../src/browser/chromium.js';
 import type { ApiClient } from '../src/client.js';
 import type { Provider } from '../src/provider.js';
-import { call, makeHome, onFileFinished, processesNaming, startInProcess, type Home, type Session } from './helpers.js';
+import { call, makeHome, onFileFinished, linuxProcessesNaming, startInProcess, type Home, type Session } from './helpers.js';
 
 export const program = findChromium(process.env.ORBIT_CHROMIUM);
 export const PIP = { id: 'bot-pip', instructions: 'You are Pip.' };
@@ -62,6 +64,9 @@ export const PAGES: Record<string, string> = {
   '/busy': '<title>Busy</title><button onclick="for(;;);">Spin</button>',
 };
 
+/** Long enough to stop a turn before the page arrives, also while Chromium starts other tests on Windows. */
+export const SLOW_PAGE_MS = process.platform === 'win32' ? 6_000 : 2_000;
+
 export async function startSite(address = '127.0.0.1') {
   let connections = 0;
   const visits: { path: string; cookie: string }[] = [];
@@ -74,7 +79,7 @@ export async function startSite(address = '127.0.0.1') {
     const cookie = searchParams.get('login');
     if (cookie !== null) response.setHeader('set-cookie', `who=${cookie}; Max-Age=3600`);
     const body = pathname === '/me' ? `<title>Me</title><p>Signed in as ${/who=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'nobody'}.</p>` : PAGES[pathname];
-    if (pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, 2_000));
+    if (pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS));
     if (request.method === 'POST') posts.push(await text(request));
     if (pathname === '/endless') return void response.writeHead(200, { 'content-type': 'text/html' }).write('<title>Endless</title><p>Some of it</p>');
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body ?? `<title>${pathname}</title><p>${path.replaceAll('&', '&amp;')}</p>`);
@@ -96,8 +101,18 @@ export async function startBrowsing(browser: Record<string, unknown> = {}, more:
   return { home, api, daemon, ...(await startSite()) };
 }
 
-export const mainChromiumsOf = (home: Home) => chromiumsOf(home).filter((pid) => !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
-export const chromiumsOf = (home: Home) => processesNaming(`--user-data-dir=${home.path}/chromium-profile`);
+export const mainChromiumsOf = (home: Home) => chromiumsOf(home, true);
+export function chromiumsOf(home: Home, mainOnly = false) {
+  const marker = `--user-data-dir=${chromiumProfile(home.path)}`;
+  if (process.platform === 'win32') {
+    const query = `Get-CimInstance Win32_Process -Filter "Name = 'chrome-headless-shell.exe' OR Name = 'chrome.exe' OR Name = 'chromium.exe'" |
+      Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:PROFILE_FLAG) ${mainOnly ? "-and $_.CommandLine -notmatch '--type='" : ''} } |
+      Select-Object -ExpandProperty ProcessId`;
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-Command', query], { env: { ...process.env, PROFILE_FLAG: marker }, encoding: 'utf8' });
+    return output.split(/\s+/).filter(Boolean).map(Number);
+  }
+  return linuxProcessesNaming(marker).filter((pid) => !mainOnly || !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
+}
 
 export async function run(api: ApiClient, session: Session, tool: string, input: unknown, persona?: typeof PIP) {
   await api.call('POST', `/v1/sessions/${session.id}/messages`, { text: call(tool, input), ...(persona && { persona }) });

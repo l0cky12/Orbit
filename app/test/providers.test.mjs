@@ -68,13 +68,13 @@ test("a saved choice has a name before the providers are read", () => {
   assert.equal(currentOf(undefined, null), null);
 });
 
-test("a choice that an older Orbit saved gets the versioned name and keeps its model and level", () => {
+test("a choice that an older Skydocked saved gets the versioned name and keeps its model and level", () => {
   const old = { provider: "claude-cli", model: "opus", name: "Opus", effort: "high" };
   assert.deepEqual(currentOf(old, sampleOverview), { key: "claude-cli:claude-opus-5-6", provider: "claude-cli", name: "Opus 5.6", effort: "high" });
   assert.deepEqual(selectionOf(old), { provider: "claude-cli", model: "opus", effort: "high" });
 });
 
-test("a favorite that an older Orbit saved is still a favorite of the versioned model", () => {
+test("a favorite that an older Skydocked saved is still a favorite of the versioned model", () => {
   const models = modelsOf(sampleOverview);
   assert.equal(listedKeyOf("claude-cli:opus", models), "claude-cli:claude-opus-5-6");
   assert.equal(listedKeyOf("claude-cli:claude-opus-5-6", models), "claude-cli:claude-opus-5-6");
@@ -123,7 +123,7 @@ test("an empty provider says why", () => {
   const why = (provider, overview = sampleOverview) => whyEmpty(brandOf(provider), overview);
   assert.equal(why("grok-cli"), "Grok is not installed. No xAI API key is saved.");
   assert.equal(why("gemini"), "Gemini did not accept the API key.");
-  const problem = "This is OpenCode 1.2.3, and Orbit needs OpenCode 2.";
+  const problem = "This is OpenCode 1.2.3, and Skydocked needs OpenCode 2.";
   assert.equal(why("opencode-cli", withCli("opencode-cli", { path: "/usr/bin/opencode", problem })), problem);
 });
 
@@ -258,10 +258,10 @@ test("a cancelled install stays cancelled and starts no sign-in", async () => {
   assert.equal(login, null);
 });
 
-test("a CLI that Orbit cannot use after the install gets no sign-in", async () => {
+test("a CLI that Skydocked cannot use after the install gets no sign-in", async () => {
   const answers = [
     withInstall("opencode-cli", installWith({})),
-    withInstall("opencode-cli", installWith({ state: "completed" }), { path: "/usr/bin/opencode", problem: "Orbit needs OpenCode 2." }),
+    withInstall("opencode-cli", installWith({ state: "completed" }), { path: "/usr/bin/opencode", problem: "Skydocked needs OpenCode 2." }),
   ];
   const providers = createProviders({
     providerOverview: async () => answers.shift() ?? assert.fail("read too often"),
@@ -271,6 +271,6 @@ test("a CLI that Orbit cannot use after the install gets no sign-in", async () =
   await providers.load();
   await providers.poll();
   await settled();
-  assert.equal(cliOf(providers, "opencode-cli").problem, "Orbit needs OpenCode 2.");
+  assert.equal(cliOf(providers, "opencode-cli").problem, "Skydocked needs OpenCode 2.");
   assert.equal(providers.get().trouble, null);
 });

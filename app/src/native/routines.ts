@@ -51,7 +51,7 @@ export function placeOfRun({ bots, runs }: Pick<World, "bots" | "runs">, id: str
 
 function scheduleOf(when: string): TimedSchedule {
   const schedule = parseWhen(when);
-  if (!schedule) throw new Error(`Orbit can't read "${when}". Write it like "Weekdays at 9:00 AM", "Mondays and Fridays at 14:30" or "Every 2 hours".`);
+  if (!schedule) throw new Error(`Skydocked can't read "${when}". Write it like "Weekdays at 9:00 AM", "Mondays and Fridays at 14:30" or "Every 2 hours".`);
   return schedule;
 }
 

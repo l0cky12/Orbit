@@ -319,3 +319,50 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .dialog-local-voices { width: min(580px, 94vw); }
 .voice-library { padding: 0 18px 18px; }
 .voice-library p { margin: 0 0 14px; color: var(--text-soft); }
+
+.permissions .setting-card + .setting-card { margin-top: 12px; }
+.permission-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bot-green);
+  color: #161616;
+}
+.permission-mark[data-ask="true"] { background: var(--bot-amber); }
+.permission-rule + .setting-row, .setting-row + .permission-rule > .setting-row,
+.permission-rule + .permission-rule > .setting-row, .setting-row + .permission-certificate > .setting-row,
+.permission-certificate + .permission-certificate > .setting-row { border-top: 1px solid var(--hairline); }
+.permission-rule b, .permission-certificate b { overflow-wrap: anywhere; }
+.permission-rule .pill, .permission-rule .round { flex: none; }
+.permission-editor .field { flex: 1; min-width: 0; width: auto; }
+.permission-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 3px;
+  color: var(--text-soft);
+}
+.permission-link:hover:not(:disabled) { color: var(--text); }
+.permission-link:disabled { opacity: .55; }
+.permission-back { margin: 0 12px 12px; }
+.permission-back svg { transform: rotate(180deg); }
+.permission-group { position: relative; padding: 0 14px; }
+.permission-group + .permission-group { border-top: 1px solid var(--hairline); }
+.permission-group-heading .permission-link { margin-right: auto; color: var(--text); }
+.permission-group-heading .permission-link[aria-expanded="true"] svg { transform: rotate(90deg); }
+.permission-group-heading .permission-link span { color: var(--text-faint); }
+.permission-group .setting-row { min-height: 44px; margin: 0 0 0 20px; }
+.permission-group .permission-group-heading { min-height: 54px; margin-left: 0; }
+.permission-cert-editor { display: grid; gap: 10px; margin: 0 14px; padding: 14px 0; border-top: 1px solid var(--hairline); }
+.permission-cert-editor textarea { width: 100%; min-height: 100px; resize: vertical; }
+.permission-cert-editor > div { display: flex; justify-content: flex-end; gap: 8px; }
+.permission-pem { margin: 0 14px; padding-bottom: 12px; overflow: auto; }
+
+@media (max-width: 600px) {
+  .permissions .setting-row:has(.select, .pill) { flex-wrap: wrap; }
+  .permissions .setting-row > .select { margin-left: auto; }
+}

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import type { SessionView } from '../src/engine.js';
 import { EventLog, type EventBody } from '../src/events.js';
@@ -29,6 +29,13 @@ it('reads the redacted boundaries and open suffix, falling back without a reliab
   expect(log.readForView('s')).toEqual([history[0], ...log.read('s', 2)]);
   writer.append('legacy', [started, { kind: 'request_rejected', turnId: 'first' }, ended]);
   expect(log.readForView('legacy')).toEqual(log.read('legacy'));
+  // The fallback hands over the whole log it read. The suffix path reads no more than it returns.
+  const whole = vi.fn();
+  log.readForView('legacy', whole);
+  expect(whole).toHaveBeenCalledExactlyOnceWith(log.read('legacy'));
+  whole.mockClear();
+  log.readForView('s', whole);
+  expect(whole).not.toHaveBeenCalled();
 });
 
 it('keeps session selection, latest outcome and pending approvals across idle and active views', async ({ expect }) => {

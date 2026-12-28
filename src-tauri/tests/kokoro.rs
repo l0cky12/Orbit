@@ -1,4 +1,4 @@
-use std::{env, fs, os::unix::fs::symlink, path::PathBuf, process::Command};
+use std::{env, fs, path::PathBuf, process::Command};
 
 use orbit_desktop::kokoro::{Kokoro, Pack};
 
@@ -16,22 +16,36 @@ async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis()
     for speed in [0.69, 1.51, f32::NAN] {
         assert!(kokoro.speak("Stay local.", None, Some(speed)).await.unwrap_err().contains("speed"));
     }
-    assert!(kokoro.speak("Stay local.", None, None).await.unwrap_err().contains("Install Kokoro"));
+    let unavailable = "Offline voices are only available on Linux.";
+    let reason = kokoro.speak("Stay local.", None, None).await.unwrap_err();
+    if cfg!(target_os = "linux") {
+        assert!(reason.contains("Install Kokoro"));
+    } else {
+        assert_eq!(reason, unavailable);
+    }
     assert!(kokoro.speak("   ", None, None).await.unwrap_err().contains("valid text"));
     assert!(kokoro.speak("zero\0byte", None, None).await.unwrap_err().contains("valid text"));
 
     let interrupted = data.path().join(".kokoro-download-old");
     fs::create_dir(&interrupted).unwrap();
     fs::write(interrupted.join("model.tar.bz2"), "half a download").unwrap();
+    let mut started = false;
     let result = kokoro
         .install(|progress| {
+            started = true;
             assert_eq!(progress.done, 0);
             assert!(progress.total > 0);
             assert!(!interrupted.exists());
             kokoro.cancel();
         })
         .await;
-    assert!(result.unwrap_err().contains("cancelled"));
+    assert_eq!(started, cfg!(target_os = "linux"));
+    if started {
+        assert!(result.unwrap_err().contains("cancelled"));
+    } else {
+        assert_eq!(result.unwrap_err(), unavailable);
+        fs::remove_dir_all(&interrupted).unwrap();
+    }
     assert!(!kokoro.installed());
     assert!(data.path().read_dir().unwrap().next().is_none());
 }
@@ -43,7 +57,20 @@ async fn removing_kokoro_never_follows_a_link_outside_the_installation() {
     let other_files = elsewhere.path().join("keep");
     fs::write(&other_files, "another voice").unwrap();
     let folder = data.path().join("kokoro");
-    symlink(elsewhere.path(), &folder).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), &folder).unwrap();
+    #[cfg(windows)]
+    {
+        let linked = Command::new("node")
+            .args(["-e", "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"])
+            .arg(elsewhere.path())
+            .arg(&folder)
+            .status()
+            .unwrap();
+        assert!(linked.success());
+    }
+    assert!(fs::symlink_metadata(&folder).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(folder.join("keep")).unwrap(), "another voice");
     let kokoro = Kokoro::new(data.path().join("kokoro-heart"), executable());
     let kokoro = kokoro.pack(Pack::Kokoro);
     assert!(!kokoro.installed());
@@ -86,7 +113,7 @@ async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     assert!(!folder.join("runtime.tar.bz2").exists());
     kokoro.install(|_| panic!("the complete installation downloaded again")).await.unwrap();
 
-    let cold = kokoro.speak("Orbit can pronounce flinderwock and read things aloud.", None, None).await.unwrap();
+    let cold = kokoro.speak("Skydocked can pronounce flinderwock and read things aloud.", None, None).await.unwrap();
     let warm = kokoro.speak("Heart is speaking this second sentence locally.", None, None).await.unwrap();
     assert_pcm(&cold);
     assert_pcm(&warm);

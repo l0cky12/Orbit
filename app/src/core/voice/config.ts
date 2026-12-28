@@ -32,7 +32,7 @@ export const firstVoice: VoiceConfig = {
   language: LANGUAGES.find((language) => language === navigator.language.split("-")[0]) ?? "en",
 };
 
-/** An engine or a model that Orbit no longer has must not make the saved settings unreadable. */
+/** An engine or a model that Skydocked no longer has must not make the saved settings unreadable. */
 const knownEngine: Parse<VoiceConfig["engine"]> = (input) => CLOUD_PROVIDERS.find((provider) => provider === input) ?? "local";
 const knownModel: Parse<string> = (input, path) => {
   const id = text(input, path);

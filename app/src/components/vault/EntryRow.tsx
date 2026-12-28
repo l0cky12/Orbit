@@ -166,7 +166,7 @@ function EntryDetails({ entry, presets }: EntryProps) {
       {entry.category === "login" && entry.hasTotp && <CodeRow entry={entry} />}
       {entry.category === "api_key" && entry.provider && <KeyCheck entry={entry} />}
       {entry.lastUsed && <p className="vault-used">{usageOf(entry)}</p>}
-      {entry.isWeak && <p className="vault-weak">Too short or too common for Orbit to hide if a tool prints it</p>}
+      {entry.isWeak && <p className="vault-weak">Too short or too common for Skydocked to hide if a tool prints it</p>}
       <footer>
         <button data-action="delete-entry" onClick={() => { closeDialog(); confirmDelete(entry); }}>Remove</button>
         <button className="pill is-quiet" data-action="edit-entry" onClick={() => { closeDialog(); openEdit(entry, presets); }}>Edit</button>

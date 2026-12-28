@@ -5,12 +5,13 @@ import { closeLater, makeHome, root, Session, startInProcess } from './helpers.j
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
-import type { LoginService } from '../src/google/accounts.js';
+import { ServiceId } from '../src/google/services.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
 import type { ModelReply, ModelRequest, Provider, ToolUseBlock } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { askedFor, isToday, localSlot, midnight, readDraft, readToolName, repeatCron } from '../src/routines/suggestion-recipes.js';
+import type { UsageCall } from '../src/usage.js';
 
 const SETTINGS = '/v1/routines/suggestions/settings';
 const TASKS = readToolName('tasks');
@@ -37,9 +38,21 @@ const output = (content: ModelReply['content'], stopReason: ModelReply['stopReas
 class Reader implements Provider {
   calls = () => [toolCall(TASKS, taskInput())];
   restricted: ModelRequest[] = [];
+  reviews: ModelRequest[] = [];
   tryWrite = false;
 
+  reviewed = () => this.reviews.map(({ messages }) => {
+    const [message] = messages;
+    const part = message?.role === 'user' ? message.content[0] : undefined;
+    return part?.type === 'text' ? (JSON.parse(part.text) as { action: { name: string; input: unknown } }).action : undefined;
+  });
+
   async complete(request: ModelRequest): Promise<ModelReply> {
+    // Both approval reviews and routine summaries have tools disabled.
+    if (request.system.startsWith('Review one Skydocked action.')) {
+      this.reviews.push(request);
+      return output([{ type: 'text', text: 'ask' }], 'end_turn');
+    }
     if (!request.allowTools) {
       this.restricted.push(request);
       if (this.tryWrite) return output([toolCall('write_file', { path: 'unreviewed.txt', content: 'should never be written' })], 'tool_use');
@@ -59,11 +72,14 @@ async function rig(config: Record<string, unknown> = {}) {
   const home = makeHome({ googleKeepAliveDays: 0, ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
   const reader = new Reader();
   const { daemon, api } = await startInProcess(home, reader, { google: { urls: google.urls } });
+  // Reader stands in for a real provider, so it needs the grant that a user gives in Connect apps.
+  const { recipients } = await api.call<{ recipients: Array<{ id: string }> }>('GET', '/v1/google/sharing');
+  for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
   const session = await Session.create(api);
-  const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Orbit Bot', instructions: 'Private instructions', selection: null };
+  const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Skydocked Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
 
-  const connect = async (service: LoginService) => {
+  const connect = async (service: ServiceId) => {
     const state = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service });
     const response = await fetch(state.login.url);
     if (!response.ok) throw new Error(await response.text());
@@ -195,7 +211,7 @@ it('skips an existing timed routine with the same explicit Google read and a cus
 it('binds calendar reads to the full local day and shares one daily offer budget across services and devices', async ({ expect }) => {
   clock('2030-03-10T15:00:00Z');
   const { api, session, reader, google, connect, read, offer, optIn } = await rig();
-  await connect('all');
+  for (const service of ServiceId.options) await connect(service);
   await optIn();
   const calendar = { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' };
   reader.calls = () => [toolCall(CALENDAR, { ...calendar, query: 'dentist' })];
@@ -246,6 +262,8 @@ it('expires a Calendar approval at local midnight without reading the next day o
   const next = await run(routine);
   expect((await next.settled()).approvals).toMatchObject([{ input: { from: '2030-03-11T04:00:00.000Z' } }]);
   expect((await next.decideNext('approve')).lastTurn?.status).toBe('completed');
+  // Only the chat read that earned the offer was reviewed. The routine runs and their approvals were not.
+  expect(reader.reviewed()).toEqual([{ name: CALENDAR, input: { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' } }]);
 });
 
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
@@ -347,6 +365,9 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
   expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
   expect(home.read('unreviewed.txt')).toBeNull();
+  const week = new URLSearchParams({ start: new Date(Date.now() - 3_600_000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString() });
+  const { calls } = await api.call<{ calls: UsageCall[] }>('GET', `/v1/usage?${week}`);
+  expect(calls.filter(({ source }) => source === 'routine')).toEqual([expect.objectContaining({ tokens: 2, routineId: routine.id, routineName: routine.title, botId: 'orbit-bot' })]);
   await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
 
   const another = await run(routine);
@@ -358,11 +379,14 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   const revoked = await run(routine);
   expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
+  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviews[0]).toMatchObject({ allowTools: false, tools: [] });
+  expect(JSON.stringify(reader.reviews)).not.toContain(PRIVATE_RESULT);
 });
 
 it('pauses after a lost Google grant and lets the owner review the same source without losing edits or history', async ({ expect }) => {
   const { api, connect, optIn, read, offer, save, run, google, rule } = await rig();
-  await connect('all');
+  for (const service of ServiceId.options) await connect(service);
   await optIn();
   const suggestion = (await offer(await read()))!;
   const routine = await save(suggestion, { title: 'My review', prompt: 'Use three bullets.' });
@@ -457,6 +481,7 @@ it('requires a fresh review for an API key change and refuses to rebind a pendin
   expect((await (await run(routine)).approveAll()).lastTurn?.status).toBe('completed');
   expect(google.requests).toHaveLength(2);
   expect(reader.restricted).toHaveLength(1);
+  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
 });
 
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
@@ -494,7 +519,7 @@ it('keeps moved routines paused and refuses to use a source Home read on the des
     return original(path, options);
   });
   try {
-    await expect(move()).rejects.toThrow(/update Orbit Home/i);
+    await expect(move()).rejects.toThrow(/update Skydocked Home/i);
     expect(oldHome.mock.calls.some(([path]) => path === server + '/v1/home/import')).toBe(false);
     expect(await api.call('PATCH', url, { paused: true })).toMatchObject({ paused: true });
     expect(await api.call('PATCH', url, { paused: false })).toMatchObject({ paused: false });
@@ -565,6 +590,7 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   expect((await chat.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
   expect(home.read('unreviewed.txt')).toBeNull();
   expect(reader.restricted).toHaveLength(1);
+  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
   await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
   await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
 });
@@ -592,4 +618,20 @@ it('still revokes a removed Google grant when its history cannot be cleared', as
   db.exec('DROP TABLE routine_suggestion_reads');
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
   expect(google.revoked).toHaveLength(1);
+});
+
+it('runs no reviewed Google read and sends nothing once the default provider loses its Google grant', async ({ expect }) => {
+  const { api, google, reader, connect, optIn, read, offer, save, rule, run } = await rig();
+  await connect('tasks');
+  await optIn();
+  await rule(TASKS, 'allow');
+  const routine = await save((await offer(await read()))!);
+  const { recipients, defaultId } = await api.call<{ recipients: Array<{ id: string; label: string }>; defaultId: string }>('GET', '/v1/google/sharing');
+  expect(recipients.find(({ id }) => id === defaultId)?.label).toBe('In-process test provider Reader');
+  await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
+  const requested = google.requests.length;
+  const view = await (await run(routine)).settled();
+  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Connect apps/) });
+  expect(google.requests).toHaveLength(requested);
+  expect(reader.restricted).toHaveLength(0);
 });

@@ -33,7 +33,7 @@ function HealthLine({ health }: { health: Health }) {
     <View style={styles.health} accessibilityLiveRegion="polite">
       <Icon name={health.ok ? 'checkmark.circle.fill' : 'exclamationmark.triangle.fill'} size={18} color={health.ok ? theme.good : theme.danger} />
       <Label variant="small" color={health.ok ? 'good' : 'danger'} style={styles.grow}>
-        {health.ok ? `Orbit answered in ${health.tookMs} ms` : health.problem}
+        {health.ok ? `Skydocked answered in ${health.tookMs} ms` : health.problem}
       </Label>
     </View>
   );

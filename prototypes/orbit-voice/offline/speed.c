@@ -1,4 +1,4 @@
-// Times the C library that Orbit uses. Run it from a model folder with the lines to speak on standard input:
+// Times the C library that Skydocked uses. Run it from a model folder with the lines to speak on standard input:
 //   speed THREADS kokoro|kokoro-8bit|piper|kitten TRIAL KITTEN_SPEAKER SPEED
 #include "c-api.h"
 #include <stdio.h>

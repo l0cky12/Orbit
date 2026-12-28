@@ -20,7 +20,7 @@ export type SlackTriggerEvent = { source: 'slack'; type: SlackEventType; dedupeK
 /** What a Slack event says before the names of its channel and its sender are looked up. `isBot` is null when the event does not name a bot, because that alone does not prove a person. `kind` is null for a mention and a reaction, whose events do not tell it. */
 export type SlackSignal = { team: string; type: SlackEventType; channel: string; kind: ChannelKind | null; sender: string; isBot: true | null; text: string; ts: string; thread: string | null; dedupeKey: string };
 
-/** The identities that Orbit posts under, in every connected workspace. A shared channel shows the bot of one workspace to another. */
+/** The identities that Skydocked posts under, in every connected workspace. A shared channel shows the bot of one workspace to another. */
 export type OwnBots = { users: ReadonlySet<string>; bots: ReadonlySet<string> };
 
 /** Slack says of its own Slackbot that it is not a bot. */
@@ -45,7 +45,7 @@ const Callback = z.object({ type: z.literal('event_callback'), team_id: z.string
 /** Edits, deletions, joins and other notices are messages to Slack too. Only these subtypes are something that somebody wrote. */
 const WRITTEN_SUBTYPES = new Set([undefined, 'file_share', 'thread_broadcast', 'me_message', 'bot_message']);
 
-/** Reads an Events API payload. Answers null for what no trigger may see, and always for what Orbit itself posted. */
+/** Reads an Events API payload. Answers null for what no trigger may see, and always for what Skydocked itself posted. */
 export function readSlackEvent(raw: unknown, own: OwnBots): SlackSignal | null {
   const parsed = Callback.safeParse(raw);
   if (!parsed.success) return null;

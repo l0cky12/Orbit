@@ -45,7 +45,7 @@ function OpenArtifact({ shown, source }: { shown: Artifact; source: boolean }) {
       {source ? (
         <pre className="artifact-source"><code>{code}</code></pre>
       ) : page === null ? (
-        <p className="artifact-empty">This SVG has no drawing Orbit can show.</p>
+        <p className="artifact-empty">This SVG has no drawing Skydocked can show.</p>
       ) : (
         <iframe className="artifact-frame" title={TITLES[kind]} sandbox={FRAME_SANDBOX} srcDoc={page} />
       )}

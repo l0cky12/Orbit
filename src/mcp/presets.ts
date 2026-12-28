@@ -38,7 +38,7 @@ export const presets: Preset[] = [
     id: 'github',
     label: 'GitHub',
     description: 'Repositories, issues and pull requests, through the server that GitHub hosts.',
-    setup: 'Create a personal access token on GitHub. The token decides what Orbit can reach.',
+    setup: 'Create a personal access token on GitHub. The token decides what Skydocked can reach.',
     setupUrl: 'https://github.com/settings/personal-access-tokens/new',
     fields: [{ name: 'token', label: 'Personal access token', secret: true }],
     build: ({ token }) => ({
@@ -79,8 +79,8 @@ export const presets: Preset[] = [
   {
     id: 'vercel',
     label: 'Vercel',
-    description: 'Teams, projects, deployments and build logs. Orbit can only read them.',
-    setup: 'Create an access token on Vercel. Its scope decides which teams Orbit can reach.',
+    description: 'Teams, projects, deployments and build logs. Skydocked can only read them.',
+    setup: 'Create an access token on Vercel. Its scope decides which teams Skydocked can reach.',
     setupUrl: 'https://vercel.com/account/settings/tokens',
     fields: [{ name: 'token', label: 'Access token', secret: true }],
     build: ({ token = '' }) => ({ name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_URL, auth: { type: 'token', token } } }),
@@ -89,7 +89,7 @@ export const presets: Preset[] = [
   {
     id: 'tailscale',
     label: 'Tailscale',
-    description: 'Your tailnets. Orbit joins each one as a device of its own.',
+    description: 'Your tailnets. Skydocked joins each one as a device of its own.',
     setup: 'You sign in on the Tailscale page in your browser. It works without Tailscale on this computer.',
     setupUrl: 'https://login.tailscale.com/admin/machines',
     fields: [],

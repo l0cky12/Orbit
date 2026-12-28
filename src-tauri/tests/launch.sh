@@ -36,7 +36,7 @@ trap 'kill "$app" 2>/dev/null || true' EXIT
 wait_until() {
 	for _ in $(seq 60); do
 		if "$1"; then return; fi
-		kill -0 "$app" || { echo "Orbit stopped before $1"; exit 1; }
+		kill -0 "$app" || { echo "Skydocked stopped before $1"; exit 1; }
 		sleep 0.5
 	done
 	echo "Timed out: $1"
@@ -71,7 +71,7 @@ for signal in TERM HUP KILL; do
 		if agentd_stopped; then break; fi
 		sleep 0.5
 	done
-	agentd_stopped || { echo "agentd still runs after $signal ended Orbit"; exit 1; }
+	agentd_stopped || { echo "agentd still runs after $signal ended Skydocked"; exit 1; }
 	if [[ $signal != KILL ]]; then start; fi
 done
-echo 'The window and agentd work, and agentd stops with Orbit.'
+echo 'The window and agentd work, and agentd stops with Skydocked.'
