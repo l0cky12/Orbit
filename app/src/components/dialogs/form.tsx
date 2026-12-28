@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog } from "../../ui/overlay-state";
+import { closeDialog, openDialog, topDialog } from "../../ui/overlay-state";
 
 interface FieldProps extends ComponentProps<"input"> {
   label: string;
@@ -50,11 +50,12 @@ export function SubmitForm({ confirm, busyLabel, submit, troubleClass, danger, c
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
   const send = async (form: FormData) => {
+    const dialog = topDialog();
     setBusy(true);
     setTrouble("");
     try {
       await submit(form);
-      closeDialog();
+      dialog?.close();
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);

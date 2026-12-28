@@ -33,7 +33,7 @@ function showSharing(asked: Promise<GoogleSharing>): Promise<void> {
   newestSharing = asked;
   return asked.then(
     (sharing) => void (asked === newestSharing && shown.set({ sharing, sharingTrouble: null })),
-    (error: unknown) => void (asked === newestSharing && shown.set({ sharingTrouble: troubleOf(error) })),
+    (error: unknown) => void (asked === newestSharing && shown.set({ sharing: null, sharingTrouble: troubleOf(error) })),
   );
 }
 
@@ -54,15 +54,17 @@ async function putSharing(recipient: string, allowed: boolean): Promise<void> {
   routineSuggestions?.invalidate();
   const sharing = await google.setSharing(recipient, allowed);
   if (sharing.recipients.find(({ id }) => id === recipient)?.allowed !== allowed) {
-    throw new Error(`Orbit could not confirm the change.${allowed ? " Nothing was shared." : " Try again."}`);
+    throw new Error("Orbit could not confirm the change. Check sharing in Connect apps.");
   }
   await showSharing(Promise.resolve(sharing));
 }
 
 /** `consented` is what the person read. A changed or missing provider fails instead of granting someone else. */
-export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "label">): Promise<void> {
-  const current = (await readSharing()).recipients.find(({ id }) => id === consented.id);
-  if (current?.label !== consented.label) throw new Error("The AI provider changed while you were reading this. Nothing was shared. Close this and try again.");
+export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "label">, options?: { requireDefault: boolean; active(): boolean }): Promise<void> {
+  const sharing = await readSharing();
+  if (options && !options.active()) return;
+  const current = sharing.recipients.find(({ id }) => id === consented.id);
+  if ((options?.requireDefault && sharing.defaultId !== consented.id) || current?.label !== consented.label) throw new Error("The AI provider changed while you were reading this. Nothing was shared. Close this and try again.");
   if (!current.allowed) await putSharing(consented.id, true);
 }
 

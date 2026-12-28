@@ -197,13 +197,13 @@ test("without approval the sign-in waits for a consent that names the provider, 
   const [dialog] = overlays.get().dialogs;
   assert.equal(dialog.title, "Share Google data with Claude (Anthropic)?");
   const text = renderToStaticMarkup(dialog.body);
-  assert.match(text, /separate from signing in to Google/);
+  assert.match(text, /separate from Google sign-in/);
   assert.match(text, /email addresses and contacts, mail and drafts, documents/);
   assert.match(text, /calendar event and task details/);
   assert.match(text, /routines/);
-  assert.match(text, /chat history/);
-  assert.match(text, /not used to train shared models/);
-  assert.match(text, /Stop sharing any time in Connect apps/);
+  assert.match(text, /past chat results/);
+  assert.match(text, /rule out training shared models/);
+  assert.match(text, /Stop sharing in Connect apps/);
   assert.match(text, /href="https:\/\/www\.skydocked\.com\/privacy#sharing"/);
   assert.match(text, /Allow Claude \(Anthropic\) and continue to Google/);
   assert.match(text, />Cancel</);
@@ -219,6 +219,13 @@ test("an answer that is missing, failed or names no provider never starts a sign
     assert.ok(overlays.get().toast.text.length > 0);
     t.mock.restoreAll();
   }
+});
+
+test("cancelling during a recheck or changing the default stops the grant before sign-in", async (t) => {
+  const { puts } = await gate(t, async () => sharingOf(false, "codex"));
+  await allowSharing(codex, { requireDefault: true, active: () => false });
+  await assert.rejects(allowSharing(claude(false), { requireDefault: true, active: () => true }), /changed while you were reading/);
+  assert.equal(puts.mock.callCount(), 0);
 });
 
 test("a grant needs the same provider the person read about, and is checked in the answer", async (t) => {

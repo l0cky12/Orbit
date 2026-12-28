@@ -22,10 +22,10 @@ test.describe("simulated app", () => {
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     const consent = consentFor(page);
     await expect(consent).toBeVisible();
-    await expect(consent.getByText("This is separate from signing in to Google.")).toBeVisible();
+    await expect(consent.getByText("Sharing is separate from Google sign-in.")).toBeVisible();
     await expect(consent.getByText(/Your account email addresses and contacts, mail and drafts, documents, spreadsheets, presentations and files, and calendar event and task details\./)).toBeVisible();
-    await expect(consent.getByText(/results already in your chat history and routines that run later/)).toBeVisible();
-    await expect(consent.getByText("Your Google data is not used to train shared models.")).toBeVisible();
+    await expect(consent.getByText(/past chat results and new data, even while you’re away/)).toBeVisible();
+    await expect(consent.getByText("Only allow providers whose terms and settings rule out training shared models on your Google data.")).toBeVisible();
     await expect(consent.getByRole("link", { name: /How sharing works/ })).toHaveAttribute("href", PRIVACY);
     await expect(consent.getByRole("button", { name: `Allow ${CLAUDE} and continue to Google` })).toBeVisible();
     await consent.screenshot({ path: info.outputPath("google-sharing-consent.png") });
@@ -114,7 +114,7 @@ test.describe("simulated app", () => {
     await card(page).getByRole("button", { name: `Allow sharing Google data with ${CODEX}` }).click();
     const consent = consentFor(page, CODEX);
     await expect(consent.getByRole("button", { name: `Allow sharing with ${CODEX}` })).toBeVisible();
-    await expect(consent.getByText("If you cancel, nothing is shared.")).toBeVisible();
+    await expect(consent.getByText("Cancel here to leave sharing unchanged.")).toBeVisible();
     await consent.getByRole("button", { name: `Allow sharing with ${CODEX}` }).click();
     await expect(consent).toHaveCount(0);
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");

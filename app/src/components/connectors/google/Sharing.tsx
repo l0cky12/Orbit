@@ -1,5 +1,5 @@
 import type { GoogleLoginTarget, GoogleRecipient, GoogleSharing } from "../../../core/google/types";
-import { openDialog, toast } from "../../../ui/overlay-state";
+import { openDialog, toast, topDialog } from "../../../ui/overlay-state";
 import { troubleOf } from "../../../native/bridge";
 import { SubmitForm } from "../../dialogs/form";
 import { Row } from "../../dialogs/setting-rows";
@@ -20,17 +20,19 @@ function Consent({ recipient: { id, label }, intro, confirm, then }: { recipient
       busyLabel="Saving..."
       troubleClass="connector-trouble"
       submit={async () => {
-        await allowSharing({ id, label });
-        then?.();
+        const dialog = topDialog();
+        const active = () => dialog?.open === true && topDialog() === dialog;
+        await allowSharing({ id, label }, { requireDefault: !!then, active });
+        if (active()) then?.();
       }}
     >
       <p data-sharing-consent={id}>{intro}</p>
       <ul className="google-sharing-terms scrolls">
         <li><b>What {label} can receive</b>Your account email addresses and contacts, mail and drafts, documents, spreadsheets, presentations and files, and calendar event and task details.</li>
-        <li><b>Which accounts</b>Every Google app and account you connect on this computer, including ones you add later.</li>
-        <li><b>What it is for</b>Answering you and running your routines, including results already in your chat history and routines that run later.</li>
-        <li><b>Training</b>Your Google data is not used to train shared models.</li>
-        <li><b>Your control</b>Stop sharing any time in Connect apps. Other AI providers stay off until you approve them.</li>
+        <li><b>Which accounts</b>All built-in Google apps and accounts in this workspace, including ones you add later.</li>
+        <li><b>What it is for</b>To answer questions and run routines, Orbit may send past chat results and new data, even while you’re away.</li>
+        <li><b>Training</b>Only allow providers whose terms and settings rule out training shared models on your Google data.</li>
+        <li><b>Your control</b>Stop sharing in Connect apps. Each provider needs separate permission.</li>
       </ul>
       <p><PrivacyLink /></p>
     </SubmitForm>
@@ -39,12 +41,12 @@ function Consent({ recipient: { id, label }, intro, confirm, then }: { recipient
 
 export const askToShare = (recipient: Recipient, then?: () => void) =>
   openDialog({
-    className: "dialog-small",
+    className: "dialog-small dialog-google-sharing",
     title: `Share Google data with ${recipient.label}?`,
     body: (
       <Consent
         recipient={recipient}
-        intro={`This is separate from signing in to Google. Signing in only lets Orbit reach your account. Sharing decides whether ${recipient.label} may receive what Orbit reads from it. If you cancel, nothing is shared${then ? " and Google is not connected" : ""}.`}
+        intro={`Sharing is separate from Google sign-in. Your choice takes effect immediately${then ? ", even if you cancel sign-in later" : ""}. Cancel here to leave sharing unchanged.`}
         confirm={then ? `Allow ${recipient.label} and continue to Google` : `Allow sharing with ${recipient.label}`}
         then={then}
       />
@@ -53,11 +55,11 @@ export const askToShare = (recipient: Recipient, then?: () => void) =>
 
 const askToStop = ({ id, label }: Recipient) =>
   openDialog({
-    className: "dialog-small",
+    className: "dialog-small dialog-google-sharing",
     title: `Stop sharing Google data with ${label}?`,
     body: (
       <SubmitForm confirm="Stop sharing" busyLabel="Stopping..." troubleClass="connector-trouble" danger submit={() => stopSharing(id)}>
-        <p>Orbit stops giving {label} data from your Google accounts, in chats and in routines. Your Google accounts stay connected, and you can allow {label} again at any time.</p>
+        <p>Orbit will stop sending Google data to {label} for chats and routines. Your Google accounts stay connected. This won’t delete past requests or saved chats.</p>
       </SubmitForm>
     ),
   });
@@ -86,8 +88,8 @@ export async function connectGoogle(target: GoogleLoginTarget, account?: string)
 function RecipientRow({ recipient, chosen }: { recipient: GoogleRecipient; chosen: boolean }) {
   const { id, label, allowed } = recipient;
   return (
-    <Row label={label} note={allowed ? "May receive data from every Google app and account you connect." : "Receives nothing from Google."}>
-      {chosen && <span className="connector-badge" data-sharing-chosen>Your chosen provider</span>}
+    <Row label={label} note={allowed ? "May receive data from every Google app and account you connect." : "Google data is off for chats and routines."}>
+      {chosen && <span className="connector-badge" data-sharing-chosen>Default provider</span>}
       <span className="connector-badge" data-sharing-state={allowed ? "allowed" : "off"}>{allowed ? "Sharing" : "Not sharing"}</span>
       {allowed ? (
         <button className="pill is-quiet" data-google-sharing-stop={id} aria-label={`Stop sharing Google data with ${label}`} onClick={() => askToStop(recipient)}>
@@ -108,7 +110,7 @@ export function GoogleSharingCard({ sharing, trouble }: { sharing: GoogleSharing
       <Row label="AI access to Google data" note="Separate from signing in to Google. An AI provider receives nothing from your Google accounts until you allow it here.">
         <a className="pill is-quiet" href={PRIVACY_URL} target="_blank" rel="noreferrer noopener">Privacy</a>
       </Row>
-      {trouble && <p className="connector-trouble google-login" role="alert">Orbit could not check who may receive your Google data. Nothing is shared by this page. {trouble}</p>}
+      {trouble && <p className="connector-trouble google-login" role="alert">Orbit could not check who may receive your Google data. Check again before using Google. {trouble}</p>}
       {sharing?.recipients.map((recipient) => (
         <RecipientRow key={recipient.id} recipient={recipient} chosen={recipient.id === sharing.defaultId} />
       ))}
