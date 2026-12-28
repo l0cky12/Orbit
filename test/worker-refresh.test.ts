@@ -64,7 +64,8 @@ describe('refreshing the worker list', () => {
       expect(first).toMatchObject({ id: 'worker', status: 'running', activity: 'Using write_file', approvals: [approval(write(1)), approval(write(2))] });
       expect(readsOf()).toBe(1);
 
-      await new Session(api, sessionId).decide('write-1', 'approve');
+      // decideNext waits until the engine has run the approved call and stopped on the next one.
+      await new Session(api, sessionId).decideNext('approve');
       read.mockClear();
       const [second] = await list();
       expect(second?.approvals).toEqual([approval(write(2))]);
