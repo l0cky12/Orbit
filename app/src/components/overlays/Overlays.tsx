@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../../lib/store";
+import { cycle } from "../../ui/cycle";
+import { useWorld } from "../../ui/session";
 import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Dialog } from "./Dialog";
@@ -23,6 +25,12 @@ function useMenusCloseOutside() {
   }, []);
 }
 
+function SwitchPreview() {
+  const target = useStore(cycle, (state) => state.target);
+  const name = useWorld((world) => target && world.bots.find((bot) => bot.id === target)?.name);
+  return name ? <div className="toast" role="status">{name}</div> : null;
+}
+
 export function Overlays() {
   const { menus, dialogs, toast } = useStore(overlays, (state) => state);
   useMenusCloseOutside();
@@ -37,6 +45,7 @@ export function Overlays() {
         overlayRoot(),
       )}
       {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
+      <SwitchPreview />
       {toast && createPortal(
         <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}</div>,
         toast.host,

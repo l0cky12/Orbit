@@ -278,9 +278,15 @@ check("every listed shortcut runs without an error", async (t) => {
   for (const combo of combos) {
     const held = combo.split(" ");
     const key = held.pop();
+    if (combo === "Ctrl Enter") {
+      await t.click("#composer-input");
+      await t.type("Test the draft shortcut");
+      await t.evaluate('document.getElementById("identity").focus()');
+    }
     const before = await t.evaluate(FACE);
     if (held.includes("Cmd")) await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: key.toLowerCase(), modifiers: 4 });
-    else await t.key({ "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight" }[key] || key.toLowerCase(), { ctrl: held.includes("Ctrl"), alt: held.includes("Alt"), shift: held.includes("Shift") });
+    else await t.key({ "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight", Enter: "Enter", Tab: "Tab" }[key] || key.toLowerCase(), { ctrl: held.includes("Ctrl"), alt: held.includes("Alt"), shift: held.includes("Shift") });
+    if (key === "Tab") await t.call("Input.dispatchKeyEvent", { type: "keyUp", key: "Control" });
     await t.wait(60);
     if ((await t.evaluate(FACE)) === before) throw new Error(`${combo} changed nothing`);
     await t.evaluate(`document.querySelectorAll("dialog[open]").forEach((d) => d.remove()); Orbit.closeMenus()`);

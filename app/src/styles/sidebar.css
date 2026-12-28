@@ -1,10 +1,10 @@
 .sidebar {
-  width: var(--sidebar-width);
+  width: var(--drag-width, var(--sidebar-width));
   background: var(--bg-sidebar);
   border-right: var(--divider-width) solid var(--divider);
   z-index: 3;
   --pin-size: var(--primary-avatar);
-  --sidebar-inner: calc(var(--sidebar-width) - var(--divider-width));
+  --sidebar-inner: calc(var(--drag-width, var(--sidebar-width)) - var(--divider-width));
   --compact-inner: calc(var(--sidebar-width-compact) - var(--divider-width));
   --compact-row: 54px;
   --compact-foot: 132px;

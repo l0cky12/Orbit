@@ -1,0 +1,200 @@
+{
+  "commit": "186c4b712198f2f0ad904e0d85ab6cb527a2ff75",
+  "uncommittedChanges": true,
+  "node": "v24.24.0",
+  "status": "passed",
+  "flows": [
+    {
+      "name": "sessions",
+      "status": "passed",
+      "steps": 7
+    },
+    {
+      "name": "approvals",
+      "status": "passed",
+      "steps": 5
+    },
+    {
+      "name": "stop",
+      "status": "passed",
+      "steps": 6
+    },
+    {
+      "name": "memory",
+      "status": "passed",
+      "steps": 6
+    },
+    {
+      "name": "skills",
+      "status": "passed",
+      "steps": 11
+    },
+    {
+      "name": "voice",
+      "status": "passed",
+      "steps": 6
+    },
+    {
+      "name": "cron",
+      "status": "passed",
+      "steps": 5
+    },
+    {
+      "name": "routines",
+      "status": "passed",
+      "steps": 9
+    },
+    {
+      "name": "triggers",
+      "status": "passed",
+      "steps": 8
+    },
+    {
+      "name": "browser",
+      "status": "passed",
+      "steps": 8
+    },
+    {
+      "name": "home",
+      "status": "passed",
+      "steps": 13
+    },
+    {
+      "name": "app",
+      "status": "passed",
+      "steps": 5
+    },
+    {
+      "name": "routines-app",
+      "status": "passed",
+      "steps": 10
+    },
+    {
+      "name": "rooms",
+      "status": "passed",
+      "steps": 14
+    },
+    {
+      "name": "triggers-app",
+      "status": "passed",
+      "steps": 8
+    },
+    {
+      "name": "connectors",
+      "status": "passed",
+      "steps": 15
+    },
+    {
+      "name": "boxes",
+      "status": "passed",
+      "steps": 11
+    },
+    {
+      "name": "byo-boxes",
+      "status": "passed",
+      "steps": 13
+    },
+    {
+      "name": "cloud",
+      "status": "passed",
+      "steps": 14
+    },
+    {
+      "name": "pages",
+      "status": "passed",
+      "steps": 19
+    },
+    {
+      "name": "tailscale",
+      "status": "passed",
+      "steps": 14
+    },
+    {
+      "name": "question-cards",
+      "status": "passed",
+      "steps": 8
+    },
+    {
+      "name": "slack",
+      "status": "passed",
+      "steps": 12
+    },
+    {
+      "name": "vault",
+      "status": "passed",
+      "steps": 10
+    }
+  ],
+  "rooms": [
+    {
+      "name": "agentd starts with the fake provider",
+      "status": "passed",
+      "ms": 1010
+    },
+    {
+      "name": "the page shows no rooms yet, and a New room button under the Bots",
+      "status": "passed",
+      "ms": 549
+    },
+    {
+      "name": "the room shortcut finds Bots and keeps the lead while filtering",
+      "status": "passed",
+      "ms": 1658
+    },
+    {
+      "name": "a message goes to the lead, and the answer shows with its name",
+      "status": "passed",
+      "ms": 209
+    },
+    {
+      "name": "selected room text becomes an editable draft and submits from the sidebar",
+      "status": "passed",
+      "ms": 400
+    },
+    {
+      "name": "typing @ offers the Bots, and a pick names one of them",
+      "status": "passed",
+      "ms": 546
+    },
+    {
+      "name": "a worker shows as a pill that needs approval, and its popover allows the call",
+      "status": "passed",
+      "ms": 2045
+    },
+    {
+      "name": "two Bots talk through send_to_agent",
+      "status": "passed",
+      "ms": 370
+    },
+    {
+      "name": "a worker that is stopped shows as stopped",
+      "status": "passed",
+      "ms": 694
+    },
+    {
+      "name": "the same room reads well in the light theme, with a worker waiting",
+      "status": "passed",
+      "ms": 1233
+    },
+    {
+      "name": "the room menu renames the room, and delete asks first",
+      "status": "passed",
+      "ms": 1040
+    },
+    {
+      "name": "the rooms show in the compact rail and the drawer, and a Bot closes the room",
+      "status": "passed",
+      "ms": 1915
+    },
+    {
+      "name": "the page reported no error",
+      "status": "passed",
+      "ms": 0
+    },
+    {
+      "name": "agentd shuts down and logged no error that the flow did not cause",
+      "status": "passed",
+      "ms": 107
+    }
+  ]
+}
