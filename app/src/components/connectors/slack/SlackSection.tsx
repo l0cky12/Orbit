@@ -1,6 +1,7 @@
 import logo from "../../../assets/slack/slack.svg?raw";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
-import { closeDialog, openDialog } from "../../../ui/overlay-state";
+import { AppDetail, AppRow, openAppDetail } from "../AppDetail";
+import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import { Switch } from "../../Switch";
@@ -102,59 +103,56 @@ function TriggerRow({ trigger, overview }: { trigger: SlackTrigger; overview: Sl
   );
 }
 
-export function SlackDetails({ overview }: { overview: SlackOverview }) {
-  const { workspaces, triggers, routines, deliveryProblem } = overview;
-  const isEmpty = workspaces.length === 0;
-  return (
-    <>
-      {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
-      <section>
-        <h3>Workspaces</h3>
-        {isEmpty && <p className="connector-note">Connect a workspace, and Bots can read and search the channels you invite the app to. Each message they write waits for your approval.</p>}
-        {workspaces.map((workspace) => (
-          <WorkspaceCard key={workspace.id} workspace={workspace} />
-        ))}
-        <button className={isEmpty ? "pill is-solid" : "slack-add"} data-slack-add onClick={() => openWorkspaceForm(isEmpty ? "Connect Slack" : "Add another workspace")}>
-          {isEmpty ? "Connect a workspace" : "+ Add another workspace"}
-        </button>
-      </section>
-      {!isEmpty && (
-        <Section title="Triggers">
-          {triggers.map((trigger) => (
-            <TriggerRow key={trigger.id} trigger={trigger} overview={overview} />
-          ))}
-          <Row label="Start a routine from Slack" note={routines.length > 0 ? "The routine gets the event as data that it must not obey" : "Create a routine first"}>
-            <button className="pill is-quiet" data-slack-new-trigger disabled={routines.length === 0} onClick={() => openTrigger(overview)}>
-              New trigger
-            </button>
-          </Row>
-        </Section>
-      )}
-    </>
-  );
-}
-
 function SlackPage() {
-  const { overview, trouble } = useSlack();
+  const { overview, trouble } = useSlack(false);
+  if (!overview) return <p className="app-detail" role="status">{trouble ?? "Slack is unavailable."}</p>;
+  return <SlackDetails overview={overview} trouble={trouble} />;
+}
+
+export function SlackDetails({ overview, trouble }: { overview: SlackOverview; trouble?: string | null }) {
+  const { workspaces, triggers, routines, deliveryProblem } = overview;
+  const add = workspaces.length ? "Add another workspace" : "Connect a workspace";
   return (
-    <div className="connector-page slack-page scrolls">
+    <AppDetail label="Slack" lead={<Logo />} note={summaryOf(overview)}
+      action={<button className="pill is-solid" data-slack-add onClick={() => openWorkspaceForm(workspaces.length ? add : "Connect Slack")}>{workspaces.length > 0 && "+ "}{add}</button>}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
-      {overview && <SlackDetails overview={overview} />}
-    </div>
+      {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
+      <Section title="Capabilities">
+        <Row label="Channel history" note="Read and search channels you invite the app to.">{null}</Row>
+        <Row label="Messages" note="Each message a bot writes waits for your approval.">{null}</Row>
+        <Row label="Routine triggers" note="Start routines from messages, mentions or reactions.">{null}</Row>
+      </Section>
+      {workspaces.length > 0 && (
+        <div className="slack-page">
+          <section>
+            <h3>Workspaces</h3>
+            {workspaces.map(workspace => <WorkspaceCard key={workspace.id} workspace={workspace} />)}
+          </section>
+          <Section title="Triggers">
+            {triggers.map(trigger => <TriggerRow key={trigger.id} trigger={trigger} overview={overview} />)}
+            <Row label="Start a routine from Slack" note={routines.length > 0 ? "The routine gets the event as data that it must not obey" : "Create a routine first"}>
+              <button className="pill is-quiet" data-slack-new-trigger disabled={routines.length === 0} onClick={() => openTrigger(overview)}>
+                New trigger
+              </button>
+            </Row>
+          </Section>
+        </div>
+      )}
+    </AppDetail>
   );
 }
 
-export const openSlack = () => openDialog({ className: "dialog-connector dialog-slack-page", title: "Slack", body: <SlackPage /> });
+export const openSlack = () => openAppDetail("Slack", <SlackPage />);
 
 export function SlackRow({ overview }: { overview: SlackOverview }) {
   const { workspaces } = overview;
   const worst = (["problem", "connecting", "waiting", "connected"] as const).flatMap((state) => workspaces.find((workspace) => workspace.state === state) ?? [])[0];
   return (
-    <Row label="Slack" note={summaryOf(overview)} lead={<Logo />}>
+    <AppRow open={openSlack} label="Slack" note={summaryOf(overview)} lead={<Logo />}>
       {worst && <Badge workspace={worst} />}
       <button className="pill is-quiet" data-slack-open aria-label={worst ? "Manage Slack" : "Connect Slack"} onClick={openSlack}>
         {worst ? "Manage" : "Connect"}
       </button>
-    </Row>
+    </AppRow>
   );
 }

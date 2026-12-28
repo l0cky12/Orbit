@@ -8,12 +8,13 @@ import sites from "../../../assets/google/sites.svg?raw";
 import slides from "../../../assets/google/slides.svg?raw";
 import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
+import { AppDetail, AppRow, openAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { connectGoogle } from "./Sharing";
-import { cancelSignIn, changeGoogle } from "./state";
+import { cancelSignIn, changeGoogle, useGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -118,20 +119,20 @@ function AccountRow({ service, account, login, configured }: { service: GoogleSe
   );
 }
 
-function ServiceCard({ service, login, configured }: { service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
+function ServiceCard({ service, login, configured, detail = false, trouble }: { detail?: boolean; trouble?: string | null; service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
   const { id, label, description, accounts } = service;
   const pending = login?.state === "pending";
   const current = login?.service === id ? login : null;
   const reconnecting = accounts.some((account) => account.id === current?.account);
-  return (
-    <div className="setting-card google-service" tabIndex={-1} data-google-service={id}>
-      <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
-        {accounts.length === 0 && current?.state !== "pending" && (
-          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id)}>
-            Connect
-          </button>
-        )}
-      </Row>
+  const lead = <i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />;
+  const connect = accounts.length === 0 && current?.state !== "pending" && (
+    <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
+      aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id)}>
+      Connect
+    </button>
+  );
+  const accountRows = (
+    <>
       {accounts.map((account) => (
         <AccountRow key={account.id} service={service} account={account} login={login} configured={configured} />
       ))}
@@ -146,9 +147,41 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
           + Add another account
         </button>
       )}
+    </>
+  );
+  if (detail) return (
+    <AppDetail label={label} note={description} lead={lead} action={connect}>
+      {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
+      <Section title="Permissions">
+        <Row label="Google account access" note={permissions[id]}>{null}</Row>
+        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Connect apps.">{null}</Row>
+      </Section>
+      {!configured && <p className="connector-note">{label} is unavailable on this computer.</p>}
+      {(accounts.length > 0 || current) && (
+        <section className="google-service">
+          <h3>Accounts</h3>
+          <div className="setting-card">{accountRows}</div>
+        </section>
+      )}
+    </AppDetail>
+  );
+  return (
+    <div className="setting-card google-service" data-google-service={id}>
+      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label)}>{connect}</AppRow>
+      {accountRows}
     </div>
   );
 }
+
+function GoogleDetail({ id }: { id: GoogleServiceId }) {
+  const { overview, trouble } = useGoogle(false);
+  const service = overview?.services.find(item => item.id === id);
+  if (!service || !overview) return <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>;
+  return <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />;
+}
+
+export const openGoogleDetail = (id: GoogleServiceId, label: string) =>
+  openAppDetail(label, <GoogleDetail id={id} />);
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>

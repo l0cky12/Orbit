@@ -1,26 +1,28 @@
 import { obsidianSkills } from "../../core/skills/obsidian";
 import obsidianLogo from "../../assets/obsidian.svg";
-import { openDialog } from "../../ui/overlay-state";
+import { closeDialog } from "../../ui/overlay-state";
 import { skills, useSkills } from "../../ui/skills";
 import { Row, Section } from "../dialogs/setting-rows";
+import { AppDetail, openAppDetail } from "./AppDetail";
 
-function ObsidianDetail() {
+function ObsidianDetail({ manage }: { manage: () => void }) {
   const { list, changingObsidian, trouble } = useSkills();
   return (
-    <div className="obsidian-detail scrolls">
-      <Row label="Obsidian" note="Work with local vaults, notes, Bases and Canvas."
-        lead={<img src={obsidianLogo} width="48" alt="" />}>
-        <button className="pill is-solid" disabled={!list || changingObsidian || list.obsidian}
-          onClick={() => void skills.setObsidian(true)}>
-          {changingObsidian ? "Adding…" : list?.obsidian ? "Added" : "Add"}
+    <AppDetail label="Obsidian" note="Work with local vaults, notes, Bases and Canvas."
+      lead={<img src={obsidianLogo} width="48" alt="" />}
+      action={list?.obsidian ? (
+        <button className="pill is-solid" onClick={() => { closeDialog(); manage(); }}>Manage</button>
+      ) : (
+        <button className="pill is-solid" disabled={!list || changingObsidian} onClick={() => void skills.setObsidian(true)}>
+          {changingObsidian ? "Adding…" : "Add"}
         </button>
-      </Row>
+      )}>
       {trouble && <p role="alert">{trouble}</p>}
       <Section title={`Skills (${obsidianSkills.length})`}>
         {obsidianSkills.map(([name, note]) => <Row key={name} label={name} note={note}>{null}</Row>)}
       </Section>
-    </div>
+    </AppDetail>
   );
 }
 
-export const openObsidian = () => openDialog({ label: "Obsidian", className: "dialog-wide", body: <ObsidianDetail /> });
+export const openObsidian = (manage: () => void) => openAppDetail("Obsidian", <ObsidianDetail manage={manage} />);

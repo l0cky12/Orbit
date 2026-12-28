@@ -9,6 +9,8 @@ import { matchesObsidian, Skills } from "../dialogs/skills";
 import { PendingCount } from "../dialogs/pulled-skills";
 import { useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
+import { AppRow } from "./AppDetail";
+import { openConnectedDetail, openPresetDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
 import { openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { openCreateBot } from "../dialogs/bot-dialogs";
@@ -24,46 +26,39 @@ import "./marketplace.css";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
-import { CONNECT_ALL, ConnectAllGoogle, GoogleServices, GoogleTrouble, LOGOS } from "./google/GoogleSection";
+import { CONNECT_ALL, ConnectAllGoogle, GoogleServices, GoogleTrouble, LOGOS, openGoogleDetail } from "./google/GoogleSection";
 import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { iconOf, noteOf, TAILNET, titleOf } from "./words";
-
-const Tile = ({ preset }: { preset: string | null }) => (
-  <i className="app-tile">
-    <Icon name={iconOf(preset)} size={19} />
-  </i>
-);
+import { noteOf, TAILNET, titleOf } from "./words";
 
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
   const { name, preset, status } = connector;
   return (
-    <Row label={titleOf(connector, presets)} note={noteOf(connector)} lead={<Tile preset={preset} />}>
+    <AppRow open={() => openConnectedDetail(connector, presets)} label={titleOf(connector, presets)} note={noteOf(connector)} lead={<Tile preset={preset} />}>
       <HealthBadge connector={connector} />
       {status === "error" && <ReconnectButton name={name} />}
       <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
         Manage
       </button>
       <EnableSwitch connector={connector} />
-    </Row>
+    </AppRow>
   );
 }
 
 function PresetRow({ preset, connected }: { preset: Preset; connected: boolean }) {
   return (
-    <Row label={preset.label} note={preset.description} lead={<Tile preset={preset.id} />}>
+    <AppRow open={() => openPresetDetail(preset)} label={preset.label} note={preset.description} lead={<Tile preset={preset.id} />}>
       <button className="pill is-quiet" data-preset={preset.id} aria-label={preset.githubApp && !connected ? "Sign in with GitHub" : `Connect ${preset.label}`} onClick={() => openPreset(preset)}>
         {connected ? "Set up again" : preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>
-    </Row>
+    </AppRow>
   );
 }
 
-const OWN_SERVER = { label: "Your own server", note: "Any MCP server, on this computer or at a web address" };
 const categories = ["All", "Skills", "Productivity", "Communication", "Developer tools"] as const;
 const extra = ["Recommended for you", "Custom servers", "Connector presets", "Connected"] as const;
 const builtIn = new Set<string>([...categories, ...extra, "Bot templates"]);
@@ -158,34 +153,29 @@ export function ConnectorsPage({ initial, skill }: Props) {
     (all || category === "Skills") && provider !== "Obsidian" && !pack && matchesCatalog(query, name, slug, description, provider ?? ""),
   );
   const shownSkills = all ? matchedSkills : [];
-  // Some Connect buttons start sign-in immediately. Reveal those controls without activating them.
-  const reveal = (selector: string) => {
-    const row = results.current?.querySelector<HTMLElement>(selector);
-    if (!row) return;
-    row.focus({ focusVisible: true });
-    row.scrollIntoView({ block: "nearest" });
-  };
+  const manageObsidian = () => select("Skills", { slug: "obsidian-bundle" });
+  const previewObsidian = () => openObsidian(manageObsidian);
   const suggestions: Suggestion[] = [];
   if (needle) {
     for (const connector of shownConnectors) suggestions.push({
       key: "connector:" + connector.name, label: titleOf(connector, presets), hint: connector.name,
-      icon: <Tile preset={connector.preset} />, open: () => openConnector(connector.name),
+      icon: <Tile preset={connector.preset} />, open: () => openConnectedDetail(connector, presets),
     });
     if (showsSlack) suggestions.push({ key: "slack", label: "Slack", open: openSlack,
       icon: <i className="app-tile" dangerouslySetInnerHTML={{ __html: slackLogo }} /> });
     if (foundObsidian) suggestions.push({
       key: "obsidian", label: "Obsidian", icon: <i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>,
-      open: library.list?.obsidian ? () => select("Skills", { slug: "obsidian-bundle" }) : openObsidian,
+      open: previewObsidian,
     });
     for (const preset of shownPresets) suggestions.push({
       key: "preset:" + preset.id, label: preset.label, icon: <Tile preset={preset.id} />, hint: "Preset",
-      open: () => preset.id === "github" ? reveal('[data-preset="github"]') : openPreset(preset),
+      open: () => openPresetDetail(preset),
     });
     for (const { id, label } of matchedServices) suggestions.push({
       key: "google:" + id, label, icon: <i className="app-tile" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />,
-      open: () => reveal(`[data-google-service="${id}"]`),
+      open: () => openGoogleDetail(id, label),
     });
-    if (showsOwnServer) suggestions.push({ key: "custom", label: OWN_SERVER.label, icon: <Tile preset={null} />, open: openCustom });
+    if (showsOwnServer) suggestions.push({ key: "custom", label: OWN_SERVER.label, icon: <Tile preset={null} />, open: openServerDetail });
     for (const entry of catalog.packs) suggestions.push({
       key: `pack:${entry.repository}/${entry.pack.id}`, label: entry.pack.name, hint: entry.repository,
       icon: <PackMark id={entry.pack.id} />, open: () => openPack(entry),
@@ -263,9 +253,9 @@ export function ConnectorsPage({ initial, skill }: Props) {
         {catalogFirst && catalog.rows}
         {showsOwnServer && (
           <Group title="Custom servers">
-            <Row label={OWN_SERVER.label} note={OWN_SERVER.note} lead={<Tile preset={null} />}>
+            <AppRow open={openServerDetail} {...OWN_SERVER} lead={<Tile preset={null} />}>
               <button className="pill is-quiet" data-preset="custom" aria-label="Add your own server" onClick={openCustom}>Add</button>
-            </Row>
+            </AppRow>
           </Group>
         )}
         {shownPresets.length > 0 && (
@@ -279,17 +269,17 @@ export function ConnectorsPage({ initial, skill }: Props) {
         {(showObsidian || shownSkills.length > 0) && (
           <Group title="Skills" viewAll={viewAll("Skills")}>
             {showObsidian && (
-              <Row label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
+              <AppRow open={previewObsidian} label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
                 lead={<i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>}>
                 {library.list?.obsidian ? (
-                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={() => select("Skills", { slug: "obsidian-bundle" })}>Manage</button>
+                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={manageObsidian}>Manage</button>
                 ) : (
                   <button className="pill is-quiet" aria-label="Install Obsidian" disabled={!library.list || library.changingObsidian}
                     onClick={() => void skills.setObsidian(true)}>
                     {library.changingObsidian ? "Installing…" : "Install"}
                   </button>
                 )}
-              </Row>
+              </AppRow>
             )}
             {shownSkills.map((item) => (
               <Row key={item.slug} label={item.name} note={item.description} lead={<i className="app-tile"><Icon name="page" /></i>}>
