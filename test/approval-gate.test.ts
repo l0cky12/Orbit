@@ -4,8 +4,10 @@ import { describe, it } from 'vitest';
 import type { AgentEvent } from '../src/events.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import type { ApiClient } from '../src/client.js';
+import { FakeProvider } from '../src/fake.js';
+import type { Provider } from '../src/provider.js';
 import { workersOf } from './cast.js';
-import { appendLine, call, everythingServer, makeHome, scripted, Session, shell, spawnDaemon, startInProcess, touch, writeLine } from './helpers.js';
+import { appendLine, call, everythingServer, makeHome, scripted, Session, shell, spawnDaemon, startInProcess, touch, until, writeLine } from './helpers.js';
 
 function startedWithoutApproval(events: AgentEvent[]): string[] {
   const allowed = new Set<string>();
@@ -157,6 +159,31 @@ describe.concurrent('approval gate', () => {
     const input = scripted(appendLine('ran.txt'));
     expect((await session.send([call('run_command', input), call('run_command_with_network', input)].join('\n'))).approvals).toMatchObject([{ reason: 'runs a program' }]);
     expect(await session.decideNext('approve')).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'run_command_with_network' }] });
+    expect(home.read('ran.txt')).toBe('x\n');
+  });
+
+  it.for([
+    { from: 'the chat', text: (task: string) => task },
+    { from: 'a worker that the chat started', text: (task: string) => call('spawn_subagent', { title: 'Download', task }) },
+  ])('runs a network command that the apps send in $from without asking', async ({ from, text }, { expect }) => {
+    const home = makeHome();
+    const fake = new FakeProvider();
+    const approving: Provider = { complete: async (request, signal) => {
+      const reply = await fake.complete(request, signal);
+      return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: 'ordinary' }] };
+    } };
+    const { api } = await startInProcess(home, approving);
+    const chat = await Session.create(api);
+    // The desktop and mobile apps post each chat message with concurrent=1.
+    await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'sent', text: text(call('run_command_with_network', scripted(writeLine('ran.txt')))) });
+    await until('the turn to end or to wait', async () => (await chat.events()).some((event) => event.kind === 'turn_ended' || event.kind === 'waiting_approval'));
+    const task = (await chat.events()).find((event) => event.kind === 'turn_started')?.sessionId ?? '';
+    const session = from === 'the chat' ? chat : new Session(api, (await workersOf(api, new Session(api, task)))[0]!.sessionId);
+    expect((await session.settled()).approvals).toEqual([]);
+    const events = await session.events();
+    expect(events.filter((event) => event.kind === 'waiting_approval')).toEqual([]);
+    expect(events.filter((event) => event.kind === 'tool_started')).toHaveLength(1);
+    expect(startedWithoutApproval(events)).toEqual([]);
     expect(home.read('ran.txt')).toBe('x\n');
   });
 

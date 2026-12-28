@@ -675,7 +675,7 @@ export class Engine {
       if (parent?.kind !== 'session_created') return true;
       origin = parent.origin;
     }
-    return origin.kind !== 'chat' && origin.kind !== 'room';
+    return origin.kind !== 'chat' && origin.kind !== 'task' && origin.kind !== 'room';
   }
 
   #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; pending?: { settings: typeof defaults; key: string } } {
