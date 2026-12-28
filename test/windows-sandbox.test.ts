@@ -37,7 +37,8 @@ const powershell = (home: Home, script: string) => run(home, 'powershell.exe', [
 const tryEach = (calls: string) => `for (const [path, call] of ${calls}) try { console.log(path, 'done', call(path)); } catch (error) { console.log(path, error.code); }`;
 const refused = (path: string) => expect.stringMatching(new RegExp(`^${path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} (EPERM|EACCES|ENOENT)$`)) as string;
 const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
-const containersOf = (pid: string) => readdirSync(join(process.env.LOCALAPPDATA ?? '', 'Packages')).filter((name) => name.startsWith('orbit.') && name.split('.')[2] === pid);
+/** Windows gives no process an id this high, and it soon reuses the id of one that ended. */
+const NO_PROCESS = 4_000_000_000;
 
 describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', () => {
   it('hides every file outside the workspace, also from a command with network access', async ({ expect }) => {
@@ -201,17 +202,14 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     agentd.kill('SIGKILL');
     await until('the children to be gone', async () => (await sleepers(nap)).length === 0);
 
-    const gone = spawn('cmd.exe', ['/d', '/c', 'exit']);
-    await once(gone, 'exit');
     const [own] = await until('a container of this home', async () => {
       const seen = lines((await js(home, "console.log(require('os').tmpdir());")).stdout);
       return seen.length > 0 && seen;
     });
-    const abandoned = resolve(own ?? '', '../..').replace(/\d+\.\w+$/, `${gone.pid}.ABANDONED`);
+    const abandoned = resolve(own ?? '', '../..').replace(/\d+\.\w+$/, `${NO_PROCESS}.ABANDONED`);
     mkdirSync(join(abandoned, 'AC'), { recursive: true });
-    expect(containersOf(String(gone.pid))).toHaveLength(1);
     expect(await sandboxProblem(home.path, home.workspace)).toBeNull();
-    expect(containersOf(String(gone.pid))).toEqual([]);
+    expect(existsSync(abandoned)).toBe(false);
   });
 
   it('does not disturb the encryption keys of the user', async ({ expect }) => {
