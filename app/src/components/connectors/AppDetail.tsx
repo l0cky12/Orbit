@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { menuOpen, openDialog } from "../../ui/overlay-state";
 import { Fact, Row, Section } from "../dialogs/setting-rows";
-import { appInformation } from "./app-information";
+import type { Preset } from "../../core/connectors/types";
+import { appInformation, presetInformation } from "./app-information";
 
 interface AppInfo {
   label: string;
@@ -22,8 +23,8 @@ export function AppRow({ label, note, lead, open, children }: AppInfo & { open: 
   );
 }
 
-export function AppDetail({ appId, label, note, lead, action, children }: AppInfo & { appId?: string | null; action: ReactNode }) {
-  const info = appId ? appInformation.get(appId) : undefined;
+export function AppDetail({ appId, preset, label, note, lead, action, children }: AppInfo & { appId?: string | null; preset?: Preset | undefined; action: ReactNode }) {
+  const info = appId ? appInformation.get(appId) : presetInformation(preset);
   return (
     <div className="app-detail scrolls">
       <Row label={label} note={note} lead={lead}>{action}</Row>

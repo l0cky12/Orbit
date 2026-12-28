@@ -441,3 +441,52 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
   await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
 });
+
+test("a browser app opens sign-in once and keeps a single catalog entry when cancelled", async ({ page }) => {
+  const preset = {
+    id: "canva", label: "Canva", category: "Design & media", description: "Edit designs",
+    fields: [], cli: null, setup: "Sign in with Canva.", setupUrl: "https://www.canva.com/help/canva-mcp-server/",
+  };
+  const connector = {
+    name: preset.id, preset: preset.id, enabled: true, status: "needs_sign_in", tools: [], toolCount: null,
+    health: { checkedAt: null, latencyMs: null, toolErrors: [] }, error: null,
+    server: { type: "http", url: "https://mcp.example/mcp", auth: { type: "oauth", hasClient: false, signedIn: false } },
+  };
+  let added = false;
+  let login: null | { state: string; url: string } = null;
+  const opened: string[] = [];
+  await page.context().route("https://signin.example/**", route => {
+    opened.push(route.request().url());
+    return route.fulfill({ body: "Test sign-in" });
+  });
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/google") return route.fulfill({ json: { configured: true, services: [], login: null } });
+    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [], defaultId: null } });
+    if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+    if (path === "/v1/connectors" && request.method() === "GET") {
+      return route.fulfill({ json: { presets: [preset], connectors: added ? [{ ...connector, login }] : [] } });
+    }
+    if (path === "/v1/connectors") added = true;
+    else if (path === "/v1/connectors/canva/login") login = { state: "pending", url: "https://signin.example/authorize" };
+    else if (path === "/v1/connectors/canva/login/cancel") login = null;
+    else return route.fulfill({ status: 404 });
+    return route.fulfill({ json: { connector: { ...connector, login } } });
+  });
+  await page.goto("/?demo&agentd");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.keyboard.press("Control+Shift+m");
+  const row = page.getByRole("button", { name: "View Canva details" });
+  await row.click();
+  const detail = details(page, "Canva");
+  await expect(detail.getByRole("link", { name: "www.canva.com" })).toHaveAttribute("href", preset.setupUrl);
+  await detail.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect.poll(() => opened).toEqual(["https://signin.example/authorize"]);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Open the sign-in page" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Back to apps" }).click();
+  await expect(row).toHaveCount(1);
+  expect(opened).toHaveLength(1);
+});

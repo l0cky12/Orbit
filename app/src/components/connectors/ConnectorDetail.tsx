@@ -42,7 +42,7 @@ const capabilities = new Map<string, [string, string][]>([
 function ConnectedDetail({ connector, preset, label }: { connector: Connector; preset: Preset | undefined; label: string }) {
   const { name, tools } = connector;
   return (
-    <AppDetail appId={connector.preset ? `preset:${connector.preset}` : null} label={label} lead={<Tile preset={connector.preset} />} note={preset?.description ?? "Custom MCP server"}
+    <AppDetail preset={preset} label={label} lead={<Tile preset={connector.preset} />} note={preset?.description ?? "Custom MCP server"}
       action={<button className="pill is-solid" onClick={() => openConnector(name)}>Manage</button>}>
       <Section title="Connection">
         <Row label={name} note={noteOf(connector)}>{null}</Row>
@@ -66,7 +66,7 @@ export function ConnectorDetail({ presetId, name }: { presetId: string | null; n
   if (name || !preset || preset.id === LEGACY_WORKSPACE) return <p className="app-detail" role="status">This app is no longer available.</p>;
   const features = capabilities.get(preset.id);
   return (
-    <AppDetail appId={`preset:${preset.id}`} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
+    <AppDetail preset={preset} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
       action={<button className="pill is-solid" onClick={() => openPreset(preset)}>
         {preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>}>
