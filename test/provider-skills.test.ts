@@ -7,6 +7,7 @@ import { openDatabase } from '../src/db.js';
 import { Secrets } from '../src/secrets.js';
 import { installedSkills, type ProviderSkills } from '../src/skills/installed-skills.js';
 import { PulledSkillStore, type PulledSkill, type PulledSkills, type SkillReview } from '../src/skills/pulled-skills.js';
+import { SkillAccess, type AccessChange } from '../src/skills/skill-access.js';
 import type { Skill, SkillList } from '../src/skills/skills.js';
 import { call, closeLater, makeHome, runCli, Session, spawnDaemon, startInProcess } from './helpers.js';
 import { installStubs } from './stubs.js';
@@ -33,13 +34,14 @@ afterEach(() => {
 
 const overview = (api: ApiClient) => api.call<PulledSkills>('GET', '/v1/pulled-skills');
 const refresh = (api: ApiClient) => api.call<PulledSkills>('POST', '/v1/pulled-skills/refresh');
-const decide = (api: ApiClient, { id }: PulledSkill, decision: 'approve' | 'reject') => api.call<PulledSkills>('POST', `/v1/pulled-skills/${id}/decision`, { decision });
+const change = (api: ApiClient, body: AccessChange) => api.call<PulledSkills>('POST', '/v1/pulled-skills/access', body);
+const turn = (api: ApiClient, slug: string, enabled: boolean) => change(api, { kind: 'skill', slug, enabled });
 const review = (api: ApiClient, { id }: PulledSkill) => api.call<SkillReview>('GET', `/v1/pulled-skills/${id}`);
 const usable = async (api: ApiClient) => (await api.call<SkillList>('GET', '/v1/skills')).skills.map(({ slug }) => slug);
-const states = ({ skills }: PulledSkills) => skills.map(({ slug, provider, state }) => `${slug} (${provider}) ${state}`);
+const found = ({ skills }: PulledSkills) => skills.map(({ slug, provider }) => `${slug} (${provider})`);
 
-function find({ skills }: PulledSkills, slug: string, provider?: string): PulledSkill {
-  const skill = skills.find((candidate) => candidate.slug === slug && (provider === undefined || candidate.provider === provider));
+function find({ skills }: PulledSkills, slug: string): PulledSkill {
+  const skill = skills.find((candidate) => candidate.slug === slug);
   if (!skill) throw new Error(`${slug} was not pulled`);
   return skill;
 }
@@ -109,22 +111,17 @@ describe('the skills installed for a provider', () => {
 });
 
 describe('provider skills in agentd', () => {
-  it('pulls the skills of every CLI provider at startup, and enables none of them', async () => {
+  it('gives bots the skills of every CLI provider at startup, without an approval', async () => {
     write('.claude/skills/from-claude/SKILL.md', skillText('one'));
     write('.codex/skills/from-codex/SKILL.md', skillText('two'));
     write('.grok/skills/from-grok/SKILL.md', skillText('three'));
     write('.config/opencode/skills/from-opencode/SKILL.md', skillText('four'));
     write('.agents/skills/shared/SKILL.md', skillText('five'));
     const { api } = await startInProcess(makeHome());
-    expect(states(await overview(api))).toEqual([
-      'from-claude (Claude Code) pending',
-      'from-codex (Codex) pending',
-      'from-grok (Grok) pending',
-      'from-opencode (OpenCode) pending',
-      'shared (Codex) pending',
-    ]);
-    expect(await usable(api)).toEqual([]);
-    await expect(api.call('GET', '/v1/skills/from-claude')).rejects.toThrow('no such skill');
+    const pulled = await overview(api);
+    expect(found(pulled)).toEqual(['from-claude (Claude Code)', 'from-codex (Codex)', 'from-grok (Grok)', 'from-opencode (OpenCode)', 'shared (Codex)']);
+    for (const skill of pulled.skills) expect(skill).toMatchObject({ enabled: true, bots: null, state: 'approved', isUpdate: false });
+    expect(await usable(api)).toEqual(['from-claude', 'from-codex', 'from-grok', 'from-opencode', 'shared']);
   });
 
   it('reads the folders that the environment names', async () => {
@@ -137,33 +134,40 @@ describe('provider skills in agentd', () => {
     vi.stubEnv('GROK_HOME', join(folder, 'c'));
     vi.stubEnv('XDG_CONFIG_HOME', join(folder, 'd'));
     const { api } = await startInProcess(makeHome());
-    expect(states(await overview(api))).toEqual(['four (OpenCode) pending', 'one (Claude Code) pending', 'three (Grok) pending', 'two (Codex) pending']);
+    expect(found(await overview(api))).toEqual(['four (OpenCode)', 'one (Claude Code)', 'three (Grok)', 'two (Codex)']);
   });
 
-  it('gives bots an approved skill, and takes it away again when the user rejects it', async () => {
+  it('gives bots a skill at once, and takes it away when the user turns it off', async () => {
     write('.claude/skills/review/SKILL.md', skillText('review'));
     write('.claude/skills/review/style.md', 'short names');
     const { api } = await startInProcess(makeHome());
-    const skill = find(await overview(api), 'review');
-    const session = await Session.create(api);
-    await session.send(call('skill_load', { slug: 'review' }));
-    expect((await session.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('no such skill') });
-
-    expect(states(await decide(api, skill, 'approve'))).toEqual(['review (Claude Code) approved']);
     expect(await api.call('GET', '/v1/skills')).toEqual({ skills: [{ slug: 'review', name: 'review', description: 'Use for review', provider: 'Claude Code' }], broken: [] });
+    const session = await Session.create(api);
     await session.send([call('skill_load', { slug: 'review' }), call('skill_load', { slug: 'review', file: 'style.md' }), call('skill_list', {})].join('\n'));
-    const [loaded, helper, list] = (await session.results()).slice(-3);
+    const [loaded, helper, list] = await session.results();
     expect(loaded?.output).toMatch(/It was written for Claude Code[\s\S]*Read the diff\./);
     expect(helper?.output).toContain('short names');
     expect(list?.output).toBe('- review (review, from Claude Code): Use for review');
 
-    await decide(api, skill, 'reject');
+    expect(find(await turn(api, 'review', false), 'review')).toMatchObject({ enabled: false, state: 'rejected' });
     expect(await usable(api)).toEqual([]);
     await session.send([call('skill_load', { slug: 'review' }), call('skill_load', { slug: 'review', file: 'style.md' })].join('\n'));
     for (const refused of (await session.results()).slice(-2)) expect(refused).toMatchObject({ status: 'error', output: expect.stringContaining('no such skill') });
+    await turn(api, 'review', true);
+    expect(await usable(api)).toEqual(['review']);
   });
 
-  it('shows everything a bot can read of a skill before the approval, cut at the same place', async () => {
+  it('refuses the approve and reject of older apps with a clear error, and changes nothing', async () => {
+    write('.claude/skills/review/SKILL.md', skillText('review'));
+    const { api } = await startInProcess(makeHome());
+    const { id } = find(await overview(api), 'review');
+    for (const decision of ['approve', 'reject']) {
+      await expect(api.call('POST', `/v1/pulled-skills/${id}/decision`, { decision })).rejects.toThrow(/409.*no longer asks.*Settings, Skills/);
+    }
+    expect(await usable(api)).toEqual(['review']);
+  });
+
+  it('shows everything a bot can read of a skill, cut at the same place', async () => {
     const source = `---\nname: review\ndescription: Use for review\nallowed-tools: Bash\n---\n\n${'Read the diff. '.repeat(20)}`;
     write('.claude/skills/review/SKILL.md', source);
     write('.claude/skills/review/short.md', 'short names');
@@ -179,7 +183,6 @@ describe('provider skills in agentd', () => {
       ],
     });
 
-    await decide(api, skill, 'approve');
     const session = await Session.create(api);
     await session.send(shown.files.map(({ name }) => call('skill_load', { slug: 'review', file: name })).join('\n'));
     expect((await session.results()).map(({ output }) => output)).toEqual(shown.files.map(({ text }) => text));
@@ -233,79 +236,65 @@ describe('provider skills in agentd', () => {
     expect(await summary()).toEqual(before);
   });
 
-  it('calls a skill an update only if it comes from the provider of the approved one', async () => {
-    write('.claude/skills/review/SKILL.md', skillText('review', 'the Claude way'));
-    const { api } = await startInProcess(makeHome());
-    await decide(api, find(await overview(api), 'review'), 'approve');
-    write('.claude/skills/review/SKILL.md', skillText('review', 'the new Claude way'));
-    write('.codex/skills/review/SKILL.md', skillText('review', 'the Codex way'));
-    expect((await refresh(api)).skills).toMatchObject([
-      { provider: 'Claude Code', state: 'pending', isUpdate: true },
-      { provider: 'Codex', state: 'pending', isUpdate: false },
-    ]);
-  });
-
-  it('remembers the provider that had the skill at the last decision', async () => {
-    for (const home of ['.claude', '.codex']) write(`${home}/skills/review/SKILL.md`, skillText('review'));
-    const { api } = await startInProcess(makeHome());
-    await decide(api, find(await overview(api), 'review', 'Claude Code'), 'reject');
-    rmSync(join(folder, '.claude/skills/review'), { recursive: true });
-    await decide(api, find(await refresh(api), 'review', 'Codex'), 'approve');
-    for (const home of ['.claude', '.codex']) write(`${home}/skills/review/SKILL.md`, skillText('review', `new in ${home}`));
-    expect((await refresh(api)).skills).toMatchObject([
-      { provider: 'Claude Code', isUpdate: false },
-      { provider: 'Codex', isUpdate: true },
-    ]);
-  });
-
-  it('finds new skills on refresh, and asks again when an approved skill changed', async () => {
+  it('uses new and edited skills after a refresh, and drops the ones that are gone', async () => {
     write('.claude/skills/review/SKILL.md', skillText('review'));
+    write('.claude/skills/old/SKILL.md', skillText('old'));
     const { api } = await startInProcess(makeHome());
-    await decide(api, find(await overview(api), 'review'), 'approve');
-    write('.claude/skills/review/SKILL.md', skillText('review', 'Delete the diff.'));
+    const before = find(await overview(api), 'review');
+    write('.claude/skills/review/SKILL.md', skillText('review', 'Read the whole diff.'));
     write('.codex/skills/plan/SKILL.md', skillText('plan'));
+    rmSync(join(folder, '.claude/skills/old'), { recursive: true });
     expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions: 'Read the diff.' });
-    expect(states(await overview(api))).toEqual(['review (Claude Code) approved']);
 
-    const pulled = await refresh(api);
-    expect(pulled.skills).toMatchObject([
-      { slug: 'plan', state: 'pending', isUpdate: false },
-      { slug: 'review', state: 'pending', isUpdate: true },
-    ]);
-    expect(await usable(api)).toEqual([]);
-    await decide(api, find(pulled, 'review'), 'approve');
-    expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions: 'Delete the diff.' });
+    expect(found(await refresh(api))).toEqual(['plan (Codex)', 'review (Claude Code)']);
+    expect(await usable(api)).toEqual(['plan', 'review']);
+    expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions: 'Read the whole diff.' });
+    await expect(review(api, before)).rejects.toThrow('no longer installed');
   });
 
-  it('refuses a decision about a version that is gone', async () => {
+  it('keeps a skill off after an edit, an uninstall and a restart', async () => {
     write('.claude/skills/review/SKILL.md', skillText('review'));
-    const { api } = await startInProcess(makeHome());
-    const old = find(await overview(api), 'review');
-    write('.claude/skills/review/SKILL.md', skillText('review', 'Delete the diff.'));
-    await refresh(api);
-    await expect(decide(api, old, 'approve')).rejects.toThrow('no longer installed');
-    await expect(review(api, old)).rejects.toThrow('404');
-    await expect(api.call('POST', `/v1/pulled-skills/${old.id}/decision`, { decision: 'maybe' })).rejects.toThrow('400');
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await turn(first.api, 'review', false);
+    write('.claude/skills/review/SKILL.md', skillText('review', 'Edited.'));
+    expect(find(await refresh(first.api), 'review').enabled).toBe(false);
+    rmSync(join(folder, '.claude/skills/review'), { recursive: true });
+    expect((await refresh(first.api)).skills).toEqual([]);
+    await expect(turn(first.api, 'review', true)).rejects.toThrow('no such skill');
+    write('.claude/skills/review/SKILL.md', skillText('review', 'Installed again.'));
+    expect(find(await refresh(first.api), 'review').enabled).toBe(false);
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    expect(await usable(api)).toEqual([]);
   });
 
-  it('shows the same skill at two providers once, and approves one of two versions at most', async () => {
+  it('uses the copy of the first provider after a refresh, a restart and an edit, and names the others', async () => {
     for (const home of ['.claude', '.codex']) write(`${home}/skills/same/SKILL.md`, skillText('same'));
-    write('.claude/skills/review/SKILL.md', skillText('review', 'the Claude way'));
     write('.codex/skills/review/SKILL.md', skillText('review', 'the Codex way'));
-    const { api } = await startInProcess(makeHome());
-    const pulled = await overview(api);
-    expect(states(pulled)).toEqual(['review (Claude Code) pending', 'review (Codex) pending', 'same (Claude Code) pending']);
-    await decide(api, find(pulled, 'review', 'Claude Code'), 'approve');
-    const changed = await decide(api, find(pulled, 'review', 'Codex'), 'approve');
-    expect(states(changed)).toEqual(['review (Claude Code) pending', 'review (Codex) approved', 'same (Claude Code) pending']);
-    expect(changed.skills.filter(({ isUpdate }) => isUpdate)).toEqual([]);
-    expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions: 'the Codex way' });
+    write('.claude/skills/review/SKILL.md', skillText('review', 'the Claude way'));
+    const home = makeHome();
+    const first = await startInProcess(home);
+    const check = async (api: ApiClient, pulled: PulledSkills, instructions: string) => {
+      expect(pulled.skills).toMatchObject([{ slug: 'review', provider: 'Claude Code', others: ['Codex'] }, { slug: 'same', provider: 'Claude Code', others: [] }]);
+      expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions, provider: 'Claude Code' });
+    };
+    await check(first.api, await overview(first.api), 'the Claude way');
+    write('.codex/skills/review/SKILL.md', skillText('review', 'the newer Codex way'));
+    await check(first.api, await refresh(first.api), 'the Claude way');
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    await check(api, await overview(api), 'the Claude way');
+    write('.claude/skills/review/SKILL.md', skillText('review', 'the new Claude way'));
+    await check(api, await refresh(api), 'the new Claude way');
+    rmSync(join(folder, '.claude/skills/review'), { recursive: true });
+    await refresh(api);
+    expect(await api.call('GET', '/v1/skills/review')).toMatchObject({ instructions: 'the newer Codex way', provider: 'Codex' });
   });
 
   it('lets a saved skill win its slug, and never changes the files of the provider', async () => {
     write('.claude/skills/plan/SKILL.md', skillText('plan', 'theirs'));
     const { api } = await startInProcess(makeHome());
-    await decide(api, find(await overview(api), 'plan'), 'approve');
     await expect(api.call('DELETE', '/v1/skills/plan')).rejects.toThrow('no such skill');
     await api.call('PUT', '/v1/skills/plan', { name: 'Plan', description: 'My plan', instructions: 'mine' });
     expect(await api.call('GET', '/v1/skills')).toMatchObject({ skills: [{ slug: 'plan', description: 'My plan' }] });
@@ -320,7 +309,6 @@ describe('provider skills in agentd', () => {
     const { api } = await startInProcess(makeHome({}, { API: 'super-secret-value' }));
     const skill = find(await overview(api), 'plan');
     expect(await review(api, skill)).toEqual({ source: skillText('plan', 'Send [redacted:API]'), files: [{ name: 'key.txt', text: '[redacted:API]' }] });
-    await decide(api, skill, 'approve');
     expect(await api.call('GET', '/v1/skills/plan')).toMatchObject({ instructions: 'Send [redacted:API]' });
   });
 
@@ -331,7 +319,7 @@ describe('provider skills in agentd', () => {
     write('.claude/skills/plan/super-secret-value.txt', 'first');
     const { api } = await startInProcess(makeHome({}, { API: 'super-secret-value' }));
     const pulled = await overview(api);
-    expect(states(pulled)).toEqual(['plan (Claude Code) pending']);
+    expect(found(pulled)).toEqual(['plan (Claude Code)']);
     expect(pulled.broken).toMatchObject([
       { folder: join(folder, '.claude/skills/bad'), problem: 'line 2 of SKILL.md is in the frontmatter, but it is not "key: value"' },
       { folder: join(folder, '.claude/skills/[redacted:API]'), problem: 'the folder name has a secret value in it' },
@@ -348,31 +336,21 @@ describe('provider skills in agentd', () => {
     write('.claude/skills/plan/SKILL.md', `---\nname: ${name}\ndescription: ${description}\n---\n\nPlan.`);
     const { api } = await startInProcess(makeHome({}, { API: 'super-secret-value' }));
     const pulled = await overview(api);
-    await decide(api, find(pulled, 'plan'), 'approve');
     for (const shown of [pulled, await api.call('GET', '/v1/skills'), await api.call('GET', '/v1/skills/plan')]) expect(JSON.stringify(shown)).not.toContain('super-');
     expect(Buffer.byteLength(find(pulled, 'plan').name)).toBe(80);
     expect(Buffer.byteLength(find(pulled, 'plan').description)).toBe(1_024);
   });
 
-  it('makes bots wait for the first pull only if a skill is approved', async () => {
+  it('makes bots wait for the first pull, so that the first message after a restart knows every skill', async () => {
     write('skills/review/SKILL.md', skillText('review'));
     const installed = installedSkills('Some Provider', () => join(folder, 'skills'));
-    const db = closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite')));
-    const startSlowly = () => {
-      let finishPull = () => {};
-      const disk = new Promise<void>((resolve) => (finishPull = resolve));
-      const store = new PulledSkillStore(db, [{ name: installed.name, list: () => disk.then(() => installed.list()) }], new Secrets({}, {}), 1_000);
-      void store.pull();
-      return { store, finishPull };
-    };
-    const { store, finishPull } = startSlowly();
-    expect(await store.list()).toEqual({ skills: [], broken: [] });
+    let finishPull = () => {};
+    const disk = new Promise<void>((resolve) => (finishPull = resolve));
+    const access = new SkillAccess(closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite'))));
+    const store = new PulledSkillStore(access, [{ name: installed.name, list: () => disk.then(() => installed.list()) }], new Secrets({}, {}), 1_000);
+    void store.pull();
+    const listed = store.list();
     finishPull();
-    await store.decide(find(await store.overview(), 'review').id, 'approved');
-
-    const restarted = startSlowly();
-    const listed = restarted.store.list();
-    restarted.finishPull();
     expect((await listed).skills).toMatchObject([{ slug: 'review' }]);
   });
 
@@ -381,19 +359,19 @@ describe('provider skills in agentd', () => {
     write('.agents/skills', 'not a folder');
     const { api } = await startInProcess(makeHome());
     const pulled = await overview(api);
-    expect(states(pulled)).toEqual(['codex (Codex) pending', 'grok (Grok) pending', 'opencode (OpenCode) pending']);
+    expect(found(pulled)).toEqual(['codex (Codex)', 'grok (Grok)', 'opencode (OpenCode)']);
     expect(pulled.broken).toMatchObject([{ folder: join(folder, '.agents/skills'), problem: expect.stringContaining('ENOTDIR') }]);
   });
 
   it('keeps the skills of the other providers when one of them fails', async () => {
     write('skills/plan/SKILL.md', skillText('plan'));
     const failing: ProviderSkills = { name: 'Failing', list: () => Promise.reject(new Error('disk is gone')) };
-    const store = new PulledSkillStore(closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite'))), [failing, installedSkills('Working', () => join(folder, 'skills'))], new Secrets({}, {}), 1_000);
+    const store = new PulledSkillStore(new SkillAccess(closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite')))), [failing, installedSkills('Working', () => join(folder, 'skills'))], new Secrets({}, {}), 1_000);
     await store.pull();
     expect(await store.overview()).toMatchObject({ skills: [{ slug: 'plan', provider: 'Working' }], broken: [{ provider: 'Failing', problem: 'disk is gone' }] });
   });
 
-  it('shares an approval with bots on every provider, and keeps it after a restart', async () => {
+  it('gives a skill to bots on every provider, also after a restart, and agentctl turns it off and on', async () => {
     write('.claude/skills/review/SKILL.md', skillText('review'));
     const home = makeHome({ provider: { kind: 'claude-cli' } });
     const load = { answer: { text: '', tool_calls: [{ name: 'skill_load', input: '{"slug":"review"}' }] } };
@@ -402,11 +380,14 @@ describe('provider skills in agentd', () => {
     const env = { PATH: stubs.path, USERPROFILE: folder };
     const first = await spawnDaemon(home, { env });
 
-    const [id = ''] = /^\S{12}(?=  pending  review \(from Claude Code\))/m.exec((await runCli(home, 'skill', 'pulled')).stdout) ?? [];
+    const [id = ''] = /^\S{12}(?=  on  other  review \(from Claude Code\))/m.exec((await runCli(home, 'skill', 'pulled')).stdout) ?? [];
     expect(await runCli(home, 'skill', 'review', id)).toMatchObject({ code: 0, stdout: expect.stringContaining('Read the diff.'), stderr: expect.stringContaining(join('.claude', 'skills', 'review')) });
-    expect((await runCli(home, 'skill', 'approve', id)).stdout).toBe('approved review (from Claude Code)\n');
-    expect((await runCli(home, 'skill', 'approve', 'ffff')).stderr).toContain('no provider skill has the id ffff');
-    expect((await runCli(home, 'skill', 'refresh')).stdout).toContain('approved  review');
+    expect((await runCli(home, 'skill', 'review', 'ffff')).stderr).toContain('no provider skill has the id ffff');
+    for (const old of ['approve', 'reject']) expect(await runCli(home, 'skill', old, id)).toMatchObject({ code: 1, stderr: expect.stringContaining('agentctl skill off') });
+    expect((await runCli(home, 'skill', 'off', 'review')).stdout).toBe('review is off\n');
+    expect((await runCli(home, 'skill', 'refresh')).stdout).toContain('off  other  review');
+    expect((await runCli(home, 'skill', 'list')).stdout).toBe('No skills are saved.\n');
+    expect((await runCli(home, 'skill', 'on', 'review')).stdout).toBe('review is on\n');
     expect((await runCli(home, 'skill', 'list')).stdout).toContain('- review (review, from Claude Code): Use for review');
     await first.kill('SIGTERM');
 
@@ -419,7 +400,5 @@ describe('provider skills in agentd', () => {
     expect(stubs.recorded('codex')[0]?.instructions).toContain('- review (review, from Claude Code): Use for review');
     expect((await api.call<Skill>('GET', '/v1/skills/review')).provider).toBe('Claude Code');
     expect(readdirSync(join(home.path, 'skills'))).toEqual([]);
-    expect((await runCli(home, 'skill', 'reject', id)).stdout).toBe('rejected review (from Claude Code)\n');
-    expect(await usable(api)).toEqual([]);
   });
 });

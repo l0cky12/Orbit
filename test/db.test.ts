@@ -10,7 +10,7 @@ import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinis
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 11;
+const CURRENT = 12;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -180,21 +180,22 @@ describe('an upgrade', () => {
     for (const table of ['trigger_events', 'trigger_seen', 'trigger_polls']) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
   });
 
-  it('adds the dictionary without losing version 4 skill decisions', ({ expect }) => {
+  it('adds the dictionary to version 4, and keeps a skill off that the user had rejected', ({ expect }) => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
       DROP TABLE routine_alerts; ALTER TABLE routine_runs DROP COLUMN alert_generation;
       DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
       DROP TABLE dictionary_words;
-      INSERT INTO skill_decisions VALUES ('id', 'notes', 'provider', 'approved', '2026-01-01');
+      INSERT INTO skill_decisions VALUES ('one', 'notes', 'Codex', 'approved', '2026-01-01'), ('two', 'notes', 'Codex', 'rejected', '2026-01-01'),
+        ('three', 'spam', 'Codex', 'rejected', '2026-01-01'), ('four', 'spam', 'Codex', 'rejected', '2026-01-02');
       PRAGMA user_version = 4;
     `);
     old.close();
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
-    expect(db.prepare('SELECT decision FROM skill_decisions WHERE id = ?').pluck().get('id')).toBe('approved');
+    expect(db.prepare('SELECT source, slug, enabled FROM skill_access').all()).toEqual([{ source: 'provider', slug: 'spam', enabled: 0 }]);
     expect(db.prepare('SELECT word FROM dictionary_words').all()).toEqual([]);
   });
 

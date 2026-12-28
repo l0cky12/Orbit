@@ -21,6 +21,7 @@ import { Secrets } from '../src/secrets.js';
 import { AvailableSkills } from '../src/skills/available-skills.js';
 import { MarketCatalogs, OFFICIAL_CATALOG, PackChange } from '../src/skills/market-catalog.js';
 import { PulledSkillStore } from '../src/skills/pulled-skills.js';
+import { SkillAccess } from '../src/skills/skill-access.js';
 import { composeSkill } from '../src/skills/skill-file.js';
 import { SkillPacks } from '../src/skills/skill-packs.js';
 import { renderCatalog, SkillStore } from '../src/skills/skills.js';
@@ -75,8 +76,9 @@ async function setup(more: string[] = []) {
   const catalogs = new MarketCatalogs(() => github, more);
   const packs = new SkillPacks(db, catalogs, secrets);
   const skills = new SkillStore(home.path, secrets);
-  const pulled = new PulledSkillStore(db, [], secrets, config.outputLimitBytes);
-  const available = new AvailableSkills(skills, pulled, packs);
+  const access = new SkillAccess(db);
+  const pulled = new PulledSkillStore(access, [], secrets, config.outputLimitBytes);
+  const available = new AvailableSkills(skills, pulled, packs, access);
   const refresh = async () => {
     const result = await packs.refresh(signal);
     const version = result.catalogs[0]?.packs[0]?.version;
@@ -86,7 +88,7 @@ async function setup(more: string[] = []) {
   const version = await refresh();
   const download = { kind: 'download' as const, repository, packId, previous: null, version, skills: ['quotes'], bots: ['ada'] };
   const decide = (request: PackChange) => packs.change(PackChange.parse(request), hasBot, signal);
-  return { github, db, home, config, secrets, packs, skills, available, download, decide, refresh };
+  return { github, db, home, config, secrets, packs, skills, access, available, download, decide, refresh };
 }
 
 describe.concurrent('private skill packs', () => {
@@ -335,7 +337,7 @@ describe.concurrent('private skill packs', () => {
   });
 
   it('resolves matching provider slugs and helper files for each bot separately', async ({ expect }) => {
-    const { skills, packs, download, decide, db, secrets, config } = await setup();
+    const { skills, packs, download, decide, access, secrets, config } = await setup();
     const slug = 'editing-quotes';
     const provider = {
       name: 'Studio',
@@ -348,10 +350,9 @@ describe.concurrent('private skill packs', () => {
         }],
       }),
     };
-    const pulled = new PulledSkillStore(db, [provider], secrets, config.outputLimitBytes);
+    const pulled = new PulledSkillStore(access, [provider], secrets, config.outputLimitBytes);
     await pulled.pull();
-    await pulled.decide('studio-quotes', 'approved');
-    const available = new AvailableSkills(skills, pulled, packs);
+    const available = new AvailableSkills(skills, pulled, packs, access);
     const { downloads } = await decide(download);
     const names = async (bot: string | typeof ALL_SCOPES) => (await available.list(bot)).skills.map(({ name }) => name);
     expect(await names(ALL_SCOPES)).toEqual(['quotes', 'Studio quotes']);

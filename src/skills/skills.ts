@@ -12,18 +12,22 @@ import { isMissing, SKILL_FILE, SkillFolder } from './skill-folder.js';
 const MAX_CATALOG_BYTES = 8_000;
 const MAX_CATALOG_DESCRIPTION_BYTES = 300;
 
-/** `provider` names the program a skill comes from. A skill the user saved in agentd has none. */
-export type SkillSummary = { slug: string; name: string; description: string; provider?: string; pack?: { repository: string; id: string; bots: string[] | null } };
+/** `provider` names the program a skill comes from. A skill the user saved in agentd has none. `bots` names the only Bots that may use a provider or Obsidian skill. */
+export type SkillSummary = { slug: string; name: string; description: string; provider?: string; bots?: string[]; pack?: { repository: string; id: string; bots: string[] | null } };
 export type BrokenSkill = { folder: string; problem: string };
 export type SkillList = { obsidian?: boolean; skills: SkillSummary[]; broken: BrokenSkill[] };
 export type Skill = SkillSummary & { instructions: string; files: string[] };
 
 export type SkillSource = {
-  packRevision?(scope: Scope): string | undefined;
+  /** Changes when the reader gets or loses a skill that the user did not write here. Undefined without any. */
+  revisionFor?(scope: Scope): Promise<string | undefined>;
   list(scope?: Scope | typeof ALL_SCOPES): Promise<SkillList>;
   load(slug: string, scope?: Scope): Promise<{ skill: Skill; source: string }>;
   readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean }>;
 };
+
+/** The user installed it for another program. They saved, connected or downloaded every other skill for Skydocked. */
+const isInstalledElsewhere = ({ provider, pack }: SkillSummary) => provider !== undefined && provider !== 'Obsidian' && !pack;
 
 const renderSkill = ({ slug, name, description, provider }: SkillSummary) => `- ${slug} (${name}${provider === undefined ? '' : `, from ${provider}`}): ${description}`;
 
@@ -34,13 +38,14 @@ export function renderSkills({ skills, broken }: SkillList): string {
 
 export const NO_SKILLS = 'No skills are saved.';
 
-export async function renderCatalog(source: SkillSource, scope: Scope = null): Promise<string> {
+export async function renderCatalog(source: SkillSource, scope: Scope = null, { installed = true } = {}): Promise<string> {
   let skills: SkillSummary[];
   try {
     ({ skills } = await source.list(scope));
   } catch {
     return 'The skills cannot be read right now.';
   }
+  if (!installed) skills = skills.filter((skill) => !isInstalledElsewhere(skill));
   if (skills.length === 0) return NO_SKILLS;
   const lines: string[] = [];
   let size = 0;
