@@ -27,9 +27,17 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     return fieldText(node) === text && document.activeElement === node;
   };
 
+  // Meet can be slow to move on from a lobby step. A second press could undo it
+  // or ask to join again.
+  const pressed = new WeakSet();
+  const press = (node) => {
+    if (pressed.has(node)) return;
+    pressed.add(node);
+    node.click();
+  };
+
   let asked = false;
   let admitted = false;
-  let menuAttempt = 0;
   let captionAttempt = 0;
   let chatAttempt = 0;
   let nextId = 0;
@@ -175,22 +183,22 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       return { state: 'denied' };
     if (/couldn['’]t find (?:this|the) meeting|invalid meeting|meeting (?:code|link) (?:is|has) (?:expired|invalid)|check your meeting code|meeting (?:has )?ended/i.test(text))
       return { state: 'invalid' };
+    const needsLogin = /sign in to join|sign in (?:with|using) a Google Account to join|only (?:users|people) .* can join/i.test(text);
+    if (/your browser is not supported/i.test(text))
+      return { state: 'unsupported' };
+    if (/you (?:can['’]t|cannot) join/i.test(text))
+      return { state: needsLogin ? 'login' : 'blocked' };
     // Since October 2026 Meet asks a signed-out visitor to choose this before it
     // shows the name field. A saved profile that lands here has lost its login.
     const guest = button(/^continue as (?:a )?guest$/i);
     if (active(guest)) {
       if (signedIn) return { state: 'login' };
-      guest.click();
+      press(guest);
       return { state: 'opening' };
     }
-    if (/sign in to join|sign in (?:with|using) a Google Account to join|only (?:users|people) .* can join/i.test(text))
-      return { state: 'login' };
-    if (/your browser is not supported/i.test(text))
-      return { state: 'unsupported' };
-    if (/you (?:can['’]t|cannot) join/i.test(text))
-      return { state: 'blocked' };
+    if (needsLogin) return { state: 'login' };
     const noMedia = button(/^(?:continue|join) without (?:a )?(?:microphone|camera|audio|video)(?: (?:and|or) (?:microphone|camera|audio|video))?$/i);
-    if (active(noMedia)) { noMedia.click(); return { state: asked ? 'waiting' : 'opening' }; }
+    if (active(noMedia)) { press(noMedia); return { state: asked ? 'waiting' : 'opening' }; }
     if (/asking to join|waiting for (?:the host|someone)|you['’]ll join .*lets you in/i.test(text))
       return { state: 'waiting' };
     const join = button(/^(ask to join|join now|join the call now|join here too)$/i) ||
@@ -210,12 +218,9 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     const more = !join && button(/^switch here$/i) && button(/^other (?:ways to join|joining options)$/i);
     if (!active(join) && !active(more)) return { state: 'opening' };
     // The browser has denied capture. Also turn off any enabled Meet controls before requesting entry.
-    const media = button(/^turn off (?:your )?(?:microphone|camera)\b/i);
-    if (active(media)) { media.click(); return { state: 'opening' }; }
-    if (more) {
-      if (Date.now() - menuAttempt > 5000) { menuAttempt = Date.now(); more.click(); }
-      return { state: 'opening' };
-    }
+    const media = controls().find((node) => active(node) && /^turn off (?:your )?(?:microphone|camera)\b/i.test(label(node)));
+    if (media) { media.click(); return { state: 'opening' }; }
+    if (more) { press(more); return { state: 'opening' }; }
     asked = true;
     join.click();
     return { state: 'waiting' };

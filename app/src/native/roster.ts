@@ -15,8 +15,9 @@ interface RosterBot {
   readonly selection: Selection | null;
 }
 
-/** A new Bot can appear in the chat before agentd has created its session. */
-export const registeredBots = createStore<{ ids: ReadonlySet<string> }>({ ids: new Set() });
+/** A new Bot, or the one that Start over keeps, can appear in the chat before agentd has created its session. */
+export const registeredBots = createStore<{ ids: ReadonlySet<string>; resets: number }>({ ids: new Set(), resets: 0 });
+const resetsNow = () => native?.resets() ?? 0;
 
 export type TeamAction =
   | { readonly kind: "syncAgents"; readonly bots: readonly RosterBot[] }
@@ -52,12 +53,13 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
     }
     if (chatChange.get().pending) return;
     const bots = rosterOf();
-    const text = JSON.stringify({ bots, resets: native?.resets() ?? 0 });
+    const resets = resetsNow();
+    const text = JSON.stringify({ bots, resets });
     if (text === sent || text === failed) return;
     try {
       await shell.multiAgent({ kind: "syncAgents", bots });
       sent = text;
-      registeredBots.set({ ids: new Set(bots.map(({ id }) => id)) });
+      if (resets === resetsNow()) registeredBots.set({ ids: new Set(bots.map(({ id }) => id)), resets });
       told = false;
     } catch (error) {
       failed = text;
@@ -68,6 +70,8 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
   /** The shell can finish two calls in either order, so each call waits for the one before it. */
   let last = Promise.resolve();
   const sync = () => {
+    const resets = resetsNow();
+    if (registeredBots.get().resets !== resets) registeredBots.set({ ids: new Set(), resets });
     last = last.then(send);
   };
   for (const source of [core, view, providers, chatChange]) source.subscribe(sync);

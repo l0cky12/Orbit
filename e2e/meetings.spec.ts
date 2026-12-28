@@ -119,7 +119,7 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
   await expect(profile).toBeVisible();
   await expect(profile).toBeChecked();
-  await expect(panel.getByText(/Joining with the Bot’s Google account/)).toBeVisible();
+  await expect(panel.getByText(/Joining with this Bot’s saved Google profile/)).toBeVisible();
   await profile.uncheck();
   await expect(panel.getByText(/Meet often turns away guest note takers/)).toBeVisible();
   await profile.check();
@@ -129,9 +129,23 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   await expect(panel.getByRole("button", { name: "Cancel join" })).toBeVisible();
   expect(joins).toEqual([{ link, consent: true, useModel: true, signedIn: true, replies: false }]);
   await panel.getByRole("button", { name: "Cancel join" }).click();
-  await panel.getByRole("button", { name: "Remove profile" }).click();
-  await page.getByRole("dialog", { name: "Remove Google profile?" }).getByRole("button", { name: "Remove profile" }).click();
+  const remove = async () => {
+    await panel.getByRole("button", { name: "Remove profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove Google profile?" });
+    await dialog.getByRole("button", { name: "Remove profile" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await profile.uncheck();
+  await page.route("**/v1/meetings/bots/*/profile", (route) => route.fulfill({ status: 409, json: { error: "Close the Google sign-in window first." } }), { times: 1 });
+  await remove();
+  await expect(panel.getByRole("alert")).toContainText("Close the Google sign-in window first.");
+  await expect(profile).not.toBeChecked();
+  await remove();
   await expect(profile).toHaveCount(0);
+  data.hasProfile = true;
+  await panel.getByRole("button", { name: "Close" }).click();
+  await open.click();
+  await expect(profile).toBeChecked();
 });
 
 test("a bad link is editable and the panel fits a small window", async ({ page }, info) => {
@@ -205,8 +219,9 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
   }
 });
 
-test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {
-  await page.addInitScript(() => {
+async function openDesktop(page: Page, system: string) {
+  await page.addInitScript((userAgent) => {
+    Object.defineProperty(navigator, "userAgent", { value: userAgent });
     const callbacks = new Map<number, (value: unknown) => void>();
     const ready = new Promise<void>((resolve) => window.addEventListener("register-test-bots", () => resolve()));
     const commands = {
@@ -228,11 +243,23 @@ test("desktop meeting controls wait for registration and fit beside Track goal",
         invoke: async (command: keyof typeof commands, args: never) => commands[command]?.(args) ?? null,
       },
     });
-  });
+  }, `Mozilla/5.0 (${system})`);
   await page.goto("/");
   const header = page.locator(".chat-head");
-  const open = header.getByRole("button", { name: "Add meeting" });
   await expect(header.getByRole("button", { name: "Track goal" })).toBeVisible();
+  return header;
+}
+
+test("Orbit for Windows leaves out the meeting button", async ({ page }) => {
+  const header = await openDesktop(page, "Windows NT 10.0; Win64; x64");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
+});
+
+test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64");
+  const open = header.getByRole("button", { name: "Add meeting" });
   await expect(open).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   await expect(open).toBeVisible();

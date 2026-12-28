@@ -1,6 +1,6 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer with Chrome or Chromium installed. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Orbit running until the Bot leaves.
+Use a local Bot on a Linux computer with Chrome or Chromium installed. Orbit for Windows does not have this yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Orbit running until the Bot leaves.
 
 ## Join a call
 
@@ -58,7 +58,7 @@ Create a Calendar event with a Meet link and invite only the Bot’s account. Jo
 
 ## If the Bot cannot join or take notes
 
-- **Meet turned the Bot away**. Meet shows the same refusal for a wrong link, an account without an invitation and most guests. Check the link, then use an account that the host has invited. Orbit does not retry or disguise the Bot.
+- **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Orbit does not retry or disguise the Bot.
 - **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Orbit respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
 - **Chat unavailable**. The host can disable chat. Some versions of Meet use a different chat panel. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Orbit says it skipped a question.

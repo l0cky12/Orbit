@@ -4,8 +4,8 @@ import { agentdCall } from "../../native/agentd-call";
 import { isNative, isSimulated, isWindows, shell, troubleOf } from "../../native/bridge";
 import { mode } from "../../ui/session";
 
-/** agentd has no Google Meet routes on Windows. */
-export const localMeetings = mode.kind === "local" && !isSimulated && !isWindows();
+/** The desktop app for Windows runs an agentd without Google Meet. A browser on Windows can show an agentd on Linux. */
+export const localMeetings = mode.kind === "local" && !isSimulated && !(isNative && isWindows());
 
 /** The desktop command and the same-origin agentd preview expose the same fixed actions. */
 async function request<T>(bot: string, action: MeetingAction): Promise<T> {

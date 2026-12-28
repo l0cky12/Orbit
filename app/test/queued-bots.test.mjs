@@ -193,3 +193,19 @@ test("a send cannot reopen the chat being removed, and a refusal leaves the draf
     assert.equal(rosters.length, before + 1);
   }
 });
+
+test("Start over unregisters the Bot that keeps its id until agentd has its new chat", async () => {
+  const { registeredBots, watchRoster } = await load("/src/native/roster.ts");
+  answers.multi_agent = answers.reset_conversations = () => {};
+  watchRoster({ get: () => ({ status: answers.desktop_status() }), subscribe() {} });
+  await settled();
+  assert.ok(registeredBots.get().ids.has("chief-of-staff"));
+  const gate = Promise.withResolvers();
+  answers.multi_agent = () => gate.promise;
+  await startOver();
+  await settled();
+  assert.equal(registeredBots.get().ids.size, 0);
+  gate.resolve();
+  await settled();
+  assert.ok(registeredBots.get().ids.has("chief-of-staff"));
+});

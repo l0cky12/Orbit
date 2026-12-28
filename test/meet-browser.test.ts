@@ -493,6 +493,37 @@ describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () =
     }
   });
 
+  it('presses each lobby step once, even if Meet is slow to move on', async ({ expect }) => {
+    const count = (name: string) => `document.body.dataset.${name}=Number(document.body.dataset.${name}||0)+1`;
+    const guest = await fixture(`<button onclick="${count('guest')}">Continue as guest</button>`);
+    try {
+      for (let i = 0; i < 4; i++) expect(await guest.read()).toEqual({ state: 'opening' });
+      expect(await guest.evaluate('document.body.dataset.guest')).toBe('1');
+    } finally {
+      await guest.close();
+    }
+    const beside = await fixture(`<button onclick="${count('entry')}; document.querySelector('#media').hidden=false">Join here too</button>
+      <button id="media" hidden onclick="${count('media')}">Join without microphone and camera</button>`, true);
+    try {
+      for (let i = 0; i < 4; i++) await beside.read();
+      expect(await beside.evaluate('document.body.dataset.entry + document.body.dataset.media')).toBe('11');
+    } finally {
+      await beside.close();
+    }
+  });
+
+  it('turns the camera off even when the microphone control is disabled', async ({ expect }) => {
+    const room = await fixture(`<button aria-label="Turn off microphone" disabled></button>
+      <button aria-label="Turn off camera" onclick="document.body.dataset.camera='off'; this.remove()"></button>
+      <button onclick="document.body.dataset.joined=document.body.dataset.camera||'on'; this.remove()">Join now</button>`, true);
+    try {
+      await until('joining', async () => (await room.read()).state === 'waiting');
+      expect(await room.evaluate('document.body.dataset.joined')).toBe('off');
+    } finally {
+      await room.close();
+    }
+  });
+
   it('leaves other ways to join alone on a normal lobby', async ({ expect }) => {
     const room = await fixture('<button onclick="document.body.dataset.more=1">Other ways to join</button><button onclick="this.disabled=true">Join now</button>', true);
     try {
@@ -508,8 +539,10 @@ describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () =
     ['blocked', `<h1>You can't join this video call</h1><button>Return to home screen</button><button>Submit feedback</button>
       <h2>Your meeting is safe</h2><p>No one can join a meeting unless invited or admitted by the host</p>`],
     ['unsupported', '<h1>Your browser is not supported</h1>'],
+    ['unsupported', '<h1>Your browser is not supported</h1><button>Continue as guest</button>'],
+    ['blocked', "<h1>You can't join this video call</h1><button>Continue as guest</button>"],
   ] as const)('reports a page that is %s', async ([state, html], { expect }) => {
-    const room = await fixture(html);
+    const room = await fixture(html, true);
     try {
       expect(await room.read()).toEqual({ state });
     } finally {

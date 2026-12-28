@@ -6,8 +6,9 @@ import { untilAborted } from '../src/abort.js';
 import { meetFolder } from '../src/config.js';
 import { openDatabase } from '../src/db.js';
 import { FakeProvider } from '../src/fake.js';
+import { createLogger } from '../src/logger.js';
 import type { MeetBrowser } from '../src/meet/browser.js';
-import type { Meetings } from '../src/meet/meetings.js';
+import { Meetings } from '../src/meet/meetings.js';
 import { JoinMeeting } from '../src/meet/routes.js';
 import type { Join, MeetTab, Screen } from '../src/meet/tab.js';
 import { Cast, enlist, gate, syncBots } from './cast.js';
@@ -375,6 +376,22 @@ describe('Google Meet controls in a local daemon', () => {
     await until('a clean Bot', () => !room.profiles.has('bot-sam'));
     expect(await view()).toMatchObject({ active: null, history: [], hasProfile: false });
     expect(await api.call('GET', other)).toMatchObject({ active: { status: expect.any(String) }, hasProfile: true });
+  });
+
+  it('keeps a Bot busy until its old profile is gone, so a new call cannot open it', async ({ expect }) => {
+    const room = new Room();
+    room.profiles.add('bot-sam');
+    const db = openDatabase(inFolder(makeHome().path, 'agentd.sqlite'));
+    const secrets = { redact: (text: string) => text, redactDeep: <T>(value: T) => value };
+    const meetings = new Meetings({ db, browser: room, secrets, logger: createLogger((value) => value), providers: { resolve: () => new FakeProvider() } });
+    const agent = { id: 'bot-sam', name: 'Sam', instructions: '', selection: null, sessionId: 'new' };
+    const start = { code: 'abc-defg-hij', signedIn: true, replies: false, useModel: false };
+    meetings.forget('bot-sam');
+    expect(() => meetings.join(agent, start)).toThrow('still clearing');
+    expect(() => meetings.signIn('bot-sam')).toThrow('still clearing');
+    await meetings.close();
+    expect(room).toMatchObject({ opened: [], profiles: new Set() });
+    db.close();
   });
 
   it('closes a live tab on shutdown and retains only partial notes after restart', async ({ expect }) => {

@@ -98,13 +98,15 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   const [replies, setReplies] = useState(false);
   const [useModel, setUseModel] = useState(false);
   const [guest, setGuest] = useState(false);
+  // Only a removed profile ends the choice to join as a guest.
+  if (guest && !data.hasProfile) setGuest(false);
   const signedIn = data.hasProfile && !guest;
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
     text: "Orbit will delete this Bot’s saved Chrome profile on this computer. You’ll keep the meeting notes.",
     danger: true, confirm: "Remove profile",
-    onSubmit: () => { setGuest(false); void tracker.refresh({ kind: "disconnect" }); },
+    onSubmit: () => void tracker.refresh({ kind: "disconnect" }),
   });
   const remove = data.hasProfile && <button type="button" disabled={busy} onClick={disconnect}>Remove profile</button>;
   if (!data.available) return <>
@@ -121,7 +123,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
       <div className="meet-account">
         <p>{signedIn
-          ? "Joining with the Bot’s Google account. Ask the host to invite that account, or to let it in."
+          ? "Joining with this Bot’s saved Google profile. Meet checks the sign-in when the Bot joins. Ask the host to invite its account."
           : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with a Google account the host has invited.</>}</p>
         {data.signingIn ? <p role="status">Sign in with the Bot’s Google account, then close the Chrome window.</p> : (
           <>

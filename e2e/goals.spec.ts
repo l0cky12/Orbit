@@ -22,6 +22,7 @@ const timeline: GoalActivity[] = [
 
 test("reopens a goal, its pinned Page and original draft while a meeting stays active", async ({ page }) => {
   await page.addInitScript(({ timeline, lastChange, evidence, pending }) => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64)" });
     const callbacks = new Map<number, (value: unknown) => void>();
     const stored = (): Goal | null => JSON.parse(sessionStorage.getItem("workshop-goal") ?? "null");
     type Args = { updates: { id: number }; request: { kind: string; draft?: Partial<Goal> }; pageId: string; version: number; id: string; sessionId: string; after: number; callId: string; allow: boolean };

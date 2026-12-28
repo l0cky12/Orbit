@@ -24,6 +24,7 @@ export class Meetings {
   readonly #options: Options;
   readonly #calls = new Map<string, { meeting: Meeting; done: Promise<void> }>();
   readonly #logins = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  readonly #clearing = new Map<string, Promise<void>>();
   readonly #errors = new Map<string, string>();
   #closed = false;
 
@@ -70,6 +71,7 @@ export class Meetings {
 
   #idle(bot: string) {
     if (this.#closed) throw new HttpError(503, 'Orbit is closing.');
+    if (this.#clearing.has(bot)) throw new HttpError(409, 'Orbit is still clearing this Bot’s last meeting. Try again in a moment.');
     if (this.#logins.has(bot)) throw new HttpError(409, 'Close the Google sign-in window first.');
     if (this.#calls.has(bot)) throw new HttpError(409, 'This Bot is already in a meeting. Leave it first.');
     this.#errors.delete(bot);
@@ -144,8 +146,10 @@ export class Meetings {
     login?.controller.abort();
     this.#errors.delete(bot);
     this.#options.db.prepare('DELETE FROM meet_notes WHERE bot = ?').run(bot);
-    void Promise.all([call?.done, login?.done]).then(() => this.#options.browser.disconnect(bot))
-      .catch(() => this.#options.logger.error('could not remove the Google Meet profile of a deleted Bot'));
+    const cleared = Promise.all([call?.done, login?.done]).then(() => this.#options.browser.disconnect(bot))
+      .catch(() => this.#options.logger.error('could not remove the Google Meet profile of a deleted Bot'))
+      .finally(() => this.#clearing.delete(bot));
+    this.#clearing.set(bot, cleared);
   }
 
   async close() {
@@ -154,6 +158,6 @@ export class Meetings {
     const logins = [...this.#logins.values()];
     for (const { meeting } of calls) meeting.stop();
     for (const { controller } of logins) controller.abort();
-    await Promise.all([...calls, ...logins].map(({ done }) => done));
+    await Promise.all([...calls, ...logins].map(({ done }) => done).concat(...this.#clearing.values()));
   }
 }
