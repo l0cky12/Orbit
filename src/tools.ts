@@ -24,6 +24,7 @@ export type ToolContext = { sessionId: string; callId: string; scope: Scope; ski
 export type Tool = {
   access: 'safe' | 'needs_approval';
   owner?: object;
+  readOnly?: boolean;
   approvalReason: string;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
@@ -84,6 +85,8 @@ export class ToolRegistry {
     this.#rules = rules;
   }
 
+  get permissions() { return this.#rules.permissions?.current; }
+
   add(tools: BuiltInTool[]): void {
     for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
   }
@@ -128,8 +131,8 @@ function linesWith(text: string, wanted: string, limitBytes: number): string {
 
 const ADDS_MEMORY = 'adds to long-term memory, which every later session reads';
 
-export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean }): BuiltInTool[] {
-  const { config, workspace, secrets, memory, skills, availableSkills, canRunCommands } = deps;
+export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean; commandProxy?: string }): BuiltInTool[] {
+  const { config, workspace, secrets, memory, skills, availableSkills, canRunCommands, commandProxy } = deps;
   const captureBytes = () => config.outputLimitBytes + secrets.longestForm;
   const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
@@ -186,7 +189,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       ? COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
         defineTool({
           name,
-          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. ${networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
           schema: z.strictObject({
             program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
             args: z.array(z.string()).default([]),
@@ -195,7 +198,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
             timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
           }),
           access: 'needs_approval',
-          approvalReason,
+          approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
           check: (input) => checkCommand(workspace, input),
           run: async (input, context) => {
             const { cwd, program } = checkCommand(workspace, input);
@@ -207,6 +210,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               home: config.home,
               workspace: workspace.root,
               network,
+              ...(network && commandProxy && { proxySocket: commandProxy }),
               timeoutMs: input.timeoutMs,
               captureBytes: captureBytes(),
               signal: context.signal,

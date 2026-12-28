@@ -68,6 +68,7 @@ function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost:
         <span>
           <b title={title}>{title}</b>
           <small>{outcome}</small>
+          {entry.kind === "tool" && entry.item.policyReason && <small>{entry.item.policyReason}</small>}
           <small>{[placeOf(entry), ...when].join(" · ")}</small>
         </span>
         {inline && <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />}

@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { errorMessage } from './logger.js';
-import { LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, type Sandbox } from './sandbox.js';
+import { commandCABundle } from './trusted-ca.js';
+import { COMMAND_CA_PATH, COMMAND_PROXY_NODE, COMMAND_PROXY_PATH, LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, type Sandbox } from './sandbox.js';
 
 const MARKER = 'AGENTD_OWNER';
 const PIPE_GRACE_MS = 1_000;
@@ -83,11 +84,53 @@ function capture(stream: Readable, limit: number): () => Captured {
   return () => ({ bytes: Buffer.concat(chunks), truncated });
 }
 
+// With a private network namespace the only egress is the mounted proxy socket.
+const COMMAND_PROXY = `
+const { connect, createServer } = require('node:net');
+const { spawn } = require('node:child_process');
+const [socketPath, program, ...args] = process.argv.slice(1);
+const server = createServer(client => {
+  const upstream = connect(socketPath);
+  client.on('error', () => upstream.destroy());
+  upstream.on('error', () => client.destroy());
+  client.on('close', () => upstream.destroy());
+  upstream.on('close', () => client.destroy());
+  client.pipe(upstream).pipe(client);
+});
+server.listen(0, '127.0.0.1', () => {
+  const proxy = 'http://127.0.0.1:' + server.address().port;
+  const env = { ...JSON.parse(process.env.ORBIT_ROUTED_COMMAND_ENV), http_proxy: proxy, HTTP_PROXY: proxy, https_proxy: proxy, HTTPS_PROXY: proxy,
+    all_proxy: proxy, ALL_PROXY: proxy, no_proxy: '', NO_PROXY: '' };
+  const child = spawn(program, args, { env, stdio: 'inherit' });
+  child.on('error', error => { console.error(error.message); process.exit(127); });
+  child.on('exit', (code, signal) => {
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code ?? 1);
+  });
+});
+`;
+
 export async function runCommand(command: Command): Promise<CommandResult> {
   const deadline = performance.now() + command.timeoutMs;
   const remaining = () => deadline - performance.now();
-  const options = sandboxOptions({ ...command, env: {} });
-  const script = programScript(command.program, command.args, command.env);
+  const caBundle = command.network ? commandCABundle(command.home) : null;
+  const options = sandboxOptions({ ...command, env: {} }, caBundle ?? undefined);
+  const trustEnv = caBundle === null ? {} : {
+    SSL_CERT_FILE: COMMAND_CA_PATH,
+    CURL_CA_BUNDLE: COMMAND_CA_PATH,
+    GIT_SSL_CAINFO: COMMAND_CA_PATH,
+    NODE_EXTRA_CA_CERTS: COMMAND_CA_PATH,
+    REQUESTS_CA_BUNDLE: COMMAND_CA_PATH,
+    PIP_CERT: COMMAND_CA_PATH,
+  };
+  const commandEnv = { ...command.env, ...trustEnv };
+  const script = command.proxySocket
+    ? programScript(
+        COMMAND_PROXY_NODE,
+        ['-e', COMMAND_PROXY, '--', COMMAND_PROXY_PATH, command.program, ...command.args],
+        { ORBIT_ROUTED_COMMAND_ENV: JSON.stringify(commandEnv) },
+      )
+    : programScript(command.program, command.args, commandEnv);
   const { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
   const env = { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS, ...ownerEnv(command.home, 'command') };
   const setup = new AbortController();

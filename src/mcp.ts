@@ -65,7 +65,7 @@ export function serverEnv(workspace: string): Record<string, string> {
   return { ...inherited, PATH: folders.join(delimiter) || '/usr/bin:/bin' };
 }
 
-type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
+type Entry = { reads?: Set<string>; name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
 const lastCheck = new AsyncLocalStorage<() => void>();
 export const checkBeforeSend = (): void => lastCheck.getStore()?.();
@@ -171,6 +171,7 @@ export class McpServers {
     if (!entry) return null;
     return {
       ...(entry.server.owner && { owner: entry.server.owner }),
+      readOnly: entry.reads?.has(toolName) ?? false,
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
@@ -307,7 +308,10 @@ export class McpServers {
     const started = this.#listServer(entry, connection.client, signal).then((listing) => {
       if (connection.listing !== started) return listing;
       connection.wasListed = true;
-      if (!signal.aborted) entry.server.listed?.(listing.listed);
+      if (!signal.aborted) {
+        entry.reads = new Set(listing.listed.filter((tool) => tool.readOnly).map((tool) => tool.name));
+        entry.server.listed?.(listing.listed);
+      }
       return listing;
     });
     return started;

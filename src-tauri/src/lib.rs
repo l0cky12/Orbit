@@ -14,6 +14,7 @@ pub mod follow;
 pub mod google;
 pub mod hardware;
 pub mod home;
+mod home_route;
 mod hyprland;
 pub mod kokoro;
 pub mod library;

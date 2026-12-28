@@ -235,7 +235,8 @@ impl Connection {
                 let endpoint = device.endpoint(server);
                 tokio::select! {
                     _ = quit.wait_for(|quit| *quit) => {}
-                    () = self.watch_account(endpoint, &device.account.id) => {}
+                    () = self.watch_account(endpoint.clone(), &device.account.id) => {}
+                    () = crate::home_route::serve(endpoint) => {}
                 }
             }
         }

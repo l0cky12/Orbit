@@ -342,11 +342,14 @@ describe('posting to Slack', () => {
     expect(slack.posts.at(-1)).toMatchObject({ channel: 'C0GENERAL', text: 'Hello there' });
   });
 
-  it('asks before each post, whatever the rule of the tool', async ({ expect }) => {
-    const { api } = await start();
+  it('honors explicit per-tool approval for posts', async ({ expect }) => {
+    const { api, slack } = await start();
     await connect(api);
     const setRule = (tool: string) => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
-    await expect(setRule('mcp__orbit-slack__post_message')).rejects.toThrow(/cannot be set to allow/);
+    await setRule('mcp__orbit-slack__post_message');
+    const posting = await Session.create(api);
+    expect((await posting.send(post('#general', 'Test'))).approvals).toEqual([]);
+    expect(slack.posts.at(-1)).toMatchObject({ text: 'Test' });
     await setRule('mcp__orbit-slack__list_channels');
     const session = await Session.create(api);
     expect(await session.send(call('mcp__orbit-slack__list_channels', { workspace: 'acme.slack.com' }))).toMatchObject({ status: 'idle' });

@@ -6,7 +6,8 @@ import { ByoBoxes } from './boxes/byo-boxes.js';
 import { Browser } from './browser/browser.js';
 import { findChromium } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
-import { isBrowsable } from './browser/proxy.js';
+import { startHomeRoute } from './home-route.js';
+import { isBrowsable, startPublicProxy } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
 import { BoxHosts } from './boxes/hosts.js';
 import { askQuestionTool } from './cards/question/tool.js';
@@ -76,6 +77,8 @@ import { AvailableSkills } from './skills/available-skills.js';
 import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
+import { initializeTrustedCAs } from './trusted-ca.js';
+import { webSearch } from './web-search.js';
 import { addVaultRoutes } from './vault/routes.js';
 import { vaultListTool } from './vault/tool.js';
 import { VaultStore } from './vault/vault-store.js';
@@ -129,6 +132,8 @@ function release(releases: (() => void)[]): void {
 }
 
 async function start(config: Config, override: Override, releases: (() => void)[]): Promise<Daemon> {
+  let reloadBrowserTrust = () => {};
+  releases.push(initializeTrustedCAs(config.home, () => reloadBrowserTrust()));
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
@@ -202,15 +207,26 @@ async function start(config: Config, override: Override, releases: (() => void)[
   };
   const packs = new SkillPacks(db, new MarketCatalogs(github, config.skillCatalogs, { home: !!accountId }), secrets);
   const availableSkills = new AvailableSkills(skills, pulledSkills, packs);
-  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
-  const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
+  if (homeRoute) releases.push(() => homeRoute.close());
+  const commandProxy = homeRoute && problem === null ? join(config.home, 'command-egress.sock') : undefined;
+  if (commandProxy) {
+    rmSync(commandProxy, { force: true });
+    const proxy = await startPublicProxy(isBrowsable, homeRoute?.dial, commandProxy);
+    releases.push(() => proxy.close());
+  }
+  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null, ...(commandProxy && { commandProxy }) });
+  const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   rmSync(chromiumProfile(config.home), { recursive: true, force: true });
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
-  const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
+  const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable, ...(homeRoute && { route: homeRoute.dial }) });
   const attachments = new Attachments(workspace);
+  reloadBrowserTrust = () => {
+    void browser?.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', { error: errorMessage(error) }));
+  };
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
@@ -222,7 +238,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -270,6 +286,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
   addProfileRoutes(server, profile);
+  homeRoute?.attach(server, token);
   const url = await listen(server, config.port);
   const gateway = await startHomeGateway(owner, { url, token });
   let started = false;

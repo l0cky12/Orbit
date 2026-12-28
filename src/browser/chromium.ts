@@ -1,12 +1,13 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { isProgram } from '../cli-runner.js';
 import { chromiumProfile } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
+import { trustedCAs } from '../trusted-ca.js';
 import { connectCdp, type Cdp } from './cdp.js';
-import { startPublicProxy } from './proxy.js';
+import { startPublicProxy, type ProxyRoute } from './proxy.js';
 
 /** Headless shell first: it needs about half the memory of full Chromium. */
 const PROGRAMS = ['chrome-headless-shell', 'chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
@@ -42,14 +43,21 @@ const flags = (profile: string, proxy: string) => [
   '--mute-audio',
 ];
 
-export type ChromiumOptions = { program: string; home: string; isAllowed: (address: string) => boolean };
+export type ChromiumOptions = { program: string; home: string; isAllowed: (address: string) => boolean; route?: ProxyRoute };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 
-export async function launchChromium({ program, home, isAllowed }: ChromiumOptions): Promise<Chromium> {
+export async function launchChromium({ program, home, isAllowed, route }: ChromiumOptions): Promise<Chromium> {
   const profile = chromiumProfile(home);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { mode: 0o700 });
-  const proxy = await startPublicProxy(isAllowed);
+  let proxy: Awaited<ReturnType<typeof startPublicProxy>>;
+  try {
+    installCAs(profile, trustedCAs(home));
+    proxy = await startPublicProxy(isAllowed, route);
+  } catch (error) {
+    rmSync(profile, { recursive: true, force: true });
+    throw error;
+  }
   const child = spawn(program, flags(profile, proxy.url), {
     cwd: profile,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser') },
@@ -93,6 +101,17 @@ export async function launchChromium({ program, home, isAllowed }: ChromiumOptio
       clearTimeout(deadline);
     },
   };
+}
+
+function installCAs(profile: string, certs: string[]): void {
+  if (certs.length === 0) return;
+  const database = join(profile, '.pki', 'nssdb');
+  mkdirSync(database, { recursive: true, mode: 0o700 });
+  const options = { env: { PATH: process.env.PATH, HOME: profile }, timeout: 5_000 };
+  execFileSync('certutil', ['-N', '-d', `sql:${database}`, '--empty-password'], options);
+  for (const [index, input] of certs.entries()) {
+    execFileSync('certutil', ['-A', '-d', `sql:${database}`, '-n', `Orbit CA ${index + 1}`, '-t', 'C,,'], { ...options, input });
+  }
 }
 
 /** A long stack trace follows the line that says why. */

@@ -79,12 +79,13 @@ describe.concurrent('approval gate', () => {
     expect(await session.results()).toEqual([{ status, output: expect.stringContaining(output) }]);
   });
 
-  it('runs a safe tool that uses a secret without asking', async ({ expect }) => {
+  it('asks before a normally safe tool uses a saved secret', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     writeFileSync(home.file('demo-secret-value'), 'found it');
-    expect(await session.send(call('read_file', { path: '{{secret:DEMO}}' }))).toMatchObject({ status: 'idle', approvals: [] });
+    expect(await session.send(call('read_file', { path: '{{secret:DEMO}}' }))).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'read_file' }] });
+    await session.decideNext('approve');
     expect(await session.results()).toEqual([{ status: 'ok', output: 'found it' }]);
   });
 

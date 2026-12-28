@@ -32,6 +32,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
+| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }` for a separate tool-free permissions review. An unavailable reviewer prompts you. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
@@ -93,7 +94,7 @@ This example adds a file server and gives another server a secret:
 Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-A secret adds no approval. The tool that uses it still follows its own rule.
+Auto-review asks before a tool uses a saved secret unless you have already allowed that action or tool.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
 ### Logins for websites
@@ -196,18 +197,19 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 | Tool | Access | Input |
 |---|---|---|
+| `web_search` | public search | `query`, up to 500 characters. Orbit sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
-| `write_file` | needs approval | `path`, `content` |
+| `write_file` | auto-review | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `browser_open` | needs approval | `url`, which starts with `http://` or `https://` |
+| `run_command` | auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
 | `browser_click` | needs approval | `site`, `element`, `label` |
 | `browser_type` | needs approval | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
-| `browser_sign_in` | always asks | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
+| `browser_sign_in` | asks by default | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
-| `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
+| `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
 | `list_teammates` | safe | |
@@ -221,7 +223,7 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
-| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. A rule cannot allow `post_message`. |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. Posting asks by default. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
@@ -419,6 +421,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
+| `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
+| `PUT /v1/permissions` | The full settings object returned by GET. Set `mode` to `auto` or `run`. Use string arrays for `askFirst`, `neverAsk` and PEM `certs`. Set `computer` and each `groups` entry to `allow`, `ask`, `deny` or `auto`. Group keys look like `mcp__orbit-gmail:reads` and `mcp__orbit-gmail:writes`. Set `routeThroughComputer` to a boolean. | Returns the saved settings. The daemon supplies `cloud` and `routeActive`. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/decision-counts` | | `{counts}` groups pending decisions by `botId` or `routineId`. Each group has a `count`. The desktop filters groups against its visible Bots. |
 | `GET /v1/decisions` | | `{decisions}` lists pending approvals, questions and drafts with references to their original cards. |

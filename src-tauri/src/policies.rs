@@ -30,6 +30,8 @@ pub struct ToolRule {
     pub name: String,
     pub description: String,
     pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
     pub default: Rule,
     pub reason: String,
     pub rule: Option<Rule>,
@@ -37,6 +39,14 @@ pub struct ToolRule {
 }
 
 impl Client {
+    pub async fn get_permissions(&self) -> Result<serde_json::Value, ApiError> {
+        self.call(Method::GET, "/v1/permissions", None).await
+    }
+
+    pub async fn set_permissions(&self, permissions: serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        self.call(Method::PUT, "/v1/permissions", Some(permissions)).await
+    }
+
     pub async fn tool_rules(&self) -> Result<Vec<ToolRule>, ApiError> {
         understood(self.call(Method::GET, "/v1/tools", None).await?["tools"].take())
     }

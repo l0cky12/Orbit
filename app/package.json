@@ -21,11 +21,13 @@
     "test:decisions": "node ../tools/visual/decisions.mjs"
   },
   "dependencies": {
+    "@peculiar/x509": "^3.1.0",
     "@tauri-apps/api": "^2.13.0",
     "croner": "11.2.0",
     "dompurify": "^3.5.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "reflect-metadata": "^0.2.2"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

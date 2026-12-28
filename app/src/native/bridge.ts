@@ -237,7 +237,20 @@ export interface SpeechProvider {
 }
 
 export type ToolRuleChoice = "allow" | "ask" | "deny";
+export type PermissionChoice = ToolRuleChoice | "auto";
+export interface PermissionSettings {
+  mode: "auto" | "run";
+  askFirst: string[];
+  neverAsk: string[];
+  computer: PermissionChoice;
+  groups: Record<string, PermissionChoice>;
+  routeThroughComputer: boolean;
+  certs: string[];
+  routeActive: boolean;
+  cloud: boolean;
+}
 export interface ToolRule {
+  readonly readOnly?: boolean;
   readonly name: string;
   readonly description: string;
   readonly available: boolean;
@@ -368,6 +381,8 @@ export const shell = {
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
+  getPermissions: () => invoke<PermissionSettings>("get_permissions"),
+  setPermissions: (permissions: PermissionSettings) => invoke<PermissionSettings>("set_permissions", { permissions }),
   listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
