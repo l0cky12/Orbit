@@ -94,7 +94,7 @@ docker inspect "$probe" | jq -e --rawfile env /etc/orbit-box/env '
 
 /* bubblewrap in the box needs user namespaces and mounts, which the default profiles of Docker refuse. The server runs nothing else, so the server is the boundary. */
 const service = () => `[Unit]
-Description=Orbit box
+Description=Skydocked box
 Requires=docker.service
 Wants=network-online.target
 After=docker.service network-online.target
@@ -208,7 +208,7 @@ export class HetznerProvider implements ByoBoxProvider {
     return connectionTo(`http://${server.labels[HOST_LABEL]}:${PORT}`, await this.#tokens.get(name));
   }
 
-  /** Both labels together show that Orbit made the server. Its name does not count, because the user can change it. */
+  /** Both labels together show that Skydocked made the server. Its name does not count, because the user can change it. */
   async #servers(name?: string): Promise<Server[]> {
     const selector = name === undefined ? BOX_LABEL : `${BOX_LABEL}=${name}`;
     const { servers } = await this.#api.call('GET', `/servers?label_selector=${encodeURIComponent(selector)}&per_page=50`, Servers);

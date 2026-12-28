@@ -207,7 +207,7 @@ describe('the Docker driver', () => {
     expect(await provider.status('slow')).toMatchObject({ state: 'unhealthy' });
   });
 
-  it('never touches a container that Orbit did not create', async () => {
+  it('never touches a container that Skydocked did not create', async () => {
     engine.add('database', { Labels: { app: 'postgres' } });
     engine.add('orbit-box-lookalike', {});
     expect(await provider.listBoxes()).toEqual([]);

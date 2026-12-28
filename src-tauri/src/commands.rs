@@ -23,11 +23,12 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::GoogleOverview,
+    google::{GoogleOverview, GoogleSharing},
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
+    meetings::Action as MeetingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -139,6 +140,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         goal_chat_source,
         goal_request,
         google_overview,
+        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -161,12 +163,15 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_pulled_skills,
         list_site_logins,
         list_skills,
+        get_permissions,
+        set_permissions,
         list_tool_rules,
         load_documents,
         load_pulled_skill,
         load_skill,
         login_status,
         looking_at,
+        meeting,
         multi_agent,
         mute_voice_call,
         notify,
@@ -211,6 +216,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         chat_follow_ups,
         set_routine_suggestion_settings,
         set_google_default,
+        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -281,7 +287,7 @@ async fn home_move_follow_ups<R: tauri::Runtime>(
     cancel: Option<crate::home::ReviewedMessage>,
 ) -> Result<Value, String> {
     if window.label() != windows::MAIN {
-        return Err("Review queued messages in the main Orbit window.".into());
+        return Err("Review queued messages in the main Skydocked window.".into());
     }
     connection.move_follow_ups(cancel).await
 }
@@ -463,6 +469,8 @@ async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, 
 
 client_commands! {
     search_messages(query: String, bot_ids: Vec<String>) -> Answer<Found> => search_messages(&query, &bot_ids);
+    get_permissions() -> Answer<Value> => get_permissions();
+    set_permissions(permissions: Value) -> Answer<Value> => set_permissions(permissions);
     list_tool_rules() -> Answer<Vec<ToolRule>> => tool_rules();
     set_tool_rule(name: String, rule: Option<Rule>) -> Answer => set_tool_rule(&name, rule);
     export_approvals(format: HistoryFormat) -> Answer<String> => export_approvals(format);
@@ -500,6 +508,7 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
+    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -632,6 +641,8 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
+    google_sharing() -> Answer<GoogleSharing> => google_sharing();
+    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]
@@ -666,7 +677,7 @@ client_commands! {
 #[tauri::command]
 async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
     let local =
-        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Orbit Home.".into()))?;
+        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
     launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }

@@ -95,6 +95,10 @@ export class Browser {
     }
   }
 
+  async reloadTrust(): Promise<void> {
+    await this.#inTurn(() => this.#stop());
+  }
+
   async close(): Promise<void> {
     this.#isClosed = true;
     await this.#chromium?.close();

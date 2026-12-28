@@ -463,7 +463,7 @@ async fn an_interrupted_removal_reopens_only_the_saved_chats_after_restart() {
     assert_eq!(response.status(), 200);
     shell.quit().await;
 
-    // The host committed, but Orbit never got the answer and still has Pip on disk.
+    // The host committed, but Skydocked never got the answer and still has Pip on disk.
     let mut again = Shell::start(home.path(), Some(daemon()));
     let url = again.connected().await;
     let mut changes = again.client.sessions.watch();

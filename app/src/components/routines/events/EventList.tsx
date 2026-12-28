@@ -39,7 +39,7 @@ function EventItem({ event, run, onOpenRun }: EventItemProps) {
       {open && (
         <div className="event-body">
           {event.payload === null
-            ? <p className="fine">Orbit did not keep what this event carried, because it was too large.</p>
+            ? <p className="fine">Skydocked did not keep what this event carried, because it was too large.</p>
             : <pre className="event-payload" tabIndex={0} aria-label="What the event carried">{payloadText(event.payload)}</pre>}
         </div>
       )}

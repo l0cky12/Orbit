@@ -21,7 +21,7 @@ async function host() {
   const home = makeHome();
   const { account } = await initHome(home.path, email, password, 0);
   const { daemon, api } = await startInProcess(home);
-  if (!daemon.homeUrl) throw new Error('Orbit Home did not start');
+  if (!daemon.homeUrl) throw new Error('Skydocked Home did not start');
   return { home, daemon, api, account, server: daemon.homeUrl };
 }
 
@@ -359,6 +359,26 @@ it('keeps local work live when a move is refused, including a destination with d
   expect(await shared.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Keep the old destination.' }] });
   expect(await shared.api.call('GET', path)).toMatchObject({ revision: 0 });
   expect((await chat.send('Still local')).status).toBe('idle');
+});
+
+it.skipIf(process.platform === 'win32')('does not freeze the controls of a Bot that is joining Google Meet', async ({ expect }) => {
+  const source = await startInProcess(makeHome(), undefined, { meetBrowser: {
+    available: true, canSignIn: false, hasProfile: () => false, disconnect: () => {}, signIn: async () => {},
+    open: async () => ({ read: async () => ({ state: 'waiting' }), reply: async () => false, close: async () => {} }),
+  } });
+  const shared = await host();
+  const { credentials } = await device(shared.server);
+  const { Kip } = await enlist(source.api, 'Kip');
+  const room = '/v1/meetings/bots/bot-kip';
+  const { active } = await source.api.call<{ active: { id: string } }>('POST', room + '/join', {
+    link: 'https://meet.google.com/abc-defg-hij', consent: true, signedIn: false, useModel: false, replies: false,
+  });
+  const request = { ...credentials, ...empty, bots: [{ ...bot, id: 'bot-kip' }], byBot: { 'bot-kip': Kip!.id } };
+  await expect(source.api.call('POST', move, request)).rejects.toThrow(/409.*Leave Google Meet/);
+  await source.api.call('POST', room + '/' + active.id + '/leave', {});
+  await until('the Bot leaves', async () => !(await source.api.call<{ active: unknown }>('GET', room)).active);
+  expect(await source.api.call('POST', move, request)).toEqual({ ok: true });
+  await expect(shared.api.call('GET', room)).rejects.toThrow('404');
 });
 
 it('refuses a different or missing account file even when a server database is restored elsewhere', async ({ expect }) => {

@@ -98,7 +98,7 @@ async function dumpReport(url) {
   return JSON.parse(report.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
 }
 
-test("in a browser, the preview panel sanitizes SVG and isolates HTML from Orbit and the network", { timeout: 120_000 }, async () => {
+test("in a browser, the preview panel sanitizes SVG and isolates HTML from Skydocked and the network", { timeout: 120_000 }, async () => {
   const checks = await serveChecks();
   const html = `<title>Plan</title><meta http-equiv="refresh" content="0; url=${checks.origin}/beacon"><h1>Plan</h1>
     <script>parent.postMessage("script", "*"); document.title = localStorage.length;</script>
@@ -126,7 +126,7 @@ test("in a browser, the preview panel sanitizes SVG and isolates HTML from Orbit
     assert.equal(report.notDrawing.frame, null);
     assert.deepEqual(report.rejectedAgain, report.notDrawing);
     assert.ok(report.sameCodeAsHtml.frame.srcdoc.endsWith(DANGEROUS[1]));
-    assert.equal(report.notDrawing.empty, "This SVG has no drawing Orbit can show.");
+    assert.equal(report.notDrawing.empty, "This SVG has no drawing Skydocked can show.");
 
     assert.equal(report.html.frame.sandbox, "", "no scripts, same origin, forms, popups or top navigation");
     assert.match(report.html.frame.srcdoc, /^<meta http-equiv="Content-Security-Policy" content="default-src 'none';[^"]*">/);

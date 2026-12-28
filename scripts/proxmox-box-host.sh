@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Turns a fresh Debian 13 VM into a host for Orbit boxes. Run it as root inside the VM. It is safe to run again.
+# Turns a fresh Debian 13 VM into a host for Skydocked boxes. Run it as root inside the VM. It is safe to run again.
 set -euo pipefail
 
 usage() {
   cat <<'USAGE'
 usage: proxmox-box-host.sh --ssh-key "<public key>" [options]
 
-  --ssh-key KEY       the public SSH key of the computer that runs Orbit
+  --ssh-key KEY       the public SSH key of the computer that runs Skydocked
   --ts-authkey KEY    join Tailscale without a browser (or set TS_AUTHKEY)
   --lan-only          skip Tailscale; phones cannot reach the boxes
   --allow-lan         let boxes reach your home network
-  --ref REF           the branch or tag of Orbit to build the box image from (default: main)
+  --ref REF           the branch or tag of Skydocked to build the box image from (default: main)
   --image-context DIR build the box image from this checkout instead
 USAGE
 }
@@ -67,7 +67,7 @@ if ! $lan_only; then
   publish=$(tailscale ip -4 | head -n 1)
 fi
 
-step 'Adding the user that Orbit signs in as'
+step 'Adding the user that Skydocked signs in as'
 id "$BOX_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$BOX_USER"
 usermod --append --groups docker "$BOX_USER"
 install -d -m 700 -o "$BOX_USER" -g "$BOX_USER" "/home/$BOX_USER/.ssh"
@@ -124,7 +124,7 @@ table inet orbit_box {
 NFT
 cat >/etc/systemd/system/orbit-box-firewall.service <<'UNIT'
 [Unit]
-Description=Firewall for Orbit boxes
+Description=Firewall for Skydocked boxes
 # Without this the unit waits for basic.target, which waits for the network in a cloud image, and systemd breaks the circle by dropping a job.
 DefaultDependencies=no
 Before=network-pre.target docker.service
@@ -164,11 +164,11 @@ docker buildx build --load --tag "$IMAGE" --file "${image_context:+$image_contex
 address=${publish:-$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
 cat <<DONE
 
-This VM is ready for Orbit boxes.
+This VM is ready for Skydocked boxes.
 
-  1. On the computer that runs Orbit, check that this works without a password:
+  1. On the computer that runs Skydocked, check that this works without a password:
        ssh $BOX_USER@$address
-  2. In Orbit, open Settings, Boxes, and attach this host:
+  2. In Skydocked, open Settings, Boxes, and attach this host:
        ssh://$BOX_USER@$address
 
 The user $BOX_USER may use Docker, so its SSH key gives full control of this VM. Keep nothing else on it.

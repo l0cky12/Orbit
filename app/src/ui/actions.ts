@@ -63,7 +63,7 @@ export async function toggleRoutine(botId: string, routine: Routine) {
 function explainRefusal(error: unknown) {
   if (!error || typeof error !== "object" || !("kind" in error) || error.kind !== "queued") return toast(troubleOf(error));
   const bot = core.snapshot().bots.find(({ id }) => id === troubleOf(error));
-  if (!bot) return toast("Check queued messages in your chats. For missing chats, review queued messages in Orbit Home settings.");
+  if (!bot) return toast("Check queued messages in your chats. For missing chats, review queued messages in Skydocked Home settings.");
   ask({
     title: `${bot.name} has queued messages`,
     text: 'Expand the queued messages above the message box. Choose "Cancel message" for each one, or wait for them to send. If paused, choose "Resume queue". Then try again.',
@@ -75,7 +75,7 @@ function explainRefusal(error: unknown) {
   });
 }
 
-const checkingChats = "Orbit is already checking your chats. Wait for it to finish, then try again.";
+const checkingChats = "Skydocked is already checking your chats. Wait for it to finish, then try again.";
 const waitingActs = new Map<string, () => void>();
 async function changeChats(pending: ChatChange, change: () => void | Promise<void>, onSuccess: () => void) {
   if (chatChange.get().pending) return toast(checkingChats);
@@ -120,7 +120,7 @@ export function startOver() {
   });
 }
 
-/** Skills picked in a menu, by Bot. The same words typed or pasted do not count, so Orbit reads ahead only what the user picked. */
+/** Skills picked in a menu, by Bot. The same words typed or pasted do not count, so Skydocked reads ahead only what the user picked. */
 const pickedSkills = new Map<string, string>();
 
 export function writeMessage(botId: string, text: string) {
@@ -142,7 +142,7 @@ function send(message: Omit<Send, "selection">) {
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-/** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
+/** Only the last act for a Bot counts, so a second click while Skydocked looks for a model does not send twice. */
 function onceModelIsKnown(botId: string, act: () => void) {
   waitingActs.delete(botId);
   if (changingChat(botId)) return toast(checkingChats);
@@ -156,7 +156,7 @@ function onceModelIsKnown(botId: string, act: () => void) {
   });
 }
 
-/** The text stays in the composer until it is sent. While Orbit looks for a model the user can still change it, or the message it replies to. */
+/** The text stays in the composer until it is sent. While Skydocked looks for a model the user can still change it, or the message it replies to. */
 export function sendMessage(text: string, attached?: { readonly isUnchanged: () => boolean; readonly onSent: () => void }) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
@@ -242,7 +242,7 @@ export function startDictation() {
   if (view.get().voiceChat) return toast("End the call before dictating");
   prepareSpoken();
   if (!build.localVoice) view.set({ recording: "simulated" });
-  else if (params.quick) toast("Dictate in the main Orbit window");
+  else if (params.quick) toast("Dictate in the main Skydocked window");
   else dictateFromMicrophone();
 }
 export function cancelDictation() {
@@ -258,7 +258,7 @@ export function finishDictation() {
 
 export function startVoiceChat() {
   if (build.simulated) return view.set({ voiceChat: true, voiceMuted: false });
-  if (params.quick || params.point) return toast("Call in the main Orbit window");
+  if (params.quick || params.point) return toast("Call in the main Skydocked window");
   const bot = currentBot();
   if (!bot || !canSendAgain(bot.id) || isInterviewing(bot.id)) return toast("Finish the current conversation step first");
   if (view.get().prefs.offlineCalls) return offerCall(bot);

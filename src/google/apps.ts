@@ -2,6 +2,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
+import { untilAborted } from '../abort.js';
 import type { Config } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
@@ -34,7 +35,7 @@ const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.m
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
 
 function refusalText(code: string): string {
-  if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Orbit.';
+  if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Skydocked.';
   const ended = GoogleRefusal.safeParse(code);
   return ended.success ? describeEnd(ended.data) : 'Google refused the sign-in.';
 }
@@ -47,14 +48,14 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
-/** The connection or routine a request was made for stopped being current, so Orbit sent nothing more for it. */
+/** The connection or routine a request was made for stopped being current, so Skydocked sent nothing more for it. */
 export class ConnectionChanged extends Error {
   constructor() {
     super('the connection this request was made for has changed');
   }
 }
 
-/** Orbit has no access token for the account, so Google did not act on the request. */
+/** Skydocked has no access token for the account, so Google did not act on the request. */
 export class GoogleSignInFailed extends Error {
   readonly reason: string;
   constructor(cause: unknown, email: string) {
@@ -140,7 +141,7 @@ export class GoogleApps {
 
   cancelLogin(attempt?: string) {
     if (this.#login === null || this.#login.attempt !== attempt) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
-    if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Orbit is saving it');
+    if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Skydocked is saving it');
     this.#login = null;
     return this.overview();
   }
@@ -167,7 +168,7 @@ export class GoogleApps {
         this.#offerTools();
         return null;
       }
-      if (isLast) throw new Error('Google gave fewer permissions than Orbit asked for. Remove the account from its Google services in Orbit, then add it again.');
+      if (isLast) throw new Error('Google gave fewer permissions than Skydocked asked for. Remove the account from its Google services in Skydocked, then add it again.');
       login.account = signIn.id;
       login.step = this.#step({ ...missing, loginHint: signIn.email, isLast: true });
       return login.step.url;
@@ -269,7 +270,7 @@ export class GoogleApps {
       if (emails === (this.#offered.get(service) ?? '')) continue;
       this.#offered.set(service, emails);
       if (this.#isTaken(name)) {
-        this.#log.error('another MCP server has a name that Orbit needs for Google, so the tools of this service are left out', { server: name });
+        this.#log.error('another MCP server has a name that Skydocked needs for Google, so the tools of this service are left out', { server: name });
         continue;
       }
       if (accounts.length === 0) this.#mcp.remove(name);
@@ -299,8 +300,7 @@ export class GoogleApps {
   async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string): Promise<string> {
     try {
       signal.throwIfAborted();
-      const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }));
-      return await Promise.race([aborted, this.#ready().accounts.accessToken(id, rejected)]);
+      return await untilAborted(signal, this.#ready().accounts.accessToken(id, rejected));
     } catch (error) {
       throw new GoogleSignInFailed(error, email);
     }

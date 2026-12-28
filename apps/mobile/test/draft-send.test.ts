@@ -147,7 +147,7 @@ test('keeps the words typed here and the field that the computer changed', async
   expect(editor.store.get().card?.state).toBe('discarded');
 });
 
-test('says why Orbit refused to send, and keeps the draft', async () => {
+test('says why Skydocked refused to send, and keeps the draft', async () => {
   const { editor, connector } = await open({ refuses: 'To: add at least one email address.' });
   editor.edit({ to: '' });
   await editor.send();

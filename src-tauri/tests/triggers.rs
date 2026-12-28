@@ -119,7 +119,7 @@ async fn a_paused_owner_restore_does_not_hide_the_routines_or_their_history() {
     let run = json!({ "id": "run1", "routineId": "r1", "trigger": "event", "startedAt": "2030-01-01T10:05:00Z", "sessionId": "s1", "outcome": "completed", "reason": "" });
     let daemon = Daemon::answering(move |line| match line {
         "GET /v1/routines?capabilities=1" => (200, json!({ "routines": [routine], "restoreOwners": true })),
-        "POST /v1/routine-owners" => (409, json!({ "error": "This copy is paused for Orbit Home." })),
+        "POST /v1/routine-owners" => (409, json!({ "error": "This copy is paused for Skydocked Home." })),
         "GET /v1/routines/r1/runs" => (200, json!({ "runs": [run] })),
         _ => (404, json!({ "error": "Unexpected request" })),
     })

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { focusedDescriptor, openApp, openSettingsPage, SAMPLE_BOT } from "./helpers";
 
-test.describe("Orbit keyboard navigation", () => {
+test.describe("Skydocked keyboard navigation", () => {
   test("Tab and Shift+Tab walk the same controls in opposite orders with a visible focus ring", async ({ page }) => {
     await openApp(page);
     await page.locator("#identity").focus();

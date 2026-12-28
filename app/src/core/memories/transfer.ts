@@ -54,10 +54,10 @@ export function previewImport(content: string, saved: readonly Memory[]): Memory
   } catch {
     return refused("This file is not complete JSON. It may be damaged or cut off.");
   }
-  if (!isRecord(input) || input.format !== MEMORIES_FORMAT) return refused("This file is not a memory export from Orbit. Choose a JSON file that Orbit exported from Memory.");
+  if (!isRecord(input) || input.format !== MEMORIES_FORMAT) return refused("This file is not a memory export from Skydocked. Choose a JSON file that Skydocked exported from Memory.");
   if (input.version !== MEMORIES_VERSION) {
     const version = typeof input.version === "number" ? `version ${input.version}` : "an unknown version";
-    return refused(`This file has ${version}. This Orbit reads only version ${MEMORIES_VERSION}.`);
+    return refused(`This file has ${version}. This Skydocked reads only version ${MEMORIES_VERSION}.`);
   }
   if (!Array.isArray(input.memories)) return refused("This file has no list of facts.");
   if (!input.memories.length) return refused("This file has no facts.");

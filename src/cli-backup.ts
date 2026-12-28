@@ -220,7 +220,7 @@ function lockStoppedHome(home: string) {
     return lockHome(home);
   } catch (error) {
     throw new Error(
-      `${errorMessage(error)}. Stop agentd first, for example with systemctl --user stop agentd or by quitting Orbit, and run agentctl restore again. ` +
+      `${errorMessage(error)}. Stop agentd first, for example with systemctl --user stop agentd or by quitting Skydocked, and run agentctl restore again. ` +
         'agentctl restores only while agentd is stopped, because a running agentd keeps agentd.sqlite open and would write over the restored data or damage it',
       { cause: error },
     );

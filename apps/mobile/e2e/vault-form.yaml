@@ -26,7 +26,7 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'Saved to Vault', timeout: 30000 }
 - takeScreenshot: 41-vault-form-saved
 - assertVisible: 'EXAMPLE_LOGIN'
-# iOS can offer to save a password that leaves the screen. Orbit must not cause this prompt.
+# iOS can offer to save a password that leaves the screen. Skydocked must not cause this prompt.
 - assertNotVisible: 'Save Password.*'
 - assertNotVisible: { id: vault-password }
 - tapOn: 'Back'

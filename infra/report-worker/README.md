@@ -1,6 +1,6 @@
-# Orbit bug reports
+# Skydocked bug reports
 
-Orbit's desktop app can post a public issue to [l0cky12/Orbit](https://github.com/l0cky12/Orbit/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
+Skydocked's desktop app can post a public issue to [l0cky12/Orbit](https://github.com/l0cky12/Orbit/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
 
 ## Test locally
 
@@ -52,7 +52,7 @@ The visual checks use a local desktop stand-in and headless Chromium. Set `ORBIT
 
    The health check verifies the settings format. It cannot confirm GitHub access.
 6. Set the GitHub Actions repository variable `ORBIT_REPORT_ORIGIN` to the Worker's HTTPS origin, for example `https://reports.example.com`. For a local build, export that variable before building the desktop app. Rebuild after changing it. Leave out the path, query string and credentials.
-7. In a test build, open **About Orbit** and choose **Report a bug**. Review the diagnostics and use synthetic data. Posting creates a real public issue. Verify the issue author, text and link, then close the test issue. In **My reports**, choose **Check status** and confirm it says **Closed**.
+7. In a test build, open **About Skydocked** and choose **Report a bug**. Review the diagnostics and use synthetic data. Posting creates a real public issue. Verify the issue author, text and link, then close the test issue. In **My reports**, choose **Check status** and confirm it says **Closed**.
 
 The release workflow passes the origin into the Arch, Debian and AppImage builds. Builds without a valid origin offer **Copy report** and **Open GitHub**. That manual route requires a GitHub account. The [user guide](../../docs/troubleshooting.md#report-a-problem) covers both paths.
 
@@ -73,7 +73,7 @@ Send `POST /v1/reports` with `Content-Type: application/json` and a body up to 1
 
 The ID is a random UUID v4. The description must contain 1 to 4,000 UTF-16 code units after trimming. The [schema](src/report.ts) rejects unknown fields. Diagnostics are optional. The desktop sends only the fields shown in the preview. It excludes paths, account data, conversations and log text. The error count covers up to 100 recent log lines.
 
-The desktop and Worker [check for common credentials](../../app/src/core/bug-report.ts) in the description. This can miss a secret or reject innocent text. Users must review their own descriptions. Issue titles come from the first line. Orbit quotes the description in a code block to prevent active Markdown and prefixes each line to keep commands out of the start of a line.
+The desktop and Worker [check for common credentials](../../app/src/core/bug-report.ts) in the description. This can miss a secret or reject innocent text. Users must review their own descriptions. Issue titles come from the first line. Skydocked quotes the description in a code block to prevent active Markdown and prefixes each line to keep commands out of the start of a line.
 
 | HTTP status | Meaning |
 | --- | --- |

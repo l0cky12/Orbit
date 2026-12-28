@@ -161,12 +161,12 @@ test("both JSON exports of the sample can be read back unchanged", async () => {
 
 test("a file in another format is refused", async () => {
   for (const content of [{}, [], "null", '"orbit-conversation"', { version: 1, items: [] }, conversation({ format: "orbit" })]) {
-    assert.match(await refusal(content), /not an Orbit conversation or backup/);
+    assert.match(await refusal(content), /not a Skydocked conversation or backup/);
   }
 });
 
 test("a file with another version is refused and says which", async () => {
-  assert.equal(await refusal(conversation({ version: 2 })), "This file has version 2. This Orbit reads only version 1.");
+  assert.equal(await refusal(conversation({ version: 2 })), "This file has version 2. This Skydocked reads only version 1.");
   assert.match(await refusal(conversation({ version: "1" })), /an unknown version/);
   assert.match(await refusal({ format: "orbit-workspace", conversations: [] }), /an unknown version/);
 });

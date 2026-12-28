@@ -28,7 +28,7 @@ async function pageOf(view) {
 }
 const buttonOf = (html, action) => new RegExp(`<button[^>]*data-action="${action}"[^>]*>`).exec(html)?.[0];
 
-test("a computer without an Orbit Cloud says how to set it up, and asks for no password", async () => {
+test("a computer without a Skydocked Cloud says how to set it up, and asks for no password", async () => {
   const html = await pageOf({ state: "not_configured" });
   assert.match(html, /cloudUrl/);
   assert.doesNotMatch(html, /password"/);
@@ -89,7 +89,7 @@ test("an unpaid plan leads to the open invoice, and not to a second plan", async
   assert.doesNotMatch(html, /data-plan="|role="meter"|data-action="cloud-create"/);
 });
 
-test("a status and a plan that this Orbit does not know still show", async () => {
+test("a status and a plan that this Skydocked does not know still show", async () => {
   const html = await pageOf(signedIn({ plan: "enterprise", boxes: [box(1, "a_status_from_the_future")] }));
   assert.match(html, /Your plan/);
   assert.match(html, /Changing/);
@@ -141,13 +141,13 @@ test("an answer from before an action does not undo it", async () => {
   assert.match(renderToStaticMarkup(createElement(CloudPage)), /2 \/ 3 boxes/);
 });
 
-test("the box that Orbit Home runs on cannot be opened or deleted from the plan page", async () => {
+test("the box that Skydocked Home runs on cannot be opened or deleted from the plan page", async () => {
   const reserved = { ...box(2), isHome: true };
   const html = await pageOf(signedIn({ boxes: [box(1), reserved] }));
   assert.match(html, /data-open-box="b1"/);
   assert.doesNotMatch(html, /data-open-box="b2"/);
-  assert.match(html, /Orbit Home runs on this box/);
-  assert.match(whyNoBox(account({ quota: 1, boxes: [reserved], plan: "starter" })), /Orbit Home uses one box\. Pro has room for 3 boxes/);
+  assert.match(html, /Skydocked Home runs on this box/);
+  assert.match(whyNoBox(account({ quota: 1, boxes: [reserved], plan: "starter" })), /Skydocked Home uses one box\. Pro has room for 3 boxes/);
 
   const sent = [];
   client.act = async (action) => { sent.push(action); return signedIn({ boxes: [box(1), reserved] }); };

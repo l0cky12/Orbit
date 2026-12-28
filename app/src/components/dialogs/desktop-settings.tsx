@@ -116,7 +116,7 @@ export function DesktopSections() {
         <Section title="Hyprland">
           <Fact label="Version" value={status.hyprland.version ?? "Unknown"} />
           <Fact label="Monitor scale" value={status.hyprland.scales.join(", ") || "Unknown"} />
-          <Row label="Example" note="Orbit never changes your Hyprland configuration. Quick Chat works best as a floating, pinned window.">
+          <Row label="Example" note="Skydocked never changes your Hyprland configuration. Quick Chat works best as a floating, pinned window.">
             <button className="pill is-quiet" onClick={() => void copyText(status.hyprland?.example ?? "", "Copied example")}>Copy</button>
           </Row>
           <pre className="setting-example">{status.hyprland.example}</pre>

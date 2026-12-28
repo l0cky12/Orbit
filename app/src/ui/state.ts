@@ -60,7 +60,7 @@ export interface Prefs {
   readonly writes: boolean;
   readonly quickLayout?: QuickLayout;
   readonly model?: ModelChoice;
-  /** A new Orbit picks the model from the providers it finds, until the user picks one. An Orbit from before this has no such note, and follows agentd. */
+  /** A new Skydocked picks the model from the providers it finds, until the user picks one. A Skydocked from before this has no such note, and follows agentd. */
   readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
   readonly voice?: VoiceConfig;

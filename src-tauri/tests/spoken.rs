@@ -10,15 +10,15 @@ use stand_in::Daemon;
 #[tokio::test]
 async fn lists_adds_and_removes_shared_words() {
     let daemon = Daemon::answering(|line| match line {
-        "GET /v1/dictionary" => (200, json!({ "words": ["Orbit"] })),
-        "POST /v1/dictionary" => (201, json!({ "words": ["Orbit", "C# / .NET"] })),
+        "GET /v1/dictionary" => (200, json!({ "words": ["Skydocked"] })),
+        "POST /v1/dictionary" => (201, json!({ "words": ["Skydocked", "C# / .NET"] })),
         "DELETE /v1/dictionary/C%23%20%2F%20.NET" => (200, json!({ "removed": true })),
         _ => (400, json!({ "error": "not expected" })),
     })
     .await;
 
-    assert_eq!(daemon.client.dictionary().await.unwrap(), ["Orbit"]);
-    assert_eq!(daemon.client.add_words(&["C# / .NET".into()]).await.unwrap(), ["Orbit", "C# / .NET"]);
+    assert_eq!(daemon.client.dictionary().await.unwrap(), ["Skydocked"]);
+    assert_eq!(daemon.client.add_words(&["C# / .NET".into()]).await.unwrap(), ["Skydocked", "C# / .NET"]);
     daemon.client.remove_word("C# / .NET").await.unwrap();
     assert_eq!(daemon.asked()[1].1, json!({ "words": ["C# / .NET"] }));
 }
@@ -29,14 +29,14 @@ async fn sends_only_text_for_cleanup() {
     let spoken = Transcript {
         transcript: "meet at 3 scratch that 4".into(),
         draft: "Hi. ".into(),
-        words: vec!["Orbit".into()],
+        words: vec!["Skydocked".into()],
         cue: "scratch that".into(),
         instructions: None,
         selection: None,
     };
 
     assert_eq!(daemon.client.clean_transcript(&spoken).await.unwrap(), "Meet at 4.");
-    let sent = json!({ "transcript": "meet at 3 scratch that 4", "draft": "Hi. ", "words": ["Orbit"], "cue": "scratch that" });
+    let sent = json!({ "transcript": "meet at 3 scratch that 4", "draft": "Hi. ", "words": ["Skydocked"], "cue": "scratch that" });
     assert_eq!(daemon.asked(), [("POST /v1/voice/cleanup".into(), sent)]);
 }
 

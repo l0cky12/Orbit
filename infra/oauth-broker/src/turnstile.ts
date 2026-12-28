@@ -17,9 +17,9 @@ export function challengePage({ siteKey }: Turnstile, { returnTo, appKey, appSta
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Connect to Orbit</title>
+<title>Connect to Skydocked</title>
 <script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>
-<h1>Connect to Orbit</h1>
+<h1>Connect to Skydocked</h1>
 <form method="get">
 ${fields}
 <div class="cf-turnstile" data-sitekey="${escapeHtml(siteKey)}"></div>
@@ -36,7 +36,7 @@ ${fields}
 }
 
 export async function requireHuman({ secretKey }: Turnstile, token: string, ip: string): Promise<void> {
-  const failed = new BrokerError(403, 'turnstile_failed', 'The check did not pass. Start again in Orbit.');
+  const failed = new BrokerError(403, 'turnstile_failed', 'The check did not pass. Start again in Skydocked.');
   if (token.length > MAX_TOKEN_LENGTH) throw failed;
   let verdict: { success?: unknown };
   try {

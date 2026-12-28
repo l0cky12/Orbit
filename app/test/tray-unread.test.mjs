@@ -58,7 +58,7 @@ test("a reply that somebody watches is not an alert", async () => {
   assert.equal(unread(first), false);
 });
 
-test("a reply of the chosen Bot is an alert while Orbit is in the background", async () => {
+test("a reply of the chosen Bot is an alert while Skydocked is in the background", async () => {
   await startOn(first);
   await focus(false);
   await reply(first);
@@ -79,7 +79,7 @@ test("opening another Bot keeps the alert", async () => {
   assert.equal(unread(first), false);
 });
 
-test("Mark as read removes the alert while Orbit is in the background", async () => {
+test("Mark as read removes the alert while Skydocked is in the background", async () => {
   await startOn(first);
   await focus(false);
   await reply(first);

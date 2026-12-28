@@ -6,11 +6,9 @@ const { agentdRules, noteOf, ruleAfterPick, sampleRules } = await load("/src/com
 
 const tool = (more = {}) => ({ name: "write_file", description: "", available: true, default: "ask", reason: "writes a file", rule: null, allowRefused: null, ...more });
 
-test("picking the default clears the rule, and any other pick sets it", () => {
-  assert.equal(ruleAfterPick(tool(), "ask"), null);
-  assert.equal(ruleAfterPick(tool({ rule: "deny" }), "ask"), null);
-  assert.equal(ruleAfterPick(tool(), "allow"), "allow");
-  assert.equal(ruleAfterPick(tool({ default: "allow" }), "deny"), "deny");
+test("only Auto-review clears the tool override, even when the default is Ask", () => {
+  assert.equal(ruleAfterPick("auto"), null);
+  for (const choice of ["ask", "allow", "deny"]) assert.equal(ruleAfterPick(choice), choice);
 });
 
 test("a row says the default, why it asks, and when its tool is gone", () => {
@@ -50,4 +48,23 @@ test("the simulated rules keep a pick, refuse allow where it always asks, and ex
   await assert.rejects(rules.set("run_command_with_network", "allow"), /cannot be set to allow/);
   assert.match(await rules.exportHistory("csv"), /^at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n/);
   assert.equal(JSON.parse(await rules.exportHistory("json")).entries.length, 2);
+});
+
+test("permissions use the settings route and send the full settings object", async () => {
+  const settings = {
+    mode: "auto", askFirst: [], neverAsk: [], computer: "auto", groups: {},
+    routeThroughComputer: false, routeActive: false, certs: [], cloud: true,
+  };
+  const sent = [];
+  const rules = agentdRules(async (path, { method, body }) => {
+    sent.push({ path, method, body });
+    return Response.json(body ? JSON.parse(body) : settings);
+  });
+  assert.deepEqual(await rules.getPermissions(), settings);
+  const change = { ...settings, groups: { "mcp__calendar:reads": "ask" } };
+  assert.deepEqual(await rules.setPermissions(change), change);
+  assert.deepEqual(sent, [
+    { path: "/v1/permissions", method: "GET", body: undefined },
+    { path: "/v1/permissions", method: "PUT", body: JSON.stringify(change) },
+  ]);
 });

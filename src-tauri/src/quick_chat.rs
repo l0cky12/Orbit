@@ -62,7 +62,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -
 fn create<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -> tauri::Result<WebviewWindow<R>> {
     let (width, height) = layout.size();
     windows::builder(app, QUICK_CHAT, &[("quick", Some(layout.name())), ("bot", bot)])
-        .title("Orbit Quick Chat")
+        .title("Skydocked Quick Chat")
         .inner_size(width, height)
         .resizable(false)
         .decorations(false)

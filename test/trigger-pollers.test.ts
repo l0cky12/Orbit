@@ -232,7 +232,7 @@ describe('the GitHub poller', () => {
     const { github, poll, pollers, id } = await makeRig(watch('pull_request'));
     github.isDown = true;
     await poll(0);
-    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: expect.stringMatching(/^Orbit cannot reach GitHub \([A-Z_]+\)$/) });
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: expect.stringMatching(/^Skydocked cannot reach GitHub \([A-Z_]+\)$/) });
   });
 
   it('shows why it cannot read, waits longer each time, and recovers', async ({ expect }) => {
@@ -322,7 +322,7 @@ describe('the Gmail poller', () => {
     mailbox.answers['/users/me/messages'] = { messages: [{ id: '01' }] };
     await poll(2);
     expect(events()).toEqual([]);
-    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'Google answered in a form that Orbit does not know' });
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'Google answered in a form that Skydocked does not know' });
     mailbox.answers['/users/me/messages/01'] = whole;
     await poll(4);
     expect(events()).toHaveLength(1);

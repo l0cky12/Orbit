@@ -42,8 +42,8 @@ const SCOPES = [
   "im:history", "im:read", "im:write", "mpim:history", "mpim:read", "reactions:read", "users:read",
 ];
 const MANIFEST = {
-  display_information: { name: "Orbit" },
-  features: { app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false }, bot_user: { display_name: "Orbit", always_online: true } },
+  display_information: { name: "Skydocked" },
+  features: { app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false }, bot_user: { display_name: "Skydocked", always_online: true } },
   oauth_config: { scopes: { bot: SCOPES } },
   settings: {
     event_subscriptions: { bot_events: ["app_mention", "message.channels", "message.groups", "message.im", "message.mpim", "reaction_added"] },

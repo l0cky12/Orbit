@@ -44,7 +44,7 @@ interface ComputerView {
   readonly problem: string | null;
 }
 
-const UNREADABLE = "agentd gave a report that Orbit cannot read";
+const UNREADABLE = "agentd gave a report that Skydocked cannot read";
 
 const asObject = (value: unknown): Json | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null);
 const asText = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
@@ -128,9 +128,9 @@ function healthOf(agentd: AgentdState | null, daemon: Report["daemon"]["state"] 
 const HEALTH: Readonly<Record<Health, { readonly headline: string; readonly uptime: boolean; readonly trouble: boolean }>> = {
   running: { headline: "agentd is running", uptime: true, trouble: false },
   starting: { headline: "agentd is starting", uptime: false, trouble: false },
-  unreachable: { headline: "agentd is running, but Orbit cannot reach it", uptime: true, trouble: true },
+  unreachable: { headline: "agentd is running, but Skydocked cannot reach it", uptime: true, trouble: true },
   stopped: { headline: "agentd is stopped", uptime: false, trouble: true },
-  unknown: { headline: "Orbit cannot tell whether agentd is running", uptime: false, trouble: false },
+  unknown: { headline: "Skydocked cannot tell whether agentd is running", uptime: false, trouble: false },
 };
 
 /** The desktop app starts its log afresh each time it starts agentd, and agentd writes this line first. */
@@ -187,9 +187,9 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
       ],
     },
     {
-      title: "Orbit",
+      title: "Skydocked",
       facts: [
-        { label: "Orbit version", value: report.orbitVersion ?? "Unknown" },
+        { label: "Skydocked version", value: report.orbitVersion ?? "Unknown" },
         { label: "Node.js", value: report.nodeVersion },
       ],
     },
@@ -200,7 +200,7 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
         { label: "Home", value: daemon.home },
         ...settings(daemon),
         os.platform === "win32"
-          ? { label: "Sandbox", value: bwrap.available ? "Windows AppContainer" : "Not found", ...(!bwrap.available && { note: "agentd cannot run commands without it. Reinstall Orbit" }) }
+          ? { label: "Sandbox", value: bwrap.available ? "Windows AppContainer" : "Not found", ...(!bwrap.available && { note: "agentd cannot run commands without it. Reinstall Skydocked" }) }
           : bwrap.available
           ? { label: "Sandbox", value: `bubblewrap ${bwrap.version ?? ""}`.trim() }
           : { label: "Sandbox", value: "Not found", note: "agentd cannot run commands without bubblewrap" },

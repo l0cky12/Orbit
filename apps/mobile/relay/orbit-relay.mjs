@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 
 export const RELAY_PORT = 7718;
 
-const NEVER_STARTED = 'Orbit is not running on the computer, or it has never started there.';
+const NEVER_STARTED = 'Skydocked is not running on the computer, or it has never started there.';
 
 const FORWARDED = ['accept', 'authorization', 'content-length', 'content-type', 'last-event-id'];
 const RETURNED = ['content-length', 'content-security-policy', 'content-type', 'referrer-policy', 'x-content-type-options', 'x-robots-tag'];
@@ -96,7 +96,7 @@ export function createRelay({ home }) {
     );
     upstream.on('error', () => {
       if (outgoing.headersSent) outgoing.destroy();
-      else refuse(502, 'Orbit is not running on the computer.');
+      else refuse(502, 'Skydocked is not running on the computer.');
     });
     outgoing.on('close', () => upstream.destroy());
     incoming.pipe(upstream);
@@ -150,7 +150,7 @@ function passOnCall(home, incoming, phone, head) {
     answer.on('error', () => phone.destroy());
     answer.pipe(phone);
   });
-  upstream.on('error', () => (isAnswered ? phone.destroy() : refuse(502, 'Orbit does not answer on the computer.')));
+  upstream.on('error', () => (isAnswered ? phone.destroy() : refuse(502, 'Skydocked does not answer on the computer.')));
   upstream.setTimeout(CALL_ANSWERS_WITHIN_MS, () => upstream.destroy(new Error('agentd did not answer in time')));
   phone.on('close', () => upstream.destroy());
   upstream.end();
@@ -165,12 +165,12 @@ function main() {
     process.exitCode = 1;
   };
   if (!host) return fail('This computer has no Tailscale address. Start Tailscale, then run the relay again. If Tailscale is on, give its address with --host.');
-  if (!isTailscaleAddress(host) && !isLoopback(host)) return fail(`${host} is not a Tailscale address or 127.0.0.1. The relay does not open Orbit to other networks.`);
+  if (!isTailscaleAddress(host) && !isLoopback(host)) return fail(`${host} is not a Tailscale address or 127.0.0.1. The relay does not open Skydocked to other networks.`);
 
   const server = createRelay({ home });
   server.on('error', (error) => fail(`The relay cannot listen on ${host}:${values.port}: ${error.message}`));
   server.listen(Number(values.port), host, () => {
-    console.log(`The Orbit relay is ready.\n\n  Address for the app:  ${host}:${server.address().port}\n  Token for the app:    in ${join(home, 'token')}\n`);
+    console.log(`The Skydocked relay is ready.\n\n  Address for the app:  ${host}:${server.address().port}\n  Token for the app:    in ${join(home, 'token')}\n`);
   });
 }
 

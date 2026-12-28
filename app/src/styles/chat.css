@@ -20,7 +20,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  max-width: calc(100% - 220px);
+  max-width: calc(100% - 2 * max(var(--meet-space, 110px), var(--goal-space, 110px)));
   height: var(--identity-height);
   padding: 0 14px 0 8px;
   border: 1px solid var(--identity-border);
@@ -29,6 +29,21 @@
   box-shadow: var(--shadow-control);
   transform: translateX(-50%);
   transition: background var(--time-hover), padding 200ms var(--ease-out);
+}
+.chat-head:has(.track-goal) { --goal-space: 200px; }
+.chat-head .track-goal {
+  position: absolute;
+  top: var(--header-inset);
+  right: calc(var(--share-inset) + var(--share-width) + 7px);
+  font-size: var(--label-size);
+}
+@container chat (min-width: 600px) {
+  .track-goal .icon { display: none; }
+}
+@container chat (width < 600px) {
+  .chat-head:has(.track-goal) { --goal-space: 132px; }
+  .chat-head .track-goal { width: var(--control-size); padding: 0; }
+  .track-goal span { display: none; }
 }
 .identity:hover { background: var(--control-hover); }
 .identity:active { transform: translateX(-50%) scale(0.98); }

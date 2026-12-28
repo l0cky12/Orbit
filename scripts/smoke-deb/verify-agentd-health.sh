@@ -13,7 +13,7 @@ Starts agentd with a temporary home, a free port and the built-in fake provider,
 checks that GET /v1/health answers {"status":"ok"}, then stops it. Your own
 ~/.agentd is not used.
 
-It starts the first of these that exists, in the same order as the Orbit app:
+It starts the first of these that exists, in the same order as the Skydocked app:
   1. $ORBIT_AGENTD (a program, or a .js file to run with node)
   2. agentd on PATH
   3. dist/main.js in this checkout

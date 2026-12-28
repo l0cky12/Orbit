@@ -24,7 +24,7 @@ function Target({ client, kind, id }: { client: DaemonClient; kind: 'bot' | 'car
   if (data) return <Redirect href={pathOf({ kind: 'chat', id: data }) as Href} />;
   const isGone = error instanceof DaemonError && error.problem === 'rejected' && error.status === 404;
   return (
-    <Screen title="Open in Orbit" lead={<BackButton fallback="/" />}>
+    <Screen title="Open in Skydocked" lead={<BackButton fallback="/" />}>
       {isGone ? (
         <Notice icon="questionmark.circle" title="Not found" text="This link points to a Bot or a card that is not on your computer." />
       ) : error ? (

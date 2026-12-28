@@ -25,17 +25,18 @@ export type Persona = { id: string; instructions: string };
 /** What one model reply used. Older events do not name the provider. */
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
+/** `google` marks an event whose content came from, or was made with, data from a built-in Google service. */
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true }
+  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; google?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
-  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
-  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
+  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; google?: true } & ModelCall
+  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string; google?: true }
   | { kind: 'request_rejected'; turnId: string }
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
 
@@ -99,15 +100,19 @@ export class EventLog {
     return this.#db.transaction(work).immediate();
   }
 
-  readForView(sessionId: string): AgentEvent[] {
+  readForView(sessionId: string, onFullRead?: (events: AgentEvent[]) => void): AgentEvent[] {
     // Creation sets metadata and the last end clears active calls. Only the
     // suffix can affect approvals and status. Never use this for execution.
+    // When the fallback reads the whole log, `onFullRead` receives those events
+    // so a caller in the same synchronous call need not read them again.
     const rows = this.#viewRows.all({ id: sessionId });
     if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
       if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
-    return this.read(sessionId);
+    const events = this.read(sessionId);
+    onFullRead?.(events);
+    return events;
   }
 
   readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
@@ -128,6 +133,34 @@ export class EventLog {
     // message may match if another turn intervened.
     if (events[0]?.kind === 'session_created' && !events.some((event) => event.kind === 'assistant_message' && event.turnId !== turnId)) return events;
     return this.read(sessionId).filter((event) => event.seq <= seq);
+  }
+
+  readForApproval({ sessionId, seq, callId }: Extract<AgentEvent, { kind: 'waiting_approval' }>): AgentEvent[] {
+    const rows = this.#db.prepare<[string, number], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq BETWEEN 1 AND ?
+        AND (json_extract(body, '$.kind') IN ('session_created', 'tool_call')
+          OR (json_extract(body, '$.kind') = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL))
+      ORDER BY seq
+    `).all(sessionId, seq);
+    const relevant: AgentEvent[] = [];
+    let matched = false;
+    for (const row of rows) {
+      const stored = toEvent(row);
+      if (stored.kind === 'tool_call') {
+        if (matched) continue;
+        // Two different stored IDs can match after live redaction.
+        const id = typeof stored.callId === 'string' ? this.#secrets.redact(stored.callId) : stored.callId;
+        if (id !== callId) continue;
+        const call = this.#secrets.redactDeep(stored);
+        if (call.kind !== 'tool_call' || call.callId !== callId) continue;
+        relevant.push(call);
+        matched = true;
+      } else {
+        relevant.push(this.#secrets.redactDeep(stored));
+      }
+    }
+    return relevant;
   }
 
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
@@ -184,7 +217,7 @@ export class EventLog {
 
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
-    const clean = this.#secrets.redactDeep(stored);
+    const clean = this.#secrets.redactStoredEvents(stored);
     const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
     return events.map((event) => this.#withRestriction(event));
   }

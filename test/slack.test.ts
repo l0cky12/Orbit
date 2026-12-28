@@ -342,11 +342,14 @@ describe('posting to Slack', () => {
     expect(slack.posts.at(-1)).toMatchObject({ channel: 'C0GENERAL', text: 'Hello there' });
   });
 
-  it('asks before each post, whatever the rule of the tool', async ({ expect }) => {
-    const { api } = await start();
+  it('honors explicit per-tool approval for posts', async ({ expect }) => {
+    const { api, slack } = await start();
     await connect(api);
     const setRule = (tool: string) => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
-    await expect(setRule('mcp__orbit-slack__post_message')).rejects.toThrow(/cannot be set to allow/);
+    await setRule('mcp__orbit-slack__post_message');
+    const posting = await Session.create(api);
+    expect((await posting.send(post('#general', 'Test'))).approvals).toEqual([]);
+    expect(slack.posts.at(-1)).toMatchObject({ text: 'Test' });
     await setRule('mcp__orbit-slack__list_channels');
     const session = await Session.create(api);
     expect(await session.send(call('mcp__orbit-slack__list_channels', { workspace: 'acme.slack.com' }))).toMatchObject({ status: 'idle' });
@@ -394,7 +397,7 @@ describe('posting to Slack', () => {
     await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
     await slack.emit(message('hello'));
     await until('the delivery', () => slack.posts.length === 1);
-    const held = () => until('the reason', async () => (await overview(api)).deliveryProblem?.includes('Read the reply in Orbit'));
+    const held = () => until('the reason', async () => (await overview(api)).deliveryProblem?.includes('Read the reply in Skydocked'));
     const reader = await addRoutine(api, `${call('read_file', { path: 'notes.txt' })}\nDeliver to Slack: #daily`);
     const [trigger] = (await overview(api)).triggers;
     await api.call('PATCH', `/v1/slack/triggers/${trigger?.id}`, { routine: reader.id });
@@ -449,7 +452,7 @@ describe('posting to Slack', () => {
     await daemon.stop();
     letGo();
     const again = await boot(home, slack);
-    expect((await overview(again.api)).deliveryProblem).toMatch(/Orbit stopped while it posted/);
+    expect((await overview(again.api)).deliveryProblem).toMatch(/Skydocked stopped while it posted/);
     await connected(again.api);
     await finished(again.api, routine.id, 1);
     expect(slack.posts).toHaveLength(1);
@@ -458,7 +461,7 @@ describe('posting to Slack', () => {
       await until('the next delivery', () => slack.posts.length === count);
     }
     const problem = (await overview(again.api)).deliveryProblem;
-    expect(problem).toMatch(/Orbit stopped while it posted/);
+    expect(problem).toMatch(/Skydocked stopped while it posted/);
     expect(problem).not.toMatch(/did not reach/);
   });
 
@@ -475,7 +478,7 @@ describe('posting to Slack', () => {
     expect(problem.includes('did not reach')).toBe(refusal === 'is_archived');
   });
 
-  it('keeps a reply in Orbit if the instructions change while the routine runs', async ({ expect }) => {
+  it('keeps a reply in Skydocked if the instructions change while the routine runs', async ({ expect }) => {
     const { api, slack } = await start();
     await connect(api);
     await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
@@ -513,7 +516,7 @@ describe('posting to Slack', () => {
     };
   };
 
-  it('keeps the reply to an event in Orbit if the last paragraph of the instructions goes away', async ({ expect }) => {
+  it('keeps the reply to an event in Skydocked if the last paragraph of the instructions goes away', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger(`${WAIT}\n${LINE}\n\nrecall budget\nold budget 123`);
     await allow(api);
     await slack.emit(message('hello'));
@@ -556,7 +559,7 @@ describe('posting to Slack', () => {
     expect(await problemOf(api)).toBeNull();
   });
 
-  it('says that a reply stays in Orbit if its delivery could not be saved when the run started', async ({ expect }) => {
+  it('says that a reply stays in Skydocked if its delivery could not be saved when the run started', async ({ expect }) => {
     const { api, home, slack } = await start();
     await connect(api);
     await allow(api);
@@ -568,7 +571,7 @@ describe('posting to Slack', () => {
     db.exec('DROP TRIGGER full');
     db.close();
     await end();
-    expect(await problemOf(api)).toContain('that reply stays in Orbit');
+    expect(await problemOf(api)).toContain('that reply stays in Skydocked');
     expect(slack.posts).toEqual([]);
   });
 

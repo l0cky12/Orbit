@@ -49,7 +49,7 @@ test("a listing read before Start over does not bring a routine back when it arr
   for (const each of seen) assert.deepEqual(each, nothing);
 });
 
-test("a routine that Orbit had not listed yet does not appear after Start over either", async () => {
+test("a routine that Skydocked had not listed yet does not appear after Start over either", async () => {
   const { botId, seen, late } = await startOverWith(() => ({ routines: [], runs: [] }));
   late(listingOf("just-made", botId));
   for (const each of seen) assert.deepEqual(each, nothing);

@@ -106,7 +106,7 @@ export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: s
   const provider: OAuthClientProvider = {
     redirectUrl,
     clientMetadata: {
-      client_name: 'Orbit',
+      client_name: 'Skydocked',
       redirect_uris: [redirectUrl],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],

@@ -32,7 +32,7 @@ function sshProblem(address: SshAddress, code: number | null, stderr: string): B
   if (/host key verification failed|identification has changed/i.test(stderr))
     return new BoxError('host_denied', `ssh does not trust the key of ${target}. Run "${commandFor(address)}" once in a terminal, check the key, then try again.`);
   if (/permission denied while trying to connect/i.test(stderr)) return new BoxError('host_denied', `the user of ${target} may not use Docker. Add the user to the docker group on the host.`);
-  if (/permission denied/i.test(stderr)) return new BoxError('host_denied', `${target} refused your SSH key. Orbit cannot type a password, so "${commandFor(address)}" must work without one.`);
+  if (/permission denied/i.test(stderr)) return new BoxError('host_denied', `${target} refused your SSH key. Skydocked cannot type a password, so "${commandFor(address)}" must work without one.`);
   if (code === 127) return new BoxError('host_unreachable', `Docker is not installed on ${target}`);
   return new BoxError('host_unreachable', `cannot reach ${target}: ${stderr.trim().split('\n').at(-1) || `ssh ended with ${code}`}`);
 }

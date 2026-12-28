@@ -1,4 +1,4 @@
-"""One connection to the tab explicitly shared through Orbital Chrome Extension."""
+"""One connection to the tab explicitly shared through Skydrop Chrome Extension."""
 
 import base64
 import io
@@ -29,7 +29,7 @@ class Tab:
             raise RuntimeError("A local desktop login is required to share a Chrome tab.")
         endpoint = Path(runtime) / "orbital-chrome.sock"
         if not endpoint.exists():
-            raise RuntimeError("Click Orbital Chrome Extension in the tab you want to share first.")
+            raise RuntimeError("Click Skydrop Chrome Extension in the tab you want to share first.")
         for path in (endpoint.parent, endpoint):
             info = path.lstat()
             if info.st_uid != os.getuid() or info.st_mode & 0o077 or stat.S_ISLNK(info.st_mode):

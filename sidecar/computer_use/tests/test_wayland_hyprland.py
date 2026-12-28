@@ -223,7 +223,7 @@ class CursorVerificationTests(SwayCase):
 
     def test_orbit_windows_are_protected(self):
         w = self.make()
-        self.hypr.active = {"title": "Orbit Computer Use", "mapped": True, "at": [0, 0], "size": [800, 600]}
+        self.hypr.active = {"title": "Skydocked Computer Use", "mapped": True, "at": [0, 0], "size": [800, 600]}
         self.hypr.clients = [self.hypr.active]
         for action in ({"kind": "type", "text": "x"}, {"kind": "click", "x": 0.3, "y": 0.4}):
             with self.assertRaisesRegex(WaylandError, "own windows"):

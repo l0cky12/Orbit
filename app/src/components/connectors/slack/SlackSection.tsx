@@ -21,7 +21,7 @@ const Badge = ({ workspace: { state } }: { workspace: SlackWorkspace }) => (
 const confirmRemove = ({ id, name }: SlackWorkspace) =>
   ask({
     title: `Remove ${name}?`,
-    text: "Orbit deletes its tokens from this computer, and the triggers of this workspace go too. The app stays installed in Slack until you remove it there.",
+    text: "Skydocked deletes its tokens from this computer, and the triggers of this workspace go too. The app stays installed in Slack until you remove it there.",
     confirm: "Remove",
     danger: true,
     onSubmit: () => {

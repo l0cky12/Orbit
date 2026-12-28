@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allowGoogleSharing } from "./helpers";
 
 async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
@@ -39,6 +40,7 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
 test("connect and remove a simulated account, then start a bot from a template", async ({ page }) => {
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
+  await allowGoogleSharing(page);
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
   await dialog.getByRole("button", { name: "1 connected" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
@@ -52,7 +54,7 @@ test("connect and remove a simulated account, then start a bot from a template",
   await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
   await catalog.close();
   await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
-  await page.getByRole("menuitem", { name: "Browse in Orbit" }).click();
+  await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();
   await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
   const draft = page.getByRole("dialog", { name: "Create new Bot" });
   await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");

@@ -86,24 +86,24 @@ test("a removed word stays away when the list cannot be read again and an older 
   const listDictionary = () => new Promise((resolve, reject) => lists.push({ resolve, reject }));
   const shared = createSharedWords({ listDictionary, removeDictionaryWord: async () => {} }, troubleOf);
   const first = shared.load();
-  lists[0].resolve(["Orbit", "Zod"]);
+  lists[0].resolve(["Skydocked", "Zod"]);
   await first;
   const older = shared.load();
-  const removed = shared.remove("Orbit");
+  const removed = shared.remove("Skydocked");
   await new Promise((resolve) => setImmediate(resolve));
   lists[2].reject(new Error("agentd is stopped"));
   await removed;
-  lists[1].resolve(["Orbit", "Zod"]);
+  lists[1].resolve(["Skydocked", "Zod"]);
   await older;
   assert.deepEqual(shared.get(), { words: ["Zod"], trouble: "agentd is stopped" });
 });
 
 test("a list that cannot be read keeps the words that are known", async () => {
-  const service = createSampleWords(["Orbit"]);
+  const service = createSampleWords(["Skydocked"]);
   const shared = createSharedWords({ ...service, listDictionary: () => (shared.get().words.length ? Promise.reject(new Error("agentd is stopped")) : service.listDictionary()) }, troubleOf);
   await shared.load();
   await shared.load();
-  assert.deepEqual(shared.get(), { words: ["Orbit"], trouble: "agentd is stopped" });
+  assert.deepEqual(shared.get(), { words: ["Skydocked"], trouble: "agentd is stopped" });
 });
 
 test("cleanup is off at first and sends only text", () => {

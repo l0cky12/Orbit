@@ -25,14 +25,14 @@ const presets: readonly Preset[] = [
     cli: null,
   },
   {
-    id: "vercel", label: "Vercel", description: "Teams, projects, deployments and build logs. Orbit can only read them.",
-    setup: "Create an access token on Vercel. Its scope decides which teams Orbit can reach.",
+    id: "vercel", label: "Vercel", description: "Teams, projects, deployments and build logs. Skydocked can only read them.",
+    setup: "Create an access token on Vercel. Its scope decides which teams Skydocked can reach.",
     setupUrl: "https://vercel.com/account/settings/tokens",
     fields: [{ name: "token", label: "Access token", secret: true }],
     cli: { program: "vercel", command: "vercel login" },
   },
   {
-    id: "tailscale", label: "Tailscale", description: "Your tailnets. Orbit joins each one as a device of its own.",
+    id: "tailscale", label: "Tailscale", description: "Your tailnets. Skydocked joins each one as a device of its own.",
     setup: "You sign in on the Tailscale page in your browser. It works without Tailscale on this computer.",
     setupUrl: "https://login.tailscale.com/admin/machines",
     fields: [],

@@ -4,8 +4,8 @@ import { nameIn } from "../../core/library/rows";
 
 const NO_PREVIEW = {
   too_large: "This image is too large to show here.",
-  not_supported: "Orbit cannot show this type of file.",
-  damaged: "Orbit cannot show this image.",
+  not_supported: "Skydocked cannot show this type of file.",
+  damaged: "Skydocked cannot show this image.",
 };
 
 const NoPreview = ({ reason }: { reason: keyof typeof NO_PREVIEW }) => (

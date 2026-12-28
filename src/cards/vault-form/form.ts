@@ -71,8 +71,8 @@ export function savedFrom(form: VaultForm, values: Record<string, string>, saved
     if (value === '' && optional) return [];
     if (value === '') throw invalid(`${label} is empty.`);
     if (/\p{Cc}/u.test(value)) throw invalid(`${label} must be one line.`);
-    if (secret && value.length < MIN_SECRET_LENGTH) throw invalid(`${label} must have at least ${MIN_SECRET_LENGTH} characters, so that Orbit can keep it out of the chat.`);
-    if (secret && new Secrets({}, { [name]: value }).redact(kept) !== kept) throw invalid(`${label} is too common a word for Orbit to keep out of the chat.`);
+    if (secret && value.length < MIN_SECRET_LENGTH) throw invalid(`${label} must have at least ${MIN_SECRET_LENGTH} characters, so that Skydocked can keep it out of the chat.`);
+    if (secret && new Secrets({}, { [name]: value }).redact(kept) !== kept) throw invalid(`${label} is too common a word for Skydocked to keep out of the chat.`);
     return [{ name: secretName(form, name), value, secret }];
   });
   const saved = { savedBy, fields };

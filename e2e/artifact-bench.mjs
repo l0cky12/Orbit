@@ -9,7 +9,7 @@ async function measure(kind, count) {
   const code = kind === "svg"
     ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
       Array.from({ length: count }, (_, i) => `<circle cx="${i % 100}" cy="${Math.floor(i / 100)}" r="0.35" fill="#af9543"/>`).join("") + "</svg>"
-    : '<span style="color:#af9543">Orbit preview</span>'.repeat(count);
+    : '<span style="color:#af9543">Skydocked preview</span>'.repeat(count);
   const md = `\`\`\`${kind}\n${code}\n\`\`\``;
   Orbit.set({ selected: other });
   Orbit.data.conversations = { [id]: [{ kind: "text", id: "single", from: "bot", md }] };

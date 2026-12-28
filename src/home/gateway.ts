@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { ApiClient } from '../client.js';
+import { isHomeEgress } from '../home-route.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
 
@@ -11,7 +12,7 @@ const WORKSPACE = new Set([
 ]);
 const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
-function allowed(method: string, target: string): boolean {
+function allowed(method: string, target: string, managed: boolean): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
   const [path = ''] = target.split('?', 1);
   const parts = path.slice(4).split('/');
@@ -24,6 +25,8 @@ function allowed(method: string, target: string): boolean {
     return false;
   }
   const [group = ''] = parts;
+  if (managed && group === 'permissions') return parts.length === 1 && (method === 'GET' || method === 'PUT');
+  if (managed && group === 'tools' && parts.length === 3 && parts[2] === 'rule') return method === 'PUT' || method === 'DELETE';
   if (group === 'home') return HOME.has(`${method} ${target}`);
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
@@ -54,7 +57,7 @@ async function credentials(request: IncomingMessage): Promise<unknown> {
 export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
-  if (!key && !allowed(method, target)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  if (!key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -75,7 +78,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
 
 export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Orbit Home requires a loopback daemon.');
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Skydocked Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);
   const stopped = new AbortController();
   const active = new Map<ServerResponse, string>();
@@ -101,7 +104,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       }
     }
     const device = owner.authenticate(request.headers.authorization);
-    if (!device) return answer(response, 401, { error: 'Sign in to Orbit Home.' });
+    if (!device) return answer(response, 401, { error: 'Sign in to Skydocked Home.' });
     if (method === 'GET' && url === '/v1/home/account') return answer(response, 200, { account: owner.account });
     if (method === 'DELETE' && url === '/v1/home/session') {
       owner.revoke(device.id);
@@ -124,7 +127,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     response.setHeader('connection', 'close');
     handle(request, response).catch(() => {
       if (response.headersSent || response.destroyed) response.destroy();
-      else answer(response, 502, { error: 'Orbit Home is unavailable.' });
+      else answer(response, 502, { error: 'Skydocked Home is unavailable.' });
     });
   });
   const url = await listen(server, owner.port);

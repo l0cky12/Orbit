@@ -8,7 +8,7 @@ import { ApiError } from './errors.ts';
 import type { Account } from './store.ts';
 
 const identity = ({ id, email }: Account) => ({ id, email });
-const unavailable = () => new ApiError(503, 'home_unavailable', 'Orbit Cloud is waiting for your workspace. Try again shortly.');
+const unavailable = () => new ApiError(503, 'home_unavailable', 'Skydocked Cloud is waiting for your workspace. Try again shortly.');
 
 function boxOrigin(address: string) {
   const url = URL.parse(address);
@@ -45,13 +45,13 @@ export class Homes {
       await response.body?.cancel();
       return response.status === 200;
     }).catch(() => false);
-    if (!ready || this.#boxes.home(account.id).id !== box.id) throw new ApiError(503, 'home_starting', 'Orbit Cloud is starting your workspace. Try again in a minute.');
+    if (!ready || this.#boxes.home(account.id).id !== box.id) throw new ApiError(503, 'home_starting', 'Skydocked Cloud is starting your workspace. Try again in a minute.');
     return { account: identity(account), token: this.#accounts.openHome(account) };
   }
 
   account(token: string) {
     const account = this.#accounts.homeOf(token);
-    if (!account) throw new ApiError(401, 'signed_out', 'Sign in to Orbit Cloud.');
+    if (!account) throw new ApiError(401, 'signed_out', 'Sign in to Skydocked Cloud.');
     return identity(account);
   }
 

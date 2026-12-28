@@ -26,7 +26,7 @@ function withScheme(typed: string): string {
 
 export function parseAddress(input: string): Address {
   const typed = input.trim();
-  if (!typed) return no('Type the address of the computer that runs Orbit.');
+  if (!typed) return no('Type the address of the computer that runs Skydocked.');
   let url: URL;
   try {
     url = new URL(withScheme(typed));
@@ -44,7 +44,7 @@ export function parseAddress(input: string): Address {
 
 export function parseHomeAddress(input: string): Address {
   const typed = input.trim();
-  const invalid = no('Enter the HTTPS address of Orbit Cloud, such as https://cloud.example.com.');
+  const invalid = no('Enter the HTTPS address of Skydocked Cloud, such as https://cloud.example.com.');
   if (!/^https:\/\/[^\s/?#@\\]+\/?$/i.test(typed) && !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(typed)) return invalid;
   try {
     const url = new URL(typed);
@@ -56,7 +56,7 @@ export function parseHomeAddress(input: string): Address {
 }
 
 /**
- * The address that the build supplies for Orbit Cloud, or null when there is none or it is not usable. A build is trusted, so
+ * The address that the build supplies for Skydocked Cloud, or null when there is none or it is not usable. A build is trusted, so
  * this address is used as it is and the person who signs in is not asked for one.
  */
 export function buildCloudAddress(supplied: string | undefined): string | null {

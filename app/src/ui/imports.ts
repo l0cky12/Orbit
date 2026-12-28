@@ -7,7 +7,7 @@ import { params } from "./params";
 import { core, savedToDisk, uiStorage } from "./session";
 
 const TROUBLE = {
-  unreadable: "Imported copies could not be read. Orbit kept the old data and started an empty list.",
+  unreadable: "Imported copies could not be read. Skydocked kept the old data and started an empty list.",
   unsaved: "Imported copies could not be saved in this window",
 } satisfies Record<StorageTrouble, string>;
 

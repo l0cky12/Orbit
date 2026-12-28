@@ -66,7 +66,7 @@ describe('the issue text', () => {
 
   it('shows diagnostics and the id outside the code block', async () => {
     const { body } = await file('x', { version: '1.2.3', sandbox: false, errors: 0, platform: 'linux' });
-    expect(body).toContain('## Diagnostics\n\n- Orbit: 1.2.3\n- Platform: linux\n- Bubblewrap available: false\n- Recent errors: 0\n');
+    expect(body).toContain('## Diagnostics\n\n- Skydocked: 1.2.3\n- Platform: linux\n- Bubblewrap available: false\n- Recent errors: 0\n');
     expect(body.endsWith(`Report id: \`${body.match(/[0-9a-f-]{36}/)?.[0]}\``)).toBe(true);
   });
 
