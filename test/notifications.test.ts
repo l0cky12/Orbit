@@ -749,6 +749,17 @@ describe.concurrent('dispatch', () => {
       expect(reads()).toBe(2);
     });
 
+    it('keeps no list that holds a value it cannot size, such as a number as a routine id', ({ expect }) => {
+      const { db, notifications, create, reads } = watched();
+      const chat = create('Chat');
+      db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)')
+        .run('imported', 'session_created', JSON.stringify({ kind: 'session_created', title: 'x'.repeat(100_000), origin: { kind: 'cron', jobId: 77, scheduledFor: '' } }), new Date().toISOString());
+      const first = notifications.bots();
+      expect(first.map(({ id, name, sessionId }) => [id, name.length, sessionId])).toEqual([[77, 100_000, 'imported'], [chat, 4, chat]]);
+      expect(notifications.bots()).toEqual(first);
+      expect(reads()).toBe(2);
+    });
+
     it('lists the newest 200 Bots and keeps that limit on reuse', ({ expect }) => {
       const { notifications, create, reads } = watched();
       const chats = Array.from({ length: 205 }, (_, i) => create(`Chat ${i}`));

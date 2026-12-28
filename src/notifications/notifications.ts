@@ -130,7 +130,8 @@ export class Notifications {
     const { local, external } = version;
     if (this.#kept?.local === local && this.#kept.external === external) return this.#kept.rows;
     const rows = read();
-    this.#kept = rows.reduce((text, { id, title, sessionId }) => text + id.length + title.length + sessionId.length, 0) > KEPT_BOT_TEXT ? null : { local, external, rows };
+    /* A value that is not text has no length, so its sum is NaN and the list is not kept. */
+    this.#kept = rows.reduce((text, { id, title, sessionId }) => text + id.length + title.length + sessionId.length, 0) <= KEPT_BOT_TEXT ? { local, external, rows } : null;
     return rows;
   }
 
