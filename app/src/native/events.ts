@@ -1,3 +1,4 @@
+import { chatStatus, phraseFor, type ChatActivity } from "../lib/chat-status";
 import { describePageTool, endedPageCall } from "../core/pages";
 import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
@@ -8,7 +9,13 @@ import { placeQuestionCard } from "./question-card";
 
 export type { AgentEvent } from "../core/agent-event";
 
+interface RequestStatus extends ChatActivity {
+  messageId: string;
+}
+
 export interface Chat {
+  readonly active?: readonly RequestStatus[];
+  readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
   readonly turnId: string | null;
   readonly status: Status | null;
@@ -158,6 +165,13 @@ function callLookup(items: readonly Item[], events: readonly AgentEvent[]) {
 
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const items = [...chat.items];
+  const approvalOwners = new Map(chat.approvalOwners);
+  const active = new Map(chat.active?.map(request => [request.turnId, request]));
+  function track(id: string, text: string, seq: number, queued: boolean) {
+    // A queued turn keeps its original bubble when execution starts.
+    const messageId = active.get(id)?.messageId ?? `t${seq}`;
+    active.set(id, { turnId: id, messageId, label: phraseFor(text), queued });
+  }
   let { turnId, status, lastAt } = chat;
 
   const lookup = callLookup(items, events);
@@ -172,12 +186,23 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   for (const event of events) {
     const at = Date.parse(event.at);
     switch (event.kind) {
+      case "chat_pending":
+        items.push(userMessage(event.seq, event.text));
+        if (event.notice) items.push({ kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice });
+        else track(event.turnId, event.text, event.seq, true);
+        break;
+      case "chat_cancel":
+        active.delete(event.turnId);
+        if (!active.size) status = null;
+        items.push({ id: `end${event.seq}`, kind: "note", label: "Stopped" });
+        break;
       case "turn_started":
         if (at - lastAt > GAP_MS) {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        items.push(turnText(event));
+        if (!active.get(event.turnId)?.queued) items.push(turnText(event));
+        track(event.turnId, event.text, event.seq, false);
         turnId = event.turnId;
         status = THINKING;
         break;
@@ -189,6 +214,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_call": {
         const about = describe(event.tool, event.input);
         if (event.access === "needs_approval" && event.policyReason === undefined) {
+          const owner = event.turnId ?? turnId;
+          if (owner) approvalOwners.set(event.callId, owner);
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
@@ -206,13 +233,16 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         }
         break;
       }
-      case "waiting_approval":
+      case "waiting_approval": {
         edit(event.callId, "approval", (item) => ({ ...item, body: event.reason }));
         break;
-      case "approval_decided":
+      }
+      case "approval_decided": {
+        approvalOwners.delete(event.callId);
         edit(event.callId, "approval", (item) => ({ ...item, state: event.decision === "approve" ? "allowed" : "denied" }));
         status = THINKING;
         break;
+      }
       case "tool_started": {
         const approval = approvalOf(event.callId);
         if (approval && !approval.vaultForm) {
@@ -230,6 +260,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       }
       case "tool_result": {
+        approvalOwners.delete(event.callId);
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
           ...draftCardIn(event),
@@ -250,6 +281,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const label = event.status === "cancelled" ? "Stopped" : `This turn failed. ${event.reason}`;
           items.push({ id: `end${event.seq}`, kind: "note", label });
         }
+        active.delete(event.turnId ?? turnId ?? "");
         turnId = null;
         status = null;
         break;
@@ -258,8 +290,15 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     lastAt = at;
   }
 
-  const waiting = turnId !== null && items.some((item) => item.kind === "approval" && item.state === "open");
-  return { items, turnId, status: waiting ? { state: "idle", label: "Waiting for your approval" } : status, waiting, lastAt };
+  const requests = [...active.values()];
+  turnId = requests.at(-1)?.turnId ?? null;
+  if (!turnId) return { items, turnId, status, waiting: false, lastAt };
+  for (const [callId, owner] of approvalOwners) if (!active.has(owner)) approvalOwners.delete(callId);
+  return {
+    items, turnId, active: requests, lastAt, waiting: approvalOwners.size > 0,
+    ...(approvalOwners.size && { approvalOwners }),
+    status: chatStatus(requests, new Set(approvalOwners.values())),
+  };
 }
 
 export { describe as describeTool };

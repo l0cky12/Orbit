@@ -72,6 +72,15 @@ export class Orchestrator {
     if (registered) return { bot: registered };
     const origin = created.origin ? secrets.redactDeep(JSON.parse(created.origin) as SessionOrigin) : null;
     if (origin?.kind === 'subagent') return this.decisionOwner(origin.parentSessionId);
+    if (origin?.kind === 'task') {
+      // A first send can arrive before the desktop finishes registering its new Bot.
+      if (db.prepare('SELECT 1 FROM retired_chat_queues WHERE session_id=?').get(origin.parentSessionId)) return undefined;
+      if (!origin.botId) return { bot: null };
+      if (this.roster.get(origin.botId) || this.roster.ofSession(origin.parentSessionId)) return undefined;
+      const parent = this.#deps.engine.view(origin.parentSessionId);
+      if (parent?.origin.kind !== 'chat') return undefined;
+      return { bot: { id: origin.botId, name: parent.title, instructions: '', sessionId: parent.id, selection: parent.selection } };
+    }
     if (origin?.kind === 'room' || this.#turns.personaOf(sessionId) !== null) return undefined;
     if (origin?.kind === 'cron' || origin?.kind === 'trigger') {
       const run = db.prepare(`
@@ -234,7 +243,9 @@ export class Orchestrator {
   }
 
   #dropSession(sessionId: string): void {
-    const { engine, logger } = this.#deps;
+    const { engine, logger, db, log } = this.#deps;
+    for (const child of db.prepare<[string], { session_id: string }>('SELECT session_id FROM chat_tasks WHERE parent=?').all(sessionId)) this.#dropSession(child.session_id);
+    for (const {turn_id} of db.prepare<[string], {turn_id:string}>('SELECT turn_id FROM chat_pending WHERE session_id=?').all(sessionId)) log.append(sessionId, [{kind:'chat_cancel',turnId:turn_id}]);
     this.#inbox.drop(sessionId);
     this.subagents.halt(sessionId, 'forgotten');
     engine.stopTurn(sessionId).catch((error: unknown) => logger.error('the work of a removed Bot could not be stopped', { sessionId, error: errorMessage(error) }));

@@ -23,7 +23,7 @@ function setup(files: Record<string, object | string>, { isRunning = false, refu
     { kind: 'session_created', seq: 1, at, title: 'Chief' },
     ...(isRunning ? [{ kind: 'turn_started', seq: 2, at, turnId: 't', text: 'busy' }] : []),
   ];
-  const finishTurn = () => events.push({ kind: 'turn_ended', seq: events.length + 1, at, turnId: 't', status: 'completed', reason: '' });
+  const finishTurn = () => events.push({ kind: 'turn_ended', seq: events.length + 1, at, turnId: [...events].reverse().find(event => event.kind === 'turn_started')?.turnId, status: 'completed', reason: '' });
   const startTurn = () => events.push({ kind: 'turn_started', seq: events.length + 1, at, turnId: 'desktop', text: 'busy' });
   const { fetch, sent } = fakeFetch(({ url, method, body }: Sent, signal) => {
     const { pathname } = new URL(url);
@@ -59,7 +59,7 @@ function setup(files: Record<string, object | string>, { isRunning = false, refu
   const unsent = createUnsent(memoryVault());
   const chats = createChats(unsent);
   const run = () => emptyInbox({ inbox, client, findBot, chats, isUnsent: (chat) => chat in unsent.store.get().byChat, selection: null, patienceMs: 1_000 });
-  const messages = () => sent.filter(({ url }) => url.endsWith('/messages')).map(({ url, body }) => [new URL(url).pathname.split('/')[3], (body as { text: string }).text]);
+  const messages = () => sent.filter(({ url }) => new URL(url).pathname.endsWith('/messages')).map(({ url, body }) => [new URL(url).pathname.split('/')[3], (body as { text: string }).text]);
   return { run, chats, client, left, messages, unsent, finishTurn };
 }
 

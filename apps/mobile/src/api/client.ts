@@ -133,8 +133,8 @@ export class DaemonClient {
   };
   session = (id: string) => this.#call(`/v1/sessions/${seg(id)}`, Session);
   createSession = (title: string) => this.#call('/v1/sessions', Session, { method: 'POST', body: { title } });
-  post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined }) =>
-    this.#call(`/v1/sessions/${seg(id)}/messages`, z.object({ result: z.enum(['started', 'duplicate']) }), { method: 'POST', body: message });
+  post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined; replyTo?: string }) =>
+    this.#call(`/v1/sessions/${seg(id)}/messages?concurrent=1${message.replyTo ? '&replyTo=' + seg(message.replyTo) : ''}`, z.object({ result: z.enum(['started', 'duplicate']) }), { method: 'POST', body: { text: message.text, turnId: message.turnId, selection: message.selection } });
   followUps = (id: string) => this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps);
   enqueueFollowUp = (id: string, message: { id: string; text: string; selection?: Selection | undefined }) =>
     this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps, { method: 'POST', body: message });

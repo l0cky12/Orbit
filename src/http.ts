@@ -117,6 +117,7 @@ export class HttpError extends Error {
 }
 
 export type ApiDeps = {
+  tasks: import('./chat-tasks.js').ChatTasks;
   home: boolean;
   cloud: OrbitCloud;
   engine: Engine;
@@ -270,7 +271,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
+function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal, decisions }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -356,7 +357,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['GET', '/v1/health', () => ok({ status: 'ok' })],
     ['GET', '/v1/cloud', async () => ok(await cloud.view())],
     ['POST', '/v1/cloud', async (request) => ok(await cloud.act(await request.body(CloudAction)))],
-    ['GET', '/v1/sessions', () => ok({ sessions: log.recentSessionIds(50).map((id) => engine.view(id)) })],
+    ['GET', '/v1/sessions', () => ok({ sessions: log.recentSessionIds(50).map((id) => tasks.view(known(engine.view(id)))) })],
     [
       'POST',
       '/v1/sessions',
@@ -366,7 +367,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
-    ['GET', '/v1/sessions/:id', (request) => ok(session(request))],
+    ['GET', '/v1/sessions/:id', (request) => ok(tasks.view(session(request)))],
     [
       'POST',
       '/v1/sessions/:id/messages',
@@ -375,7 +376,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         // In the query, because an older Skydocked Home refuses a body with a field it does not know.
         const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
+        const id = param(request, 'id');
+        if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
+        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+          : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
@@ -389,7 +394,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/sessions/:id/stop',
       async (request) => {
         const { turnId } = await request.body(StopTurn);
-        return ok({ result: await engine.stopTurn(session(request).id, turnId) });
+        return ok({ result: await tasks.stop(session(request).id, turnId) });
       },
     ],
     [
@@ -398,11 +403,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       (request) => {
         const id = param(request, 'id');
         if (!log.hasSession(id)) throw new HttpError(404, 'there is no such session');
-        const events = log.read(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
+        const events = log.readChat(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
         return ok({ events });
       },
     ],
-    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.readForQuestionCards(session(request).id)) })],
+    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.readChat(session(request).id)) })],
     [
       'POST',
       '/v1/sessions/:id/question-cards/:callId',
@@ -876,11 +881,11 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
+async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
   const unsubscribe = log.subscribe((changed) => {
-    if (sessionId === null || changed === sessionId) wake();
+    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) wake();
   });
   let cursor = after;
   try {
@@ -888,7 +893,7 @@ async function* newEvents(log: EventLog, sessionId: string | null, after: number
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
-      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.read(sessionId, cursor, EVENT_PAGE);
+      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
       for (const event of page) {
         cursor = event.seq;
         yield Buffer.from(formatEvent(event));
@@ -1065,13 +1070,17 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return sendStream(response, (closed) => newEvents(deps.log, sessionId, after, closed));
+      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
+      if (params.id && params.callId && path.startsWith('/v1/sessions/:id/')) {
+        params.id = deps.tasks.call(params.id, params.callId);
+        if (!params.id) throw new HttpError(409, 'Select the exact request in the decision inbox.');
+      }
       const gone = new AbortController();
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));

@@ -79,6 +79,8 @@ const ConfigFile = z.strictObject({
     .default({ kind: 'anthropic', model: 'claude-opus-5-6', effort: 'medium' }),
   providers: z.array(SelectableProvider).default([]),
   approvalReviewer: z.strictObject({ provider: z.string().min(1), model: ModelName }).optional(),
+  chatConcurrency: z.number().int().min(1).max(32).default(3),
+  chatProviderLimits: z.record(z.string(), z.number().int().min(1).max(32)).default({}),
   maxModelCallsPerTurn: z.number().int().positive().default(50),
   compactAtTokens: z.number().int().positive().default(150_000),
   memoryTokenBudget: z.number().int().positive().default(8_000),

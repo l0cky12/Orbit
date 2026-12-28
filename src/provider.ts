@@ -19,6 +19,9 @@ export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Messag
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
+export class RateLimited extends Error {
+  constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
+}
 
 export interface Provider {
   complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
@@ -57,6 +60,10 @@ function failureFrom(host: string, key: ApiKey | undefined, status: number | und
   const failed = `failed ${status === undefined ? 'during its reply' : `with HTTP ${status}`}`;
   const text = `${host} ${status === 429 ? limited : failed}${message && `: ${message}`}`;
   const clean = key ? text.replaceAll(key.value, `[redacted:${key.name}]`) : text;
+  if (status === 429) {
+    const delay = retryAfter && !/^\d+$/.test(retryAfter) ? Date.parse(retryAfter) - Date.now() : Number(retryAfter ?? 1) * 1000;
+    return new RateLimited(clean, Number.isFinite(delay) ? Math.max(100, delay) : 1000);
+  }
   return status === 400 || status === 413 ? new RequestRejected(clean) : new Error(clean);
 }
 

@@ -539,12 +539,13 @@ async fn send_message(
     instructions: String,
     voice_call: Option<agentd::VoiceCall>,
     skill: Option<String>,
+    reply_to: Option<String>,
 ) -> Answer {
     let message =
         Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions, skill: skill.as_deref() };
     match voice_call {
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
-        None => shell.client.send(&bot_id, &bot_name, &message).await,
+        None => shell.client.post_message(&bot_id, &bot_name, &message, None, Some(reply_to.as_deref().unwrap_or_default())).await,
     }
 }
 

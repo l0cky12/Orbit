@@ -16,7 +16,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view, withTextBack, type ChatChange } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { Visits } from "./visits";
@@ -76,11 +76,14 @@ function explainRefusal(error: unknown) {
 }
 
 const checkingChats = "Skydocked is already checking your chats. Wait for it to finish, then try again.";
+const loadingSends = new Map<string, Set<() => void>>();
 const waitingActs = new Map<string, () => void>();
 async function changeChats(pending: ChatChange, change: () => void | Promise<void>, onSuccess: () => void) {
   if (chatChange.get().pending) return toast(checkingChats);
   chatChange.set({ pending });
   try {
+    if (pending === "reset") loadingSends.clear();
+    else loadingSends.delete(pending.botId);
     if (pending === "reset") waitingActs.clear();
     else waitingActs.delete(pending.botId);
     const result = change();
@@ -156,26 +159,35 @@ function onceModelIsKnown(botId: string, act: () => void) {
   });
 }
 
-/** The text stays in the composer until it is sent. While Skydocked looks for a model the user can still change it, or the message it replies to. */
+// Capture each send independently, including those made during the first provider lookup.
 export function sendMessage(text: string, attached?: { readonly isUnchanged: () => boolean; readonly onSent: () => void }) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   if (isInterviewing(bot.id)) return void interview.answer(text);
-  const { drafts, replyTo } = view.get();
-  const draft = drafts[bot.id];
-  onceModelIsKnown(bot.id, () => {
-    const now = view.get();
-    if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
-    if (attached && !attached.isUnchanged()) return;
-    const skill = pickedSkills.get(bot.id);
-    send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(skill && skill === skillIn(text) && { skill }) });
-    pickedSkills.delete(bot.id);
-    view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
-    attached?.onSent();
+  if (changingChat(bot.id)) return toast(checkingChats);
+  if (attached && !attached.isUnchanged()) return;
+  const { replyTo } = view.get();
+  const skill = pickedSkills.get(bot.id);
+  const deliver = () => send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(skill && skill === skillIn(text) && { skill }) });
+  pickedSkills.delete(bot.id);
+  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+  attached?.onSent();
+  if (!needsProviders(ownModelOf(bot.id))) return deliver();
+  const pending = loadingSends.get(bot.id) ?? new Set<() => void>();
+  loadingSends.set(bot.id, pending);
+  pending.add(deliver);
+  void providers.load().then(() => {
+    if (loadingSends.get(bot.id) !== pending || !pending.delete(deliver)) return;
+    if (!pending.size) loadingSends.delete(bot.id);
+    if (!isReady(bot.id) || hasNoProvider(ownModelOf(bot.id))) {
+      view.set(withTextBack(bot.id, text));
+      if (hasNoProvider(ownModelOf(bot.id))) toast(NO_PROVIDER);
+      return;
+    }
+    deliver();
   });
 }
 
-/** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
 export function canSendAgain(botId: string) {
   const { voiceChat, recording } = view.get();
   return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;

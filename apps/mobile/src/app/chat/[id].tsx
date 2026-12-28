@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
 import { DraftSendCard } from '../../cards/draft-send/DraftSendCard';
@@ -9,7 +9,6 @@ import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
 import { draftStatus } from '../../chat/draft-status';
 import { FollowUpSheet } from '../../chat/FollowUpSheet';
-import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useFollowUps } from '../../chat/use-follow-ups';
@@ -91,7 +90,18 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
   const status = statusOf(transcript);
   const entries = useMemo(() => chatEntries(transcript), [transcript]);
   const original = focus && focus.kind !== 'draft' ? sourceEntry(entries, focus.kind, focus.callId) : undefined;
-  const stop = useCallback(() => void chat.stop(), [chat]);
+  const stop = useCallback(() => {
+    const active = chat.store.get().transcript.active ?? [];
+    if (active.length < 2) return void chat.stop();
+    ActionSheetIOS.showActionSheetWithOptions({
+      title: 'Which request should I stop?',
+      options: [...active.map(item => item.text.slice(0, 80)), 'Cancel'],
+      cancelButtonIndex: active.length,
+    }, index => {
+      const item = active[index];
+      if (item) void chat.stop(item.turnId);
+    });
+  }, [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
   const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
   const edit = () => void chat.edit();
@@ -179,15 +189,12 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
           isSaveFailing={draftSaving === 'failed'}
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
-          isStopping={stopping}
-          canSend={canSend(state) && !typed[key]?.followUpId && !followUps.busy}
-          sendingNext={followUps.busy}
-          onSendNext={queue && !isOffline && !outgoing && text.trim() && !typed[key]?.replaces ? () => void followUps.enqueue(selection) : undefined}
+          canSend={(phase === 'new' || phase === 'ready') && !followUps.busy}
           onSend={(message) => {
             isNearEnd.current = true;
-            void chat.send(message);
+            if (typed[key]?.followUpId) void followUps.enqueue(selection);
+            else void chat.send(message);
           }}
-          onStop={stop}
           onPickModel={() => {
             setSheet('model');
             loadOverview();

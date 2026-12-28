@@ -56,7 +56,7 @@ const snapshot = (profile: HomeProfile) => Transfer.extend({
 type Snapshot = z.infer<ReturnType<typeof snapshot>>;
 
 function assertIdle({ db, log }: Pick<Storage, 'db' | 'log'>) {
-  if (log.sessionsWithOpenTurn().length
+  if (db.prepare('SELECT 1 FROM chat_pending LIMIT 1').get() || log.sessionsWithOpenTurn().length
     || db.prepare("SELECT 1 FROM agent_inbox WHERE state = 'running' OR (state = 'waiting' AND wakes = 1)").get()
     || db.prepare("SELECT 1 FROM subagents WHERE status = 'running'").get()
     || db.prepare("SELECT 1 FROM draft_cards WHERE state = 'sending'").get()) {
@@ -77,6 +77,13 @@ function retiredChats(db: Db, kept: Set<string>) {
     )
   `);
   for (const { session_id } of named.iterate()) if (!kept.has(session_id)) retired.add(session_id);
+  for (const task of db.prepare<[], {session_id: string; parent: string}>('SELECT session_id,parent FROM chat_tasks').iterate()) {
+    if (retired.has(task.parent) || (!kept.has(task.parent) &&
+      db.prepare('SELECT 1 FROM chat_tasks WHERE session_id=? AND bot IS NOT NULL').get(task.session_id))) {
+      retired.add(task.parent);
+      retired.add(task.session_id);
+    }
+  }
   for (const worker of db.prepare<[], { session_id: string; parent_session: string }>('SELECT session_id, parent_session FROM subagents ORDER BY rowid').iterate()) {
     if (retired.has(worker.parent_session)) retired.add(worker.session_id);
   }
@@ -154,8 +161,13 @@ function checkHistory({ db, log }: Storage) {
   }
   const invalid = db.prepare(`
     SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
-      OR kind NOT IN ('session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
+      OR kind NOT IN ('chat_pending', 'chat_cancel', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
         'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended')
+    UNION ALL SELECT 1 FROM chat_tasks t WHERE NOT EXISTS (
+      SELECT 1 FROM events p WHERE p.session_id=t.parent AND p.kind='session_created'
+        AND COALESCE(json_extract(p.body,'$.origin.kind'),'chat')='chat')
+      OR NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id=t.session_id AND e.kind='turn_started'
+        AND json_extract(e.body,'$.turnId')=t.original AND json_extract(e.body,'$.persona.id') IS t.bot)
     UNION ALL SELECT 1 FROM routines WHERE paused NOT IN (0, 1) OR (paused = 1 AND next_run_at IS NOT NULL)
     UNION ALL SELECT 1 FROM routine_runs WHERE trigger NOT IN ('manual', 'schedule', 'event')
     UNION ALL SELECT 1 FROM routine_runs WHERE scheduled_for IS NOT NULL GROUP BY routine_id, scheduled_for HAVING count(*) > 1

@@ -614,7 +614,17 @@ impl Client {
         message: &Message<'_>,
         voice: Option<VoiceCall>,
     ) -> Result<(), ApiError> {
-        let _one_at_a_time = self.opening.lock().await;
+        self.post_message(bot, bot_name, message, voice, None).await
+    }
+
+    pub async fn post_message(
+        &self,
+        bot: &str,
+        bot_name: &str,
+        message: &Message<'_>,
+        voice: Option<VoiceCall>,
+        chat: Option<&str>,
+    ) -> Result<(), ApiError> {
         let mut body = message.body(bot);
         if let Some(mode) = voice {
             body["voiceCall"] = json!(mode);
@@ -625,11 +635,29 @@ impl Client {
                 path.push('?');
                 path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
             }
+            if let Some(reply) = chat {
+                path.push(if message.skill.is_some() { '&' } else { '?' });
+                path.push_str("concurrent=1");
+                if !reply.is_empty() {
+                    path.push('&');
+                    path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("replyTo", reply).finish());
+                }
+            }
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
                 Err(ApiError::Unreachable(_)) if voice.is_none() => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
                 answer => answer,
             }
         };
+        // A slow acknowledgment for an existing chat must not block the next request.
+        if chat.is_some() {
+            if let Some(session) = self.sessions.get(bot) {
+                match post(&session).await {
+                    Err(ApiError::Missing(_)) if !self.sessions.is_home() && chat == Some("") => {}
+                    answer => return answer.map(drop),
+                }
+            }
+        }
+        let _one_at_a_time = self.opening.lock().await;
         if let Some(session) = self.sessions.get(bot) {
             match post(&session).await {
                 Err(ApiError::Missing(_)) if !self.sessions.is_home() => {}
@@ -1001,7 +1029,12 @@ mod tests {
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
         sessions.set("pip", "s1").unwrap();
         let client = Client::new(linked, sessions);
-        for (skill, path) in [(Some("weekly-report"), "/v1/sessions/s1/messages?skill=weekly-report"), (None, "/v1/sessions/s1/messages")] {
+        for (skill, reply, path) in [
+            (Some("weekly-report"), None, "/v1/sessions/s1/messages?skill=weekly-report"),
+            (None, None, "/v1/sessions/s1/messages"),
+            (None, Some(""), "/v1/sessions/s1/messages?concurrent=1"),
+            (Some("weekly-report"), Some("t17"), "/v1/sessions/s1/messages?skill=weekly-report&concurrent=1&replyTo=t17"),
+        ] {
             let serve = async {
                 let (mut socket, _) = server.accept().await.unwrap();
                 let mut reader = BufReader::new(&mut socket);
@@ -1025,7 +1058,7 @@ mod tests {
                 socket.write_all(b"HTTP/1.1 202 Test\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
             };
             let message = Message { turn_id: "t", text: "hi", selection: None, instructions: "", skill };
-            let ((), sent) = tokio::join!(serve, client.send("pip", "Pip", &message));
+            let ((), sent) = tokio::join!(serve, client.post_message("pip", "Pip", &message, None, reply));
             sent.unwrap();
         }
     }

@@ -39,6 +39,9 @@ export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
       const owner = owners.get(sessionId);
       if (!owner) return [];
       const { bot, routineId } = owner;
+      // Keep mobile deep links and desktop cards in the single visible chat.
+      const parent = db.prepare<[string], string>('SELECT parent FROM chat_tasks WHERE session_id=?').pluck().get(sessionId);
+      if (parent) reference.source.sessionId = parent;
       return [secrets.redactDeep({ ...reference, ...(routineId && { routineId }), bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Skydocked' } })];
     });
   }

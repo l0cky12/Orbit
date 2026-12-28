@@ -600,3 +600,68 @@ test("a daemon-approved action with a policy reason becomes a tool without an ap
   assert.equal(actions[0].policyReason, "Allowed by the tool rule");
   assert.equal(hasChatCard(actions[0]), false);
 });
+
+test("interleaved answers omit automatic quotes and queued requests keep their original message", () => {
+  const first = addEvents(emptyChat, [started(1, "Find PDFs"), started(2, "Start T3")]);
+  assert.equal(first.active.length, 2);
+  assert.equal(first.status.label, "Starting a thread…");
+  const next = addEvents(first, [
+    { ...said(3, "Ready"), turnId: "turn-2" }, { ...ended(4), turnId: "turn-2" },
+    { ...started(5, "Export those PDFs"), kind: "chat_pending" },
+  ]);
+  assert.deepEqual(next.active.map(r => r.turnId), ["turn-1", "turn-5"]);
+  assert.equal(next.items.find(item => item.md === "Ready").replyTo, undefined);
+  assert.equal(next.status.label, "Grabbing PDFs…");
+  const queued = addEvents(next, [
+    { ...said(6, "notes.pdf"), turnId: "turn-1" }, { ...ended(7), turnId: "turn-1" },
+    { ...started(8, "Export those PDFs"), turnId: "turn-5" },
+  ]);
+  assert.equal(queued.active[0].messageId, "t5");
+  assert.equal(queued.status.label, "Packing up PDFs…");
+  const last = addEvents(queued, [{ ...ended(9), turnId: "turn-5" }]);
+  assert.equal(last.items.filter(item => item.md === "Export those PDFs").length, 1);
+  assert.equal(last.items.find(item => item.md === "notes.pdf").replyTo, undefined);
+  assert.equal(last.status, null);
+});
+
+test("a stale Stop menu cannot cancel a different request", async () => {
+  const { core, bot, calls, events } = await openCore();
+  events(started(1, "Find PDFs"), started(2, "Weather"));
+  const stop = core.stopForMessage(bot, "t1");
+  events({ ...ended(3), turnId: "turn-1" });
+  stop();
+  assert.equal(core.stopForMessage(bot, "t1"), undefined);
+  core.stopForMessage(bot, "t2")();
+  assert.deepEqual(calls, [["stopTurn", { botId: bot, turnId: "turn-2" }]]);
+});
+
+test("a manual reply keeps its quote and only the new request determines the status", () => {
+  const chat = addEvents(emptyChat, [started(1, "> Start a T3 thread\n\nCan you please find the PDFs in my private folder?")]);
+  assert.equal(chat.items.at(-1).replyTo, "Start a T3 thread");
+  assert.equal(chat.status.label, "Grabbing PDFs…");
+  assert.equal(addEvents(emptyChat, [started(1, "xyz-private-123")]).status.label, "Looking into this…");
+});
+
+test("a pending approval does not replace another request's status", () => {
+  const weather = started(1, "What's tomorrow's weather?");
+  const blocked = [started(2, "Write a note"), ...asks(3, "a").map(e => ({ ...e, turnId: "turn-2" }))];
+  const chat = addEvents(emptyChat, [weather, ...blocked]);
+  assert.equal(chat.status.label, "Checking the forecast…");
+  const waiting = addEvents(chat, [{ ...ended(5), turnId: "turn-1" }]);
+  assert.equal(waiting.status.label, "Waiting for your approval");
+});
+
+test("writing statuses follow the request regardless of the note-taking app", () => {
+  const label = (text) => addEvents(emptyChat, [started(1, text)]).status.label;
+  for (const app of ["Obsidian", "Apple Notes", "Notion"]) {
+    assert.equal(label(`Take a note in ${app}`), "Jotting that down…");
+    assert.equal(label(`Update my travel notes in ${app}`), "Updating your notes…");
+    assert.equal(label(`Find my meeting notes in ${app}`), "Leafing through notes…");
+    assert.equal(label(`Summarize my notes in ${app}`), "Pulling out the highlights…");
+  }
+  assert.equal(label("Jot this down"), "Jotting that down…");
+  assert.equal(label("Make an outline from my notes"), "Sketching an outline…");
+  assert.equal(label("Find the PDFs in my Obsidian vault"), "Grabbing PDFs…");
+  assert.equal(label("Find files in my vault"), "Rounding up files…");
+  assert.equal(label("Look in Obsidian for the brief"), "Looking into this…");
+});

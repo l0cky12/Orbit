@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { AgentEvent } from '../src/api/schema';
 import { actionsOf, canSend, resendTextOf } from '../src/chat/message-actions';
 import type { ChatState } from '../src/state/chat';
-import { addEvents, emptyTranscript } from '../src/state/transcript';
+import { addEvents, emptyTranscript, statusOf } from '../src/state/transcript';
 
 const asked = (text: string) => ({ kind: 'turn_started', text });
 const replied = (text: string) => ({ kind: 'assistant_message', content: [{ type: 'text', text }], model: 'm' });
@@ -72,7 +72,7 @@ test.each([
   ['the chat did not load', shown([asked('go'), ended], { phase: 'failed' })],
 ])('Send again is off while %s, and copying still works', (_, state) => {
   expect(canSend(state)).toBe(false);
-  expect(labels(state, 'go')).toEqual(['Copy', 'Copy as Markdown', 'Send again']);
+  expect(labels(state, 'go').slice(0, 3)).toEqual(['Copy', 'Copy as Markdown', 'Send again']);
   expect(resend(state, 'go')).toMatchObject({ isDisabled: true });
 });
 
@@ -82,4 +82,17 @@ test('the pick is checked against the chat as it is now, not as it was when the 
   expect(resendTextOf(idle, reply)).toBe('go');
   expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more')]), reply)).toBeNull();
   expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more'), replied('Yes.'), ended]), reply)).toBeNull();
+});
+
+test('one status covers overlapping work and Stop belongs to the original message', () => {
+  const prompts = [asked('Find PDFs'), { ...asked('Start T3'), turnId: 't2' }];
+  const busy = shown(prompts);
+  expect(statusOf(busy.transcript)).toBe('Starting a thread…');
+  expect(actionsOf(busy, 'e1').at(-1)).toEqual({ kind: 'stop', label: 'Stop request', turnId: 't1' });
+  expect(actionsOf(busy, 'e2').at(-1)).toEqual({ kind: 'stop', label: 'Stop request', turnId: 't2' });
+  const partial = shown([...prompts, { ...ended, turnId: 't2' }]);
+  expect(statusOf(partial.transcript)).toBe('Grabbing PDFs…');
+  expect(labels(partial, 'Start T3')).not.toContain('Stop request');
+  expect(labels(partial, 'Find PDFs')).toContain('Stop request');
+  expect(statusOf(shown([...prompts, { ...ended, turnId: 't2' }, ended]).transcript)).toBeNull();
 });

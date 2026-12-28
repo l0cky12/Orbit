@@ -53,6 +53,7 @@ export interface NativeOptions {
 
 export interface NativeCore extends Mock {
   onEvents(botId: string, receive: (event: AgentEvent) => void): () => void;
+  stopForMessage(botId: string, messageId: string): (() => void) | undefined;
   isWaiting(botId: string): boolean;
   settleQuestionCard(card: { botId: string; callId: string; settlement: Settlement }): Promise<void>;
   setAgentd(state: AgentdState): void;
@@ -214,7 +215,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
         reminders?.refresh();
         break;
       case "events": {
-        for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
+        for (const event of update.events) if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
         link.chat = addEvents(link.chat, update.events);
         for (const event of update.events) streams.get(botId)?.(event);
         const { history } = link;
@@ -349,7 +350,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
       undelivered.add(turnId);
       const model = selection ?? bot.selection;
       routineSuggestions?.sent(botId, turnId);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }), ...(skill && { skill }) }).then(
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, ...(replyTo && /^t[0-9]+$/.test(replyTo) && { replyTo }), instructions: instructionsOf(bot), ...(model && { selection: model }), ...(skill && { skill }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
@@ -360,11 +361,20 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
         },
       );
     },
+    stopForMessage(botId, messageId) {
+      const request = () => links.get(botId)?.chat.active?.find(item => item.messageId === messageId);
+      const turnId = request()?.turnId;
+      if (!turnId) return undefined;
+      return () => {
+        // A menu can outlive its turn, or even the conversation.
+        if (request()?.turnId === turnId) shell.stopTurn({ botId, turnId }).catch(onTrouble);
+      };
+    },
     stop(id) {
       const run = runOf(id);
       const turnId = links.get(id)?.chat.turnId;
       if (run) shell.stopRun({ sessionId: id, turnId: run.id }).catch(onTrouble);
-      else if (turnId) shell.stopTurn({ botId: id, turnId }).catch(onTrouble);
+      else if (turnId && (links.get(id)?.chat.active?.length ?? 0) <= 1) shell.stopTurn({ botId: id, turnId }).catch(onTrouble);
     },
     resolveApproval({ botId, itemId, allow }) {
       const link = links.get(botId);

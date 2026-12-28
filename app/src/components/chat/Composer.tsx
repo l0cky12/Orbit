@@ -51,7 +51,6 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const muted = useView((v) => v.voiceMuted);
-  const replyTo = useView((v) => v.replyTo);
   useEffect(() => hangUp, [bot.id]);
   const files = usePending(bot.id);
   const followUps = useChatFollowUps(bot, draft);
@@ -61,7 +60,9 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (mode === "idle" && !followUps.isRetry && !followUps.busy) sendWithFiles(bot.id, draft);
+    if (mode !== "idle") return;
+    if (followUps.isRetry) void followUps.change("enqueue");
+    else sendWithFiles(bot.id, draft);
   };
   return (
     <>
@@ -79,9 +80,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : (
           <Writing
             dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
-            canSend={!followUps.isRetry && !followUps.busy}
-            sendNext={followUps.queue && files.length === 0 && draft.trim() && !replyTo ? () => void followUps.change("enqueue") : undefined}
-            sendingNext={followUps.busy}
+            canSend={!followUps.isRetry || !followUps.busy}
           />
         )}
       </form>
@@ -89,8 +88,8 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   );
 }
 
-function Writing({ bot, draft, spelling, wordWrap, dictating, canSend, sendNext, sendingNext }: {
-  dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean; sendNext?: (() => void) | undefined; sendingNext: boolean;
+function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
+  dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
 }) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
@@ -100,7 +99,7 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend, sendNext,
     if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
     event.preventDefault();
-    if (!event.repeat && canSend) sendWithFiles(bot.id, draft);
+    if (!event.repeat && canSend) event.currentTarget.closest("form")?.requestSubmit();
   };
   return (
     <>
@@ -132,9 +131,6 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend, sendNext,
       />
       {!dictating && slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
-      {!dictating && sendNext && (
-        <button type="button" className="pill is-quiet send-next" data-action="send-next" disabled={sendingNext} onClick={sendNext}>Send next</button>
-      )}
       {dictating ? <DictationControls /> : <MessageControls canSend={canSend} />}
     </>
   );

@@ -15,6 +15,8 @@ type TurnSource =
   | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
 
 type ShownEvent =
+  | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string })
+  | (EventBase & { readonly kind: "chat_cancel"; readonly turnId: string })
   | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly voiceCall?: "standard" | "offline"; readonly assisted?: boolean; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
@@ -34,6 +36,6 @@ type ShownEvent =
     })
   | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
 
-type HiddenEvent = EventBase & { readonly kind: "session_created" | "segment_started" | "request_rejected" | "turn_steered" };
+type HiddenEvent = EventBase & { readonly kind: "model_deferred" | "session_created" | "segment_started" | "request_rejected" | "turn_steered" };
 
 export type AgentEvent = ShownEvent | HiddenEvent;
