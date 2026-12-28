@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { checkFile, messageWith, splitMessage } = await load("/src/core/attachments/files.ts");
+const { checkFile, messageWith, splitMessage, toBase64 } = await load("/src/core/attachments/files.ts");
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const PDF = Buffer.from("%PDF-1.7\n%\xff\xff\n", "latin1");
@@ -77,4 +77,39 @@ test("a refused message in the draft keeps its files when newer text follows it"
   const fenced = `\`\`\`\nThe log\n\n${first}\n\`\`\`\nWhy?`;
   assert.equal(messageWith(fenced, []), fenced);
   assert.equal(messageWith(`${fenced}\n\n${first}\nAnd that`, []), `${fenced}\n\nAnd that\n\n${first}`);
+});
+
+function replaceNativeEncoder(t, encode) {
+  const prototype = Uint8Array.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, "toBase64");
+  t.after(() => {
+    delete prototype.toBase64;
+    if (descriptor) Object.defineProperty(prototype, "toBase64", descriptor);
+  });
+  if (encode) Object.defineProperty(prototype, "toBase64", { value: encode, configurable: true });
+  else delete prototype.toBase64;
+}
+
+test("portable Base64 encodes only the binary view and preserves padding", (t) => {
+  replaceNativeEncoder(t);
+  const bytes = Uint8Array.from({ length: 32_775 }, (_, index) => index % 256);
+  for (const length of [0, 32_768, 32_769, 32_770]) {
+    const view = bytes.subarray(3, 3 + length);
+    assert.equal(toBase64(view), Buffer.from(view).toString("base64"));
+  }
+});
+
+test("native Base64 receives the binary view with default options", (t) => {
+  const view = Uint8Array.of(0xaa, 0xff, 0x00, 0xbb).subarray(1, 3);
+  replaceNativeEncoder(t, function (...args) {
+    assert.equal(this, view);
+    assert.deepEqual(args, []);
+    return Buffer.from(this).toString("base64");
+  });
+  assert.equal(toBase64(view), "/wA=");
+});
+
+test("an encoder failure uses the existing file read error", async (t) => {
+  replaceNativeEncoder(t, () => { throw new Error("encoding failed"); });
+  assert.equal(await refused(file("report.pdf", PDF)), "report.pdf could not be read.");
 });
