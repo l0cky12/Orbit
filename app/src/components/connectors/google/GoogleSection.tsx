@@ -18,7 +18,7 @@ import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { connectGoogle } from "./Sharing";
-import { cancelSignIn, changeGoogle, useGoogle } from "./state";
+import { cancelSignIn, changeGoogle, onlyAccount, useGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -34,38 +34,7 @@ const permissions: Record<GoogleServiceId, string> = {
   contacts: "Read your contacts.",
 };
 
-export const CONNECT_ALL = "Connect all Google apps";
-
-function reviewPermissions(services: readonly GoogleService[]) {
-  ask({
-    title: CONNECT_ALL,
-    text: "Skydocked will request your email address and these permissions for one Google account. For less access, cancel and connect apps individually. You will also choose whether your AI provider may receive this data, unless you already have.",
-    fields: (
-      <ul className="google-permissions scrolls">
-        {services.map(({ id, label }) => (
-          <li key={id}>
-            <i aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />
-            <span><b>{label}</b>{permissions[id]}</span>
-          </li>
-        ))}
-      </ul>
-    ),
-    confirm: "Continue to Google",
-    onSubmit: () => {
-      closeDialog();
-      void connectGoogle("all");
-    },
-  });
-}
-
-export function ConnectAllGoogle({ overview: { configured, login, services } }: { overview: GoogleOverview }) {
-  const available = configured && services.every((service) => service.configured !== false);
-  return (
-    <button data-google-connect="all" disabled={!available || login?.state === "pending"} onClick={() => reviewPermissions(services)}>
-      {CONNECT_ALL}
-    </button>
-  );
-}
+const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 
 const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
   ask({
@@ -131,8 +100,13 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
   const lead = <i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />;
   const connect = accounts.length === 0 && current?.state !== "pending" && (
     <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
-      aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id)}>
+      aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id, onlyAccount())}>
       Connect
+    </button>
+  );
+  const useAnother = current?.account && !reconnecting && (
+    <button className="pill is-quiet" data-google-other={id} onClick={() => void cancelSignIn(current).then(() => connectGoogle(id))}>
+      Use another account
     </button>
   );
   const accountRows = (
@@ -140,10 +114,16 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
       {accounts.map((account) => (
         <AccountRow key={account.id} service={service} account={account} login={login} configured={configured} />
       ))}
-      {current?.state === "failed" && <p className="connector-trouble google-login" role="alert">{current.error}</p>}
+      {current?.state === "failed" && (
+        <div className="google-login">
+          <p className="connector-trouble" role="alert">{current.error}</p>
+          {useAnother}
+        </div>
+      )}
       {current?.state === "pending" && !reconnecting && (
         <Row label="Finish signing in with Google in your browser">
           <Connecting login={current} />
+          {useAnother}
         </Row>
       )}
       {accounts.length > 0 && (
@@ -160,7 +140,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
         <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Connect apps.">{null}</Row>
       </Section>
-      {!configured && <p className="connector-note">{label} is unavailable on this computer.</p>}
+      {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
         <section className="google-service">
           <h3>Accounts</h3>
@@ -223,12 +203,7 @@ export const openGoogleDetail = (id: GoogleTab, label: string, connection?: stri
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>
-    {login?.service === "all" && (login.state === "pending" ? (
-      <Row label="Finish signing in to all Google apps in your browser">
-        <Connecting login={login} />
-      </Row>
-    ) : <p className="connector-trouble" role="alert">{login.error}</p>)}
-    {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
+    {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
     {configured && services.some((service) => service.configured === false) && <p className="connector-note">Some Google apps are unavailable on this computer.</p>}
     {services.map((service) => (
       <ServiceCard key={service.id} service={service} login={login} configured={service.configured ?? configured} />

@@ -1,0 +1,35 @@
+name: Computer use
+
+on:
+  pull_request:
+    paths:
+      - sidecar/computer_use/**
+      - .github/workflows/computer-use.yml
+  push:
+    branches: [main]
+    paths:
+      - sidecar/computer_use/**
+      - .github/workflows/computer-use.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  computer-use:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox sway
+      - run: xvfb-run -a /usr/bin/python3 -m pytest -q sidecar/computer_use/tests
+        env:
+          ORBIT_TEST_XVFB: '1'
+          PYTHONPATH: sidecar:sidecar/computer_use

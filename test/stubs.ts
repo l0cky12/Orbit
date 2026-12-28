@@ -6,7 +6,7 @@ import { linuxProcessesNaming, root, runningPids, type Home } from './helpers.js
 const PROGRAMS = ['claude', 'codex', 'grok', 'opencode', 'npm'] as const;
 export type Program = (typeof PROGRAMS)[number];
 export type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean };
-export type Script = { signedIn?: boolean; catalogue?: boolean; version?: string; replies?: Reply[]; rejects?: string[]; login?: 'completes' | 'fails'; install?: { stdout?: string; stderr?: string; code?: number; hang?: boolean } };
+export type Script = { signedIn?: boolean; catalogue?: boolean; version?: string; replies?: Reply[]; review?: Reply; rejects?: string[]; login?: 'completes' | 'fails'; install?: { stdout?: string; stderr?: string; code?: number; hang?: boolean } };
 export type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 
 const packages = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', grok: '@xai-official/grok', opencode: '@opencode/cli', npm: 'npm' };
