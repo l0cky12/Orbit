@@ -79,6 +79,10 @@ export function sampleRules(): RulesClient {
     tool("mcp__calendar__create_event", "ask", "calls create_event on the MCP server calendar"),
     { ...tool("mcp__orbit-gmail__search_messages", "ask"), readOnly: true },
     tool("mcp__orbit-gmail__create_draft", "ask"),
+    { ...tool("mcp__orbit-slack__list_channels", "ask"), readOnly: true },
+    { ...tool("mcp__orbit-slack__read_messages", "ask"), readOnly: true },
+    { ...tool("mcp__orbit-slack__search_messages", "ask"), readOnly: true },
+    tool("mcp__orbit-slack__post_message", "ask"),
   ].map((entry) => ({ ...entry, rule: overrides[entry.name] ?? null }));
   return {
     getPermissions: async () => permissions,
