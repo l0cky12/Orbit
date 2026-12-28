@@ -85,6 +85,7 @@ export function decide(settings: Permissions, action: Action, review?: Verdict):
   if (exceptions.includes(true) || (review === 'never' && exceptions.includes(undefined))) return 'allow';
   const choice = rule ?? (name === 'run_command_with_network' && group === 'allow' ? 'auto' : group) ?? 'auto';
   if (choice === 'allow') return 'allow';
+  if (name === 'run_command_with_network' && choice === 'auto' && !secret && review !== 'risky') return 'allow';
   if (!review && exceptions.includes(undefined) && (choice === 'ask' || secret || tool.access !== 'safe')) return 'review';
   if (choice === 'ask' || (secret && !(server && tool.access === 'safe'))) return 'ask';
   if (tool.access === 'safe') return null;

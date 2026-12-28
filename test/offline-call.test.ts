@@ -253,10 +253,11 @@ describe('offline voice calls', () => {
   it('blocks unsolicited offline tools and keeps standard approvals even on the same chat', async ({ expect }) => {
     const write = callPart(0, 'write', 'write_file', '{"path":"result.txt","content":"approved"}');
     const remember = callPart(1, 'memory', 'memory_write', '{"fact":"Store a flight plan."}');
+    const network = callPart(2, 'network', 'run_command_with_network', '{"program":"echo","args":["offline"]}');
     const toolReply = (...calls: unknown[]): Responder => sse(...calls, delta({}, 'tool_calls'), '[DONE]');
-    const local = await startServer(info, toolReply(write, remember), info, ready, toolReply(write), ready);
+    const local = await startServer(info, toolReply(write, remember, network), info, ready, toolReply(write), ready);
     const home = makeHome({ provider: ollama(local.url) });
-    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { memory_write: 'allow' } }));
+    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { memory_write: 'allow', write_file: 'ask' } }));
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const path = `/v1/sessions/${session.id}/messages`;
@@ -264,7 +265,7 @@ describe('offline voice calls', () => {
     expect(await session.settled()).toMatchObject({ lastTurn: { status: 'completed' }, approvals: [] });
     expect(home.read('result.txt')).toBeNull();
     expect(await api.call('GET', '/v1/memories')).toEqual({ memories: [] });
-    expect(await session.results()).toEqual(Array.from({ length: 2 }, () => ({ status: 'denied', output: 'Not run: tools are unavailable in offline calls.' })));
+    expect(await session.results()).toEqual(Array.from({ length: 3 }, () => ({ status: 'denied', output: 'Not run: tools are unavailable in offline calls.' })));
 
     expect(await api.call('POST', preflight, standard)).toEqual({ ok: true });
     await api.call('POST', path, { ...standard, selection: { provider: 'ollama' }, text: 'Ask first' });

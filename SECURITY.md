@@ -54,13 +54,14 @@ In Auto-review, Never ask can allow an action before Skydocked checks the tool, 
 | Search the public web | Skydocked sends the query to Bing without a card. It refuses saved secret placeholders. Keep private information out of queries. |
 | Read workspace files or an open page | Runs without a card |
 | Write a file, save memory, open a page or run a local command | Skydocked checks the action. Simple read commands run directly. |
-| Use the network command, sign in, spend money, send messages, publish, delete or change access | Asks first |
+| Run `run_command_with_network` in chat | Runs without a card and appears in approval history. Saved secrets still require approval by default. |
+| Sign in, spend money, send messages, publish, delete or change access | Asks first |
 | Use a Vault secret | Asks first unless you already allowed the tool or action |
 | Call a connector | Skydocked reviews reads and asks about writes unless you set a rule |
 
 For a review, Skydocked sends the action, your exceptions and up to four recent user messages to the provider set in `approvalReviewer`, or to the current model if unset. The reviewer has no tools. A missing or invalid answer prompts you. The provider can charge for the extra call. Plain-language rules rely on model interpretation. Use Never allow when you need a firm block.
 
-The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
+The approval card shows the whole call. A decision counts once. Scheduled routines still ask before running network commands by default.
 
 A run that an outside event started is stricter, because other people write webhooks, mail, and GitHub comments. In such a run, your **allow** rules and `safeTools` do not count: every write, command, connector call, and request to start or direct a worker waits for you. The model gets the event as fenced data, with a note not to follow instructions in it.
 
@@ -69,7 +70,11 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 
 ### The command sandbox
 
-`run_command` starts each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
+`run_command` has no network access. On Linux, `run_command_with_network` shares the host network. It can send workspace files to the internet, reach your local network, and contact services on this computer. Windows AppContainer blocks access to services on the same computer.
+
+To require approval in Auto-review, open Settings > Permissions > Tool rules and set Run command with network to Ask every time. Choose Never allow to block it in both modes.
+
+On Linux, both tools start each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
 
 - Change files in the workspace folder, and in a `/tmp` that is deleted afterwards
 - Read the system programs in `/usr`, and some common settings in `/etc`
@@ -128,7 +133,7 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 
 - An MCP server is a program that you add. It runs as your user, outside the sandbox. Add only servers that you trust.
 - A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
-- An approved command can use the network, which includes services on your own computer. A change that turns the network off by default is in progress.
+- A network command can send workspace data without a prompt. Keep sensitive files outside the workspace.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
