@@ -1,7 +1,8 @@
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { it } from 'vitest';
+import { describe, it } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { GoogleApps } from '../src/google/apps.js';
@@ -125,4 +126,35 @@ it('connects each service with the packaged client, refreshes after restart, and
   }
   expect(google.revoked).toEqual(google.refreshes);
   for (const service of (await restored.overview()).services) expect(service.accounts).toEqual([]);
+});
+
+describe('package-gmail', () => {
+  const run = (env: Record<string, string>) => {
+    const root = makeHome().path;
+    mkdirSync(join(root, 'scripts'));
+    mkdirSync(join(root, 'dist', 'google'), { recursive: true });
+    copyFileSync(new URL('../scripts/package-gmail.mjs', import.meta.url), join(root, 'scripts', 'package-gmail.mjs'));
+    const clean = { PATH: process.env.PATH ?? '', ...env };
+    const result = spawnSync(process.execPath, [join(root, 'scripts', 'package-gmail.mjs')], { env: clean, encoding: 'utf8' });
+    return { ...result, packaged: existsSync(join(root, 'dist', 'google', 'desktop-client.json')) };
+  };
+
+  it('omits the client for a local build and fails a release build that has none', ({ expect }) => {
+    expect(run({})).toMatchObject({ status: 0, packaged: false });
+    const release = run({ ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
+    expect(release.status).not.toBe(0);
+    expect(release.stderr).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_ID');
+    expect(release.stderr).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET');
+    expect(release.packaged).toBe(false);
+  });
+
+  it('packages the client in a release build, and never prints it', ({ expect }) => {
+    const env = { ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret };
+    const build = run({ ...env, ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
+    expect(build).toMatchObject({ status: 0, packaged: true });
+    expect(build.stdout + build.stderr).not.toContain(desktop.secret);
+    const partial = run({ ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
+    expect(partial.status).not.toBe(0);
+    expect(partial.stderr).not.toContain(desktop.id);
+  });
 });
