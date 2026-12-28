@@ -85,6 +85,14 @@ For a fully local call, download both speech models, select an installed Ollama 
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
+## Send a Bot to Google Meet
+
+Open a local Bot’s chat, choose **Add meeting** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Orbit running and your computer awake.
+
+The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
+
+[Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
+
 ## Continue on another device
 
 [Orbit Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Orbit Cloud. The box runs even when both computers are off. It needs a deployed Orbit Cloud service and one free box on your plan.

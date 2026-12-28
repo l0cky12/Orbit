@@ -174,6 +174,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
+### Google Meet
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
+| Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
+| Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |
+
 ### Boxes
 
 | Feature | Reached through | Check |
@@ -445,7 +454,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-Only the Connectors and BYO Cloud pages do, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
+The `agentd` option lets the Connectors, BYO Cloud and Google Meet controls talk to the daemon. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -465,6 +474,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
+| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |

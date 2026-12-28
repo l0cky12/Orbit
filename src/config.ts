@@ -103,6 +103,7 @@ export const tailnetFolder = (home: string) => join(home, 'tailscale');
 export const mcpFolder = (home: string) => join(home, 'mcp');
 
 export const chromiumProfile = (home: string) => join(home, 'chromium-profile');
+export const meetFolder = (home: string) => join(home, 'google-meet');
 
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
 export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
@@ -142,6 +143,8 @@ export function readConfigFile(home: string): Config {
   const keys = realPath(tailnetFolder(config.home));
   if (isInside(keys, config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${keys}, which holds the keys of Tailscale accounts`);
   if (isInside(config.workspace, keys)) throw new Error(`the workspace ${config.workspace} must not contain ${keys}, which holds the keys of Tailscale accounts`);
+  const meet = realPath(meetFolder(config.home));
+  if (isInside(config.workspace, meet) || isInside(meet, config.workspace)) throw new Error(`the workspace ${config.workspace} must be separate from ${meet}, which holds Google Meet profiles`);
   return config;
 }
 

@@ -51,6 +51,9 @@ import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
 import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
+import { meetBrowser, type MeetBrowser } from './meet/browser.js';
+import { Meetings } from './meet/meetings.js';
+import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
 import { PageRenderer } from './pages/render.js';
@@ -107,6 +110,7 @@ export type Override = {
   google?: { urls: GoogleUrls; desktopClientFile?: URL };
   isBrowsable?: (address: string) => boolean;
   browserArgs?: string[];
+  meetBrowser?: MeetBrowser;
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
   slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
@@ -224,7 +228,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
   const engine = new Engine({ suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
-  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
+  const chrome = findChromium(config.browser.path, true);
+  // Nobody has checked the sign-in window or the profile's permissions on Windows.
+  const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
+    db, providers, secrets, logger,
+    browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
+  });
+  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => meetings?.forget(bot) });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -270,6 +280,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addGoalRoutes(server, new Goals({ db, engine, log, routines, secrets, owner: accountId ?? 'local' }));
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
+  if (meetings) addMeetRoutes(server, meetings, team.roster);
   addProfileRoutes(server, profile);
   const url = await listen(server, config.port);
   const gateway = await startHomeGateway(owner, { url, token });
@@ -289,7 +300,14 @@ async function start(config: Config, override: Override, releases: (() => void)[
     if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
     addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
   } else {
-    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => { followUps.pauseAll(); team.stop(); }, resume });
+    moves.addRoutes(server, storage, {
+      settle: () => {
+        meetings?.beforeMove();
+        return pollers.settled();
+      },
+      pause: () => { followUps.pauseAll(); team.stop(); },
+      resume,
+    });
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
@@ -322,7 +340,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       calls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);
+      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);
