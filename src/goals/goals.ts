@@ -21,6 +21,12 @@ const linkedCalls = `SELECT made.session_id, json_extract(made.body, '$.callId')
     AND json_extract(made.body, '$.turnId') = json_extract(handoff.value, '$.turnId')`;
 const sourceCall = (session: string, call: string) =>
   `(${session} IN (SELECT value FROM json_each(@full)) OR (${session}, ${call}) IN (${linkedCalls}))`;
+const checkReply = (seqRange: string) => `(SELECT json_extract(part.value, '$.text')
+  FROM events said, json_each(said.body, '$.content') part
+  WHERE said.session_id = ended.session_id AND said.kind = 'assistant_message' AND ${seqRange}
+    AND json_extract(said.body, '$.turnId') = json_extract(ended.body, '$.turnId')
+    AND json_extract(part.value, '$.type') = 'text' AND trim(json_extract(part.value, '$.text')) != ''
+  ORDER BY said.seq DESC, part.key LIMIT 1)`;
 type Approval = { sessionId: string; id: string; at: string; lastTurn: number };
 const SUGGESTIONS = {
   approval: { action: 'Review the tool approval', reason: 'This work is waiting for your permission to continue.' },
@@ -172,15 +178,17 @@ export class Goals {
 
   #checks(sessions: string, kind: GoalSource['kind'], closed: string | null) {
     const { db } = this.deps;
+    // Search the turn window first. Older replies can still match out-of-order events.
     const checks = db.prepare<{ sessions: string; kind: GoalSource['kind']; closed: string | null }, Check>(`
       SELECT ended.session_id AS sessionId, json_extract(ended.body, '$.turnId') AS turnId,
         ended.created_at AS at, json_extract(ended.body, '$.status') AS status,
-        (SELECT json_extract(part.value, '$.text')
-         FROM events said, json_each(said.body, '$.content') part
-         WHERE said.session_id = ended.session_id AND said.kind = 'assistant_message' AND said.seq < ended.seq
-           AND json_extract(said.body, '$.turnId') = json_extract(ended.body, '$.turnId')
-           AND json_extract(part.value, '$.type') = 'text' AND trim(json_extract(part.value, '$.text')) != ''
-         ORDER BY said.seq DESC, part.key LIMIT 1) AS reply
+        COALESCE(
+          ${checkReply('said.seq > started.seq AND said.seq < ended.seq')},
+          CASE WHEN (ended.session_id, json_extract(ended.body, '$.turnId')) IN (
+            SELECT session_id, json_extract(body, '$.turnId') FROM events
+            WHERE session_id IN (SELECT value FROM json_each(@sessions)) AND kind = 'assistant_message'
+          ) THEN ${checkReply('said.seq < min(started.seq, ended.seq)')} END
+        ) AS reply
       FROM events ended
       JOIN events started ON started.session_id = ended.session_id AND started.kind = 'turn_started'
         AND json_extract(started.body, '$.turnId') = json_extract(ended.body, '$.turnId')

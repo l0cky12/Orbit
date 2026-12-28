@@ -59,9 +59,15 @@ export async function* readLogLines(path: string, { home, lines, follow }: LogOp
       [offset, pending, anchor] = [end, parts.pop() ?? '', Buffer.concat([anchor, bytes]).subarray(-ANCHOR_BYTES)];
       return parts;
     };
-    const tail = drain(size).slice(size > TAIL_BYTES ? 1 : 0);
-    const shown = (follow ? tail : [...tail, pending]).flatMap(show);
-    yield* shown.slice(Math.max(0, shown.length - lines));
+    const tail = drain(size);
+    if (size > TAIL_BYTES) tail.shift();
+    if (!follow) tail.push(pending);
+    const shown: string[] = [];
+    for (const line of tail.reverse()) {
+      if (shown.length >= lines) break;
+      shown.push(...show(line));
+    }
+    yield* shown.reverse();
     while (follow) {
       await sleep(POLL_MS);
       if (!readRange(file, offset - anchor.length, offset).equals(anchor)) {

@@ -134,7 +134,7 @@ export function conversation(io: CallIO) {
       stopWhenAccepted(turn);
     }
     if (!turn.started) return;
-    if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval")) {
+    if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval" && value.policyReason === undefined)) {
       turn.waiting.add(value.callId);
       pending = "";
       io.status("Review in chat");

@@ -13,20 +13,25 @@ interface Found {
   readonly text: string;
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ");
+const oneLine = (text: string) => /[^\S ]| {2}/.test(text) ? text.replace(/\s+/g, " ") : text;
 const literal = (query: string) => new RegExp(`(${oneLine(query).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")})`, "iu");
 
 export function findMessages(query: string, { bots, conversations }: Pick<World, "bots" | "conversations">) {
   const match = literal(query);
-  const found = bots.flatMap((bot) => {
+  const shown: Found[] = [];
+  let total = 0;
+  for (const bot of bots) {
     const conversation = conversations[bot.id];
-    if (conversation?.phase !== "ready") return [];
-    return conversation.items
-      .filter((item) => item.kind === "text")
-      .map((item): Found => ({ bot, item, text: oneLine(plainText(item)) }))
-      .filter(({ text }) => match.test(text));
-  });
-  return { shown: found.slice(0, MESSAGE_LIMIT), total: found.length };
+    if (conversation?.phase !== "ready") continue;
+    for (const item of conversation.items) {
+      if (item.kind !== "text") continue;
+      const text = oneLine(plainText(item));
+      if (!match.test(text)) continue;
+      total++;
+      if (shown.length < MESSAGE_LIMIT) shown.push({ bot, item, text });
+    }
+  }
+  return { shown, total };
 }
 
 /* Every second part is a match, because `split` keeps what the group in `literal` caught. */

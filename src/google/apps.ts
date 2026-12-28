@@ -2,6 +2,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
+import { untilAborted } from '../abort.js';
 import type { Config } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
@@ -9,8 +10,8 @@ import { ConnectorProblem } from '../mcp/connectors.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount } from './accounts.js';
-import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
+import { GoogleAccounts, type GoogleAccount, type ReadRenewals } from './accounts.js';
+import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
 
@@ -22,15 +23,16 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-export const StartGoogleLogin = z.strictObject({ service: LoginService, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+/** Apps before the separate Connect buttons can still ask for `all`. */
+export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { attempt: string | undefined; service: LoginService; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
+type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
-const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
+const NOT_SET_UP = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
 
 function refusalText(code: string): string {
@@ -47,6 +49,18 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
+const DROPPED_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET']);
+
+/** Node says "fetch failed" for a connection that closed or reset before an answer. A refusal, a name or certificate problem, a connect timeout and an abort are not that. */
+const isDropped = (error: unknown) => error instanceof TypeError && error.message === 'fetch failed' && DROPPED_CODES.has(z.object({ code: z.string() }).safeParse(error.cause).data?.code ?? '');
+
+/** The connection or routine a request was made for stopped being current, so Skydocked sent nothing more for it. */
+export class ConnectionChanged extends Error {
+  constructor() {
+    super('the connection this request was made for has changed');
+  }
+}
+
 /** Skydocked has no access token for the account, so Google did not act on the request. */
 export class GoogleSignInFailed extends Error {
   readonly reason: string;
@@ -56,6 +70,10 @@ export class GoogleSignInFailed extends Error {
     this.reason = reason;
   }
 }
+
+/** Where a request made for one connection stands. An ended connection is a failure to report, a replaced one is not. */
+type Standing = 'current' | 'changed' | { ended: EndedReason };
+type Watch = { adopt: () => void; standing: () => Standing };
 
 export class GoogleApps {
   readonly #config: Config;
@@ -117,14 +135,15 @@ export class GoogleApps {
   }
 
   startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
+    if (service === 'all') throw new ConnectorProblem('invalid', 'Restart Skydocked, then connect each Google app on its own.');
     const { accounts } = this.#ready();
     if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
-      scopes: scopesOf([...(known?.services ?? []), ...requestedServices(service)]),
-      consent: service === 'all' || (known ? known.ended !== null : accounts.isEmpty),
+      scopes: scopesOf([...(known?.services ?? []), service]),
+      consent: known ? known.ended !== null : accounts.isEmpty,
       loginHint: known?.email ?? null,
       isLast: false,
     });
@@ -192,9 +211,41 @@ export class GoogleApps {
   }
 
   requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
+    return this.#requests(this.#account(service, id), signal);
+  }
+
+  /** Requests for a poll. They stop, and `current` turns false, once this connection ends or is replaced, or `wanted` says no. */
+  watchedRequestsFor(service: ServiceId, id: string, signal: AbortSignal, wanted: () => boolean): { google: Google; current: () => boolean } {
+    const account = this.#account(service, id);
+    const watch = this.#watch(account, service, signal, wanted);
+    return { google: this.#requests(account, signal, watch), current: () => watch.standing() === 'current' };
+  }
+
+  #account(service: ServiceId, id: string): GoogleAccount {
     const account = this.#ready().accounts.using(service).find((each) => each.id === id);
     if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
-    return this.#requests(account, signal);
+    return account;
+  }
+
+  /** An account that has ended is not yet a connection, so the first token decides: it recovers the account or fails with the real reason. */
+  #watch(account: GoogleAccount, service: ServiceId, signal: AbortSignal, wanted: () => boolean): Watch {
+    const live = () => this.#google?.accounts.using(service).find((each) => each.id === account.id);
+    let adopted = account.ended === null;
+    let generation = adopted ? account.connections?.[service] : undefined;
+    return {
+      adopt: () => {
+        if (adopted) return;
+        adopted = true;
+        generation = live()?.connections?.[service];
+      },
+      standing: () => {
+        const now = live();
+        if (signal.aborted || !now || !wanted()) return 'changed';
+        if (!adopted) return 'current';
+        if (now.ended !== null) return { ended: now.ended };
+        return now.connections?.[service] === generation ? 'current' : 'changed';
+      },
+    };
   }
 
   setDefault(service: ServiceId, account: string) {
@@ -283,17 +334,21 @@ export class GoogleApps {
   }
 
   /** Gives up with the signal, because a locked keyring can take a minute. */
-  async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string): Promise<string> {
+  async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string, read?: ReadRenewals): Promise<string> {
     try {
       signal.throwIfAborted();
-      const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }));
-      return await Promise.race([aborted, this.#ready().accounts.accessToken(id, rejected)]);
+      return await untilAborted(signal, this.#ready().accounts.accessToken(id, rejected, read));
     } catch (error) {
       throw new GoogleSignInFailed(error, email);
     }
   }
 
-  #requests(account: GoogleAccount, signal: AbortSignal): Google {
+  #requests(account: GoogleAccount, signal: AbortSignal, watch?: Watch): Google {
+    const stillCurrent = () => {
+      const standing = watch?.standing() ?? 'current';
+      if (standing === 'changed') throw new ConnectionChanged();
+      if (standing !== 'current') throw new GoogleSignInFailed(new GrantEnded(standing.ended), account.email);
+    };
     const send = (url: string | URL, init?: RequestInit) => {
       checkBeforeSend();
       return fetch(url, init);
@@ -303,12 +358,26 @@ export class GoogleApps {
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
       const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
-      const token = await this.#token(account, signal);
-      let response = await ask(token);
-      if (response.status === 401) {
-        await response.body?.cancel();
-        response = await ask(await this.#token(account, signal, token));
-      }
+      // A poll renews access at most once per read. Tools keep renewing for each refusal.
+      const read = watch && { renewed: false };
+      stillCurrent();
+      let token = await this.#token(account, signal, undefined, read);
+      watch?.adopt();
+      const attempt = async () => {
+        stillCurrent();
+        const first = await ask(token);
+        if (first.status !== 401 || read?.renewed) return first;
+        await first.body?.cancel();
+        stillCurrent();
+        token = await this.#token(account, signal, token, read);
+        stillCurrent();
+        return ask(token);
+      };
+      // A poll that lost its connection reads again once, with the token it has, so the renewal limit holds. Writes and tool calls never do.
+      const response = await attempt().catch((error: unknown) => {
+        if (!read || method !== 'GET' || !isDropped(error)) throw error;
+        return attempt();
+      });
       if (response.status === 204) return null;
       const answer: unknown = await response.json().catch(() => null);
       if (response.ok) return answer;

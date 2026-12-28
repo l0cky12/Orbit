@@ -86,7 +86,7 @@ test("Ctrl+L carries selected text once, keeps the existing draft and ignores di
 
 test("Escape clears catalog search before dismissing the dialog", async ({ page }) => {
   await page.keyboard.press("Control+Shift+w");
-  const search = page.getByRole("searchbox", { name: "Search apps" });
+  const search = page.getByRole("combobox", { name: "Search apps" });
   await search.fill("calendar");
   await search.press("Escape");
   await expect(search).toHaveValue("");

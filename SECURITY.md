@@ -25,7 +25,7 @@ Version 1.0 is not released yet. Until then, fixes go to the `main` branch only.
 
 ## The security model
 
-Skydocked runs on your computer as your user. The design assumes that the model can be wrong, and that text in a file, on a web page, or in the output of a tool can mislead it. For that reason, `agentd` decides what needs your approval. The model does not.
+Skydocked runs on your computer as your user. A model can make mistakes or follow misleading instructions in a file, web page or tool result. `agentd` enforces your permission settings. Auto-review asks a model to assess actions that need judgment. That model can also make mistakes.
 
 ### The local daemon
 
@@ -45,20 +45,23 @@ The SSH key that Skydocked uses for a host can control Docker there, and so the 
 
 ### Approvals
 
-| Action | Rule |
-|---|---|
-| Read or list files in the workspace | Runs without a question |
-| Write a file | Asks every time |
-| Run a command | Asks every time |
-| Open a web page, click in it, or type into it | Asks every time, unless you add a rule that allows it |
-| Sign in to a site with a login that you saved | Asks every time. No rule can change this. |
-| Read the page that is already open, or take a picture of it | Runs without a question |
-| Save a fact to memory | Asks every time |
-| Write or edit a Page | Runs without a question, and keeps the earlier versions |
-| Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
-| Use an entry of the Vault | Never adds a question. The tool that uses it follows its own rule |
+In Settings > Permissions, Never allow blocks an action in both modes. Ask first takes priority over Never ask and Run everything. Vault forms still require your input. Run everything skips the remaining approval checks, including those for spending, posting and using credentials.
 
-The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
+In Auto-review, Never ask can allow an action before Skydocked checks the tool, group or computer setting. A tool setting overrides a group setting unless the group blocks the action. Existing tool rules and connector `safeTools` still apply.
+
+| Action | Default in Auto-review |
+|---|---|
+| Search the public web | Skydocked sends the query to Bing without a card. It refuses saved secret placeholders. Keep private information out of queries. |
+| Read workspace files or an open page | Runs without a card |
+| Write a file, save memory, open a page or run a local command | Skydocked checks the action. Simple read commands run directly. |
+| Run `run_command_with_network` in chat | Runs without a card and appears in approval history. Saved secrets still require approval by default. |
+| Sign in, spend money, send messages, publish, delete or change access | Asks first |
+| Use a Vault secret | Asks first unless you already allowed the tool or action |
+| Call a connector | Skydocked reviews reads and asks about writes unless you set a rule |
+
+For a review, Skydocked sends the action, your exceptions and up to four recent user messages to the provider set in `approvalReviewer`, or to the current model if unset. The reviewer has no tools. A missing or invalid answer prompts you. The provider can charge for the extra call. Plain-language rules rely on model interpretation. Use Never allow when you need a firm block.
+
+The approval card shows the whole call. A decision counts once. Scheduled routines still ask before running network commands by default.
 
 A run that an outside event started is stricter, because other people write webhooks, mail, and GitHub comments. In such a run, your **allow** rules and `safeTools` do not count: every write, command, connector call, and request to start or direct a worker waits for you. The model gets the event as fenced data, with a note not to follow instructions in it.
 
@@ -67,7 +70,11 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 
 ### The command sandbox
 
-`run_command` starts each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
+`run_command` has no network access. On Linux, `run_command_with_network` shares the host network. It can send workspace files to the internet, reach your local network, and contact services on this computer. Windows AppContainer blocks access to services on the same computer.
+
+To require approval in Auto-review, open Settings > Permissions > Tool rules and set Run command with network to Ask every time. Choose Never allow to block it in both modes.
+
+On Linux, both tools start each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
 
 - Change files in the workspace folder, and in a `/tmp` that is deleted afterwards
 - Read the system programs in `/usr`, and some common settings in `/etc`
@@ -85,6 +92,12 @@ It cannot open your other files, reach other programs, use the clipboard, or tak
 If the sandbox cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
 
 The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
+
+### Cloud networking
+
+Managed cloud commands use a private network namespace. Programs that honor the HTTP and HTTPS proxy settings can reach public sites. The browser uses a public proxy too. When you enable routing through your computer, the desktop relays connections to public destinations. The desktop filters out its own networks. If it disconnects, new connections use cloud internet directly. A request in flight can fail. Skydocked does not replay it.
+
+A trusted CA lets its operator issue certificates for sites the cloud computer visits. Verify the issuer before you add one. Changing the trust list closes the Bot's Chromium tabs. The next browser session, new daemon connections and new network commands use the updated trust list. Trust alone does not open a route to a private network.
 
 ### The browser
 
@@ -120,7 +133,7 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 
 - An MCP server is a program that you add. It runs as your user, outside the sandbox. Add only servers that you trust.
 - A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
-- An approved command can use the network, which includes services on your own computer. A change that turns the network off by default is in progress.
+- A network command can send workspace data without a prompt. Keep sensitive files outside the workspace.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.

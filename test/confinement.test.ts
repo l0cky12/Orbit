@@ -193,7 +193,7 @@ describe.runIf(!WINDOWS).concurrent('the sandbox around a command', () => {
     expect(home.read(name)).toBe('x\n');
   });
 
-  it('has no network, unless the user approves a call that asks for it', async ({ expect }) => {
+  it('keeps run_command offline and allows network commands by default', async ({ expect }) => {
     let connections = 0;
     const server = createServer((socket) => {
       connections++;
@@ -205,15 +205,22 @@ describe.runIf(!WINDOWS).concurrent('the sandbox around a command', () => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
 
-    await session.send([call('run_command', reach), call('run_command', { ...reach, network: true }), call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
-    await session.decideNext('approve');
-    await session.decideNext('deny');
+    await session.send([call('run_command', reach), call('run_command', { ...reach, network: true })].join('\n'));
+    await session.approveAll();
     expect(connections).toBe(0);
-    await session.decideNext('approve');
+    expect(await session.send(call('run_command_with_network', reach))).toMatchObject({ status: 'idle', approvals: [] });
     expect(connections).toBe(1);
+
+    await api.call('PUT', '/v1/tools/run_command_with_network/rule', { rule: 'ask' });
+    await session.send([call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
+    await session.decideNext('deny');
+    expect(connections).toBe(1);
+    await session.decideNext('approve');
+    expect(connections).toBe(2);
     expect(await session.results()).toEqual([
       { status: 'error', output: expect.stringContaining('Connection refused') },
       { status: 'error', output: expect.stringMatching(/^Not run: .*network/s) },
+      { status: 'ok', output: 'exit code 0\nstdout:\nreached the host\nstderr:\n' },
       { status: 'denied', output: 'The user denied this call.' },
       { status: 'ok', output: 'exit code 0\nstdout:\nreached the host\nstderr:\n' },
     ]);

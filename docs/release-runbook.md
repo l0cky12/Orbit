@@ -22,6 +22,8 @@ The README of each Worker has its deploy steps: [update](../infra/update-worker/
 
 ## Build Skydocked with Google sign-in
 
+[Set up Google for Skydocked](google-setup.md) lists what the project owner does at Google, first for test users and later for everyone.
+
 Use one Desktop client for all nine apps. Existing Gmail builds can keep the same client.
 Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/library). Under **Google Auth Platform > Data Access**, add `openid`, `email`, and the scopes below. Prefix each scope with `https://www.googleapis.com/auth/`.
 
@@ -42,7 +44,7 @@ Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/librar
 4. Check that the consent screen describes the apps and permissions in the table.
 5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Skydocked uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
 6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
-7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`.
+7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`. The release workflow sets `ORBIT_REQUIRE_GOOGLE_CLIENT`, so a release build fails when either value is missing.
 8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. Builds with neither value omit the file. A manually configured Google client takes precedence.
 
 ### Check the package before release
@@ -52,7 +54,7 @@ Cancel a Gmail sign-in and check that Skydocked saved no account. Connect the te
 If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
 Restart Skydocked and its daemon. Search for a unique test message to check that Google accepts the refresh request.
 Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
-Connect all Google apps with the test account. Restart Skydocked and check each app with test data.
+Connect each of the nine Google apps with the test account. Restart Skydocked and check each app with test data.
 Create a calendar event without guests. Create a spreadsheet, document, and presentation. Write a unique value to each and read it back.
 Find the files in Drive. List Sites, look up a contact, and create and complete a task.
 Change the default Calendar account and confirm Gmail still uses the original account.
@@ -93,9 +95,10 @@ Finish this list before you push the tag.
 - [ ] The version is the same in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`. All three say `0.2.0` today.
 - [ ] `CHANGELOG.md` has the release date and no draft note. Its **In progress** list still names the sandbox limits, the restart of `agentd`, the activity log, and connectors, which are on `main` now.
 - [ ] `SECURITY.md` and `docs/design.md` describe the current sandbox. Both still say that a command can use the network, which stopped being true with PR #44.
-- [ ] The `CI` and `Desktop` workflows pass on the commit that you will tag.
+- [ ] The `CI` and `Desktop` workflows pass on the commit that you will tag. `Desktop` starts by itself only when the desktop code changes, so start it by hand.
 
 	```sh
+	gh workflow run desktop.yml --ref main
 	gh run list --commit "$(git rev-parse origin/main)"
 	```
 

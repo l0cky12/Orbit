@@ -15,6 +15,8 @@ pub mod follow;
 pub mod google;
 pub mod hardware;
 pub mod home;
+#[cfg(unix)]
+mod home_route;
 #[cfg(not(windows))]
 mod hyprland;
 pub mod kokoro;

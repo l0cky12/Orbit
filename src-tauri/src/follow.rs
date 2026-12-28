@@ -75,6 +75,7 @@ pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Upd
         emit(update);
         if last {
             ended.notify_one();
+            client.list_run_end(session);
         }
     };
     tokio::select! {

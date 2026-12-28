@@ -6,11 +6,11 @@ Keep the OAuth project in Testing. The owner has verified the domain and saved t
 
 The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Users also need to choose whether a model provider may receive the results.
 
-The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-orbit-with-google-sign-in).
+The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-skydocked-with-google-sign-in).
 
 ## What to put in Data Access
 
-Compare each scope to the shipping client. A single app requests only its own permissions and identity. Google can include permissions it granted earlier. Connecting all nine apps uses 12 distinct scopes. The API scopes below have the prefix `https://www.googleapis.com/auth/`.
+Compare each scope to the shipping client. A single app requests only its own permissions and identity. Google can include permissions it granted earlier. Connecting each of the nine apps uses 12 distinct scopes in all. The API scopes below have the prefix `https://www.googleapis.com/auth/`.
 
 | Scope | User action and reason for access |
 | --- | --- |
@@ -67,7 +67,7 @@ The tests cover Skydocked’s built-in Google connectors. They cannot establish 
 
 Use a disposable account and fictional data. Record the shipping build in English. Sign in privately before recording. Exclude passwords, authorization codes, tokens and callback URLs.
 
-1. Show a single app, decline sharing and show the unchanged connection. Then review all nine permissions and explicitly approve the intended recipient. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
+1. Show a single app, decline sharing and show the unchanged connection. Then connect the other eight apps one at a time, and explicitly approve the intended recipient. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
 2. Search for and read a fictional email. Save a draft and approve a send to the same test account. Show which details reach the model and which go to the mailbox.
 3. Choose a calendar and create, edit and remove a guest-free event. Create and complete a task. Look up a fictional contact.
 4. Find a file and a Site by metadata. Create and edit a document, spreadsheet and presentation. Read each change back.

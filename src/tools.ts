@@ -26,6 +26,7 @@ export type ToolContext = { sessionId: string; callId: string; scope: Scope; ski
 export type Tool = {
   access: 'safe' | 'needs_approval';
   owner?: object;
+  readOnly?: boolean;
   approvalReason: string;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
@@ -58,6 +59,9 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   };
 }
 
+const WINDOWS = process.platform === 'win32';
+const NETWORK_REACH = WINDOWS ? 'the internet and your local network' : 'the internet, your local network and services on this computer';
+
 const COMMAND_TOOLS = [
   {
     name: 'run_command',
@@ -68,12 +72,11 @@ const COMMAND_TOOLS = [
   {
     name: 'run_command_with_network',
     network: true,
-    networkNote: 'It can use the network, and the user is told so when they are asked to approve the call. If the program does not need the network, call run_command instead.',
-    approvalReason: 'runs a program with network access: the internet, your local network and services on this computer',
+    networkNote: `It can reach ${NETWORK_REACH}. If the program does not need the network, call run_command instead.`,
+    approvalReason: `runs a program with network access: ${NETWORK_REACH}`,
   },
 ];
 
-const WINDOWS = process.platform === 'win32';
 const WHAT_A_COMMAND_SEES = WINDOWS
   ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
   : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
@@ -90,6 +93,8 @@ export class ToolRegistry {
     this.#mcp = mcp;
     this.#rules = rules;
   }
+
+  get permissions() { return this.#rules.permissions?.current; }
 
   add(tools: BuiltInTool[]): void {
     for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
@@ -135,8 +140,8 @@ function linesWith(text: string, wanted: string, limitBytes: number): string {
 
 const ADDS_MEMORY = 'adds to long-term memory, which every later session reads';
 
-export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean }): BuiltInTool[] {
-  const { config, workspace, secrets, memory, skills, availableSkills, canRunCommands } = deps;
+export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean; commandProxy?: string }): BuiltInTool[] {
+  const { config, workspace, secrets, memory, skills, availableSkills, canRunCommands, commandProxy } = deps;
   const captureBytes = () => config.outputLimitBytes + secrets.longestForm;
   const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
@@ -193,7 +198,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       ? COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
         defineTool({
           name,
-          description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
           schema: z.strictObject({
             program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
             args: z.array(z.string()).default([]),
@@ -202,7 +207,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
             timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
           }),
           access: 'needs_approval',
-          approvalReason,
+          approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
           check: (input) => checkCommand(workspace, input),
           run: async (input, context) => {
             const { cwd, program } = checkCommand(workspace, input);
@@ -214,6 +219,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               home: config.home,
               workspace: workspace.root,
               network,
+              ...(network && commandProxy && { proxySocket: commandProxy }),
               timeoutMs: input.timeoutMs,
               captureBytes: captureBytes(),
               signal: context.signal,

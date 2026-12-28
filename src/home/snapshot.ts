@@ -67,8 +67,14 @@ function assertIdle({ db, log }: Pick<Storage, 'db' | 'log'>) {
 function retiredChats(db: Db, kept: Set<string>) {
   const retired = new Set<string>();
   const named = db.prepare<[], { session_id: string }>(`
-    SELECT DISTINCT e.session_id FROM events e JOIN events c ON c.session_id = e.session_id AND c.kind = 'session_created'
-    WHERE e.kind = 'turn_started' AND json_extract(e.body, '$.persona.id') IS NOT NULL AND json_extract(c.body, '$.origin.kind') = 'chat'
+    SELECT named.session_id FROM (
+      SELECT DISTINCT session_id FROM events
+      WHERE kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL
+    ) AS named
+    WHERE EXISTS (
+      SELECT 1 FROM events c WHERE c.session_id = named.session_id
+        AND c.kind = 'session_created' AND json_extract(c.body, '$.origin.kind') = 'chat'
+    )
   `);
   for (const { session_id } of named.iterate()) if (!kept.has(session_id)) retired.add(session_id);
   for (const worker of db.prepare<[], { session_id: string; parent_session: string }>('SELECT session_id, parent_session FROM subagents ORDER BY rowid').iterate()) {

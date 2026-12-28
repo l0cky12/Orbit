@@ -92,8 +92,7 @@ The host then printed `ORBIT_AUDIT(STRING) = "set from the sandbox"` and `XTEST`
 **Fix (PR #44):** `bwrap` now gets `--unshare-net`, so a command has a network of its own with only a loopback device. Both tests fail without that option.
 This removes a feature: a command that needs the network, such as an `npm install` that downloads packages or a `git fetch` from a server, no longer works inside `run_command`.
 
-**Since then (PR #55):** A second tool, `run_command_with_network`, shares the network again for one command. It always asks for approval, and the reason on the card names the internet, the local network and the services on this computer. Two tests in `test/confinement.test.ts` cover it.
-A command that the user approves this way has the problem described here again. To close that too, give it a network of its own, for example through `pasta`.
+PR #55 added `run_command_with_network`, which shares the host network on Linux. This exposes local services to the command. Chat now allows network commands by default. See [the command sandbox](../SECURITY.md#the-command-sandbox) for the current controls.
 
 ### H2: The daemon token goes to any program on the old port (fixed)
 

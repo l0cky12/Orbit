@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { ApiClient } from '../client.js';
+import { isHomeEgress } from '../home-route.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
 
@@ -11,7 +12,7 @@ const WORKSPACE = new Set([
 ]);
 const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
-function allowed(method: string, target: string): boolean {
+function allowed(method: string, target: string, managed: boolean): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
   const [path = ''] = target.split('?', 1);
   const parts = path.slice(4).split('/');
@@ -24,6 +25,8 @@ function allowed(method: string, target: string): boolean {
     return false;
   }
   const [group = ''] = parts;
+  if (managed && group === 'permissions') return parts.length === 1 && (method === 'GET' || method === 'PUT');
+  if (managed && group === 'tools' && parts.length === 3 && parts[2] === 'rule') return method === 'PUT' || method === 'DELETE';
   if (group === 'home') return HOME.has(`${method} ${target}`);
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
@@ -54,7 +57,7 @@ async function credentials(request: IncomingMessage): Promise<unknown> {
 export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
-  if (!key && !allowed(method, target)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  if (!key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json' };

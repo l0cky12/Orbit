@@ -59,14 +59,16 @@ interface PickProps<T> {
   choices: readonly Choice<T>[];
   value: T;
   onPick: (value: T) => void;
+  disabled?: boolean;
 }
-export function PickButton<T>({ label, name, choices, value, onPick }: PickProps<T>) {
+export function PickButton<T>({ label, name, choices, value, onPick, disabled }: PickProps<T>) {
   const entries = choices.map((choice) => ({ label: choice.label, checked: choice.value === value, run: () => onPick(choice.value) }));
   const chosen = choices.find((choice) => choice.value === value)?.label;
   return (
     <button
       className="select"
       data-pick={name}
+      disabled={disabled}
       aria-haspopup="menu"
       aria-label={`${label}: ${chosen}`}
       onClick={(event) => openMenu(event.currentTarget, entries, { side: "end", width: 170 })}
