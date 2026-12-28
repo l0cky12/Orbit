@@ -9,6 +9,7 @@ import { saveCursor, savedCursor } from './cursors.js';
 import type { Found, Source } from './event.js';
 import { GitHubCursor, pollGitHub, type GitHubApi } from './github.js';
 import { GmailCursor, pollGmail } from './gmail.js';
+import { askAgainAfterReset } from './reset-retry.js';
 import type { Triggers } from './triggers.js';
 
 const POLL_MS = 60_000;
@@ -111,7 +112,7 @@ export class Pollers {
   async #read({ id, updatedAt }: EventRoutine, source: Polled): Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor; current?: () => boolean }> {
     const now = this.#clock();
     if (source.kind === 'gmail') {
-      const google = this.#google.requestsFor('gmail', source.account, this.#closing.signal);
+      const google = askAgainAfterReset(this.#google.requestsFor('gmail', source.account, this.#closing.signal), this.#closing.signal);
       return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now);
     }
     const cursor = savedCursor(this.#db, id, GitHubCursor) ?? { floor: updatedAt, readAt: updatedAt };
