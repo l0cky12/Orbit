@@ -14,6 +14,7 @@ import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
+import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -39,6 +40,7 @@ import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, Sugges
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 export const isSimulated = !isNative && !params.agentd;
+export const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
   if (isNative) return desktop;
@@ -464,6 +466,7 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),

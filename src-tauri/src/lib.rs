@@ -20,6 +20,7 @@ mod hyprland;
 pub mod kokoro;
 pub mod library;
 pub mod link_preview;
+pub mod meetings;
 pub mod memories;
 pub mod multi_agent;
 #[cfg_attr(windows, path = "notify_windows.rs")]

@@ -1,0 +1,63 @@
+import type { MeetingAction, Meetings } from "../../core/meetings";
+import { createStore } from "../../lib/store";
+import { agentdCall } from "../../native/agentd-call";
+import { isNative, isSimulated, isWindows, shell, troubleOf } from "../../native/bridge";
+import { mode } from "../../ui/session";
+
+/** agentd has no Google Meet routes on Windows. */
+export const localMeetings = mode.kind === "local" && !isSimulated && !isWindows();
+
+/** The desktop command and the same-origin agentd preview expose the same fixed actions. */
+async function request<T>(bot: string, action: MeetingAction): Promise<T> {
+  if (!localMeetings) throw new Error("Google Meet needs a local Bot in Orbit for Linux.");
+  if (isNative) return shell.meeting<T>(bot, action);
+  const send = agentdCall("/v1/meetings/bots/" + encodeURIComponent(bot));
+  switch (action.kind) {
+    case "overview": return send("GET", "");
+    case "signIn": return send("POST", "/sign-in", {});
+    case "disconnect": return send("DELETE", "/profile");
+    case "join": return send("POST", "/join", action.options);
+    case "leave": return send("POST", "/" + encodeURIComponent(action.id) + "/leave", {});
+    case "skipSummary": return send("POST", "/" + encodeURIComponent(action.id) + "/skip-summary", {});
+    case "notes": return send("GET", "/notes/" + encodeURIComponent(action.id));
+    case "remove": return send("DELETE", "/notes/" + encodeURIComponent(action.id));
+  }
+}
+
+interface State {
+  data: Meetings | null;
+  error: string;
+  busy: boolean;
+}
+
+/** Share one refresh loop between a Bot's header and its dialog. Idle Bots have no timer. */
+export function trackMeetings(bot: string) {
+  const state = createStore<State>({ data: null, error: "", busy: false });
+  let latest = 0;
+  let timer: number | undefined;
+  let watching = 0;
+  const refresh = async (action: MeetingAction = { kind: "overview" }) => {
+    if (state.get().busy) return;
+    const read = action.kind === "overview";
+    const ticket = ++latest;
+    clearTimeout(timer);
+    if (!read) state.set({ busy: true, error: "" });
+    try {
+      const data = await request<Meetings>(bot, action);
+      if (ticket === latest) state.set({ data, error: "", busy: false });
+    } catch (error) {
+      if (ticket === latest) state.set({ error: troubleOf(error), busy: false });
+    }
+    if (ticket !== latest || !watching) return;
+    const { data } = state.get();
+    if (data?.active || data?.signingIn) timer = window.setTimeout(() => void refresh(), 1500);
+  };
+  const watch = () => {
+    watching++;
+    void refresh();
+    return () => {
+      if (--watching === 0) clearTimeout(timer);
+    };
+  };
+  return { state, watch, refresh, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
+}

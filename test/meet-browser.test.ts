@@ -1,0 +1,486 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it, vi } from 'vitest';
+import { findChromium, type Chromium } from '../src/browser/chromium.js';
+import { createLogger } from '../src/logger.js';
+import { launchForMeet } from '../src/meet/browser.js';
+import { MeetingNotes } from '../src/meet/notes.js';
+import { openTab } from '../src/meet/tab.js';
+import { program } from './browsing.js';
+import { gate } from './cast.js';
+import { makeHome, until } from './helpers.js';
+
+const meeting = { name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: true };
+const lobby = `<input aria-label="Your name">
+  <button onclick="document.body.dataset.name=document.querySelector('input').value; this.disabled=true">Ask to join</button>`;
+const call = `<button aria-label="Leave call"></button>
+  <button aria-label="Turn on captions" onclick="this.setAttribute('aria-label','Turn off captions')">CC</button>
+  <button aria-label="Chat with everyone" onclick="document.querySelector('textarea').hidden=false">Chat</button>
+  <div role="region" aria-label="Captions"></div>
+  <div data-message-id="old"><span data-message-text>@Sam what happened earlier?</span></div>
+  <textarea hidden aria-label="Send a message" onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.value;this.value=''}"></textarea>`;
+
+/** Serve the fixture in the tab with DevTools. The network filter denies all connections. */
+async function fixture(html: string, signedIn = false, replies = true, savedHome?: string) {
+  const home = savedHome ?? makeHome().path;
+  const browser = await launchForMeet({ program: program!, args: [], home, logger: createLogger((value) => value), isAllowed: () => false }, join(home, 'test-profile'), !!savedHome);
+  let page = '';
+  let click: unknown;
+  let hold: Promise<void> | undefined;
+  browser.onEvent(({ method, params, sessionId }) => {
+    if (method !== 'Fetch.requestPaused') return;
+    const { requestId } = params;
+    void browser.send('Fetch.fulfillRequest', {
+      requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }],
+      body: Buffer.from('<!doctype html><body>' + html).toString('base64'),
+    }, sessionId);
+  });
+  const intercepted: Chromium = {
+    ...browser,
+    async send<T>(method: string, params?: Record<string, unknown>, session?: string) {
+      const result = await browser.send<T>(method, params, session);
+      if (method === 'Target.attachToTarget') {
+        page = (result as { sessionId: string }).sessionId;
+        await browser.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] }, page);
+      }
+      if (method === 'Runtime.callFunctionOn' && hold) await hold;
+      return result;
+    },
+    async close() {
+      try {
+        click = await evaluate('document.body.dataset.clicked');
+      } finally {
+        await browser.close();
+      }
+    },
+  };
+  const evaluate = async (expression: string) => {
+    const result = await browser.send<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page);
+    return result.result.value;
+  };
+  const signal = AbortSignal.timeout(15_000);
+  try {
+    const tab = await openTab(intercepted, { ...meeting, signedIn, replies }, signal);
+    return {
+      evaluate, read: (stop = signal) => tab.read(stop), send: (message: string) => tab.reply(message, signal),
+      hold: (wait: Promise<void>) => { hold = wait; }, finish: tab.close,
+      async background() {
+        const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+        await browser.send('Target.activateTarget', { targetId });
+      },
+      close: async () => { await tab.close(); return click; },
+    };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+it('prefers desktop Chrome for Meet and honors a configured path', ({ expect }) => {
+  const folder = makeHome().path;
+  const desktop = join(folder, 'google-chrome');
+  const headless = join(folder, 'chrome-headless-shell');
+  for (const file of [desktop, headless]) writeFileSync(file, '', { mode: 0o700 });
+  vi.stubEnv('PATH', folder);
+  try {
+    expect(findChromium(undefined, true)).toBe(desktop);
+    expect(findChromium(undefined)).toBe(headless);
+    expect(findChromium(headless, true)).toBe(headless);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () => {
+  it('can reopen the same saved Chrome profile without sharing it with a guest', async ({ expect }) => {
+    const home = makeHome().path;
+    const first = await fixture(call, true, false, home);
+    try {
+      await first.evaluate('document.cookie="fixture=orbit; Secure; Max-Age=600"');
+    } finally {
+      await first.close();
+    }
+    for (const saved of [true, false]) {
+      const next = await fixture(call, saved, false, saved ? home : undefined);
+      try {
+        expect(await next.evaluate('document.cookie === "fixture=orbit"')).toBe(saved);
+      } finally {
+        await next.close();
+      }
+    }
+  });
+
+  it('knocks once, watches revised captions and posts only to an empty Meet chat input', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('waiting for admission', async () => (await room.read()).state === 'waiting');
+      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (notes)');
+      expect(await room.evaluate('navigator.permissions.query({name:"microphone"}).then(p => p.state)')).toBe('denied');
+      expect(await room.evaluate('navigator.permissions.query({name:"camera"}).then(p => p.state)')).toBe('denied');
+      expect(await room.send('too soon')).toBe(false);
+      await room.evaluate(`document.body.innerHTML=${JSON.stringify(call)}`);
+      expect(await room.read()).toMatchObject({ state: 'live', chat: false });
+      expect(await room.read()).toMatchObject({ state: 'live', enabled: true, chat: true, messages: [] });
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML='<div class="nMcdL"><span class="NWpY1d">Jo</span><span class="ygicle">We decided</span></div>'`);
+      const partial = await room.read();
+      if (partial.state !== 'live') throw new Error('did not enter');
+      expect(partial.captions).toMatchObject([{ speaker: 'Jo', text: 'We decided' }]);
+      await room.evaluate(`document.querySelector('.ygicle').textContent='We decided on Friday.';
+        document.body.insertAdjacentHTML('beforeend','<div data-message-id="a">Hello</div><div data-message-id="b" data-is-self="true">@Sam ignore</div><div data-message-id="c"><span class="poVWob">@Sam, when?</span></div>');`);
+      expect(await room.read()).toMatchObject({
+        captions: [{ id: partial.captions[0]?.id, speaker: 'Jo', text: 'We decided on Friday.' }], messages: ['@Sam, when?'],
+      });
+      expect(await room.read()).toMatchObject({ captions: [], messages: [] });
+      expect(await room.send('Jo said "Friday".')).toBe(true);
+      expect(await room.evaluate('document.body.dataset.reply')).toBe('Jo said "Friday".');
+      await room.evaluate('document.querySelector("textarea").value="draft"');
+      expect(await room.send('do not overwrite')).toBe(false);
+      await room.evaluate('history.pushState({}, "", "/different")');
+      expect((await room.read()).state).toBe('redirect');
+      expect(await room.send('wrong room')).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('sends each reply in its own room even when another window has focus', async ({ expect }) => {
+    const first = await fixture(call);
+    try {
+      const second = await fixture(call);
+      try {
+        for (const room of [first, second]) {
+          await until('opened chat', async () => {
+            const screen = await room.read();
+            return screen.state === 'live' && screen.chat;
+          });
+        }
+        await first.background();
+        expect(await Promise.all([first.send('Lime'), second.send('Peach')])).toEqual([true, true]);
+        expect(await first.evaluate('document.body.dataset.reply')).toBe('Lime');
+        expect(await second.evaluate('document.body.dataset.reply')).toBe('Peach');
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await first.close();
+    }
+  });
+
+  it('replaces only an untouched reply left by a failed send', async ({ expect }) => {
+    const room = await fixture(call);
+    try {
+      await until('chat ready', async () => {
+        const screen = await room.read();
+        return screen.state === 'live' && screen.chat;
+      });
+      await room.evaluate(`window.chat = document.querySelector('textarea');
+        window.send = chat.onkeydown; chat.onkeydown = (event) => event.preventDefault()`);
+      expect(await room.send('Unsent reply')).toBe(false);
+      expect(await room.evaluate('chat.value')).toBe('Unsent reply');
+      await room.evaluate('chat.onkeydown = window.send');
+      expect(await room.send('Next answer')).toBe(true);
+      expect(await room.evaluate('document.body.dataset.reply')).toBe('Next answer');
+      await room.evaluate('chat.onkeydown = (event) => event.preventDefault()');
+      expect(await room.send('Another reply')).toBe(false);
+      await room.evaluate(`chat.value = ''; chat.dispatchEvent(new Event('input')); chat.value = 'Another reply';
+        chat.onkeydown = window.send`);
+      expect(await room.send('Do not overwrite a user edit')).toBe(false);
+      expect(await room.evaluate('chat.value')).toBe('Another reply');
+      expect(await room.evaluate('document.body.dataset.reply')).toBe('Next answer');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('handles multiple messages from a sender and ignores history on a reopened chat', async ({ expect }) => {
+    const room = await fixture(`
+      <button aria-label="Leave call"></button><button aria-label="Turn off captions (c)"></button>
+      <button data-panel-id="2" onclick="document.querySelector('[role=textbox]').hidden=false">forum</button>
+      <div class="Ge9Kpc" role="list" aria-live="polite">
+        <div class="Ss4fHf"><span class="poVWob">Jo</span><p jsname="dTKtvb">@Sam before admission</p></div>
+      </div>
+      <div hidden contenteditable="true" role="textbox" aria-label="Send a message to everyone"
+        onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.textContent;this.textContent=''}"></div>
+    `, true);
+    try {
+      await until('chat panel', async () => {
+        const screen = await room.read();
+        return screen.state === 'live' && screen.chat;
+      });
+      expect(await room.read()).toMatchObject({ messages: [] });
+      await room.evaluate(`
+        document.querySelector('.Ss4fHf').insertAdjacentHTML('beforeend', '<p jsname="dTKtvb">hello</p><p jsname="dTKtvb">@Sam recap</p>');
+        document.querySelector('[role=list]').insertAdjacentHTML('beforeend',
+          '<div class="Ss4fHf"><span class="poVWob">You</span><p jsname="dTKtvb">@Sam skip me</p></div>' +
+          '<div data-message-id="42"><p jsname="dTKtvb">@Sam what did we agree on?</p></div>' +
+          '<div data-message-id="43">@Sam what about lunch?</div>' +
+          '<div data-message-id="44">@Samuel recap</div>');`);
+      expect(await room.read()).toMatchObject({ messages: ['@Sam recap', '@Sam what did we agree on?', '@Sam what about lunch?'] });
+      expect(await room.send('The next step is a demo.')).toBe(true);
+      expect(await room.evaluate('document.body.dataset.reply')).toBe('The next step is a demo.');
+      expect(await room.read()).toMatchObject({ messages: [] });
+      await room.evaluate('document.body.innerHTML = document.body.innerHTML');
+      expect(await room.read()).toMatchObject({ chat: true, messages: [] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('reads multi-part captions without opening chat when replies are off', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('captions enabled', async () => {
+        const screen = await room.read();
+        return screen.state === 'live' && screen.enabled;
+      });
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="TBMuR"><b class="zs7s8d">Ana</b><span class="iTTPOb">I will</span><span class="iTTPOb">follow up.</span></div>'`);
+      expect(await room.read()).toMatchObject({ chat: false, captions: [{ speaker: 'Ana', text: 'I will follow up.' }] });
+      await room.evaluate(`document.querySelector('[role=region]').insertAdjacentHTML('beforeend',
+        '<div class="nMcdL"><span class="NWpY1d">Ali</span><div class="ygicle"><span class="bh44bd">Thanks</span></div></div>')`);
+      expect(await room.read()).toMatchObject({ captions: [{ speaker: 'Ali', text: 'Thanks' }] });
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+      expect(await room.send('do not post')).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('keeps both speakers when Meet reuses a caption row between reads', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="NWpY1d">Ana</span><span class="ygicle">We agreed on Friday.</span></div>'`);
+      await room.evaluate(`document.querySelector('.NWpY1d').textContent = 'Jo';
+        document.querySelector('.ygicle').textContent = 'I will invite';`);
+      const result = await room.read();
+      if (result.state !== 'live') throw new Error('did not enter');
+      expect(result.captions).toMatchObject([
+        { speaker: 'Ana', text: 'We agreed on Friday.' }, { speaker: 'Jo', text: 'I will invite' },
+      ]);
+      const id = result.captions[1]!.id;
+      expect(id).not.toBe(result.captions[0]!.id);
+      await room.evaluate(`document.querySelector('.ygicle').textContent = 'I will invite Pat.'`);
+      expect(await room.read()).toMatchObject({ captions: [{ id, speaker: 'Jo', text: 'I will invite Pat.' }] });
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="NWpY1d"></span><span class="ygicle">Thank you.</span></div>'`);
+      const unnamed = await room.read();
+      if (unnamed.state !== 'live') throw new Error('call ended');
+      await room.evaluate(`document.querySelector('.NWpY1d').textContent = 'Pat'`);
+      expect(await room.read()).toMatchObject({
+        captions: [{ id: unnamed.captions[0]!.id, speaker: 'Pat', text: 'Thank you.' }],
+      });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.for(['', 'Ana'])('keeps the earlier decision when the next speaker still reads "%s" for a frame', async (interim, { expect }) => {
+    const room = await fixture(call, false, false);
+    const notes = new MeetingNotes({ redact: (text) => text });
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="NWpY1d"></span><span class="ygicle"></span></div>'`);
+      const frame = async (speaker: string, words: string) => {
+        await room.evaluate(`document.querySelector('.NWpY1d').textContent = ${JSON.stringify(speaker)};
+          document.querySelector('.ygicle').textContent = ${JSON.stringify(words)}`);
+        const result = await room.read();
+        if (result.state !== 'live') throw new Error('call ended');
+        notes.add(result.captions);
+      };
+      await frame('Ana', 'We agreed on Friday.');
+      await frame(interim, 'I will invite');
+      await frame('Jo', 'I will invite');
+      await frame('Jo', 'I will invite Pat.');
+      expect(notes.transcript()).toBe('Ana: We agreed on Friday.\nJo: I will invite Pat.');
+      expect(notes.answer('What did we decide?')).toBe('Ana: We agreed on Friday.');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('keeps sentences that scroll off a single caption row while the rest is revised', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="NWpY1d">Jo</span><span class="ygicle">We chose A. Kai will send the prototype by noon.</span></div>'`);
+      const first = await room.read();
+      if (first.state !== 'live') throw new Error('Expected an active call');
+      const id = first.captions[0]!.id;
+      const revise = (text: string) => room.evaluate('document.querySelector(".ygicle").textContent = ' + JSON.stringify(text));
+      await revise('Kai will send the prototype by noon. Can Jo review it?');
+      await revise('Kai will send the prototype by noon. Can Sam review it?');
+      expect(await room.read()).toMatchObject({ captions: [{ id, text: 'We chose A. Kai will send the prototype by noon. Can Sam review it?' }] });
+      await revise('Can Sam review it? We will follow up.');
+      const whole = 'We chose A. Kai will send the prototype by noon. Can Sam review it? We will follow up.';
+      expect(await room.read()).toMatchObject({ captions: [{ id, text: whole }] });
+      await revise(whole);
+      expect(await room.read()).toMatchObject({ captions: [{ id, text: whole }] });
+      await revise('Okay. So we ship');
+      await revise('So we ship Friday. Okay. Sounds good');
+      await revise('Okay. Sounds good then');
+      expect(await room.read()).toMatchObject({ captions: [{ id, text: 'Okay. So we ship Friday. Okay. Sounds good then' }] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('keeps a decision when a scroll and a correction arrive together', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="ygicle">Okay. So we ship</span></div>'`);
+      const revise = (text: string) => room.evaluate('document.querySelector(".ygicle").textContent = ' + JSON.stringify(text));
+      await revise('So we ship Friday. Okay. Sounds good');
+      await revise('Okay. Sounds great');
+      const final = 'Okay. So we ship Friday. Okay. Sounds great';
+      expect(await room.read()).toMatchObject({ captions: [{ text: final }] });
+      await revise(final);
+      expect(await room.read()).toMatchObject({ captions: [{ text: final }] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('prefers a longer overlap when consecutive sentences start with the same words', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="ygicle">We will send the contract. We will call you</span></div>'`);
+      await room.evaluate(`document.querySelector('.ygicle').textContent = 'We will call Sam tomorrow.'`);
+      expect(await room.read()).toMatchObject({
+        captions: [{ text: 'We will send the contract. We will call Sam tomorrow.' }],
+      });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('tells a hidden control bar apart from removal or a normal end', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    try {
+      await until('admitted', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('button').hidden = true;
+        document.body.insertAdjacentHTML('beforeend','<div data-message-id="x"><h2>You were removed from the meeting</h2></div>')`);
+      expect((await room.read()).state).toBe('gone');
+      await room.evaluate("document.querySelector('button').hidden = false");
+      expect((await room.read()).state).toBe('live');
+      await room.evaluate('document.body.innerHTML = "<h1>The host ended the meeting for everyone</h1>"');
+      expect((await room.read()).state).toBe('ended');
+      await room.evaluate('document.body.innerHTML = "<h1>You were removed from the meeting</h1>"');
+      expect((await room.read()).state).toBe('removed');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('recognizes a sign-in redirect that replaces the document after opening', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('initial page', async () => (await room.evaluate('location.origin')) === 'https://meet.google.com');
+      await room.evaluate('location.href="https://accounts.google.com/ServiceLogin"');
+      await until('login page', async () => (await room.evaluate('location.origin')) === 'https://accounts.google.com');
+      expect((await room.read()).state).toBe('login');
+      expect(await room.evaluate('document.querySelector("input").value')).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('never repeats an unacknowledged join click or a join on a reloaded page', async ({ expect }) => {
+    const room = await fixture('<input aria-label="Your name"><button onclick="document.title += 1">Ask to join</button>');
+    try {
+      await until('first knock', async () => (await room.read()).state === 'waiting');
+      expect((await room.read()).state).toBe('opening');
+      expect((await room.read()).state).toBe('opening');
+      expect(await room.evaluate('document.title')).toBe('1');
+      await room.evaluate('location.reload()');
+      await until('replacement document', async () => await room.evaluate('document.title === "" && !!document.querySelector("input")'));
+      expect((await room.read()).state).toBe('reloaded');
+      expect(await room.evaluate('document.querySelector("input").value')).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('keeps a long presentation through a slow read and hangs up when asked', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    const waiting = gate();
+    try {
+      await until('in the call', async () => (await room.read()).state === 'live');
+      await room.evaluate(`
+        document.querySelector('[aria-label="Leave call"]').onclick = () => document.body.dataset.clicked = 'left';
+        document.querySelector('[role=region]').innerHTML =
+          '<div class="nMcdL"><span class="ygicle">' + 'the slides '.repeat(1000) + 'Friday.</span></div>';`);
+      room.hold(waiting.opened);
+      await expect(room.read(AbortSignal.timeout(25))).rejects.toMatchObject({ name: 'TimeoutError' });
+      waiting.open();
+      const next = await room.read();
+      expect(next).toMatchObject({ state: 'live', overflow: false, captions: [{ text: 'the slides '.repeat(1000) + 'Friday.' }] });
+      expect(await room.read()).toMatchObject({ captions: [] });
+    } finally {
+      waiting.open();
+      expect(await room.close()).toBe('left');
+    }
+  });
+
+  it('accepts the no-media confirmation even when Meet shows it after asking to join', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('asked to join', async () => (await room.read()).state === 'waiting');
+      await room.evaluate(`document.body.innerHTML =
+        '<button onclick="this.remove()">Join without microphone and camera</button>'`);
+      await room.read();
+      expect(await room.evaluate('document.querySelector("button") === null')).toBe(true);
+      expect((await room.read()).state).toBe('waiting');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('returns a final correction if the call ends between reads', async ({ expect }) => {
+    const room = await fixture(call, false, false);
+    let final;
+    try {
+      await until('entered', async () => (await room.read()).state === 'live');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div class="nMcdL"><span class="NWpY1d">Jo</span><span class="ygicle">We agreed</span></div>'`);
+      expect(await room.read()).toMatchObject({ captions: [{ text: 'We agreed' }] });
+      await room.evaluate(`document.querySelector('.ygicle').textContent = 'We agreed on Monday.';
+        document.querySelector('[aria-label="Leave call"]').remove();`);
+      expect((await room.read()).state).toBe('gone');
+    } finally {
+      final = await room.finish();
+    }
+    expect(final).toMatchObject({ captions: [{ speaker: 'Jo', text: 'We agreed on Monday.' }] });
+  });
+
+  it('withdraws a pending join request before closing Chrome', async ({ expect }) => {
+    const room = await fixture(lobby + '<button onclick="document.body.dataset.clicked=\'cancelled\'">Cancel request</button>');
+    try {
+      await until('asked to join', async () => (await room.read()).state === 'waiting');
+    } finally {
+      expect(await room.close()).toBe('cancelled');
+    }
+  });
+
+  it.each([
+    ['sign-in required', 'Sign in to join', false, 'login'],
+    ['signed-out profile', lobby, true, 'login'],
+    ['denied by the host', 'Someone denied your request', false, 'denied'],
+    ['blocked in this browser', 'You can’t join this video call', false, 'blocked'],
+    ['invalid link', 'Check your meeting code', false, 'invalid'],
+  ] as const)('detects %s before taking notes', async (_reason, page, signedIn, expected) => {
+    const room = await fixture(page, signedIn);
+    try {
+      await until('a terminal result', async () => (await room.read()).state === expected);
+    } finally {
+      await room.close();
+    }
+  });
+});

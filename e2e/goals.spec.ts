@@ -20,7 +20,7 @@ const timeline: GoalActivity[] = [
   { id: "check:one", kind: "check", at, title: "Workshop roster has 17 seats", reference: { kind: "session", sessionId: "one", turnId: "run-one" } },
 ];
 
-test("reopens a tracked goal and opens the pinned Page and original draft", async ({ page }) => {
+test("reopens a goal, its pinned Page and original draft while a meeting stays active", async ({ page }) => {
   await page.addInitScript(({ timeline, lastChange, evidence, pending }) => {
     const callbacks = new Map<number, (value: unknown) => void>();
     const stored = (): Goal | null => JSON.parse(sessionStorage.getItem("workshop-goal") ?? "null");
@@ -36,6 +36,14 @@ test("reopens a tracked goal and opens the pinned Page and original draft", asyn
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
       list_dictionary: () => [],
       follow: ({ updates }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+      multi_agent: () => ({ rooms: [], subagents: [] }),
+      meeting: () => ({
+        available: true, canSignIn: true, signingIn: false, hasProfile: false, error: "", history: [],
+        active: {
+          id: "call-1", startedAt: "2030-01-02T12:00:00Z", name: "Chief of Staff", code: "abc-defg-hij",
+          status: "taking_notes", chat: "ready", useModel: false, count: 1, recent: ["Pat: We agreed to meet on Friday."], warning: "",
+        },
+      }),
       goal_chat_source: () => "workshop",
       goal_request: ({ request }) => {
         const goal = stored();
@@ -92,6 +100,13 @@ test("reopens a tracked goal and opens the pinned Page and original draft", asyn
   }, { timeline, lastChange, evidence, pending });
 
   await page.goto("/");
+  const checkMeeting = async () => {
+    await page.getByRole("button", { name: "View meeting" }).click();
+    const meeting = page.getByRole("dialog", { name: "Google Meet" });
+    await expect(meeting.getByText("Pat: We agreed to meet on Friday.")).toBeVisible();
+    await meeting.getByRole("button", { name: "Close", exact: true }).click();
+  };
+  await checkMeeting();
   await page.getByRole("button", { name: "Track goal", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Goals" });
   await dialog.getByLabel("Intended outcome").fill("Keep the workshop roster current");
@@ -135,4 +150,5 @@ test("reopens a tracked goal and opens the pinned Page and original draft", asyn
     const inbox = await decisionInbox.boundingBox();
     return scroll !== null && inbox !== null && scroll.y + scroll.height <= inbox.y;
   }).toBe(true);
+  await checkMeeting();
 });

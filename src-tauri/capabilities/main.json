@@ -114,6 +114,7 @@
     "allow-load-pulled-skill",
     "allow-load-skill",
     "allow-login-status",
+    "allow-meeting",
     "allow-multi-agent",
     "allow-mute-voice-call",
     "allow-notify",

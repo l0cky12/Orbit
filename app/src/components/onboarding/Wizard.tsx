@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { brandOf, currentOf, modelsOf, type BrandId, type Model } from "../../core/providers/catalog";
 import type { CliStatus, Overview } from "../../core/providers/types";
-import type { AgentdState } from "../../native/bridge";
+import { isWindows, type AgentdState } from "../../native/bridge";
 import { useDesktopStatus } from "../../native/desktop";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
@@ -16,7 +16,6 @@ import { PickerTrigger } from "../models/PickerTrigger";
 import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
 
 const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
-const isWindows = () => /Windows NT/.test(navigator.userAgent);
 
 interface UseRowProps {
   provider: string;

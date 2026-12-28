@@ -1,0 +1,247 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openApp } from "./helpers";
+
+const link = "https://meet.google.com/abc-defg-hij";
+const startedAt = "2026-02-12T12:00:00Z";
+const call = {
+  id: "call-1", startedAt, name: "Pip", code: "abc-defg-hij", status: "waiting", useModel: false,
+  chat: "unavailable", count: 0, recent: [] as string[], warning: "",
+};
+const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasNotes: true, summary: false, notice: "" };
+
+async function setup(page: Page) {
+  const data = {
+    available: true, canSignIn: true, signingIn: false, hasProfile: false, error: "",
+    active: null as typeof call | null, history: [] as typeof saved[],
+  };
+  const joins: unknown[] = [];
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [] } }));
+  await page.route("**/v1/subagents?*", (route) => route.fulfill({ json: { subagents: [] } }));
+  await page.route("**/v1/meetings/bots/**", (route) => {
+    const request = route.request();
+    const action = new URL(request.url()).pathname.split("/").slice(5).join("/");
+    switch (request.method() + " " + action) {
+      case "GET ": break;
+      case "POST sign-in":
+        data.signingIn = true;
+        break;
+      case "DELETE profile":
+        data.hasProfile = false;
+        break;
+      case "POST join":
+        joins.push(request.postDataJSON());
+        if (request.postDataJSON().link !== link) return route.fulfill({ status: 400, json: { error: "Paste a Google Meet link." } });
+        data.active = { ...call };
+        break;
+      case "POST call-1/leave":
+      case "POST call-1/skip-summary":
+        data.active = null;
+        data.history = [saved];
+        break;
+      case "GET notes/call-1":
+        return route.fulfill({ json: {
+          notes: "Decisions\n• Jo: We agreed to release on Friday. <b>Plain text</b>",
+          captions: "Ana: How is the release going?\nJo: We agreed to release on Friday.",
+        } });
+      case "DELETE notes/call-1":
+        data.history = [];
+        break;
+      default: return route.fulfill({ status: 404, json: { error: "No such operation" } });
+    }
+    return route.fulfill({ json: data });
+  });
+  await openApp(page, "/?demo&agentd&bot=pip");
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  return {
+    data, joins, panel,
+    open: page.getByRole("button", { name: "Add meeting", exact: true }),
+    field: panel.getByLabel("Google Meet link"),
+    consent: panel.getByRole("checkbox", { name: /I have permission/ }),
+    join: panel.getByRole("button", { name: "Join meeting" }),
+  };
+}
+
+test("start a local meeting, reopen it, leave and read or delete plain-text notes", async ({ page }, info) => {
+  const { data, joins, panel, open, field, consent, join } = await setup(page);
+  await open.click();
+  await expect(panel.getByText("Pip (notes)")).toBeVisible();
+  await field.fill(link);
+  await expect(join).toBeDisabled();
+  await expect(panel.getByRole("switch", { name: "Use the Bot’s model" })).not.toBeChecked();
+  const replies = panel.getByRole("switch", { name: "Reply in Meet chat" });
+  await expect(replies).not.toBeChecked();
+  await replies.click();
+  await consent.check();
+  await panel.screenshot({ path: info.outputPath("join-meeting.png") });
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: true }]);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  data.active = { ...call, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: We agreed to release on Friday."] };
+  await page.getByRole("button", { name: "View meeting" }).click();
+  await expect(panel.getByText(/@Pip what did we decide/)).toBeVisible();
+  await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
+  await panel.screenshot({ path: info.outputPath("live-notes.png") });
+  data.active.status = "reconnecting";
+  await expect(panel.getByText("Waiting for Meet to reconnect…")).toBeVisible();
+  await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
+  await expect(panel.getByText(/@Pip what did we decide/)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Leave meeting" }).click();
+  await expect(panel.getByText("Past meetings")).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(field).toHaveValue("");
+  await panel.getByRole("button", { name: /Caption excerpts/ }).click();
+  await expect(panel.getByText(/<b>Plain text<\/b>/)).toBeVisible();
+  await expect(panel.getByText(/How is the release going/)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Show captions" }).click();
+  await expect(panel.getByText(/How is the release going/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Copy captions" })).toBeVisible();
+  await panel.getByRole("button", { name: "Hide captions" }).click();
+  await expect(panel.getByText(/How is the release going/)).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("release on Friday");
+  await panel.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: "Delete meeting notes?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(panel.getByText("Past meetings")).toHaveCount(0);
+  expect(data.history).toEqual([]);
+});
+
+test("a saved profile and model both require an explicit choice", async ({ page }) => {
+  const { panel, data, joins, open, field, join, consent } = await setup(page);
+  await open.click();
+  await panel.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(panel.getByText(/close the Chrome window/)).toBeVisible();
+  await field.fill(link);
+  await consent.check();
+  await expect(join).toBeDisabled();
+  data.signingIn = false;
+  data.hasProfile = true;
+  const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
+  await expect(profile).toBeVisible();
+  await expect(profile).not.toBeChecked();
+  await profile.check();
+  await panel.getByRole("switch", { name: "Use the Bot’s model" }).click();
+  await expect(panel.getByText(/Sends captions to the Bot’s model provider/)).toBeVisible();
+  await join.click();
+  await expect(panel.getByRole("button", { name: "Cancel join" })).toBeVisible();
+  expect(joins).toEqual([{ link, consent: true, useModel: true, signedIn: true, replies: false }]);
+  await panel.getByRole("button", { name: "Cancel join" }).click();
+  await panel.getByRole("button", { name: "Remove profile" }).click();
+  await page.getByRole("dialog", { name: "Remove Google profile?" }).getByRole("button", { name: "Remove profile" }).click();
+  await expect(profile).toHaveCount(0);
+});
+
+test("a bad link is editable and the panel fits a small window", async ({ page }, info) => {
+  const { open, field, consent, join, panel, data } = await setup(page);
+  await page.setViewportSize({ width: 360, height: 570 });
+  await open.click();
+  await field.fill("https://example.com/wrong");
+  await consent.check();
+  await join.click();
+  await expect(panel.getByRole("alert")).toContainText("Paste a Google Meet link");
+  await expect(field).toHaveValue("https://example.com/wrong");
+  expect(await panel.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("narrow-meeting.png") });
+  await field.fill(link);
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  data.active = { ...call, status: "listening" };
+  await expect(panel.getByText(/Meet chat is unavailable/)).toBeVisible();
+  data.active = null;
+  data.history = [{ ...saved, hasNotes: false, notice: "Meet refused entry. Ask the host to allow this Bot." }];
+  await expect(panel.getByText(/Meet refused entry/)).toBeVisible();
+});
+
+test("use excerpts without waiting for a slow summary once the Bot has left", async ({ page }) => {
+  const { panel, data } = await setup(page);
+  data.active = { ...call, status: "finishing", count: 1, useModel: true };
+  await page.getByRole("button", { name: /^(Add|View) meeting$/ }).click();
+  await expect(panel.getByText(/Bot has left/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Leave meeting" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Use saved excerpts" }).click();
+  await panel.getByRole("button", { name: /Caption excerpts/ }).click();
+  await expect(panel.getByText(/We agreed to release on Friday/)).toBeVisible();
+});
+
+test("the existing calendar suggestion opens Meet without sending a chat message", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 960 });
+  const { panel } = await setup(page);
+  const details = page.locator("#identity");
+  if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+  await page.getByRole("button", { name: "Add to meeting" }).click();
+  await expect(panel).toBeVisible();
+  await expect(page.locator("#messages")).not.toContainText("Add to meeting");
+});
+
+test("removing a Google profile is still possible without a browser installed", async ({ page }) => {
+  const { panel, data, open } = await setup(page);
+  Object.assign(data, { available: false, canSignIn: false, hasProfile: true });
+  await open.click();
+  await expect(panel.getByText(/Install Chrome/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
+  const remove = panel.getByRole("button", { name: "Remove profile" });
+  await remove.click();
+  await page.getByRole("dialog", { name: "Remove Google profile?" }).getByRole("button", { name: "Remove profile" }).click();
+  await expect(remove).toHaveCount(0);
+  expect(data.hasProfile).toBe(false);
+});
+
+test("the meeting button leaves space for a long Bot name beside the drawer button", async ({ page }) => {
+  const { open } = await setup(page);
+  await expect(open).toBeVisible();
+  await page.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
+  for (const width of [360, 540, 619, 620, 1100]) {
+    await page.setViewportSize({ width, height: 720 });
+    const header = page.locator(".chat-head");
+    await expect.poll(() => header.evaluate((head) => {
+      const rect = (selector: string) => head.querySelector(selector)!.getBoundingClientRect();
+      const meeting = rect(".meet-open");
+      const bot = rect(".identity");
+      return rect(".menu-button").right <= meeting.left && meeting.right <= bot.left && bot.right <= rect(".share").left;
+    })).toBe(true);
+  }
+});
+
+test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {
+  await page.addInitScript(() => {
+    const callbacks = new Map<number, (value: unknown) => void>();
+    const ready = new Promise<void>((resolve) => window.addEventListener("register-test-bots", () => resolve()));
+    const commands = {
+      home_status: () => ({ kind: "local" }),
+      load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
+      provider_overview: () => ({ configured: { provider: "fake" }, cli: [] }),
+      desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
+      follow: ({ updates }: { updates: { id: number } }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+      multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
+      meeting: () => ({ available: true, canSignIn: true, active: null, history: [] }),
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: (run: (value: unknown) => void) => callbacks.set(callbacks.size + 1, run).size,
+        unregisterCallback() {},
+        invoke: async (command: keyof typeof commands, args: never) => commands[command]?.(args) ?? null,
+      },
+    });
+  });
+  await page.goto("/");
+  const header = page.locator(".chat-head");
+  const open = header.getByRole("button", { name: "Add meeting" });
+  await expect(header.getByRole("button", { name: "Track goal" })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(open).toBeVisible();
+  await header.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
+  for (const width of [1280, 620, 540, 460, 360, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(() => header.evaluate((head) => {
+      const boxes = Array.from(head.querySelectorAll("button"), (button) => button.getBoundingClientRect())
+        .filter((box) => box.width).sort((a, b) => a.left - b.left);
+      return boxes.every((box, i) => !i || box.left >= boxes[i - 1].right);
+    })).toBe(true);
+  }
+  await open.click();
+  await expect(page.getByLabel("Google Meet link")).toBeVisible();
+});

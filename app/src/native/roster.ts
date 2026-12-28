@@ -1,7 +1,7 @@
 import { isMissing } from "../components/multi-agent/client";
 import { selectionOf } from "../core/providers/catalog";
 import type { Selection } from "../core/providers/types";
-import type { Store } from "../lib/store";
+import { createStore, type Store } from "../lib/store";
 import { currentChoice, providers } from "../ui/models";
 import { toast } from "../ui/overlay-state";
 import { chatChange, core, native, view } from "../ui/session";
@@ -14,6 +14,9 @@ interface RosterBot {
   readonly instructions: string;
   readonly selection: Selection | null;
 }
+
+/** A new Bot can appear in the chat before agentd has created its session. */
+export const registeredBots = createStore<{ ids: ReadonlySet<string> }>({ ids: new Set() });
 
 export type TeamAction =
   | { readonly kind: "syncAgents"; readonly bots: readonly RosterBot[] }
@@ -54,6 +57,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
     try {
       await shell.multiAgent({ kind: "syncAgents", bots });
       sent = text;
+      registeredBots.set({ ids: new Set(bots.map(({ id }) => id)) });
       told = false;
     } catch (error) {
       failed = text;
