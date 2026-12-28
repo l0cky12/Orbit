@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 import { fitComposer } from "../chat/fit-composer";
 import { client, type Approval, type Subagent } from "./client";
 import { refreshWorkers, shownWorkers, tell, usePolling, useTeam } from "./state";
-import { WaitingCardView } from "./WaitingCards";
+import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 
 const POLL_MS = 2_000;
 const NONE: readonly Subagent[] = [];
@@ -21,30 +21,34 @@ const isWaiting = ({ approvals, cards }: Subagent) => approvals.length > 0 || !!
 const stateOf = (worker: Subagent) =>
   worker.status === "running" && worker.approvals.length > 0 ? "Needs approval" : worker.cards?.length ? "Needs you" : STATES[worker.status].label;
 
-function Approvals({ approvals, onChange }: { approvals: readonly Approval[]; onChange: () => void }) {
+function Approvals({ approvals, onChange }: { approvals: readonly Approval[]; onChange: () => Promise<void> }) {
   const [deciding, setDeciding] = useState<string | null>(null);
   const decide = (approval: Approval, allow: boolean) => {
     if (deciding !== null) return;
     setDeciding(approval.callId);
     client?.decide(approval.sessionId, approval.callId, allow).catch(tell).finally(() => {
       setDeciding(null);
-      onChange();
+      void onChange();
     });
   };
-  return approvals.map((approval) => (
-    <div className="worker-approval" key={approval.callId}>
-      <p>{describeTool(approval.tool, approval.input).title}</p>
-      {approval.reason && <small>{approval.reason}</small>}
-      <div className="worker-actions">
-        <button type="button" className="pill is-quiet" data-action="worker-deny" aria-disabled={deciding !== null} onClick={() => decide(approval, false)}>
-          Deny
-        </button>
-        <button type="button" className="pill is-solid" data-action="worker-allow" aria-disabled={deciding !== null} onClick={() => decide(approval, true)}>
-          Allow
-        </button>
+  return approvals.map((approval) => {
+    const form = vaultFormOf(approval);
+    if (form) return <VaultApproval approval={approval} form={form} onChange={onChange} key={approval.callId} />;
+    return (
+      <div className="worker-approval" key={approval.callId}>
+        <p>{describeTool(approval.tool, approval.input).title}</p>
+        {approval.reason && <small>{approval.reason}</small>}
+        <div className="worker-actions">
+          <button type="button" className="pill is-quiet" data-action="worker-deny" aria-disabled={deciding !== null} onClick={() => decide(approval, false)}>
+            Deny
+          </button>
+          <button type="button" className="pill is-solid" data-action="worker-allow" aria-disabled={deciding !== null} onClick={() => decide(approval, true)}>
+            Allow
+          </button>
+        </div>
       </div>
-    </div>
-  ));
+    );
+  });
 }
 
 function WorkerCard({ id, onChange }: { id: string; onChange: () => Promise<void> }) {
@@ -72,7 +76,7 @@ function WorkerCard({ id, onChange }: { id: string; onChange: () => Promise<void
       {status === "running" ? (
         <>
           {activity && <p className="worker-result">{activity}</p>}
-          <Approvals approvals={approvals} onChange={() => void onChange()} />
+          <Approvals approvals={approvals} onChange={onChange} />
           <div className="worker-actions">
             <button type="button" className="pill is-quiet" data-action="worker-stop" aria-disabled={stopping} onClick={stop}>
               Stop

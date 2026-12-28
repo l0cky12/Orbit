@@ -1,6 +1,8 @@
+import { vaultFormFields } from "../../core/cards/vault-form";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
+import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { QuestionCardView } from "../question-card/QuestionCardView";
-import { client, type WaitingCard } from "./client";
+import { client, type Approval, type WaitingCard } from "./client";
 
 export function WaitingCardView({ card, busy, onChange }: { card: WaitingCard; busy: boolean; onChange: () => Promise<void> }) {
   const { sessionId, callId } = card;
@@ -15,6 +17,23 @@ export function WaitingCardView({ card, busy, onChange }: { card: WaitingCard; b
           await client?.settle(sessionId, callId, settlement);
           await onChange();
         },
+      }}
+    />
+  );
+}
+
+/** agentd refuses a plain Allow for a Vault form, because only its values answer it. */
+export const vaultFormOf = ({ tool, input }: Approval) => vaultFormFields(tool, input)?.vaultForm;
+
+export function VaultApproval({ approval: { sessionId, callId }, form, onChange }: { approval: Approval; form: NonNullable<ReturnType<typeof vaultFormOf>>; onChange: () => Promise<void> }) {
+  return (
+    <VaultFormCard
+      botId={sessionId}
+      item={{ id: callId, state: "open" }}
+      form={form}
+      onAnswer={async (values) => {
+        await client?.fillForm(sessionId, callId, values);
+        await onChange();
       }}
     />
   );

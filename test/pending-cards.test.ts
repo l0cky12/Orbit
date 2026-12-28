@@ -2,11 +2,13 @@ import { it } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import { decisionIndex } from '../src/decision-index.js';
 import type { EventBody } from '../src/events.js';
+import { FakeProvider } from '../src/fake.js';
 import { initHome } from '../src/home/account.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
+import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { Cast, enlist, quietRoom, readRoom } from './cast.js';
-import { closeLater, makeHome, startInProcess } from './helpers.js';
+import { closeLater, makeHome, Session, startInProcess } from './helpers.js';
 
 const questionInput = { questions: [{ id: 'choice', prompt: 'Private question', options: [{ id: 'yes', label: 'Yes' }] }] };
 
@@ -109,4 +111,25 @@ it('keeps the open question of a room when the workspace moves to Skydocked Home
   expect((await readRoom(api, room.id)).cards).toEqual([asked]);
   await api.call('POST', `/v1/sessions/${asked!.sessionId}/question-cards/${asked!.callId}`, { state: 'dismissed' });
   expect((await readRoom(api, room.id)).cards).toEqual([]);
+});
+
+it('takes the answer to a question after its turn was stopped', async ({ expect }) => {
+  class AskAndWrite extends FakeProvider {
+    override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+      const reply = await super.complete(request, signal);
+      if (this.requests.length > 1) return reply;
+      return { ...reply, stopReason: 'tool_use', content: [
+        { type: 'tool_use', id: 'ask', name: 'ask_question', input: questionInput },
+        { type: 'tool_use', id: 'write', name: 'write_file', input: { path: 'test.txt', content: 'Private contents' } },
+      ] };
+    }
+  }
+  const { api } = await startInProcess(makeHome(), new AskAndWrite());
+  const chat = await Session.create(api);
+  expect((await chat.send('hello')).status).toBe('waiting_approval');
+  await api.stopTurn(chat.id);
+  const path = `/v1/sessions/${chat.id}/question-cards`;
+  expect(await api.call('GET', path)).toMatchObject({ cards: [{ callId: 'ask', state: 'pending' }] });
+  expect(await api.call('POST', `${path}/ask`, { state: 'dismissed' })).toMatchObject({ result: 'settled' });
+  expect((await chat.settled()).lastTurn?.status).toBe('completed');
 });

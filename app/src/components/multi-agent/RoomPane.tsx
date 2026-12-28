@@ -16,7 +16,7 @@ import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
 import { client, type Approval, type RoomMember, type RoomView } from "./client";
 import { openRoomMenu } from "./RoomDialogs";
 import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, tell, useTeam, usePolling, withMention, workingLine, type Mention } from "./state";
-import { WaitingCardView } from "./WaitingCards";
+import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 import { WorkerPills } from "./Workers";
 
 const POLL_MS = 1_500;
@@ -83,6 +83,15 @@ function RoomApproval({ approval, name }: { approval: Approval; name: string }) 
       void refreshRoom();
     });
   };
+  const form = vaultFormOf(approval);
+  if (form) return (
+    <article className="msg from-bot" data-kind="approval" data-gap="center">
+      <div className="msg-body">
+        <span className="byline">{name}</span>
+        <VaultApproval approval={approval} form={form} onChange={refreshRoom} />
+      </div>
+    </article>
+  );
   return (
     <article className="msg from-bot" data-kind="approval" data-gap="stack">
       <div className="msg-body">
