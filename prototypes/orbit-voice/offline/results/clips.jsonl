@@ -1,0 +1,96 @@
+{"clip": "J", "line": 0, "pack": "piper", "speaker": 0, "wall": 0.1183, "audio": 2.0317, "rss_kib": 180192, "transcript": "Sure. What do you have in mind?"}
+{"clip": "J", "line": 1, "pack": "piper", "speaker": 0, "wall": 0.2036, "audio": 3.6804, "rss_kib": 204264, "transcript": "Oh, that's a relief. I was starting to worry we'd missed the train."}
+{"clip": "J", "line": 2, "pack": "piper", "speaker": 0, "wall": 0.316, "audio": 5.7818, "rss_kib": 249700, "transcript": "Myers train leaves at 8:15 on Friday. March 12, should I set in the long."}
+{"clip": "J", "line": 3, "pack": "piper", "speaker": 0, "wall": 0.2156, "audio": 4.0983, "rss_kib": 253752, "transcript": "The API key stays on your computer, you can change it in settings."}
+{"clip": "J", "line": 4, "pack": "piper", "speaker": 0, "wall": 0.3203, "audio": 5.9791, "rss_kib": 255992, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "J", "line": 5, "pack": "piper", "speaker": 0, "wall": 0.1632, "audio": 3.1463, "rss_kib": 255992, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "J", "line": 6, "pack": "piper", "speaker": 0, "wall": 0.1595, "audio": 2.9373, "rss_kib": 255992, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "J", "line": 7, "pack": "piper", "speaker": 0, "wall": 0.286, "audio": 5.3638, "rss_kib": 256676, "transcript": "Dr. Green lives in St. Louis, his GPU has eight GB of memory."}
+{"clip": "F", "line": 0, "pack": "kokoro", "speaker": 3, "wall": 0.8052, "audio": 2.5408, "rss_kib": 501760, "transcript": "Sure, what do you have in mind?"}
+{"clip": "F", "line": 1, "pack": "kokoro", "speaker": 3, "wall": 1.1691, "audio": 3.8864, "rss_kib": 517620, "transcript": "Oh, that's a relief. I was starting to worry. We'd miss the train."}
+{"clip": "F", "line": 2, "pack": "kokoro", "speaker": 3, "wall": 1.8086, "audio": 5.2755, "rss_kib": 557704, "transcript": "Maya's train leaves at 8:15 on Friday, March 12. Should I set an alarm?"}
+{"clip": "F", "line": 3, "pack": "kokoro", "speaker": 3, "wall": 1.3422, "audio": 4.6725, "rss_kib": 557704, "transcript": "The API key stays on your computer. You can change it in settings."}
+{"clip": "F", "line": 4, "pack": "kokoro", "speaker": 3, "wall": 1.8943, "audio": 6.6872, "rss_kib": 557704, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "F", "line": 5, "pack": "kokoro", "speaker": 3, "wall": 1.0769, "audio": 3.4862, "rss_kib": 557704, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "F", "line": 6, "pack": "kokoro", "speaker": 3, "wall": 0.983, "audio": 3.3603, "rss_kib": 557704, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "F", "line": 7, "pack": "kokoro", "speaker": 3, "wall": 1.6174, "audio": 5.7395, "rss_kib": 557704, "transcript": "Dr. Green lives in St. Louis. His Gpu has eight GB of memory."}
+{"clip": "D", "line": 0, "pack": "kokoro", "speaker": 2, "wall": 0.882, "audio": 2.6592, "rss_kib": 557704, "transcript": "Soar what you have in mind?"}
+{"clip": "D", "line": 1, "pack": "kokoro", "speaker": 2, "wall": 1.2322, "audio": 4.2881, "rss_kib": 565028, "transcript": "Oh, that's a relief. I was starting to worry. We'd miss the train."}
+{"clip": "D", "line": 2, "pack": "kokoro", "speaker": 2, "wall": 1.8661, "audio": 5.639, "rss_kib": 565028, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelve, should I set an alarm?"}
+{"clip": "D", "line": 3, "pack": "kokoro", "speaker": 2, "wall": 1.4184, "audio": 4.7602, "rss_kib": 573668, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "D", "line": 4, "pack": "kokoro", "speaker": 2, "wall": 2.1055, "audio": 7.0989, "rss_kib": 573668, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "D", "line": 5, "pack": "kokoro", "speaker": 2, "wall": 1.0719, "audio": 3.6694, "rss_kib": 573668, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "D", "line": 6, "pack": "kokoro", "speaker": 2, "wall": 1.075, "audio": 3.5175, "rss_kib": 573668, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "D", "line": 7, "pack": "kokoro", "speaker": 2, "wall": 1.7092, "audio": 5.8448, "rss_kib": 573668, "transcript": "Doctor Green lives in St. Louis. His Gpu has eight Gb of memory."}
+{"clip": "A", "line": 0, "pack": "kokoro", "speaker": 16, "wall": 0.8698, "audio": 2.7701, "rss_kib": 573668, "transcript": "Sure what you have in mind."}
+{"clip": "A", "line": 1, "pack": "kokoro", "speaker": 16, "wall": 1.4601, "audio": 4.4362, "rss_kib": 573668, "transcript": "Oh, that's a relief. I was starting to worry. We'd miss the train."}
+{"clip": "A", "line": 2, "pack": "kokoro", "speaker": 16, "wall": 1.7542, "audio": 6.0024, "rss_kib": 580148, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelfth, should I sit in alarm?"}
+{"clip": "A", "line": 3, "pack": "kokoro", "speaker": 16, "wall": 1.4188, "audio": 5.0492, "rss_kib": 580148, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "A", "line": 4, "pack": "kokoro", "speaker": 16, "wall": 2.248, "audio": 7.7096, "rss_kib": 580148, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "A", "line": 5, "pack": "kokoro", "speaker": 16, "wall": 1.1934, "audio": 4.1454, "rss_kib": 580148, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "A", "line": 6, "pack": "kokoro", "speaker": 16, "wall": 1.0553, "audio": 3.6774, "rss_kib": 580148, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "A", "line": 7, "pack": "kokoro", "speaker": 16, "wall": 1.8694, "audio": 6.3837, "rss_kib": 598028, "transcript": "Dr. Green lives in St. Louis. His Gpu has eight GB of memory."}
+{"clip": "K", "line": 0, "pack": "kokoro", "speaker": 21, "wall": 0.8959, "audio": 2.5234, "rss_kib": 598028, "transcript": "Sure, what do you have in mind?"}
+{"clip": "K", "line": 1, "pack": "kokoro", "speaker": 21, "wall": 1.353, "audio": 4.3374, "rss_kib": 598028, "transcript": "Oh, that's a relief. I was starting to worry we'd miss the train."}
+{"clip": "K", "line": 2, "pack": "kokoro", "speaker": 21, "wall": 1.6874, "audio": 5.6335, "rss_kib": 598028, "transcript": "My as train leaves at eight fifteen on Friday, March twelve, should I set an alarm?"}
+{"clip": "K", "line": 3, "pack": "kokoro", "speaker": 21, "wall": 1.4723, "audio": 4.9872, "rss_kib": 598028, "transcript": "The API key stays on your computer. You can change it in settings."}
+{"clip": "K", "line": 4, "pack": "kokoro", "speaker": 21, "wall": 2.0012, "audio": 7.0774, "rss_kib": 598028, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "K", "line": 5, "pack": "kokoro", "speaker": 21, "wall": 1.1349, "audio": 3.9774, "rss_kib": 598028, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "K", "line": 6, "pack": "kokoro", "speaker": 21, "wall": 1.0602, "audio": 3.6405, "rss_kib": 598028, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "K", "line": 7, "pack": "kokoro", "speaker": 21, "wall": 1.687, "audio": 5.6932, "rss_kib": 598028, "transcript": "Doctor green lives in St. Louis. His Gpu has eight GB of memory."}
+{"clip": "H", "line": 0, "pack": "kokoro", "speaker": 26, "wall": 0.8431, "audio": 2.732, "rss_kib": 598028, "transcript": "You are what do you have in mind?"}
+{"clip": "H", "line": 1, "pack": "kokoro", "speaker": 26, "wall": 1.4235, "audio": 5.0191, "rss_kib": 598028, "transcript": "Oh, that's a relief. I was starting to worry. We'd miss the train."}
+{"clip": "H", "line": 2, "pack": "kokoro", "speaker": 26, "wall": 1.7549, "audio": 6.3967, "rss_kib": 598028, "transcript": "My as train leaves at eight fifteen on Friday, March twelfth, should I set an alarm?"}
+{"clip": "H", "line": 3, "pack": "kokoro", "speaker": 26, "wall": 1.5848, "audio": 5.5547, "rss_kib": 598028, "transcript": "The API key stays on your computer. You can change it in settings."}
+{"clip": "H", "line": 4, "pack": "kokoro", "speaker": 26, "wall": 2.336, "audio": 8.0893, "rss_kib": 598028, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "H", "line": 5, "pack": "kokoro", "speaker": 26, "wall": 1.1456, "audio": 4.1601, "rss_kib": 598028, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "H", "line": 6, "pack": "kokoro", "speaker": 26, "wall": 1.1596, "audio": 3.9622, "rss_kib": 598028, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "H", "line": 7, "pack": "kokoro", "speaker": 26, "wall": 2.1922, "audio": 6.8877, "rss_kib": 599948, "transcript": "Dr. Green lives in St. Louis, his Gpu has eight Gb of memory."}
+{"clip": "E", "line": 0, "pack": "kitten", "speaker": 0, "wall": 1.2331, "audio": 2.9575, "rss_kib": 172144, "transcript": "Sure, what do you have in mind?"}
+{"clip": "E", "line": 1, "pack": "kitten", "speaker": 0, "wall": 1.7794, "audio": 5.0991, "rss_kib": 189712, "transcript": "Oh, that's a relief. I was starting to worry. We'd missed the train."}
+{"clip": "E", "line": 2, "pack": "kitten", "speaker": 0, "wall": 2.2022, "audio": 6.4278, "rss_kib": 194332, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelfth, should I set in alarm."}
+{"clip": "E", "line": 3, "pack": "kitten", "speaker": 0, "wall": 2.0891, "audio": 5.7446, "rss_kib": 195256, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "E", "line": 4, "pack": "kitten", "speaker": 0, "wall": 3.1664, "audio": 8.6243, "rss_kib": 195256, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "E", "line": 5, "pack": "kitten", "speaker": 0, "wall": 1.6352, "audio": 4.4529, "rss_kib": 196644, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "E", "line": 6, "pack": "kitten", "speaker": 0, "wall": 1.7015, "audio": 4.6842, "rss_kib": 196644, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "E", "line": 7, "pack": "kitten", "speaker": 0, "wall": 3.1291, "audio": 8.1369, "rss_kib": 196764, "transcript": "Doctor Green lives in St. Louis. His Gpu has eight Gb of memory."}
+{"clip": "G", "line": 0, "pack": "kitten", "speaker": 2, "wall": 1.2841, "audio": 2.9423, "rss_kib": 197012, "transcript": "Sure, what do you have in mind?"}
+{"clip": "G", "line": 1, "pack": "kitten", "speaker": 2, "wall": 1.7612, "audio": 5.0694, "rss_kib": 211380, "transcript": "Oh, that's a relief. I was starting to worry. we'd missed the train."}
+{"clip": "G", "line": 2, "pack": "kitten", "speaker": 2, "wall": 2.2187, "audio": 6.7057, "rss_kib": 219064, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelfth, should I set an alarm?"}
+{"clip": "G", "line": 3, "pack": "kitten", "speaker": 2, "wall": 1.9949, "audio": 5.4778, "rss_kib": 219064, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "G", "line": 4, "pack": "kitten", "speaker": 2, "wall": 3.0099, "audio": 8.4799, "rss_kib": 219772, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "G", "line": 5, "pack": "kitten", "speaker": 2, "wall": 1.6997, "audio": 4.4296, "rss_kib": 219772, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "G", "line": 6, "pack": "kitten", "speaker": 2, "wall": 1.7326, "audio": 4.7593, "rss_kib": 219772, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "G", "line": 7, "pack": "kitten", "speaker": 2, "wall": 3.0072, "audio": 7.8502, "rss_kib": 219772, "transcript": "Doctor green lives in scent, Louis, his gpu has eight gb of memory."}
+{"clip": "C", "line": 0, "pack": "kitten", "speaker": 3, "wall": 1.4375, "audio": 3.3616, "rss_kib": 219772, "transcript": "Sure, what do you have in mind?"}
+{"clip": "C", "line": 1, "pack": "kitten", "speaker": 3, "wall": 1.9191, "audio": 5.1773, "rss_kib": 219772, "transcript": "Oh, that's a relief. I was starting to worry, we'd missed the train."}
+{"clip": "C", "line": 2, "pack": "kitten", "speaker": 3, "wall": 2.6025, "audio": 7.054, "rss_kib": 219772, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelfth, should I set an alarm."}
+{"clip": "C", "line": 3, "pack": "kitten", "speaker": 3, "wall": 2.2846, "audio": 6.2422, "rss_kib": 219772, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "C", "line": 4, "pack": "kitten", "speaker": 3, "wall": 3.6049, "audio": 9.8643, "rss_kib": 225084, "transcript": ""}
+{"clip": "C", "line": 5, "pack": "kitten", "speaker": 3, "wall": 1.9142, "audio": 4.9047, "rss_kib": 225084, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "C", "line": 6, "pack": "kitten", "speaker": 3, "wall": 1.8078, "audio": 4.6471, "rss_kib": 225084, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "C", "line": 7, "pack": "kitten", "speaker": 3, "wall": 3.3757, "audio": 8.2504, "rss_kib": 225084, "transcript": "Doctor Green lives in scent, Louis, his Gpu has eight Gb of memory."}
+{"clip": "L", "line": 0, "pack": "kitten", "speaker": 4, "wall": 1.1667, "audio": 2.817, "rss_kib": 225084, "transcript": "Sure, what do you have in mind?"}
+{"clip": "L", "line": 1, "pack": "kitten", "speaker": 4, "wall": 1.5501, "audio": 4.4333, "rss_kib": 225084, "transcript": "Oh, that's a relief. I was starting to worry we'd miss the train."}
+{"clip": "L", "line": 2, "pack": "kitten", "speaker": 4, "wall": 1.8767, "audio": 5.611, "rss_kib": 225084, "transcript": "Maya's train leaves at 8:15 on Friday, March 12. Should I set an alarm?"}
+{"clip": "L", "line": 3, "pack": "kitten", "speaker": 4, "wall": 1.9496, "audio": 5.6209, "rss_kib": 225084, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "L", "line": 4, "pack": "kitten", "speaker": 4, "wall": 2.8515, "audio": 8.025, "rss_kib": 225084, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "L", "line": 5, "pack": "kitten", "speaker": 4, "wall": 1.4935, "audio": 4.0803, "rss_kib": 225084, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "L", "line": 6, "pack": "kitten", "speaker": 4, "wall": 1.4805, "audio": 3.918, "rss_kib": 225084, "transcript": "Sorry I got that wrong. Let's go back a step."}
+{"clip": "L", "line": 7, "pack": "kitten", "speaker": 4, "wall": 2.7432, "audio": 7.1813, "rss_kib": 225084, "transcript": "Doctor Green lives in scent, Louis, his Gpu has eight Gb of memory,"}
+{"clip": "I", "line": 0, "pack": "kitten", "speaker": 5, "wall": 1.4134, "audio": 3.3021, "rss_kib": 225084, "transcript": "Sure, what do you have in mind?"}
+{"clip": "I", "line": 1, "pack": "kitten", "speaker": 5, "wall": 1.8486, "audio": 4.8032, "rss_kib": 225084, "transcript": "Oh, that's a relief. I was starting to worry we'd missed the train."}
+{"clip": "I", "line": 2, "pack": "kitten", "speaker": 5, "wall": 2.374, "audio": 6.8257, "rss_kib": 225084, "transcript": "Maya's train leaves at eight fifteen on Friday, March twelve, should I set an alarm,"}
+{"clip": "I", "line": 3, "pack": "kitten", "speaker": 5, "wall": 2.1665, "audio": 5.9714, "rss_kib": 225084, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "I", "line": 4, "pack": "kitten", "speaker": 5, "wall": 3.4938, "audio": 9.5394, "rss_kib": 225084, "transcript": ""}
+{"clip": "I", "line": 5, "pack": "kitten", "speaker": 5, "wall": 1.7769, "audio": 4.7121, "rss_kib": 225084, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "I", "line": 6, "pack": "kitten", "speaker": 5, "wall": 1.956, "audio": 4.695, "rss_kib": 225084, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "I", "line": 7, "pack": "kitten", "speaker": 5, "wall": 3.3615, "audio": 8.5145, "rss_kib": 225084, "transcript": "Doctor green lives in scent, Louis, his Gpu has eight Gb of memory."}
+{"clip": "B", "line": 0, "pack": "kitten", "speaker": 7, "wall": 1.175, "audio": 2.7422, "rss_kib": 225084, "transcript": "Sure, what do you have in mind?"}
+{"clip": "B", "line": 1, "pack": "kitten", "speaker": 7, "wall": 1.7072, "audio": 4.533, "rss_kib": 225084, "transcript": "Oh, that's a relief. I was starting to worry we'd missed the train."}
+{"clip": "B", "line": 2, "pack": "kitten", "speaker": 7, "wall": 2.0046, "audio": 5.726, "rss_kib": 225084, "transcript": "Myest train leaves at eight fifteen on Friday, March twelve, should I set an alarm?"}
+{"clip": "B", "line": 3, "pack": "kitten", "speaker": 7, "wall": 2.0348, "audio": 5.0995, "rss_kib": 225084, "transcript": "The api key stays on your computer. You can change it in settings."}
+{"clip": "B", "line": 4, "pack": "kitten", "speaker": 7, "wall": 3.027, "audio": 8.049, "rss_kib": 225084, "transcript": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"clip": "B", "line": 5, "pack": "kitten", "speaker": 7, "wall": 1.6612, "audio": 4.2365, "rss_kib": 225084, "transcript": "Why did the bicycle fall over? It was too tired."}
+{"clip": "B", "line": 6, "pack": "kitten", "speaker": 7, "wall": 1.7078, "audio": 4.397, "rss_kib": 225084, "transcript": "Sorry, I got that wrong. Let's go back a step."}
+{"clip": "B", "line": 7, "pack": "kitten", "speaker": 7, "wall": 3.0246, "audio": 7.5553, "rss_kib": 225084, "transcript": "Dr. Green Lives and Sint, Lui, is Gpu has eight Gb of memory."}

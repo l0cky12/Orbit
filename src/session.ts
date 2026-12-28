@@ -149,7 +149,7 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
   const outdated = state.contextTokens >= limits.compactAtTokens || (!offline && !segmentTools.every(toolExists));
   if (turn.modelCalls === 0 && outdated) return { kind: 'start_segment', summarizeThrough: state.lastTurn ? turn.precededBy : null };
-  if (turn.modelCalls === 0 && !offline && (state.offlineSegment || !expectedTools.every((name) => segmentTools.includes(name)))) return { kind: 'start_segment', summarizeThrough: null };
+  if (turn.modelCalls === 0 && (state.offlineSegment !== offline || (!offline && !expectedTools.every((name) => segmentTools.includes(name))))) return { kind: 'start_segment', summarizeThrough: null };
   return { kind: 'call_model' };
 }
 

@@ -1,5 +1,7 @@
 # Voice calls in Orbit desktop
 
+[Downloadable offline voices](offline/README.md) replaced the Kokoro download that this page describes. [How other assistants handle a spoken turn](conversation-research.md) explains the design.
+
 Tested December 26, 2026 on Linux. All caller audio came from files. No physical microphone, loudspeaker, live account or paid service was used.
 
 ## How calls work
