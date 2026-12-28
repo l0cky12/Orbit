@@ -27,17 +27,17 @@ const collected = (value) => readDiagnostics(async () => JSON.stringify(value));
 const facts = (view) => Object.fromEntries(view.groups.flatMap(({ facts }) => facts.map(({ label, value }) => [label, value])));
 const note = (view, label) => view.groups.flatMap(({ facts }) => facts).find((fact) => fact.label === label)?.note;
 
-test("a running agentd shows the machine, Orbit, the daemon and how long it has run", async () => {
+test("a running agentd shows the machine, Skydocked, the daemon and how long it has run", async () => {
   const view = describeComputer(CONNECTED, await collected(report()), NOW);
   assert.equal(view.health, "running");
   assert.equal(view.headline, "agentd is running");
   assert.equal(view.problem, null);
-  assert.deepEqual(view.groups.map(({ title }) => title), ["This computer", "Orbit", "agentd"]);
+  assert.deepEqual(view.groups.map(({ title }) => title), ["This computer", "Skydocked", "agentd"]);
   assert.deepEqual(facts(view), {
     System: "Debian GNU/Linux 13 (trixie)",
     Kernel: "6.6.87.2-microsoft-standard-WSL2",
     Architecture: "x64",
-    "Orbit version": "0.2.0",
+    "Skydocked version": "0.2.0",
     "Node.js": "v24.24.0",
     Uptime: "3 h 15 min",
     Home: "~/.agentd",
@@ -122,9 +122,16 @@ test("after a crash the trouble is the error, not its stack or the Node.js versi
 test("a report that is not JSON or lacks the machine and daemon is unreadable", async () => {
   for (const text of ["not json", "[]", JSON.stringify({ os: {} }), JSON.stringify({ ...report(), daemon: null })]) {
     const view = describeComputer(CONNECTED, await readDiagnostics(async () => text), NOW);
-    assert.equal(view.problem, "Diagnostics could not be collected: agentd gave a report that Orbit cannot read", text);
+    assert.equal(view.problem, "Diagnostics could not be collected: agentd gave a report that Skydocked cannot read", text);
     assert.deepEqual(view.groups, []);
   }
+});
+
+test("Windows names its own sandbox instead of bubblewrap", async () => {
+  const windows = async (available) => describeComputer(CONNECTED, await collected(report({ os: { platform: "win32", name: null, kernel: "10.0.26200", arch: "x64" }, bwrap: { available, version: null } })), NOW);
+  assert.equal(facts(await windows(true)).Sandbox, "Windows AppContainer");
+  assert.equal(facts(await windows(false)).Sandbox, "Not found");
+  assert.match(note(await windows(false), "Sandbox"), /Reinstall Skydocked/);
 });
 
 test("an older agentd, missing settings and no sandbox still read plainly", async () => {
@@ -137,7 +144,7 @@ test("an older agentd, missing settings and no sandbox still read plainly", asyn
   });
   const view = describeComputer(UNAVAILABLE, await collected(sparse), NOW);
   assert.deepEqual(facts(view), {
-    System: "linux", Kernel: "6.1.0", Architecture: "arm64", "Orbit version": "Unknown", "Node.js": "v24.24.0",
+    System: "linux", Kernel: "6.1.0", Architecture: "arm64", "Skydocked version": "Unknown", "Node.js": "v24.24.0",
     Home: "~/.agentd", Workspace: "Unknown", Provider: "Not set", Sandbox: "Not found",
   });
   assert.match(note(view, "Sandbox"), /cannot run commands/);

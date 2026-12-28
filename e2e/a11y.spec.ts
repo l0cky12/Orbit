@@ -29,7 +29,7 @@ async function runAxe(page: Parameters<typeof openApp>[0], name: string) {
   return results.violations;
 }
 
-test.describe("Orbit accessibility", () => {
+test.describe("Skydocked accessibility", () => {
   test("tabs through the main chrome with visible focus rings", async ({ page }) => {
     await openApp(page);
     await page.locator("body").click({ position: { x: 4, y: 4 } });
@@ -73,8 +73,8 @@ test.describe("Orbit accessibility", () => {
     await expect(trigger).toBeFocused();
 
     await openOnboarding(page);
-    const wizard = page.getByRole("dialog", { name: "Set up Orbit" });
-    await expect(wizard.getByRole("heading", { name: "Welcome to Orbit" })).toBeFocused();
+    const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
+    await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(wizard).toHaveCount(0);
   });

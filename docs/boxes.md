@@ -9,7 +9,7 @@ You manage boxes in **Settings > Boxes**, in the desktop app. [Reference](refere
 
 Use a VM, not an LXC container, because boxes share the kernel of their host. Give it at least 4 GB of memory and 20 GB of disk, and keep nothing else on it.
 
-1. On the computer that runs Orbit, print your public SSH key:
+1. On the computer that runs Skydocked, print your public SSH key:
 
 	```sh
 	cat ~/.ssh/id_ed25519.pub
@@ -41,7 +41,7 @@ The firewall lets a box reach the DNS servers that the VM uses when the script r
 
 ## Attach the host
 
-1. In a terminal, run the `ssh` command that the script printed. Check the key of the host, and accept it. Orbit never accepts a new key for you.
+1. In a terminal, run the `ssh` command that the script printed. Check the key of the host, and accept it. Skydocked never accepts a new key for you.
 2. In **Settings > Boxes**, select **Attach** next to **Proxmox VM or another server**.
 3. Type a name, and paste the `ssh://` address that the script printed.
 
@@ -70,7 +70,7 @@ If the Docker of that host is older than version 28, those devices can also reac
 The host needs Tailscale, and so does the phone.
 
 1. Select **Connect** next to the box.
-2. In the Orbit app on the iPhone, type the address and the token that the dialog shows.
+2. In the Skydocked app on the iPhone, type the address and the token that the dialog shows.
 
 The phone connects to the box itself, so it works while your computer is off.
 The chat window of the desktop app still talks to the `agentd` on your own computer only. To chat with a Bot in a box, use the iPhone app, or `agentctl` in the terminal of the box.
@@ -92,8 +92,8 @@ docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
 | no box image | Run the script again, or build the image on the host. |
 | **Not answering** next to a box | Select **Stop**, then **Start**. `docker logs orbit-box-<name>` on the host shows why. |
 
-If the connection drops while Orbit makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes. While it is there, Docker also keeps the box image that it was made from, even after you build a new one.
-Orbit does not delete it later, because nothing proves that it is not in use. To delete it yourself, do these steps on the host while nobody makes a box:
+If the connection drops while Skydocked makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes. While it is there, Docker also keeps the box image that it was made from, even after you build a new one.
+Skydocked does not delete it later, because nothing proves that it is not in use. To delete it yourself, do these steps on the host while nobody makes a box:
 
 1. List the containers with the label:
 

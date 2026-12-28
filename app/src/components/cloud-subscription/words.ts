@@ -14,13 +14,13 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day
 
 export const statusOf = ({ status }: CloudBox) => STATUS[status] ?? "Changing";
 
-const HOME_BOX = "Orbit Home runs on this box. Sign in to Orbit Home to use it.";
-export const RESERVED = "This box runs Orbit Home, so it cannot be opened or deleted here.";
+const HOME_BOX = "Skydocked Home runs on this box. Sign in to Skydocked Home to use it.";
+export const RESERVED = "This box runs Skydocked Home, so it cannot be opened or deleted here.";
 
 export function noteOfBox({ status, isHome }: CloudBox): string | undefined {
   if (isHome && status === "running") return HOME_BOX;
   if (status === "suspended") return "Your plan does not cover this box now. Its files are kept.";
-  if (status === "failed") return "The box did not start. Orbit Cloud tries again on its own.";
+  if (status === "failed") return "The box did not start. Skydocked Cloud tries again on its own.";
   if (status === "provisioning") return "This can take a few minutes.";
   return undefined;
 }
@@ -45,7 +45,7 @@ export function whyNoBox(account: CloudAccount): string | null {
   if (account.standing === "past_due") return "Update your card first.";
   if (account.boxes.length < account.quota) return null;
   const next = nextPlan(account);
-  if (account.boxes.some(({ isHome }) => isHome)) return next ? `Orbit Home uses one box. ${next.name} has room for ${boxes(next.boxes)}.` : "Orbit Home uses one box, and your plan is full.";
+  if (account.boxes.some(({ isHome }) => isHome)) return next ? `Skydocked Home uses one box. ${next.name} has room for ${boxes(next.boxes)}.` : "Skydocked Home uses one box, and your plan is full.";
   return next ? `Your plan is full. ${next.name} has room for ${boxes(next.boxes)}.` : "Your plan is full. Delete a box to make room.";
 }
 

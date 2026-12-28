@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog } from "../../ui/overlay-state";
+import { closeDialog, openDialog, topDialog } from "../../ui/overlay-state";
 
 interface FieldProps extends ComponentProps<"input"> {
   label: string;
@@ -41,19 +41,21 @@ interface SubmitFormProps {
   confirm: string;
   busyLabel: string;
   troubleClass: string;
+  danger?: boolean | undefined;
   submit: (form: FormData) => Promise<void>;
   children: ReactNode;
 }
 /** Stays open with the reason when agentd refuses, so nothing has to be typed again. */
-export function SubmitForm({ confirm, busyLabel, submit, troubleClass, children }: SubmitFormProps) {
+export function SubmitForm({ confirm, busyLabel, submit, troubleClass, danger, children }: SubmitFormProps) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
   const send = async (form: FormData) => {
+    const dialog = topDialog();
     setBusy(true);
     setTrouble("");
     try {
       await submit(form);
-      closeDialog();
+      dialog?.close();
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);
@@ -68,7 +70,7 @@ export function SubmitForm({ confirm, busyLabel, submit, troubleClass, children 
     >
       {children}
       {trouble && <p className={troubleClass} role="alert">{trouble}</p>}
-      <FormButtons confirm={busy ? busyLabel : confirm} disabled={busy} />
+      <FormButtons confirm={busy ? busyLabel : confirm} danger={danger} disabled={busy} />
     </form>
   );
 }

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Orbit
+Name=Skydocked
 Comment=Chat with your Bots
 Exec=orbit %u
 MimeType=x-scheme-handler/orbit-bot;

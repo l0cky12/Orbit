@@ -151,11 +151,11 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
+  complete(request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, beforeSend));
   }
 
-  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {
     const tool = this.#tool;
     const query = queryIn(tool, this.#runner, folder, signal);
     const problem = tool.versionProblem?.(await query(['--version']));
@@ -175,6 +175,7 @@ export class CliProvider implements Provider {
     const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
     const run = async (model: string | undefined) => {
       const args = tool.turnArgs({ ...files, image, model, effort: this.#effort });
+      beforeSend?.();
       const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
       signal.throwIfAborted();
       return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString()) };
@@ -185,7 +186,7 @@ export class CliProvider implements Provider {
     signal.throwIfAborted();
     if (alias !== undefined) ({ result, turn } = await run(alias));
     const reply = {
-      usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens },
+      usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens, estimated: true as const },
       model: turn.model ?? this.#choice.model ?? tool.kind,
     };
     if (turn.refused) return { ...reply, content: [], stopReason: 'refusal', stopDetail: 'refusal' };

@@ -58,7 +58,7 @@ const changedAccount = 'Your GitHub connection changed. Refresh the catalog to c
 function catalogError(error: unknown, home: boolean) {
   const message = error instanceof Error ? error.message : '';
   if (error instanceof SignInNeeded || message.includes('GitHub is not connected') || /GitHub answered 401/.test(message)) {
-    if (home) return invalid('Orbit Home needs its own GitHub connection to read private catalogs. Your computer’s connection stays on this device.');
+    if (home) return invalid('Skydocked Home needs its own GitHub connection to read private catalogs. Your computer’s connection stays on this device.');
     return invalid('Connect GitHub to browse private skill packs and bot templates.');
   }
   if (/GitHub answered 40[34]/.test(message)) return invalid('GitHub could not open this file. Check that your account and the GitHub app can read the private catalog.');

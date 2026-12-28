@@ -1,12 +1,12 @@
 # First comparison of offline voices
 
-This run narrowed the list. It compared Kokoro, Piper, KittenTTS and Pocket TTS with the same five lines and the same runtime. Other work kept the machine at a load of 10 to 23, so read the times as a ranking and not as the speed of each model. [The later run on a quiet machine](../offline/README.md) has the numbers that Orbit's choices rest on.
+This run narrowed the list. It compared Kokoro, Piper, KittenTTS and Pocket TTS with the same five lines and the same runtime. Other work kept the machine at a load of 10 to 23, so read the times as a ranking and not as the speed of each model. [The later run on a quiet machine](../offline/README.md) has the numbers that Skydocked's choices rest on.
 
 [Table](results/summary.md) · [Raw rows](results/raw.jsonl) · [Transcripts](results/asr.jsonl)
 
 ## What it settled
 
-- **Speaker 3 is Heart in Kokoro v1.0, not in v1.1.** Orbit used 3 with the v1.1 pack, where that row holds a Chinese voice. The v1.1 rows start with Maple, Sol and Vale. Orbit now downloads v1.0. An older installation keeps the v1.1 pack and speaks as Maple.
+- **Speaker 3 is Heart in Kokoro v1.0, not in v1.1.** Skydocked used 3 with the v1.1 pack, where that row holds a Chinese voice. The v1.1 rows start with Maple, Sol and Vale. Skydocked now downloads v1.0. An older installation keeps the v1.1 pack and speaks as Maple.
 - **Lessac is out.** Its model card links recordings that are licensed for research only. Kristin replaced it, from public-domain recordings.
 - **Pocket TTS is not in the list.** It used the most memory, about 600 MiB, and a recognizer misheard 3 to 5 words in five lines. It copies a reference recording, so each voice also needs its own license check.
 - **KittenTTS went through to the second run.** The recognizer misheard no word.

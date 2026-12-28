@@ -12,7 +12,7 @@ fn signed_in() -> Value {
             "plans": [{ "id": "pro", "name": "Pro", "boxes": 3 }],
             "boxes": [
                 { "id": "b1", "name": "Box 1", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z" },
-                { "id": "b2", "name": "Orbit Home", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z", "isHome": true }
+                { "id": "b2", "name": "Skydocked Home", "status": "running", "createdAt": "2026-12-25T10:00:00.000Z", "isHome": true }
             ],
         },
     })

@@ -27,7 +27,7 @@ const isInert = (content: string) =>
     .every(({ type, ...token }) => !type.startsWith('html_') && type !== 'image' && SAFE_LINK.test(new Map(token.attrs).get('href') ?? 'https://'));
 
 /**
- * Another Markdown viewer may run the HTML that Orbit shows as text. This writes that HTML, and the links Orbit refuses, so
+ * Another Markdown viewer may run the HTML that Skydocked shows as text. This writes that HTML, and the links Skydocked refuses, so
  * that every viewer shows them as text too. Code keeps its characters unless the result would then hold something unsafe.
  */
 export function safeMarkdown(content: string): string {

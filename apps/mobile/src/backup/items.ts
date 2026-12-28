@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { VaultForm } from '../cards/vault-form/form';
 import { PageCall } from '../pages/calls';
 
-/** The items of a desktop conversation, which is what an Orbit export holds. Keep them the same as `item` in app/src/core/saved.ts. */
+/** The items of a desktop conversation, which is what a Skydocked export holds. Keep them the same as `item` in app/src/core/saved.ts. */
 const id = z.string();
 const text = z.string();
 const flag = z.boolean().optional();

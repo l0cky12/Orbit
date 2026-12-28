@@ -24,3 +24,7 @@ export const scopesOf = (services: ServiceId[]) => [...new Set(services.flatMap(
 
 export const serverNameOf = (service: ServiceId) => `orbit-${service}`;
 export const isGoogleServer = (name: string) => ServiceId.options.some((service) => serverNameOf(service) === name);
+
+/** The tools of Skydocked's built-in Google services, which name their server as `mcp__orbit-<service>__<tool>`. */
+export const googleToolPrefixes = ServiceId.options.map((service) => `mcp__${serverNameOf(service)}__`);
+export const isGoogleTool = (name: string) => googleToolPrefixes.some((prefix) => name.startsWith(prefix));

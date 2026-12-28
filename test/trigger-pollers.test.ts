@@ -11,7 +11,7 @@ import { GITHUB_TOKEN, MockGitHub } from './mock-github.js';
 
 const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const time = (minutes: number) => at(minutes).toISOString();
-const NO_GOOGLE = { requestsFor: (): Google => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
+const NO_GOOGLE = { watchedRequestsFor: (): { google: Google; current: () => boolean } => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
 
 async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, current = (): boolean => true, cooldownSeconds = 0, ready = async (): Promise<void> => {} } = {}) {
   const rig = makeClockRig();
@@ -232,7 +232,7 @@ describe('the GitHub poller', () => {
     const { github, poll, pollers, id } = await makeRig(watch('pull_request'));
     github.isDown = true;
     await poll(0);
-    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: expect.stringMatching(/^Orbit cannot reach GitHub \([A-Z_]+\)$/) });
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: expect.stringMatching(/^Skydocked cannot reach GitHub \([A-Z_]+\)$/) });
   });
 
   it('shows why it cannot read, waits longer each time, and recovers', async ({ expect }) => {
@@ -265,7 +265,7 @@ function makeMailbox() {
   const receive = (id: string, from: string, arrivedAt = at(1)) => {
     answers[`/users/me/messages/${id}`] = { id, internalDate: String(arrivedAt.getTime()), threadId: `t-${id}`, snippet: 'Please pay', labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Invoice' }] } };
   };
-  return { answers, asked, receive, google: { requestsFor: () => google } };
+  return { answers, asked, receive, google: { watchedRequestsFor: () => ({ google, current: () => true }) } };
 }
 const added = (id: string) => ({ id: `1${id}`, messagesAdded: [{ message: { id } }] });
 const GMAIL: Source = { kind: 'gmail', account: '1001' };
@@ -322,7 +322,7 @@ describe('the Gmail poller', () => {
     mailbox.answers['/users/me/messages'] = { messages: [{ id: '01' }] };
     await poll(2);
     expect(events()).toEqual([]);
-    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'Google answered in a form that Orbit does not know' });
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'Google answered in a form that Skydocked does not know' });
     mailbox.answers['/users/me/messages/01'] = whole;
     await poll(4);
     expect(events()).toHaveLength(1);

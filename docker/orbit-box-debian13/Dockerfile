@@ -8,6 +8,7 @@ COPY docker/orbit-box-debian13/package.json docker/orbit-box-debian13/package-lo
 RUN npm ci --omit=dev --prefix docker/orbit-box-debian13
 ADD --checksum=sha256:5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa https://github.com/novnc/noVNC/archive/refs/tags/v1.6.0.tar.gz /tmp/novnc.tar.gz
 RUN mkdir /opt/novnc && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1
+COPY scripts/build-go.mjs ./scripts/
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY scripts/package-gmail.mjs scripts/package-github.mjs ./scripts/
@@ -20,7 +21,7 @@ FROM node:24.24.0-trixie-slim
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends \
     adwaita-icon-theme bubblewrap ca-certificates chromium curl fonts-noto-color-emoji fonts-noto-core git \
-    lxterminal openbox pcmanfm procps tini tint2 x11vnc xauth xdg-utils xvfb \
+    libnss3-tools lxterminal openbox pcmanfm procps tini tint2 x11vnc xauth xdg-utils xvfb \
   && rm -rf /var/lib/apt/lists/* \
   && userdel --remove node \
   && useradd --create-home --uid 1000 --shell /bin/bash orbit \

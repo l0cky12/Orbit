@@ -173,17 +173,17 @@ describe.concurrent('tool rules', () => {
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('this tool now needs approval') }]);
   });
 
-  it('allow covers a call that uses a secret, but run_command_with_network cannot be allowed and neither can browser_sign_in', async ({ expect }) => {
+  it('refuses unconditional allow rules for network commands and browser sign-in', async ({ expect }) => {
     const home = makeHome({ browser: { path: process.execPath } }, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     await setRule(api, 'write_file', 'allow');
     const session = await Session.create(api);
     expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toEqual([]);
     expect(home.read('b.txt')).toBe('demo-secret-value');
-    await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. Always asks/);
-    expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, allowRefused: expect.stringContaining('Always asks') });
+    await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. .*saved secret/);
+    expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, default: 'allow', allowRefused: expect.stringContaining('saved secret') });
     expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
-    await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Always asks/);
+    await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Asks by default/);
   });
 
   it('allow runs an MCP tool that the connector does not mark as safe', async ({ expect }) => {

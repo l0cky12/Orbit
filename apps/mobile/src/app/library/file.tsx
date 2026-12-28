@@ -16,7 +16,7 @@ import { Notice, Screen, Trouble } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 import { useShare } from '../../ui/use-share';
 
-const NOT_SUPPORTED = 'Orbit cannot show this type of file.';
+const NOT_SUPPORTED = 'Skydocked cannot show this type of file.';
 
 function Picture({ uri, name }: { uri: string; name: string }) {
   const [shape, setShape] = useState<number | 'broken'>(1);

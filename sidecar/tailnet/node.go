@@ -60,6 +60,10 @@ func serve(ctx context.Context, server *tsnet.Server, in io.Reader, out io.Write
 	defer cancel()
 	defer server.Close()
 
+	if err := prepareState(server.Dir); err != nil {
+		return fmt.Errorf("cannot protect the Tailscale state: %w", err)
+	}
+
 	client, err := server.LocalClient()
 	if err != nil {
 		return fmt.Errorf("could not start the Tailscale device: %w", err)
@@ -117,7 +121,7 @@ func (n *node) writeState(ctx context.Context, state ipn.State) error {
 	case ipn.NeedsLogin:
 		n.write(event{Event: "needs_login"})
 	case ipn.Stopped:
-		n.write(event{Event: "error", Message: "Tailscale stopped this device. A tailnet that collects network flow logs refuses Orbit, because Orbit sends no logs to Tailscale."})
+		n.write(event{Event: "error", Message: "Tailscale stopped this device. A tailnet that collects network flow logs refuses Skydocked, because Skydocked sends no logs to Tailscale."})
 	case ipn.NeedsMachineAuth, ipn.Running:
 		who, err := n.self(ctx)
 		if err != nil {

@@ -25,11 +25,11 @@ function choiceOf({ picksModel, model, disabledModels }: Prefs, overview: Overvi
 }
 
 export const useChoice = () => choiceOf(useView((v) => v.prefs), useProviders().overview);
-/** A Bot's own model comes before the one that Orbit picks, but not before the one that the user picked. */
+/** A Bot's own model comes before the one that Skydocked picks, but not before the one that the user picked. */
 export const currentChoice = (own?: Selection) =>
   own && view.get().prefs.picksModel ? undefined : choiceOf(view.get().prefs, providers.get().overview);
 
-/** Whether Orbit has to look at the providers, perhaps again, before it can pick a model that answers. */
+/** Whether Skydocked has to look at the providers, perhaps again, before it can pick a model that answers. */
 export function needsProviders(own?: Selection): boolean {
   const { overview } = providers.get();
   return view.get().prefs.picksModel === true && (!overview || lacksProvider(overview, own));

@@ -47,7 +47,7 @@ export default function SkillsTab() {
   if (isUnsupported(error)) {
     return (
       <Screen title="Skills" resource={resource}>
-        <Notice icon="arrow.down.circle" title="Update Orbit on your computer" text="The version on your computer does not have skills yet. Chats still work." />
+        <Notice icon="arrow.down.circle" title="Update Skydocked on your computer" text="The version on your computer does not have skills yet. Chats still work." />
       </Screen>
     );
   }
@@ -59,7 +59,7 @@ export default function SkillsTab() {
       {data && (data.skills.length > 0 || isSearching) && (
         <Field testID="skill-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />
       )}
-      {data?.skills.length === 0 && <Notice icon="book" title="No skills yet" text="A skill is a Markdown playbook that Orbit reads when a task needs it. Tap + to write one." />}
+      {data?.skills.length === 0 && <Notice icon="book" title="No skills yet" text="A skill is a Markdown playbook that Skydocked reads when a task needs it. Tap + to write one." />}
       {shown && shown.length > 0 && (
         <Card>
           {shown.map(({ slug, name, description }) => (

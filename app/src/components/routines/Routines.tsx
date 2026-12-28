@@ -18,7 +18,7 @@ import { runNow, type RunNow } from "./run-now";
 
 const NOTICES = {
   started: "Run started. It is at the top of the history.",
-  busy: "The last run is still going, so Orbit did not start another. Wait for it to end, or stop it, then try again.",
+  busy: "The last run is still going, so Skydocked did not start another. Wait for it to end, or stop it, then try again.",
 } satisfies Record<RunNow, string>;
 
 const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) =>

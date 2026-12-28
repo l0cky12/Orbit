@@ -9,7 +9,7 @@ import { fakeFetch, json, memoryVault, randomBytes } from './helpers';
 
 const server = 'https://cloud.example.com';
 const at = '2026-12-01T10:00:00.000Z';
-const offline = () => new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check your internet connection.');
+const offline = () => new DaemonError('unreachable', 'Cannot reach Skydocked Cloud. Check your internet connection.');
 const accounts = {
   one: { account: { id: 'one', email: 'one@example.com' }, token: 'token-one' },
   two: { account: { id: 'two', email: 'two@example.com' }, token: 'token-two' },
@@ -74,7 +74,7 @@ async function restart(vault: ReturnType<typeof memoryVault>, fetch: ReturnType<
   return connection;
 }
 
-test('what you type is kept on the phone, comes back after a restart, and goes to Orbit only when you send it', async () => {
+test('what you type is kept on the phone, comes back after a restart, and goes to Skydocked only when you send it', async () => {
   const { connection, vault, fetch, sent } = await signedIn();
   const { chat } = openChat(connection);
   chat.type('Plan the trip');
@@ -204,7 +204,7 @@ test('a message that failed offline stays after a restart as not sent, is never 
   expect(second.fake.post.mock.calls[0]?.[1].turnId).toBe(first.fake.post.mock.calls[0]?.[1].turnId);
 });
 
-test('you can change a message that did not send, and the changed text is checked against Orbit before it goes, and goes once', async () => {
+test('you can change a message that did not send, and the changed text is checked against Skydocked before it goes, and goes once', async () => {
   const { connection, vault, fetch } = await signedIn();
   const first = openChat(connection);
   first.fake.post.mockRejectedValueOnce(offline());
@@ -229,7 +229,7 @@ test('you can change a message that did not send, and the changed text is checke
   expect(next.drafts.store.get().byChat).toEqual({});
 });
 
-test('an edited message is not sent when the earlier version had reached Orbit, and the text stays for you to decide', async () => {
+test('an edited message is not sent when the earlier version had reached Skydocked, and the text stays for you to decide', async () => {
   const { connection } = await signedIn();
   const first = openChat(connection);
   first.fake.post.mockRejectedValueOnce(offline());
@@ -241,7 +241,7 @@ test('an edited message is not sent when the earlier version had reached Orbit, 
   const arrived = openChat(connection, client({ s1: [turn(1, failedTurn, 'Book the flght'), done(2, failedTurn)] }));
   await arrived.chat.send('Book the flight');
   expect(arrived.fake.post).not.toHaveBeenCalled();
-  expect(arrived.chat.store.get().problem).toMatch(/already reached Orbit/);
+  expect(arrived.chat.store.get().problem).toMatch(/already reached Skydocked/);
   expect(arrived.chat.store.get().transcript.entries).toMatchObject([{ kind: 'user', text: 'Book the flght' }]);
   expect(arrived.chat.draft()).toBe('Book the flight');
   expect(connection.drafts.store.get().byChat.s1).toEqual({ text: 'Book the flight' });
@@ -249,7 +249,7 @@ test('an edited message is not sent when the earlier version had reached Orbit, 
   expect(arrived.fake.post).toHaveBeenCalledOnce();
 });
 
-test('an edited message waits while Orbit cannot be asked, and nothing is lost', async () => {
+test('an edited message waits while Skydocked cannot be asked, and nothing is lost', async () => {
   const { connection } = await signedIn();
   const first = openChat(connection);
   first.fake.post.mockRejectedValueOnce(offline());

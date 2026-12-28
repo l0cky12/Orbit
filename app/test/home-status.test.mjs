@@ -27,19 +27,19 @@ test("a managed address shows its domain, and anything else asks for an address"
   assert.equal(domainOf("nonsense"), "nonsense");
 });
 
-test("the words never say a bot change saved before Orbit Home confirmed it", () => {
+test("the words never say a bot change saved before Skydocked Home confirmed it", () => {
   const status = (state, extra = {}) => ({ state, error: "", unsaved: false, ...extra });
   for (const state of ["loading", "pending", "offline", "unsent", "conflict"]) {
     const { label, note } = syncWords(status(state, { unsaved: true, error: "No connection." }));
     assert.doesNotMatch(label, /^Bots saved/, state);
     assert.match(`${label} ${note}`, /this device|Saving|Checking/, state);
   }
-  assert.equal(syncWords(status("saved")).label, "Bots saved to Orbit Home");
+  assert.equal(syncWords(status("saved")).label, "Bots saved to Skydocked Home");
   assert.equal(syncWords(status("pending")).label, "Saving bot changes…");
-  assert.equal(syncWords(status("offline", { error: "No connection." })).label, "Orbit Home is offline");
+  assert.equal(syncWords(status("offline", { error: "No connection." })).label, "Skydocked Home is offline");
   const offline = syncWords(status("offline", { unsaved: true, error: "No connection." }));
   assert.equal(offline.label, "Bot changes are only on this device");
-  assert.match(offline.note, /No connection\. They have not saved to Orbit Home/);
+  assert.match(offline.note, /No connection\. They have not saved to Skydocked Home/);
   assert.match(syncWords(status("unsent", { unsaved: true })).label, /have not saved/);
   assert.equal(syncWords(status("conflict")).note, "");
 });
@@ -100,7 +100,7 @@ test("a bot change shows as unsaved while it is pending, offline and after a res
   assert.equal(offline.status.get().unsaved, true);
   assert.equal(offline.loaded(), false);
 
-  // Online again at the same revision, Orbit shows the device copy and waits for the person instead of calling it saved.
+  // Online again at the same revision, Skydocked shows the device copy and waits for the person instead of calling it saved.
   down = false;
   let restored = [];
   const back = createHomeSync(api, (bots) => { restored = bots; }, () => {}, device);

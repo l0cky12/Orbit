@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../../../.."
 case "${1:-}" in
   doctor) set -- smoke.spec.ts -g 'loads the sample conversation and composer' ;;
   chat) set -- smoke.spec.ts -g 'sends a chat message' ;;
-  approvals|export|search) set -- "$1.spec.ts" ;;
-  *) echo 'Usage: run doctor|chat|approvals|export|search' >&2; exit 2 ;;
+  approvals|export|permissions|search|usage) set -- "$1.spec.ts" ;;
+  *) echo 'Usage: run doctor|chat|approvals|export|permissions|search|usage' >&2; exit 2 ;;
 esac
 
 mkdir -p artifacts/orbit

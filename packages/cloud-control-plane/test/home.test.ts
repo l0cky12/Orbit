@@ -144,7 +144,7 @@ describe('the Home box', () => {
     const path = join(folder(), 'db.sqlite');
     const service = run(path);
     const id = ada(service);
-    const first = service.store.addHomeWithin(3, id, 'Orbit Home');
+    const first = service.store.addHomeWithin(3, id, 'Skydocked Home');
     expect(service.store.addHomeWithin(3, id, 'Another')).toEqual(first);
     expect(service.store.boxes(id)).toHaveLength(1);
     const raw = new DatabaseSync(path);
@@ -175,7 +175,7 @@ describe('the quota of the Home box', () => {
     service.boxes.create(id, 'three');
     expect(() => service.boxes.create(id, 'four')).toThrow(expect.objectContaining({ code: 'quota_reached' }));
     await service.boxes.idle();
-    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['one', 'Orbit Home', 'three']);
+    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['one', 'Skydocked Home', 'three']);
   });
 
   it('needs a plan, and does not build a box while a payment is due, but keeps the one it has', async () => {
@@ -279,7 +279,7 @@ describe('ordinary calls on the Home box', () => {
     service.boxes.restart(id, plain?.id ?? '');
     service.boxes.remove(id, plain?.id ?? '');
     await service.boxes.idle();
-    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['Orbit Home']);
+    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['Skydocked Home']);
     expect(service.boxes.home(id).id).toBe(home?.id);
   });
 
@@ -326,7 +326,7 @@ describe('a database from before the Home box', () => {
     expect(service.boxes.list(id)[0]).not.toHaveProperty('isHome');
     await service.boxes.ensureHome(id);
     await service.boxes.idle();
-    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['Old', 'Orbit Home']);
+    expect(service.boxes.list(id).map(({ name }) => name)).toEqual(['Old', 'Skydocked Home']);
     service.close();
     const again = run(path);
     expect(again.store.boxes(id).map(({ home }) => home)).toEqual([false, true]);

@@ -1,6 +1,6 @@
-//! Sends a bug report to Orbit's report worker without a GitHub account, and reads the public status of the issue it made.
+//! Sends a bug report to Skydocked's report worker without a GitHub account, and reads the public status of the issue it made.
 //!
-//! The worker's origin is fixed when Orbit is built. The webview never names a URL, and nothing here carries a secret.
+//! The worker's origin is fixed when Skydocked is built. The webview never names a URL, and nothing here carries a secret.
 
 use std::{num::NonZeroU64, time::Duration};
 
@@ -110,12 +110,12 @@ pub enum IssueStatus {
     Unknown,
 }
 
-/// A client that follows no redirect, so an answer can only come from the address Orbit asked.
+/// A client that follows no redirect, so an answer can only come from the address Skydocked asked.
 pub fn client() -> Client {
     Client::builder()
         .redirect(Policy::none())
         .timeout(WITHIN)
-        .user_agent(concat!("Orbit/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Skydocked/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("the HTTP client has a fixed, valid setup")
 }

@@ -2,26 +2,31 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-const { signedIn = true, catalogue = true, version, replies = [], rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
+const { signedIn = true, catalogue = true, version, replies = [], review, rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
 const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
 
+if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid} ${performance.timeOrigin}\n`);
+
 function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
   const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
   const image = picture && readFileSync(picture, 'base64');
-  record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
+  const instructions = readFileSync(instructionsFile, 'utf8');
+  record({ prompt, image, instructions });
   if (program === 'claude' && rejects.includes(flag('--model'))) {
     const result = `There's an issue with the selected model (${flag('--model')}). It may not exist or you may not have access to it.`;
     print({ type: 'result', is_error: true, api_error_status: 404, api_error_type: 'not_found_error', result, usage: { output_tokens: 0 }, modelUsage: {} });
     return void (process.exitCode = 1);
   }
-  const next = reply[Math.min(earlier, reply.length - 1)];
+  // A review has no tool results, just like the first turn.
+  const reviewing = review && instructions.includes('Review one Skydocked action.');
+  const next = reviewing ? review : reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
-  if (next.crash) return process.kill(process.pid, 'SIGSEGV');
+  if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
@@ -88,6 +93,13 @@ function installPackage() {
   if (install.hang) return stay();
   process.exitCode = install.code ?? 0;
   if (process.exitCode !== 0 || !args.at(-1).startsWith('@opencode/')) return;
+  if (process.platform === 'win32') {
+    const target = join(flag('--prefix'), 'node_modules', '@opencode', 'cli');
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'package.json'), JSON.stringify({ bin: { opencode: './cli.mjs' } }));
+    writeFileSync(join(target, 'cli.mjs'), `process.argv.splice(2, 0, ${JSON.stringify(directory)}, 'opencode');\nawait import(${JSON.stringify(import.meta.url)});`);
+    return;
+  }
   const folder = join(flag('--prefix'), 'bin');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'opencode'), `#!/bin/sh\nexec '${process.execPath}' '${process.argv[1]}' '${directory}' opencode "$@"\n`);

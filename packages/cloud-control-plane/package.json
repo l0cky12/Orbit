@@ -2,7 +2,7 @@
   "name": "orbit-cloud-control-plane",
   "version": "0.1.0",
   "private": true,
-  "description": "Accounts, Stripe plans and box quotas for Managed Orbit Cloud",
+  "description": "Accounts, Stripe plans and box quotas for Managed Skydocked Cloud",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

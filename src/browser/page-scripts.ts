@@ -15,6 +15,8 @@ export const HAS_FOCUS = 'function () { return this.getRootNode().activeElement 
 
 export const IS_LOADED = 'document.readyState === "complete"';
 
+export const HAS_PAINTED = 'performance.getEntriesByType("paint").length > 0';
+
 export type Login = { site: string; isPassword: boolean };
 
 /** One step, so that the page cannot move the focus between the check and the text. */

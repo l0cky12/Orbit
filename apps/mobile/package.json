@@ -2,7 +2,7 @@
   "name": "orbit-mobile",
   "version": "0.1.0",
   "private": true,
-  "description": "Native iOS companion app for the Orbit daemon",
+  "description": "Native iOS companion app for the Skydocked daemon",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",

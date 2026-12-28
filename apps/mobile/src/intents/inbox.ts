@@ -46,7 +46,7 @@ async function upload(client: Client, inbox: Inbox, image: string): Promise<stri
   const { data, bytes } = await inbox.image(image);
   const { path } = await client
     .request('/v1/attachments', z.object({ path: z.string() }), { method: 'POST', body: { name: 'shared.jpg', data }, timeoutMs: UPLOAD_MS })
-    .catch(orProblem(({ problem, status }) => problem === 'rejected' && status !== 502, ({ message }) => `Orbit refused the image. ${message}`));
+    .catch(orProblem(({ problem, status }) => problem === 'rejected' && status !== 502, ({ message }) => `Skydocked refused the image. ${message}`));
   return `Attached file: ${path} (image/jpeg, ${kilobytes(bytes)})`;
 }
 
@@ -106,7 +106,7 @@ export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, sele
         continue;
       }
       const { botId } = request;
-      const sessionId = botId ? await findBot(botId).catch(orProblem(({ status }) => status === 404, () => 'Orbit no longer has this Bot. Choose another one in the shortcut.')) : null;
+      const sessionId = botId ? await findBot(botId).catch(orProblem(({ status }) => status === 404, () => 'Skydocked no longer has this Bot. Choose another one in the shortcut.')) : null;
       const sentTo = await send(name, request, sessionId);
       if (sentTo === null) emptied.waiting = sessionId ?? NEW_CHAT;
       else emptied.sent = sentTo;

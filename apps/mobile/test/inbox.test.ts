@@ -63,7 +63,7 @@ function setup(files: Record<string, object | string>, { isRunning = false, refu
   return { run, chats, client, left, messages, unsent, finishTurn };
 }
 
-test('Ask Orbit starts a new chat with the question', async () => {
+test('Ask Skydocked starts a new chat with the question', async () => {
   const { run, left, messages } = setup({ '1.json': { text: ' What is next? ' } });
   expect(await run()).toEqual({ sent: 'new-chat', waiting: null });
   expect(messages()).toEqual([['new-chat', 'What is next?']]);
@@ -136,11 +136,11 @@ test('drops a request for a Bot that is gone, and an image that is refused', asy
   const gone = setup({ '1.json': { text: 'hi', botId: 'nobody' } });
   await expect(gone.run()).rejects.toThrow('no longer has this Bot');
   const large = setup({ '1.json': { text: '', image: '1.jpg' } }, { refuse: '/v1/attachments' });
-  await expect(large.run()).rejects.toThrow('Orbit refused the image. the request body is too large');
+  await expect(large.run()).rejects.toThrow('Skydocked refused the image. the request body is too large');
   expect([gone.left.size, large.left.size]).toEqual([0, 0]);
 });
 
-test('keeps an image while Orbit does not run on the computer', async () => {
+test('keeps an image while Skydocked does not run on the computer', async () => {
   const { run, left } = setup({ '1.json': { text: '', image: '1.jpg' } }, { refuse: '/v1/attachments', refuseWith: 502 });
   await expect(run()).rejects.toBeInstanceOf(DaemonError);
   expect(left.size).toBe(1);
