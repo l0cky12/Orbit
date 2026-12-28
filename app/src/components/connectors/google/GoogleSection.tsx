@@ -104,20 +104,26 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
       Connect
     </button>
   );
+  const useAnother = current?.account && !reconnecting && (
+    <button className="pill is-quiet" data-google-other={id} onClick={() => void cancelSignIn(current).then(() => connectGoogle(id))}>
+      Use another account
+    </button>
+  );
   const accountRows = (
     <>
       {accounts.map((account) => (
         <AccountRow key={account.id} service={service} account={account} login={login} configured={configured} />
       ))}
-      {current?.state === "failed" && <p className="connector-trouble google-login" role="alert">{current.error}</p>}
+      {current?.state === "failed" && (
+        <div className="google-login">
+          <p className="connector-trouble" role="alert">{current.error}</p>
+          {useAnother}
+        </div>
+      )}
       {current?.state === "pending" && !reconnecting && (
         <Row label="Finish signing in with Google in your browser">
           <Connecting login={current} />
-          {current.account && (
-            <button className="pill is-quiet" data-google-other={id} onClick={() => void cancelSignIn(current).then(() => connectGoogle(id))}>
-              Use another account
-            </button>
-          )}
+          {useAnother}
         </Row>
       )}
       {accounts.length > 0 && (

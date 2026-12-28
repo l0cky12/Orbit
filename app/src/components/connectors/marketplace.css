@@ -85,7 +85,7 @@
 .apps-group header { margin-bottom: 2em; flex-wrap: wrap; }
 .apps-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.95em var(--pad); align-items: start; }
 .apps-market .apps-grid .google-service { border: 0; margin: 0; background: none; min-width: 0; }
-.apps-grid .connector-note, .apps-grid > .connector-trouble, .apps-grid > .setting-row:has([data-connector], [data-google-cancel]) { grid-column: 1 / -1; }
+.apps-grid .connector-note, .apps-grid > .connector-trouble, .apps-grid > .setting-row:has([data-connector]) { grid-column: 1 / -1; }
 .apps-market .apps-grid > .setting-row { border-top: 0; }
 .apps-market .apps-grid .setting-row { min-width: 0; min-height: var(--tile); padding: 0; margin: 0; gap: .75em; }
 .apps-grid .setting-row b { font-weight: 500; }

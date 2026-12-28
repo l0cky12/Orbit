@@ -142,7 +142,7 @@ describe('signing in to Google', () => {
 
   it('answers an older app that still asks for every service with a client error', async ({ expect }) => {
     const { api } = await start();
-    await expect(api.call('POST', '/v1/google/login', { service: 'all' })).rejects.toThrow(/^400: .*Restart Skydocked, then connect each Google app on its own\./);
+    await expect(api.call('POST', '/v1/google/login', { service: 'all' })).rejects.toThrow(/^400: Restart Skydocked, then connect each Google app on its own\.$/);
     expect((await overview(api)).login).toBeNull();
     expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([ANA.email]);
   });

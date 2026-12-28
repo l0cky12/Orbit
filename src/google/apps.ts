@@ -23,8 +23,8 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-const ONE_APP = 'Restart Skydocked, then connect each Google app on its own.';
-export const StartGoogleLogin = z.strictObject({ service: z.enum(ServiceId.options, ONE_APP), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+/** Apps before the separate Connect buttons can still ask for `all`. */
+export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
@@ -135,6 +135,7 @@ export class GoogleApps {
   }
 
   startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
+    if (service === 'all') throw new ConnectorProblem('invalid', 'Restart Skydocked, then connect each Google app on its own.');
     const { accounts } = this.#ready();
     if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);

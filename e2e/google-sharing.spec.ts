@@ -143,6 +143,10 @@ interface Setup {
   grantStays?: boolean;
   signedOut?: boolean;
   others?: { id: string; email: string; problem: string | null }[];
+  /** After a cancel, the first overview arrives while a newer poll still waits for its own. */
+  slowAfterCancel?: boolean;
+  /** Google refuses a sign-in that names the connected account. */
+  refusesKnown?: boolean;
 }
 
 /** A stand-in agentd that records every write, so a test can show what did not happen. */
@@ -151,6 +155,7 @@ async function daemon(page: Page, setup: Setup = {}) {
   let allowed = setup.allowed ?? false;
   let label = CLAUDE;
   let login: unknown = null;
+  let heldFor = 0;
   const account = { id: "1001", email: "ana@example.com", problem: setup.signedOut ? "Google ended this sign-in." : null };
   const services = [
     { id: "docs", label: "Google Docs", description: "Documents", accounts: [account, ...(setup.others ?? [])] },
@@ -170,7 +175,14 @@ async function daemon(page: Page, setup: Setup = {}) {
     }
     if (pathname === "/v1/google/login" || pathname === "/v1/google/login/cancel") {
       writes.push([request.method(), pathname, request.postDataJSON()]);
-      login = pathname.endsWith("/cancel") ? null : { ...request.postDataJSON(), state: "pending", url: null, error: null };
+      const refused = setup.refusesKnown && request.postDataJSON().account;
+      login = pathname.endsWith("/cancel") ? null : { ...request.postDataJSON(), url: null, ...(refused ? { state: "failed", error: "The administrator blocks this access." } : { state: "pending", error: null }) };
+      heldFor = setup.slowAfterCancel && pathname.endsWith("/cancel") ? 1_300 : 0;
+    } else if (heldFor > 0 && pathname === "/v1/google") {
+      const wait = heldFor;
+      const answer = { configured: true, services, login };
+      heldFor = 1_800;
+      return new Promise((resolve) => setTimeout(resolve, wait)).then(() => route.fulfill({ json: answer }));
     } else if (pathname !== "/v1/google") return route.fulfill({ status: 404 });
     return route.fulfill({ json: { configured: true, services, login } });
   });
@@ -242,6 +254,26 @@ test.describe("agentd", () => {
       ["POST", "/v1/google/login/cancel", { attempt: expect.any(String) }],
       ["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }],
     ]);
+  });
+
+  test("choosing another account still signs in when the answer after the cancel is slow", async ({ page }) => {
+    const { writes } = await daemon(page, { allowed: true, slowAfterCancel: true });
+    const tasks = apps(page).locator('[data-google-service="tasks"]');
+    await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await tasks.getByRole("button", { name: "Use another account" }).click();
+    await expect.poll(() => writes.length).toBe(3);
+    expect(writes[2]).toEqual(["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]);
+  });
+
+  test("when Google refuses the connected account, another account is still one click away", async ({ page }) => {
+    const { writes } = await daemon(page, { allowed: true, refusesKnown: true });
+    const tasks = apps(page).locator('[data-google-service="tasks"]');
+    await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await expect(tasks.getByRole("alert")).toHaveText("The administrator blocks this access.");
+    await tasks.getByRole("button", { name: "Use another account" }).click();
+    await expect(tasks.getByText("Connecting...")).toBeVisible();
+    await expect(tasks.getByRole("alert")).toHaveCount(0);
+    expect(writes.at(-1)).toEqual(["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]);
   });
 
   test("Connect on an app's own page also goes straight to the connected account", async ({ page }) => {

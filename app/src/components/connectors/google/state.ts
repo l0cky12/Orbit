@@ -96,7 +96,9 @@ export function signIn(service: GoogleServiceId, account?: string) {
 export function cancelSignIn(login: GoogleLogin) {
   return changeGoogle(async (client) => {
     await starting;
-    if (shown.get().overview?.login?.attempt === login.attempt) await client.cancelLogin(login.attempt ?? undefined);
+    if (shown.get().overview?.login?.attempt !== login.attempt) return;
+    // Shown now, because a poll can overtake the refresh that follows and leave the cancelled sign-in on the page.
+    await show(Promise.resolve(await client.cancelLogin(login.attempt ?? undefined)));
   });
 }
 
