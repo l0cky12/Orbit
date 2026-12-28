@@ -1,18 +1,24 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog } from '../src/events.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
+import type { RoomView } from '../src/multi-agent/rooms.js';
+import { Secrets } from '../src/secrets.js';
+import { enlist, quietRoom } from './cast.js';
 import { call, makeHome, onFileFinished, Session, until } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
 import { callPart, delta, sse, startServer, type Responder } from './model-server.js';
+import { installStubs } from './stubs.js';
 
 const CANARY = 'ORBIT-MAIL-81043';
 const SHARING = '/v1/google/sharing';
 const RECORDER = { provider: 'openai-compatible', model: 'recorder' };
 const SEARCH = 'mcp__orbit-gmail__search_messages';
-const GUIDANCE = /Google data sharing in Connect apps/;
+const GUIDANCE = /Google data and AI in Connect apps/;
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
 const asks = (name: string, input: unknown) => sse(callPart(0, 'call_recorded', name, JSON.stringify(input)), delta({}, 'tool_calls'), '[DONE]');
 
@@ -97,6 +103,18 @@ describe('the Google sharing settings', () => {
     const listed = await fakeDefault.overview();
     expect(listed.defaultId).toBeNull();
     expect(listed.recipients.find(({ label }) => label.includes(fakeDefault.model.host))?.allowed).toBe(false);
+  });
+
+  it('keeps access off when saving a new permission fails', async ({ expect }) => {
+    const { home, connect, session, ask, allow, overview, recorderId } = await rig({ asDefault: true });
+    await connect();
+    const recipient = await recorderId();
+    mkdirSync(join(home.path, 'google-sharing.json.new'));
+    await expect(allow(true)).rejects.toThrow(/^500/);
+    expect((await overview()).recipients.find(({ id }) => id === recipient)?.allowed).toBe(false);
+    const { received } = await ask(await session(), 'Hello');
+    expect(received).toHaveLength(1);
+    expect(received[0]).not.toContain(ANA.email);
   });
 
   it('changes one recipient at a time and refuses an unknown one or extra fields', async ({ expect }) => {
@@ -231,6 +249,108 @@ describe('Google data and a recipient without a grant', () => {
     });
     expect(woken.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(GUIDANCE) });
     expect(leaks(model.received.map(({ body }) => JSON.stringify(body)))).toBe(0);
+  });
+
+  it('keeps a removed Bot’s messages protected after the sender leaves the roster', async ({ expect }) => {
+    const { connect, session, readGmail, api, ask } = await rig();
+    await connect();
+    const reader = await session();
+    const writer = await session();
+    const recipient = { id: 'writer', sessionId: writer.id, name: 'Writer', instructions: '', selection: RECORDER };
+    await api.call('PUT', '/v1/agents', { agents: [recipient, { id: 'reader', sessionId: reader.id, name: 'Reader', instructions: '' }] });
+    await readGmail(reader);
+    await reader.send(call('send_to_agent', { to: 'writer', message: CANARY }));
+    await api.call('PUT', '/v1/agents', { agents: [recipient] });
+    const answer = await ask(writer, 'Catch me up.');
+    expect(answer.view.lastTurn?.reason).toMatch(GUIDANCE);
+    expect(answer.received).toEqual([]);
+  });
+
+  it('keeps a transcript protected after the original Bot has gone', async ({ expect }) => {
+    const { connect, session, readGmail, api, ask } = await rig();
+    await connect();
+    const reader = await session();
+    const writer = await session();
+    const recipient = { id: 'writer', sessionId: writer.id, name: 'Writer', instructions: '' };
+    await api.call('PUT', '/v1/agents', { agents: [recipient, { id: 'reader', sessionId: reader.id, name: 'Reader', instructions: '' }] });
+    await readGmail(reader);
+    await reader.send(CANARY);
+    await writer.send(call('read_transcript', { agent: 'reader' }));
+    expect(JSON.stringify(await writer.results())).toContain(CANARY);
+    await api.call('PUT', '/v1/agents', { agents: [recipient] });
+    expect((await ask(writer, 'Catch me up.')).received).toEqual([]);
+  });
+
+  it('still protects room history after removing the Bot that received Google account details', async ({ expect }) => {
+    const { api, connect, model, allow } = await rig({ asDefault: true, responders: [said(CANARY)] });
+    await connect();
+    await allow(true);
+    await enlist(api, 'Pip', 'Quill', 'Marlow');
+    const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Lunch', members: ['bot-pip', 'bot-quill', 'bot-marlow'] });
+    await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: '@Pip summarize my mail' });
+    expect((await quietRoom(api, room.id)).messages.at(-1)?.text).toBe(CANARY);
+    await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-quill', 'bot-marlow'] });
+    await allow(false);
+    const before = model.received.length;
+    await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: '@Quill catch me up' });
+    expect((await quietRoom(api, room.id)).messages.at(-1)?.text).toMatch(GUIDANCE);
+    expect(model.received).toHaveLength(before);
+  });
+
+  it('protects a reply that quoted Google memory before Orbit tracked the source', async ({ expect }) => {
+    const { connect, readGmail, session, home, restart, ask } = await rig();
+    await connect();
+    await readGmail(await session());
+    const old = await session();
+    const db = openDatabase(join(home.path, 'agentd.sqlite'));
+    try {
+      new EventLog(db, new Secrets({})).append(old.id, [
+        { kind: 'turn_started', turnId: 'before', text: 'What was the order?', context: '' },
+        { kind: 'segment_started', system: '', tools: [], memory: CANARY, summary: null },
+        { kind: 'assistant_message', turnId: 'before', content: [{ type: 'text', text: CANARY }], model: 'old', stopReason: 'end_turn', usage: { contextTokens: 1, outputTokens: 1 } },
+        { kind: 'turn_ended', turnId: 'before', status: 'completed', reason: '' },
+      ]);
+      db.exec('DROP TABLE IF EXISTS google_legacy_sessions');
+    } finally {
+      db.close();
+    }
+    await restart();
+    const answer = await ask(old, 'Repeat that.');
+    expect(answer.received).toEqual([]);
+    expect(answer.view.lastTurn?.reason).toMatch(GUIDANCE);
+  });
+
+  it('does not carry permission across OpenCode services or send a prompt after withdrawal during startup', async ({ expect }) => {
+    const home = makeHome({ provider: { kind: 'opencode-cli', model: 'one/alpha' } }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
+    const google = await MockGoogle.start();
+    const stubs = installStubs(home, { opencode: { replies: [{ answer: { text: 'OK', tool_calls: [] } }] } });
+    const daemon = await startDaemon(home.path, { cliFolders: [stubs.directory, '/bin', '/usr/bin'], google: { urls: google.urls }, keychain: 'encrypted-file' });
+    onFileFinished(() => daemon.stop());
+    const api = new ApiClient(daemon.url, daemon.token);
+    const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail' });
+    expect((await fetch(login.url)).ok).toBe(true);
+    const { defaultId } = await api.call<Overview>('GET', SHARING);
+    const allow = (allowed: boolean) => api.call('PUT', SHARING, { recipient: defaultId, allowed });
+    await allow(true);
+    const chat = await Session.create(api);
+    expect((await chat.send('Hello')).lastTurn?.status).toBe('completed');
+    expect(stubs.recorded('opencode')[0]?.instructions).toContain(ANA.email);
+    const post = (model: string) => api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: { provider: 'opencode-cli', model }, text: 'Continue' });
+    await post('two/beta');
+    expect((await chat.settled()).lastTurn?.status).toBe('failed');
+    const binary = join(stubs.directory, 'opencode');
+    const ready = join(home.path, 'checking');
+    const release = join(home.path, 'continue');
+    writeFileSync(binary, readFileSync(binary, 'utf8').replace('exec ', `if [ "$1" = --version ]; then touch '${ready}'; while [ ! -f '${release}' ]; do sleep 0.05; done; fi\nexec `));
+    await post('one/alpha');
+    try {
+      await until('CLI version check', () => Promise.resolve(existsSync(ready)));
+      await allow(false);
+    } finally {
+      writeFileSync(release, '');
+    }
+    expect((await chat.settled()).lastTurn?.reason).toMatch(GUIDANCE);
+    expect(stubs.recorded('opencode')).toHaveLength(1);
   });
 
   it('does not send a mail that starts a Gmail routine to a default provider without a grant', async ({ expect }) => {

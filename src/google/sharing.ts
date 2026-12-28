@@ -29,19 +29,27 @@ export class GoogleDataWithheld extends Error {
   constructor({ label }: Recipient) {
     super(
       `Not sent: this conversation holds data from your Google apps, and Orbit does not share Google data with ${label}. ` +
-        `To go on, allow ${label} under Google data sharing in Connect apps, choose a model provider that is allowed, or start a new chat.`,
+        `To go on, allow ${label} under Google data and AI in Connect apps, choose a model provider that is allowed, or start a new chat.`,
     );
   }
 }
 
 export const hiddenGoogleNote = ({ label }: Recipient) =>
   `The user's Google apps in Orbit (Gmail, Calendar, Drive and the others) are not shared with ${label}, which runs this conversation, so their tools are left out. ` +
-  `If the user asks for something from them, say that they can allow ${label} under Google data sharing in Connect apps, or choose a model provider that is allowed.`;
+  `If the user asks for something from them, say that they can allow ${label} under Google data and AI in Connect apps, or choose a model provider that is allowed.`;
 
 const Saved = z.object({ decisions: z.record(z.string(), z.boolean()) });
 export const SharingChange = z.strictObject({ recipient: z.string().min(1).max(200), allowed: z.boolean() });
 
 const GOOGLE_CALL = googleToolPrefixes.map((prefix) => `json_extract(body, '$.tool') GLOB '${prefix}*'`).join(' OR ');
+
+// Before this upgrade even the tool list could supply an address for the model to repeat.
+const LEGACY_TOOLS = googleToolPrefixes.map((prefix) => `instr(body, '"${prefix}') > 0`).join(' OR ');
+
+const GOOGLE_SOURCE = `
+  (kind = 'session_created' AND (json_extract(body, '$.origin.restrictedRead') = 1
+    OR (json_extract(body, '$.origin.kind') = 'trigger' AND json_extract(body, '$.origin.source') = 'gmail')))
+  OR (kind = 'tool_call' AND json_extract(body, '$.access') != 'rejected' AND (${GOOGLE_CALL}))`;
 
 /**
  * Decides which AI providers may receive data from Orbit's built-in Google services, and which sessions hold such data.
@@ -63,22 +71,38 @@ export class GoogleSharing implements GoogleGate {
     if (this.#decisions.size !== saved.length) this.#write();
     const { db } = deps;
     createTables(db);
+    // Older chats did not mark facts and transcripts. Once Google data was available, even a
+    // later reply without a Google call could quote it. Snapshot only pre-upgrade history.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS google_legacy_sessions AS
+        SELECT DISTINCT session_id FROM events WHERE seq >= (
+          SELECT min(seq) FROM events WHERE ${GOOGLE_SOURCE} OR (kind = 'segment_started' AND (${LEGACY_TOOLS}))
+        ) AND (
+          (kind = 'segment_started' AND (${LEGACY_TOOLS}))
+          OR (kind IN ('segment_started','turn_started') AND (
+            length(json_extract(body, '$.memory')) > 0 OR body LIKE '%Facts you saved in earlier sessions:%'
+            OR body LIKE '%Facts saved since this conversation started:%'))
+          OR (kind = 'tool_call' AND json_extract(body, '$.tool') IN ('memory_recall', 'read_transcript'))
+        );
+      CREATE UNIQUE INDEX IF NOT EXISTS google_legacy_id ON google_legacy_sessions(session_id);
+      CREATE INDEX IF NOT EXISTS google_room_history ON events(json_extract(body, '$.origin.roomId')) WHERE kind = 'session_created';
+      CREATE INDEX IF NOT EXISTS google_teammates ON agent_inbox(session_id) WHERE kind = 'teammate';
+    `);
     this.#own = db.prepare<{ id: string }, number>(`
-      SELECT 1 FROM events WHERE session_id = @id AND (
-        (kind = 'session_created' AND (json_extract(body, '$.origin.restrictedRead') = 1
-          OR (json_extract(body, '$.origin.kind') = 'trigger' AND json_extract(body, '$.origin.source') = 'gmail')))
-        OR (kind = 'tool_call' AND json_extract(body, '$.access') != 'rejected' AND (${GOOGLE_CALL}))
+      SELECT 1 FROM google_legacy_sessions WHERE session_id = @id
+      UNION ALL SELECT 1 FROM events WHERE session_id = @id AND (
+        ${GOOGLE_SOURCE}
         OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result') AND json_extract(body, '$.google') = 1)
       ) LIMIT 1`).pluck();
+    // Room seats and the roster can change. Follow the original sessions in the append-only log
+    // and the sender UUID saved in each inbox key (teammate:<session UUID>:<call ID>).
     this.#links = db.prepare<{ id: string }, string>(`
       SELECT json_extract(body, '$.origin.parentSessionId') FROM events WHERE session_id = @id AND kind = 'session_created'
       UNION SELECT parent_session FROM subagents WHERE session_id = @id
       UNION SELECT session_id FROM subagents WHERE parent_session = @id
-      UNION SELECT session_id FROM room_members WHERE room_id IN (
-        SELECT room_id FROM room_members WHERE session_id = @id
-        UNION SELECT json_extract(body, '$.origin.roomId') FROM events WHERE session_id = @id AND kind = 'session_created')
-      UNION SELECT session_id FROM agents WHERE EXISTS (SELECT 1 FROM agent_inbox WHERE session_id = @id AND kind = 'teammate')
-        OR EXISTS (SELECT 1 FROM events WHERE session_id = @id AND kind = 'tool_call' AND json_extract(body, '$.tool') = 'read_transcript')`).pluck();
+      UNION SELECT session_id FROM events WHERE kind = 'session_created' AND json_extract(body, '$.origin.roomId') = (
+        SELECT json_extract(body, '$.origin.roomId') FROM events WHERE session_id = @id AND kind = 'session_created')
+      UNION SELECT substr(dedupe_key, length('teammate:') + 1, 36) FROM agent_inbox WHERE session_id = @id AND kind = 'teammate'`).pluck();
   }
 
   overview() {
@@ -88,8 +112,14 @@ export class GoogleSharing implements GoogleGate {
 
   change({ recipient, allowed }: z.infer<typeof SharingChange>) {
     if (!this.#recipients.recipients().list.some(({ id }) => id === recipient)) throw new HttpError(404, 'There is no such AI provider on this computer.');
+    // A failed save must never enable a provider, even until the next restart.
+    const next = new Map(this.#decisions).set(recipient, allowed);
+    try {
+      this.#write(next);
+    } catch {
+      throw new HttpError(500, 'Orbit could not save your choice. Google sharing has not changed. Check that Orbit can write to its folder and try again.');
+    }
     this.#decisions.set(recipient, allowed);
-    this.#write();
     return this.overview();
   }
 
@@ -121,8 +151,8 @@ export class GoogleSharing implements GoogleGate {
     }
   }
 
-  #write(): void {
-    writePrivateJson(this.#path, { decisions: Object.fromEntries(this.#decisions) });
+  #write(decisions = this.#decisions): void {
+    writePrivateJson(this.#path, { decisions: Object.fromEntries(decisions) });
   }
 }
 

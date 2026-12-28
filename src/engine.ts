@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from './abort.js';
 import type { Attachments } from './attachments.js';
+import { CliProvider } from './cli-provider.js';
 import type { SettledCard } from './cards/question/card.js';
 import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import { GoogleDataWithheld, hiddenGoogleNote, type GoogleGate } from './google/sharing.js';
@@ -101,7 +102,7 @@ function finishCall(turnId: string, call: Call, status: ToolStatus, output: stri
 const googleMark = (google: boolean) => (google ? { google: true as const } : {});
 
 const googleToolRefusal = (refused: { label: string }) =>
-  `Not run: Orbit does not share Google data with ${refused.label}. Tell the user that they can allow it under Google data sharing in Connect apps.`;
+  `Not run: Orbit does not share Google data with ${refused.label}. Tell the user that they can allow it under Google data and AI in Connect apps.`;
 
 export class Engine {
   readonly #log: EventLog;
@@ -448,6 +449,11 @@ export class Engine {
       const offersGoogle = request.tools.some(({ name }) => isGoogleTool(name));
       if (!refused) {
         if (offersGoogle) exposed();
+        // CLI startup and alias retries can pause after the initial consent check.
+        if (provider instanceof CliProvider) return provider.complete(request, signal, () => {
+          const now = this.#sharing.refused(route.selection, route.voiceCall);
+          if (now && (offersGoogle || this.#sharing.holdsGoogleData(route.sessionId))) throw new GoogleDataWithheld(now);
+        });
         return provider.complete(request, signal);
       }
       if (this.#sharing.holdsGoogleData(route.sessionId)) throw new GoogleDataWithheld(refused);

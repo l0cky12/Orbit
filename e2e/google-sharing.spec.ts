@@ -30,7 +30,7 @@ test.describe("simulated app", () => {
     await expect(consent.getByRole("button", { name: `Allow ${CLAUDE} and continue to Google` })).toBeVisible();
     await consent.screenshot({ path: info.outputPath("google-sharing-consent.png") });
     await consent.getByRole("button", { name: "Cancel" }).click();
-    await expect(consent).toHaveCount(0);
+    await expect(page.locator("dialog.dialog-google-sharing")).toHaveCount(0);
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await expect(consent).toBeVisible();
     await page.keyboard.press("Escape");
@@ -96,7 +96,8 @@ test.describe("simulated app", () => {
     await expect(confirm.getByText(/Your Google accounts stay connected/)).toBeVisible();
     await confirm.screenshot({ path: info.outputPath("google-sharing-stop.png") });
     await confirm.getByRole("button", { name: "Cancel" }).click();
-    await expect(confirm).toHaveCount(0);
+    // The closing animation keeps the old dialog mounted briefly.
+    await expect(page.locator("dialog.dialog-google-sharing")).toHaveCount(0);
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
     await stop.click();
     await confirm.getByRole("button", { name: "Stop sharing", exact: true }).click();
@@ -207,7 +208,7 @@ test.describe("agentd", () => {
     const reconnect = apps(page).getByRole("button", { name: "Reconnect ana@example.com to Google Docs" });
     await reconnect.click();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(consentFor(page)).toHaveCount(0);
+    await expect(page.locator("dialog.dialog-google-sharing")).toHaveCount(0);
     expect(writes).toEqual([]);
     await reconnect.click();
     await allowGoogleSharing(page);

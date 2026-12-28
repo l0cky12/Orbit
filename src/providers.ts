@@ -30,7 +30,7 @@ const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cl
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
 /** Who receives what a model call sends. The id names the provider kind and the server it sends to, without a key. */
-export type Recipient = { id: string; label: string };
+export type Recipient = { id: string; label: string; unavailable?: true };
 
 const API_NAMES: Record<ApiProviderConfig['kind'], string> = {
   anthropic: 'Anthropic API',
@@ -41,11 +41,10 @@ const API_NAMES: Record<ApiProviderConfig['kind'], string> = {
   'openai-compatible': 'OpenAI-compatible server',
   gemini: 'Google Gemini API',
 };
-const CLI_SERVICES: Record<CliKind, string> = {
+const CLI_SERVICES: Record<Exclude<CliKind, 'opencode-cli'>, string> = {
   'claude-cli': 'which sends to Anthropic',
   'codex-cli': 'which sends to OpenAI',
   'grok-cli': 'which sends to xAI',
-  'opencode-cli': 'which sends to the model service set up in OpenCode',
 };
 
 function hostOf(address: string): string {
@@ -62,6 +61,11 @@ const recipientId = (kind: string, endpoint: string) => `${kind}:${hash('sha256'
 function recipientOf(config: ProviderConfig): Recipient | null {
   if (config.kind === 'fake') return null;
   if (!isApiProvider(config)) {
+    if (config.kind === 'opencode-cli') {
+      const upstream = /^([\w.-]+)\/.+/.exec(config.model ?? '')?.[1];
+      if (!upstream) return { id: 'opencode-cli:unknown', label: 'OpenCode without a named service', unavailable: true };
+      return { id: recipientId(config.kind, upstream), label: `${upstream} through OpenCode` };
+    }
     const tool = CLI_TOOLS[config.kind];
     return { id: recipientId(config.kind, 'cli'), label: `${tool.name} on this computer, ${CLI_SERVICES[config.kind]}` };
   }
@@ -126,8 +130,8 @@ export class Providers {
   /** The default recipient first, then every other provider that can be chosen for a turn. */
   recipients(): { list: Recipient[]; defaultId: string | null } {
     const first = this.recipient(null);
-    const all = [first, ...this.#configs.map(recipientOf)].filter((recipient) => recipient !== null);
-    return { list: [...new Map(all.map((recipient) => [recipient.id, recipient])).values()], defaultId: first?.id ?? null };
+    const all = [first, ...this.#configs.map(recipientOf)].filter((recipient): recipient is Recipient => recipient !== null && !recipient.unavailable);
+    return { list: [...new Map(all.map((recipient) => [recipient.id, recipient])).values()], defaultId: first?.unavailable ? null : first?.id ?? null };
   }
 
   resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider {
