@@ -18,7 +18,7 @@ e2e/node_modules/.bin/playwright install chromium --only-shell
 npm --prefix app run build
 ```
 
-Each run starts its own Vite server through `e2e/playwright.config.ts` with
+Each run starts its own Vite server with
 `npm --prefix app run dev -- --host 127.0.0.1 --port 4173 --strictPort`.
 Playwright opens a fresh Chromium context per test. The demo query seeds the chats.
 It needs no daemon, login, database migration or provider key. Doctor checks
