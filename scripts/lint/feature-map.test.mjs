@@ -46,6 +46,7 @@ const shipped = {
   'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
+  'routine suggestion route': routesIn(read('src/routines/suggestion-routes.ts')),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'multi-agent route': matches(read('src/multi-agent/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'call route': routesIn(read('src/live-call/routes.ts')),

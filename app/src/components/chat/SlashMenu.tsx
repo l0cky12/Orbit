@@ -1,7 +1,7 @@
 import { useEffect, useState, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from "react";
 import { findSkills } from "../../core/skills/pick";
 import type { SkillList } from "../../core/skills/types";
-import { focusComposer, writeMessage } from "../../ui/actions";
+import { focusComposer, writeWithSkill } from "../../ui/actions";
 import { skills, useBotSkills } from "../../ui/skills";
 import { Icon } from "../Icon";
 import { slashAt, withPicked, type Slash } from "./slash";
@@ -40,7 +40,7 @@ export function useSlashMenu(botId: string, draft: string) {
   };
   const dismiss = () => setLast(last && { ...last, dismissed: true });
   const pick = (slug: string) => {
-    if (slash) writeMessage(botId, withPicked(slash, slug));
+    if (slash) writeWithSkill(botId, withPicked(slash, slug), slug);
     focusComposer();
   };
 

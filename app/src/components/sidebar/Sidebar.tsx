@@ -5,7 +5,7 @@ import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
-import { DecisionInboxButton } from "../decisions/DecisionInbox";
+import { DecisionInboxButton, DecisionReminder } from "../decisions/DecisionInbox";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
@@ -140,6 +140,7 @@ function Bots() {
           <Pin key={bot.id} bot={bot} selected={bot.id === selected} index={index} />
         ))}
       </div>
+      {!compact && <DecisionReminder />}
       <nav className="roster" id="roster" aria-label="All Bots">
         {roster.flatMap((bot, index) => [
           bot.section && bot.section !== roster[index - 1]?.section && (

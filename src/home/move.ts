@@ -15,7 +15,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.literal(true) });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -133,12 +133,17 @@ export class Moves {
         await background.settle();
         this.#closing.signal.throwIfAborted();
         let changeAlerts = false;
-        if (db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+        const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
+        if (hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
           const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
             if (error instanceof HttpError && error.status === 404) return null;
             throw error;
           });
-          changeAlerts = ImportCapabilities.safeParse(capabilities).success;
+          const supported = ImportCapabilities.safeParse(capabilities).data;
+          if (hasRestrictedReads && !supported?.restrictedRoutines) {
+            throw new HttpError(409, 'Update Orbit Home before moving routines with reviewed Google access. Your work is still on this device.');
+          }
+          changeAlerts = supported?.changeAlerts === true;
         }
         payload = db.transaction(() => {
           const text = prepare(transfer, changeAlerts);

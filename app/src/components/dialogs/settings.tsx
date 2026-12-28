@@ -4,13 +4,14 @@ import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { mode, useView, useWorld, view } from "../../ui/session";
+import { mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
+import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
 import { VaultPage } from "../vault/VaultPage";
 import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
@@ -111,6 +112,7 @@ function General() {
           </button>
         </Row>
       </Section>
+      {routineSuggestions && <RoutineSuggestionSettings suggestions={routineSuggestions} />}
       {build.desktopSettings ? (
         <>
           <DesktopSections />

@@ -548,11 +548,19 @@ it('checks the acting bot and current approval on every turn, including after a 
     expect(JSON.stringify(list.messages.at(-1))).not.toContain('editing-quotes');
     const read = await send(session, 'ada', call('skill_load', { slug: 'editing-quotes' }));
     expect(JSON.stringify(read.messages.at(-1))).toContain('Check quotes.');
-    const moved = await decide({ kind: 'access', repository, packId, previous, skills: ['quotes'], bots: ['bo'] });
+    let moved = await decide({ kind: 'access', repository, packId, previous, skills: ['quotes'], bots: ['bo'] });
     const reassigned = await send(session, 'ada', 'Continue this task.');
     expect(reassigned.system).not.toContain('editing-quotes');
     expect(toolResults(reassigned)).toContain('Previous skill result omitted');
     expect(toolResults(reassigned)).not.toContain('Check quotes.');
+
+    const picked = engine.createSession('Picked skill');
+    expect(engine.post(picked, 'Tidy this.', undefined, undefined, { id: 'bo', instructions: '' }, undefined, undefined, 'editing-quotes')).toBe('started');
+    await completed(picked);
+    expect(JSON.stringify(provider.requests.at(-1)?.messages)).toContain('Check quotes.');
+    const away = await decide({ kind: 'access', repository, packId, previous: moved.downloads[0]!.revision, skills: ['quotes'], bots: ['ada'] });
+    expect(JSON.stringify((await send(picked, 'bo', 'Continue.')).messages)).not.toContain('Check quotes.');
+    moved = await decide({ kind: 'access', repository, packId, previous: away.downloads[0]!.revision, skills: ['quotes'], bots: ['bo'] });
 
     const long = engine.createSession('Long task');
     await send(long, 'bo', call('skill_load', { slug: 'editing-quotes' }));

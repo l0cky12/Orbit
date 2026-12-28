@@ -21,6 +21,9 @@ export interface Routine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
+  readonly restrictedRead?: boolean;
+  /** Saved separately for reviewed reads and whenever the instructions differ from the title. */
+  readonly prompt?: string;
   /** Readable text. For a routine that events start it describes the event, and `event` holds the schedule. */
   readonly when: string;
   readonly on: boolean;
@@ -292,6 +295,8 @@ export interface Send {
   readonly text: string;
   readonly replyTo?: string;
   readonly selection?: Selection;
+  /** The skill the user picked in a menu for this message. */
+  readonly skill?: string;
 }
 
 /**
