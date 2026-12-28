@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { describe, it, vi } from 'vitest';
 import { Diagrams, IDLE_MS, MAX_BATCHES, MAX_DRAWINGS } from '../src/pages/diagrams.js';
@@ -204,7 +203,7 @@ describe('the thread that draws diagrams', () => {
 
   it('lets the process exit while a thread waits for the next edit', async ({ expect }) => {
     // The child times itself from its last drawing to the end of its work, so starting the process is not in the number.
-    const script = `const { Diagrams } = await import(${JSON.stringify(join(import.meta.dirname, '../dist/pages/diagrams.js'))});
+    const script = `const { Diagrams } = await import(${JSON.stringify(new URL('../dist/pages/diagrams.js', import.meta.url).href)});
 const diagrams = new Diagrams();
 for (const label of ['one', 'two']) await diagrams.draw(['graph TD\\nA[' + label + '] --> B'], 5000);
 const drawn = performance.now();
