@@ -13,7 +13,7 @@ import { enlist, quietRoom } from './cast.js';
 import { call, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
 import { callPart, delta, sse, startServer, type Responder } from './model-server.js';
-import { installStubs } from './stubs.js';
+import { installNodeStub, installStubs } from './stubs.js';
 
 const CANARY = 'ORBIT-MAIL-81043';
 const SHARING = '/v1/google/sharing';
@@ -395,10 +395,16 @@ describe('Google data and a recipient without a grant', () => {
     const post = (model: string) => api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: { provider: 'opencode-cli', model }, text: 'Continue' });
     await post('two/beta');
     expect((await chat.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('only the configured service') });
-    const binary = join(stubs.directory, 'opencode');
     const ready = join(home.path, 'checking');
     const release = join(home.path, 'continue');
-    writeFileSync(binary, readFileSync(binary, 'utf8').replace('exec ', `if [ "$1" = --version ]; then touch '${ready}'; while [ ! -f '${release}' ]; do sleep 0.05; done; fi\nexec `));
+    installNodeStub(stubs.directory, 'opencode', `
+      import { existsSync, writeFileSync } from 'node:fs';
+      import { setTimeout } from 'node:timers/promises';
+      if (process.argv[2] === '--version') {
+        writeFileSync(${JSON.stringify(ready)}, '');
+        while (!existsSync(${JSON.stringify(release)})) await setTimeout(50);
+      }
+    `);
     await post('one/alpha');
     try {
       await until('CLI version check', () => Promise.resolve(existsSync(ready)));
