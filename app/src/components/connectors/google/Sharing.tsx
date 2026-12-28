@@ -46,7 +46,7 @@ export const askToShare = (recipient: Recipient, then?: () => void) =>
     body: (
       <Consent
         recipient={recipient}
-        intro={`Sharing is separate from Google sign-in. Your choice takes effect immediately${then ? ", even if you cancel sign-in later" : ""}. Cancel here to leave sharing unchanged.`}
+        intro={`Sharing is separate from Google sign-in. Allow saves permission immediately${then ? ", even if you cancel sign-in later" : ""}. To leave sharing off, cancel before choosing Allow.`}
         confirm={then ? `Allow ${recipient.label} and continue to Google` : `Allow sharing with ${recipient.label}`}
         then={then}
       />

@@ -41,7 +41,6 @@ test.describe("simulated app", () => {
     await expect(apps(page).getByText("Connected", { exact: true })).toHaveCount(0);
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Not sharing");
-    await page.waitForTimeout(3000);
     await expect(apps(page).getByText("ana@example.com", { exact: false })).toHaveCount(0);
   });
 
@@ -74,6 +73,7 @@ test.describe("simulated app", () => {
     await review.getByRole("button", { name: "Continue to Google" }).click();
     await expect(consentFor(page)).toBeVisible();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(consentFor(page)).toHaveCount(0);
     await expect(apps(page).getByText("Connecting...")).toHaveCount(0);
     await apps(page).getByRole("button", { name: "Connect all Google apps" }).click();
     await review.getByRole("button", { name: "Continue to Google" }).click();
@@ -114,7 +114,7 @@ test.describe("simulated app", () => {
     await card(page).getByRole("button", { name: `Allow sharing Google data with ${CODEX}` }).click();
     const consent = consentFor(page, CODEX);
     await expect(consent.getByRole("button", { name: `Allow sharing with ${CODEX}` })).toBeVisible();
-    await expect(consent.getByText("Cancel here to leave sharing unchanged.")).toBeVisible();
+    await expect(consent.getByText("To leave sharing off, cancel before choosing Allow.")).toBeVisible();
     await consent.getByRole("button", { name: `Allow sharing with ${CODEX}` }).click();
     await expect(consent).toHaveCount(0);
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
@@ -186,7 +186,7 @@ test.describe("agentd", () => {
     const docs = apps(page).locator('[data-google-service="docs"]');
     await docs.getByRole("button", { name: "Add another account to Google Docs" }).click();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
-    await page.waitForTimeout(1500);
+    await expect(consentFor(page)).toHaveCount(0);
     expect(writes).toEqual([]);
     await expect(docs.getByText("Connecting...")).toHaveCount(0);
   });
@@ -207,6 +207,7 @@ test.describe("agentd", () => {
     const reconnect = apps(page).getByRole("button", { name: "Reconnect ana@example.com to Google Docs" });
     await reconnect.click();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(consentFor(page)).toHaveCount(0);
     expect(writes).toEqual([]);
     await reconnect.click();
     await allowGoogleSharing(page);
