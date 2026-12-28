@@ -142,12 +142,20 @@ async fn refusal(public_key: Option<&str>, version: &str, signature: &str, packa
 }
 
 #[tokio::test]
-async fn a_signed_newer_release_is_installed() {
+async fn a_signed_newer_appimage_is_verified_and_only_installed_on_linux() {
     let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
     let update = orbit.offer().await;
     assert_eq!((update.current_version.as_str(), update.version.as_str()), ("1.1.0", "1.2.0"));
-    update.download_and_install(|_, _| {}, || {}).await.unwrap();
-    assert_eq!(orbit.program(), ORBIT_1_2_0);
+    let package = update.download(|_, _| {}, || {}).await.unwrap();
+    assert_eq!(package, ORBIT_1_2_0);
+    let installed = update.install(package);
+    if cfg!(windows) {
+        assert!(matches!(installed, Err(Error::InvalidUpdaterFormat)));
+        assert_eq!(orbit.program(), INSTALLED);
+    } else {
+        installed.unwrap();
+        assert_eq!(orbit.program(), ORBIT_1_2_0);
+    }
 }
 
 #[tokio::test]
@@ -327,10 +335,16 @@ async fn a_check_tells_a_missing_manifest_from_no_connection() {
 async fn an_install_reports_progress_and_replaces_orbit() {
     let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
     let mut steps = Vec::new();
-    updater::install(&orbit.updater, "1.2.0", |step| steps.push(step)).await.unwrap();
+    let installed = updater::install(&orbit.updater, "1.2.0", |step| steps.push(step)).await;
     let size = ORBIT_1_2_0.len() as u64;
     assert_eq!(steps.last(), Some(&Progress { done: size, total: Some(size) }));
-    assert_eq!(orbit.program(), ORBIT_1_2_0);
+    if cfg!(windows) {
+        assert_eq!(installed.unwrap_err().message, Error::InvalidUpdaterFormat.to_string());
+        assert_eq!(orbit.program(), INSTALLED);
+    } else {
+        installed.unwrap();
+        assert_eq!(orbit.program(), ORBIT_1_2_0);
+    }
 }
 
 #[tokio::test]

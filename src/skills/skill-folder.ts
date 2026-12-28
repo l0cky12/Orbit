@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { isInside } from '../config.js';
 import { hasCode, type Workspace } from '../workspace.js';
 import { SkillError } from './skill-file.js';
@@ -48,7 +48,7 @@ export class SkillFolder {
     const found: string[] = [];
     const walk = async (folder: string, depth: number) => {
       for (const entry of await this.#workspace.list(join(this.#path, folder))) {
-        const file = join(folder, entry);
+        const file = posix.join(folder, entry);
         if (found.length >= MAX_LISTED_FILES) return;
         if (entry.startsWith('.') || file === SKILL_FILE) continue;
         if (!entry.endsWith('/')) {

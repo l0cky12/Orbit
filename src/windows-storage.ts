@@ -1,0 +1,97 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { errorMessage } from './logger.js';
+
+export const windowsHelper = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
+
+type StorageRequest =
+  | { action: 'secure' | 'check' | 'secureFiles' }
+  | { action: 'publishBackup'; destination: string }
+  | { action: 'protect'; key: Buffer; secure: boolean }
+  | { action: 'unprotect'; keyPath: string };
+
+const powershellQuote = (path: string) => `'${path.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+
+export function windowsPrivateStorage(paths: string[], request: StorageRequest): Buffer {
+  const payload = {
+    paths: paths.map((path) => resolve(path)),
+    action: request.action,
+    destination: request.action === 'publishBackup' ? resolve(request.destination) : undefined,
+    secure: request.action === 'protect' && request.secure,
+    key: request.action === 'protect' ? request.key.toString('base64') : undefined,
+    keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,
+  };
+  const { status, stdout, stderr, error } = spawnSync(windowsHelper, { input: JSON.stringify(payload), windowsHide: true, timeout: 10_000 });
+  if (error && 'code' in error && error.code === 'ENOENT') throw new Error('Orbit private storage is missing. Reinstall Orbit or run npm run build.');
+  if (status === 2) {
+    const problem = `${paths.join(', ')} is open to other users, has a different owner or is a link`;
+    if (request.action !== 'unprotect') throw new Error(problem);
+    const directory = dirname(resolve(request.keyPath));
+    throw new Error(`${problem}. To restrict your own keychain in PowerShell, run: & ${powershellQuote(windowsHelper)} repair-keychain ${powershellQuote(directory)}`);
+  }
+  if (status !== 0) throw new Error(`Windows private storage failed to ${request.action} ${paths.join(', ')}: ${stderr.toString().trim() || errorMessage(error)}`);
+  return stdout;
+}
+
+type FileRequest =
+  | { op: 'names'; path: string; limit: number }
+  | { op: 'metadata' | 'identity' | 'remove' | 'removeFile'; path: string }
+  | { op: 'write'; path: string; content: string };
+type FileReply = {
+  code?: string;
+  message?: string;
+  entries?: { name: string; kind: 'file' | 'folder' | 'other' }[];
+  regular: boolean;
+  size: number;
+  modifiedAt: number;
+  volume?: string;
+  index?: string;
+};
+
+/** Runs file operations that no link can redirect. The helper answers in order, and lives as long as this process. */
+class FileHelper {
+  readonly #child = spawn(windowsHelper, ['files'], { cwd: dirname(windowsHelper), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  readonly #waiting: { resolve(reply: FileReply): void; reject(error: Error): void }[] = [];
+  failure: Error | null = null;
+
+  constructor() {
+    this.#child.on('error', (error) => this.#fail(error));
+    this.#child.on('close', () => this.#fail(new Error('the Windows file helper stopped')));
+    this.#child.stdin.on('error', (error) => this.#fail(error));
+    createInterface({ input: this.#child.stdout }).on('line', (line) => {
+      this.#waiting.shift()?.resolve(JSON.parse(line) as FileReply);
+      if (this.#waiting.length === 0) this.#hold('unref');
+    });
+    this.#hold('unref');
+  }
+
+  async ask(root: string, request: FileRequest): Promise<FileReply> {
+    return new Promise((resolve, reject) => {
+      this.#hold('ref');
+      this.#waiting.push({ resolve, reject });
+      this.#child.stdin.write(`${JSON.stringify({ root, ...request })}\n`);
+    });
+  }
+
+  #hold(how: 'ref' | 'unref') {
+    for (const handle of [this.#child, this.#child.stdin, this.#child.stdout] as { ref?(): void; unref?(): void }[]) handle[how]?.();
+  }
+
+  #fail(error: Error) {
+    this.failure ??= error;
+    for (const { reject } of this.#waiting.splice(0)) reject(this.failure);
+  }
+}
+
+let fileHelper: FileHelper | undefined;
+
+export async function windowsFiles(root: string, request: FileRequest): Promise<FileReply> {
+  if (!fileHelper || fileHelper.failure) fileHelper = new FileHelper();
+  const reply = await fileHelper.ask(root, request);
+  if (reply.code === undefined) return reply;
+  if (reply.code === 'OUTSIDE') throw Object.assign(new Error(`${request.path} is outside the workspace`), { code: 'ELOOP' });
+  if (reply.code === 'NOT_REGULAR') throw new Error(`${request.path} is not a regular file`);
+  throw Object.assign(new Error(`${reply.code}: ${reply.message ?? request.op}, '${join(root, request.path)}'`), { code: reply.code });
+}

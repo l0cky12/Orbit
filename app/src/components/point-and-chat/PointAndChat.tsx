@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../lib/store";
-import { Annotations } from "./Annotations";
+import { Annotations } from "./AnnotationLayer";
 import { boundsOf, contain, dockOf, PILL_WIDTH, type Rect, type Size } from "./geometry";
 import type { Overlay } from "./overlay";
 import { Pill } from "./Pill";

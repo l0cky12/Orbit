@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { LibraryFile, Preview } from '../src/library.js';
 import { Workspace } from '../src/workspace.js';
-import { call, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
+import { call, canLinkFiles, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -29,10 +29,12 @@ function fillWithEscapes(home: Home): string {
   const outside = mkdtempSync(join(home.path, 'outside-'));
   writeFileSync(join(outside, 'private.txt'), 'private');
   writeFileSync(home.file('real.txt'), 'real');
-  symlinkSync(outside, home.file('linked-dir'));
-  symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
-  symlinkSync(join(outside, 'missing'), home.file('dangling'));
-  symlinkSync('real.txt', home.file('alias'));
+  symlinkSync(outside, home.file('linked-dir'), 'junction');
+  symlinkSync(join(outside, 'missing'), home.file('dangling'), 'junction');
+  if (canLinkFiles) {
+    symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
+    symlinkSync('real.txt', home.file('alias'));
+  }
   mkdirSync(home.file('folder'));
   return outside;
 }
@@ -125,27 +127,46 @@ describe.concurrent('the library API', () => {
     expect((await grown.arrayBuffer()).byteLength).toBe(60_000_000);
   });
 
-  it('lists and previews a file with a time that no date can hold', async ({ expect }) => {
+  it('lists and previews files with extreme modification times', async ({ expect }) => {
     const { list, preview } = await start((home) => {
       for (const name of ['far.txt', 'near.txt']) writeFileSync(home.file(name), name);
-      execFileSync('touch', ['-d', '@9000000000000', home.file('far.txt')]);
+      if (process.platform === 'win32') utimesSync(home.file('far.txt'), 1_000, 0xffff_ffff);
+      else execFileSync('touch', ['-d', '@9000000000000', home.file('far.txt')]);
     });
     expect((await list()).files.map(({ path }) => path).toSorted()).toEqual(['far.txt', 'near.txt']);
-    expect((await preview('far.txt')).preview).toMatchObject({ text: 'far.txt' });
+    const far = await preview('far.txt');
+    expect(far.preview).toMatchObject({ text: 'far.txt' });
+    if (process.platform === 'win32') expect(far.file.modifiedAt).toBe('2106-02-07T06:28:15.000Z');
   });
 
-  it('leaves out a name that is not UTF-8, because its path would lead to another file', async ({ expect }) => {
+  it('gives a file the same time in the list and in its preview', async ({ expect }) => {
+    const names = ['down.txt', 'up.txt'];
+    const { list, preview } = await start((home) => {
+      for (const [index, name] of names.entries()) {
+        writeFileSync(home.file(name), name);
+        utimesSync(home.file(name), 1_700_000_000, index === 0 ? 1_700_000_000.1232 : 1_700_000_000.1238);
+      }
+    });
+    const listed = new Map((await list()).files.map(({ path, modifiedAt }) => [path, modifiedAt]));
+    for (const name of names) expect((await preview(name)).file.modifiedAt, name).toBe(listed.get(name));
+  });
+
+  it('leaves out a name that cannot round-trip through Unicode', async ({ expect }) => {
     const { list } = await start((home) => {
       writeFileSync(home.file('plain.txt'), 'plain');
-      writeFileSync(Buffer.concat([Buffer.from(home.file('bad')), Buffer.from([0xff])]), 'bad');
+      const bad = process.platform === 'win32' ? home.file('bad\ud800') : Buffer.concat([Buffer.from(home.file('bad')), Buffer.from([0xff])]);
+      writeFileSync(bad, 'bad');
     });
     expect((await list()).files.map(({ path }) => path)).toEqual(['plain.txt']);
   });
 
   it('does not delete what is not a regular file', async ({ expect }) => {
-    const { home, remove } = await start((home) => void execFileSync('mkfifo', [home.file('pipe')]));
-    await expect(remove('pipe')).rejects.toThrow('pipe is not a regular file');
-    expect(existsSync(home.file('pipe'))).toBe(true);
+    const { home, remove } = await start((home) => {
+      if (process.platform === 'win32') mkdirSync(home.file('special'));
+      else execFileSync('mkfifo', [home.file('special')]);
+    });
+    await expect(remove('special')).rejects.toThrow('special is not a regular file');
+    expect(existsSync(home.file('special'))).toBe(true);
   });
 
   it('deletes one file and nothing else', async ({ expect }) => {
@@ -164,7 +185,7 @@ describe.concurrent('the library API', () => {
     const { home, preview, remove, raw, content } = await start((home) => {
       outside = fillWithEscapes(home);
     });
-    const refused = ['../config.json', join(home.path, 'token'), 'folder/../../token', 'linked-file', 'linked-dir/private.txt', 'dangling', 'alias', 'folder', '.', 'a\0b'];
+    const refused = ['../config.json', join(home.path, 'token'), 'folder/../../token', 'linked-dir/private.txt', 'dangling', ...(canLinkFiles ? ['linked-file', 'alias'] : []), 'folder', '.', 'a\0b'];
     for (const path of refused) {
       const reason = /outside the workspace|symbolic link|not a regular file|illegal operation|not permitted|null bytes/;
       await expect(preview(path), path).rejects.toThrow(reason);
@@ -209,6 +230,19 @@ describe('the workspace file walk', () => {
     expect(await walk(2, 2, () => true)).toEqual({ truncated: true, files: [] });
   });
 
+  it('keeps listing when a subfolder disappears before the walk reaches it', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(home.file('gone'), { recursive: true });
+    writeFileSync(home.file('keep.txt'), 'keep');
+    const workspace = new Workspace(home.workspace);
+    const result = await workspace.files({ entries: 10, depth: 2 }, (name) => {
+      if (name === 'gone') rmdirSync(home.file(name));
+      return false;
+    });
+    expect(existsSync(home.file('gone'))).toBe(false);
+    expect(result).toMatchObject({ truncated: false, files: [{ path: 'keep.txt' }] });
+  });
+
   it('keeps directory order through a partial batch and skips vanished files and replacement links', async ({ expect }) => {
     const home = makeHome();
     mkdirSync(home.workspace);
@@ -218,7 +252,10 @@ describe('the workspace file walk', () => {
     const result = await workspace.files({ entries: 15, depth: 1 }, (name) => {
       seen.push(name);
       if (seen.length === 2 || seen.length === 5) unlinkSync(home.file(name));
-      if (seen.length === 5) symlinkSync(home.file(seen[0]!), home.file(name));
+      if (seen.length === 5) {
+        if (process.platform === 'win32') symlinkSync(home.path, home.file(name), 'junction');
+        else symlinkSync(home.file(seen[0]!), home.file(name));
+      }
       return seen.length === 7;
     });
     expect(seen).toHaveLength(15);
@@ -235,7 +272,7 @@ describe('the workspace file walk', () => {
     const swap = `
       const { renameSync, symlinkSync, unlinkSync } = require('node:fs');
       const [dir, outside] = process.argv.slice(1);
-      for (;;) { renameSync(dir, dir + '-kept'); symlinkSync(outside, dir); unlinkSync(dir); renameSync(dir + '-kept', dir); }
+      for (;;) { renameSync(dir, dir + '-kept'); symlinkSync(outside, dir, 'junction'); unlinkSync(dir); renameSync(dir + '-kept', dir); }
     `;
     const swapper = spawn(process.execPath, ['-e', swap, home.file('dir'), outside]);
     onFileFinished(async () => void swapper.kill('SIGKILL'));
