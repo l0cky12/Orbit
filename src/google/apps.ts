@@ -48,8 +48,10 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
-/** Node reports a connection that closed or reset before an answer as a failed fetch. A timeout or an abort is a different error. */
-const isDropped = (error: unknown) => error instanceof TypeError && error.message === 'fetch failed';
+const DROPPED_CODES = new Set(['ECONNRESET', 'UND_ERR_SOCKET']);
+
+/** Node says "fetch failed" for a connection that closed or reset before an answer. A refusal, a name or certificate problem, a connect timeout and an abort are not that. */
+const isDropped = (error: unknown) => error instanceof TypeError && error.message === 'fetch failed' && DROPPED_CODES.has(z.object({ code: z.string() }).safeParse(error.cause).data?.code ?? '');
 
 /** The connection or routine a request was made for stopped being current, so Skydocked sent nothing more for it. */
 export class ConnectionChanged extends Error {

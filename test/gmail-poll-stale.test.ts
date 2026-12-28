@@ -481,6 +481,22 @@ describe('a Gmail read whose connection drops', () => {
     if (change !== 'remove' && change !== 'pause') expect(rig.cursor()).toBe(START_HISTORY);
   });
 
+  it.for(['ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'CERT_HAS_EXPIRED', 'ETIMEDOUT'])('does not repeat a read that failed with %s', async (code, { expect }) => {
+    const { google, rig } = await start(SMALL);
+    const real = globalThis.fetch;
+    let historyTries = 0;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      if (!String(input).includes('/history')) return real(input, init);
+      historyTries += 1;
+      return Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }));
+    });
+    onTestFinished(() => spy.mockRestore());
+    await rig.poll(1);
+    expect(historyTries).toBe(1);
+    expect(google.gmailReads).toBe(0);
+    expect(rig.problem()).not.toBeNull();
+  });
+
   it('keeps a write out of the retry path and still retries a read through the same connection', async ({ expect }) => {
     const { google, rig } = await start(SMALL);
     const ask = rig.google();
