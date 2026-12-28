@@ -9,7 +9,6 @@ import { callPart, delta, failing, sse, startServer, type Responder } from './mo
 
 const ready = sse(delta({ content: 'Ready.' }, 'stop'), '[DONE]');
 const ask = sse(delta({ content: 'ask' }, 'stop'), '[DONE]');
-const isReview = (body: Record<string, unknown>) => wire(body)[0]?.content.startsWith('Review one Skydocked action.') === true;
 const info = failing(200, { capabilities: ['completion'] });
 const ollama = (baseURL: string, model = 'local-model') => ({ kind: 'ollama', baseURL, model });
 const offline = { voiceCall: 'offline' };
@@ -256,7 +255,6 @@ describe('offline voice calls', () => {
     const write = callPart(0, 'write', 'write_file', '{"path":"result.txt","content":"approved"}');
     const remember = callPart(1, 'memory', 'memory_write', '{"fact":"Store a flight plan."}');
     const toolReply = (...calls: unknown[]): Responder => sse(...calls, delta({}, 'tool_calls'), '[DONE]');
-    // The standard turn sends a turn, then a review of its write, which is answered with ask, then the turn goes on after the approval.
     const local = await startServer(info, toolReply(write, remember), info, ready, toolReply(write), ask, ready);
     const home = makeHome({ provider: ollama(local.url) });
     writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { memory_write: 'allow' } }));
@@ -275,13 +273,16 @@ describe('offline voice calls', () => {
     expect(home.read('result.txt')).toBeNull();
     expect((await session.decideNext('approve')).lastTurn?.status).toBe('completed');
     expect(home.read('result.txt')).toBe('approved');
-    const chats = local.received.filter(({ url, body }) => url === '/v1/chat/completions' && body.model === 'local-model');
-    const [reviews, normal] = [chats.filter(({ body }) => isReview(body)), chats.filter(({ body }) => !isReview(body))];
-    expect(normal).toHaveLength(2);
-    expect(normal.every(({ body }) => wire(body)[0]?.content.includes('one or two short sentences') && Array.isArray(body.tools))).toBe(true);
-    // Only the standard turn had its write reviewed. The offline calls ran no review for the write and the memory tool.
-    expect(reviews).toHaveLength(1);
-    expect(reviews[0]?.body).not.toHaveProperty('tools');
-    expect(JSON.parse(wire(reviews[0]?.body ?? {})[1]?.content ?? 'null')).toMatchObject({ messages: ['Try these tools', 'Ask first'], action: { name: 'write_file', input: { path: 'result.txt', content: 'approved' } } });
+    const chats = local.received.filter(({ url }) => url === '/v1/chat/completions').map(({ body }) => body);
+    expect(chats.map(({ model }) => model)).toEqual(['local-model:local', 'local-model:local', 'local-model', 'local-model', 'local-model']);
+    // Only the standard write gets a review, before the user approves it.
+    expect(chats.map((body) => wire(body)[0]?.content.startsWith('Review one Skydocked action.'))).toEqual([false, false, false, true, false]);
+    const [, , first, review, continuation] = chats;
+    for (const body of [first, continuation]) {
+      expect(wire(body ?? {})[0]?.content).toContain('one or two short sentences');
+      expect(Array.isArray(body?.tools)).toBe(true);
+    }
+    expect(review).not.toHaveProperty('tools');
+    expect(JSON.parse(wire(review ?? {})[1]?.content ?? 'null')).toMatchObject({ messages: ['Try these tools', 'Ask first'], action: { name: 'write_file', input: { path: 'result.txt', content: 'approved' } } });
   });
 });

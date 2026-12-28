@@ -15,14 +15,15 @@ function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
   const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
   const image = picture && readFileSync(picture, 'base64');
-  record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
+  const instructions = readFileSync(instructionsFile, 'utf8');
+  record({ prompt, image, instructions });
   if (program === 'claude' && rejects.includes(flag('--model'))) {
     const result = `There's an issue with the selected model (${flag('--model')}). It may not exist or you may not have access to it.`;
     print({ type: 'result', is_error: true, api_error_status: 404, api_error_type: 'not_found_error', result, usage: { output_tokens: 0 }, modelUsage: {} });
     return void (process.exitCode = 1);
   }
-  // The approval reviewer starts its own request, which `review` answers apart from the turns of the conversation.
-  const reviewing = review && readFileSync(instructionsFile, 'utf8').includes('Review one Skydocked action.');
+  // A review has no tool results, just like the first turn.
+  const reviewing = review && instructions.includes('Review one Skydocked action.');
   const next = reviewing ? review : reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');

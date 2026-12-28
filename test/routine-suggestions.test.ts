@@ -35,18 +35,12 @@ const toolCall = (name: string, input: unknown): ToolUseBlock => ({ type: 'tool_
 const output = (content: ModelReply['content'], stopReason: ModelReply['stopReason']): ModelReply =>
   ({ content, stopReason, stopDetail: stopReason, model: 'fake', usage: { contextTokens: 1, outputTokens: 1 } });
 
-/** The request that the approval reviewer sends before a tool that needs a decision, apart from every turn of a conversation. */
-const isReview = ({ system }: ModelRequest) => system.startsWith('Review one Skydocked action.');
-
 class Reader implements Provider {
   calls = () => [toolCall(TASKS, taskInput())];
-  /** Turns without tools, which carry a reviewed read result and no reviewer. */
   restricted: ModelRequest[] = [];
-  /** Requests from the approval reviewer, which this provider answers with ask to leave every decision to the user. */
   reviews: ModelRequest[] = [];
   tryWrite = false;
 
-  /** The tools that the reviewer was asked about, with the exact input that left for the provider. */
   reviewed = () => this.reviews.map(({ messages }) => {
     const [message] = messages;
     const part = message?.role === 'user' ? message.content[0] : undefined;
@@ -54,7 +48,8 @@ class Reader implements Provider {
   });
 
   async complete(request: ModelRequest): Promise<ModelReply> {
-    if (isReview(request)) {
+    // Both approval reviews and routine summaries have tools disabled.
+    if (request.system.startsWith('Review one Skydocked action.')) {
       this.reviews.push(request);
       return output([{ type: 'text', text: 'ask' }], 'end_turn');
     }
@@ -385,6 +380,7 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
   expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviews[0]).toMatchObject({ allowTools: false, tools: [] });
   expect(JSON.stringify(reader.reviews)).not.toContain(PRIVATE_RESULT);
 });
 
