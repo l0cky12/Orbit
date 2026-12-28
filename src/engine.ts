@@ -260,8 +260,8 @@ export class Engine {
     return result;
   }
 
-  view(sessionId: string): SessionView | null {
-    const events = this.#log.readForView(sessionId);
+  view(sessionId: string, onFullRead?: (events: AgentEvent[]) => void): SessionView | null {
+    const events = this.#log.readForView(sessionId, onFullRead);
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
