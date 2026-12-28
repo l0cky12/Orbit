@@ -45,7 +45,14 @@ test("connect and remove a simulated account, then start a bot from a template",
   await dialog.getByRole("button", { name: "Remove ana@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
+  await page.context().route("https://orbital-bot-templates.vercel.app/**", (route) => route.fulfill({ body: "Catalog" }));
+  const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Bot templates" }).click();
+  const catalog = await opened;
+  await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
+  await catalog.close();
+  await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
+  await page.getByRole("menuitem", { name: "Browse in Orbit" }).click();
   await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
   const draft = page.getByRole("dialog", { name: "Create new Bot" });
   await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");
@@ -90,6 +97,7 @@ test("search, preview, approve a subset and remove a skill pack", async ({ page 
   await pack.getByRole("button", { name: "Preview Sharpen" }).click();
   await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
   await page.keyboard.press("Escape");
+  await expect(page.locator("dialog:has([data-pack-skill])")).toHaveCount(0);
   await open.click();
   const approve = pack.getByRole("button", { name: "Approve & download" });
   await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
@@ -163,3 +171,28 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
   });
 }
+
+test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ page }) => {
+  await page.goto("/?demo");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.evaluate(() => {
+    const orbit = window.Orbit!;
+    const id = orbit.current()!.id;
+    orbit.data.bots = orbit.data.bots.map((bot) => bot.id === id ? { ...bot, templateId: "dr-eggbot", name: "Dr. Eggbot" } : bot);
+    orbit.data.conversations = {
+      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````orbit-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
+    };
+  });
+  await page.getByRole("button", { name: "Review bot: Notes bot" }).click();
+  const form = page.getByRole("dialog", { name: "Review bot" });
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Notes bot");
+  await expect(form.getByLabel("Description")).toHaveValue("Summarizes notes.");
+  await expect(form.getByLabel("Instructions")).toHaveValue("Report tasks and owners.\n```\nTask: owner\n```\nNever guess.");
+  await form.getByLabel("Instructions").fill("List open tasks. Never assign an owner.");
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(form).not.toBeVisible();
+  const created = await page.evaluate(() => window.Orbit!.current());
+  expect(created?.name).toBe("Notes bot");
+  expect(created?.instructions).toBe("List open tasks. Never assign an owner.");
+  expect(created?.templateId).toBeUndefined();
+});

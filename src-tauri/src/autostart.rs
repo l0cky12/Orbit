@@ -16,9 +16,34 @@ pub struct Autostart {
     program: Program,
 }
 
+#[derive(Clone)]
 pub struct Program {
     file: PathBuf,
     flags: &'static str,
+}
+
+impl Program {
+    pub fn is_appimage(&self, running: &Path) -> bool {
+        self.file != running
+    }
+
+    /// The desktop entry that opens links of this scheme in Orbit.
+    /// Outside GNOME and KDE, `xdg-open` takes quotes as part of the path, so only a path that needs them gets them.
+    pub fn link_entry(&self, scheme: &str) -> io::Result<String> {
+        let quoted = quoted(&self.file)?;
+        let is_plain = quoted.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c));
+        let program = if is_plain { quoted } else { format!("\"{quoted}\"") };
+        Ok(format!(
+            "[Desktop Entry]\n\
+            Type=Application\n\
+            Name=Orbit\n\
+            Exec={program} {}%u\n\
+            MimeType=x-scheme-handler/{scheme};\n\
+            Terminal=false\n\
+            NoDisplay=true\n",
+            self.flags
+        ))
+    }
 }
 
 impl Autostart {
@@ -92,12 +117,17 @@ pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsSt
 }
 
 /// GNOME does not start a program with a percent sign in its path, even when the entry escapes it.
-fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
+fn quoted(file: &Path) -> io::Result<String> {
     let plain = |path: &&str| !path.contains(|c: char| matches!(c, '\\' | '%' | '=') || c.is_control());
     let program = file.to_str().filter(plain).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Orbit need a simpler name: {}", file.display()))
     })?;
-    let quoted = program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$");
+    Ok(program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$"))
+}
+
+fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
+    let quoted = quoted(file)?;
+    let program = file.display();
     Ok(format!(
         "[Desktop Entry]\n\
         Type=Application\n\
@@ -301,5 +331,18 @@ mod tests {
             assert_eq!(exec("/usr/bin/orbit".into(), &appdir), r#""/usr/bin/orbit" --at-login"#, "started by another AppImage");
         }
         assert_eq!(program("/usr/bin/orbit".into(), None, None).file, Path::new("/usr/bin/orbit"));
+    }
+
+    #[test]
+    fn a_link_entry_quotes_only_a_path_that_needs_it() {
+        let exec = |file: &str, flags| {
+            let text = Program { file: file.into(), flags }.link_entry("orbit-bot").unwrap();
+            assert!(text.contains("MimeType=x-scheme-handler/orbit-bot;\n"), "{text}");
+            text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
+        };
+        assert_eq!(exec("/home/me/Orbit_1.0-x.AppImage", ""), "/home/me/Orbit_1.0-x.AppImage %u");
+        assert_eq!(exec("/home/me/My Apps/Orbit.AppImage", ""), r#""/home/me/My Apps/Orbit.AppImage" %u"#);
+        assert_eq!(exec("/home/me/Orbit.AppImage", "--appimage-extract-and-run "), "/home/me/Orbit.AppImage --appimage-extract-and-run %u");
+        assert!(Program { file: "/home/me/100%/Orbit".into(), flags: "" }.link_entry("orbit-bot").is_err());
     }
 }
