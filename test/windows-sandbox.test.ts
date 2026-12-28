@@ -69,7 +69,8 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
   it('refuses to make a junction that leads out of the workspace', async ({ expect }) => {
     const home = await openHome();
     const targets = [home.path, 'C:\\Windows'];
-    const { stdout } = await js(home, `fs.mkdirSync('inside'); ${tryEach(`${JSON.stringify([...targets, 'W:\\inside'])}.map((path, index) => [path, (target) => fs.symlinkSync(target, 'to' + index, 'junction')])`)} fs.unlinkSync('to2');`);
+    const { outcome, stdout } = await js(home, `fs.mkdirSync('inside'); ${tryEach(`${JSON.stringify([...targets, 'W:\\inside'])}.map((path, index) => [path, (target) => fs.symlinkSync(target, 'to' + index, 'junction')])`)} fs.rmdirSync('to2');`);
+    expect(outcome).toEqual(succeeded);
     expect(lines(stdout)).toEqual([...targets.map(refused), 'W:\\inside done undefined']);
   });
 
@@ -116,6 +117,16 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     for (const args of [['init', '--quiet'], ['commit', '--quiet', '--allow-empty', '-m', 'first'], ['checkout', '--quiet', '-b', 'feat/deep/name']]) expect(await git(...args), args.join(' ')).toEqual({ outcome: succeeded, stdout: '', stderr: '' });
     expect((await git('log', '--format=%s')).stdout).toBe('first\n');
     expect((await git('branch', '--show-current')).stdout).toBe('feat/deep/name\n');
+  });
+
+  it('gives a program a NUL that is empty and takes everything', async ({ expect }) => {
+    const { outcome, stdout } = await js(await openHome(), `
+      const read = fs.readFileSync('\\\\\\\\.\\\\NUL').length;
+      fs.writeFileSync('\\\\\\\\.\\\\NUL', 'x'.repeat(100_000));
+      const child = (command, options) => require('child_process').spawnSync('cmd.exe', ['/d', '/c', command], options).status;
+      console.log(read, child('ver', { stdio: 'ignore' }), child('ver > NUL', {}));`);
+    expect(outcome).toEqual(succeeded);
+    expect(stdout).toBe('0 0 0\n');
   });
 
   it('passes arguments and variables on unchanged, and nothing else of the daemon', async ({ expect }) => {

@@ -7,7 +7,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    maxConcurrency: 8,
+    // Starting a program takes several times longer on Windows, and most tests start a few.
+    maxConcurrency: process.platform === 'win32' ? 3 : 8,
     env: {
       HOME: '/nonexistent/home',
       // No test may read or write the keyring of the person who runs it.

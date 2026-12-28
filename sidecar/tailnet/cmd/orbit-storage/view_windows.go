@@ -63,7 +63,15 @@ func runView() (int, error) {
 	}
 	// Windows refuses pipe names outside LOCAL to a container, and libuv then retries forever. Without the volume names, a program
 	// keeps the path on the workspace drive instead of the real one, whose parent folders it cannot see.
-	for name, target := range map[string]string{workspaceDrive: c.Device, "pipe": `\Device\NamedPipe\LOCAL`, "MountPointManager": `\Device\OrbitNone`} {
+	links := map[string]string{workspaceDrive: c.Device, "pipe": `\Device\NamedPipe\LOCAL`, "MountPointManager": `\Device\OrbitNone`}
+	if !containersOpenNul() {
+		path, err := emptyFile(c.Container)
+		if err != nil {
+			return startFailed, fmt.Errorf("replace NUL: %w", err)
+		}
+		links["NUL"] = path
+	}
+	for name, target := range links {
 		if err := linkInSession(name, target, container); err != nil {
 			return startFailed, fmt.Errorf("map %s: %w", name, err)
 		}
@@ -81,6 +89,45 @@ func runView() (int, error) {
 		return startFailed, err
 	}
 	return startContained(c, container, desktop, program, env)
+}
+
+// Windows Server 2025 and older versions refuse NUL to a container. Git needs it, and Node opens it for each program whose output it ignores.
+func containersOpenNul() bool {
+	nul, err := windows.UTF16PtrFromString(`\\.\NUL`)
+	if err != nil {
+		return false
+	}
+	h, err := windows.CreateFile(nul, windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	acl, _, err := sd.DACL()
+	everyContainer, sidErr := windows.CreateWellKnownSid(windows.WinBuiltinAnyPackageSid)
+	if err != nil || sidErr != nil {
+		return false
+	}
+	_, direct := entriesOf(acl, everyContainer)
+	return direct
+}
+
+func containerFolder(container string) string {
+	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Packages", container, "AC")
+}
+
+// It keeps what a program writes to it until the next redirection to NUL, and cmd.exe cannot redirect to it twice at the same time.
+func emptyFile(container string) (string, error) {
+	folder := filepath.Join(containerFolder(container), "Temp")
+	file, err := os.Create(filepath.Join(folder, "nothing"))
+	if err != nil {
+		return "", err
+	}
+	device, err := devicePath(folder)
+	return device + `\nothing`, errors.Join(err, file.Close())
 }
 
 func linkInSession(name, target string, container *windows.SID) error {
@@ -134,7 +181,7 @@ func ownDesktop(container *windows.SID) (string, error) {
 
 // Windows points LOCALAPPDATA, TEMP and TMP to the folder of the container, which is deleted with it.
 func viewEnvironment(c command) []string {
-	folder := filepath.Join(os.Getenv("LOCALAPPDATA"), "Packages", c.Container, "AC")
+	folder := containerFolder(c.Container)
 	env := map[string]string{"APPDATA": folder, "USERPROFILE": folder}
 	for name, value := range c.Env {
 		if upper := strings.ToUpper(name); upper == "APPDATA" || upper == "USERPROFILE" {

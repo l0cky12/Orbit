@@ -74,7 +74,7 @@ const COMMAND_TOOLS = [
 
 const WINDOWS = process.platform === 'win32';
 const WHAT_A_COMMAND_SEES = WINDOWS
-  ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. Git Bash does not work.`
+  ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
   : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
 
 const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
