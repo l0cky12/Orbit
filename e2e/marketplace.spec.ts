@@ -11,6 +11,9 @@ async function marketplace(page: Page, theme = "dark") {
   return dialog;
 }
 
+/** A dialog stays on the page while it fades out, and another one with the same name would then be the second. */
+const closed = (page: Page) => expect(page.locator("dialog")).toHaveCount(1);
+
 test("search, filter and open a skill or a custom connector", async ({ page }) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox");
@@ -96,7 +99,8 @@ test("search, preview, approve a subset and remove a skill pack", async ({ page 
   await open.click();
   const pack = page.getByRole("dialog", { name: "P-Stack" });
   await expect(pack.getByRole("checkbox", { name: "All skills" })).toBeChecked();
-  await expect(pack.getByRole("checkbox", { name: "All bots" })).toBeChecked();
+  const bots = pack.getByRole("button", { name: /^Who can use P-Stack/ });
+  await expect(bots).toHaveText("All Bots");
   await pack.getByRole("button", { name: "Preview Sharpen" }).click();
   await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
   await page.keyboard.press("Escape");
@@ -106,13 +110,21 @@ test("search, preview, approve a subset and remove a skill pack", async ({ page 
   await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
   await expect(approve).toBeDisabled();
   await pack.getByRole("checkbox", { name: "Sharpen" }).check();
-  await pack.getByRole("checkbox", { name: "All bots" }).uncheck();
+  await bots.click();
+  const menu = page.getByRole("dialog", { name: "Who can use P-Stack" });
+  await menu.getByRole("button", { name: "Quill" }).click();
+  await menu.getByRole("button", { name: "Quill" }).click();
+  await page.keyboard.press("Escape");
+  await expect(bots).toHaveText("No Bots");
   await expect(approve).toBeDisabled();
-  await pack.locator("[data-pack-bot]").first().check();
+  await bots.click();
+  await menu.getByRole("button", { name: "Quill" }).click();
+  await page.keyboard.press("Escape");
   await expect(pack.getByRole("status")).toContainText("1 skill for 1 bot");
   await approve.click();
+  await closed(page);
   await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
-  await expect(pack.locator("[data-pack-bot]:checked")).toHaveCount(1);
+  await expect(bots).toHaveText("Quill only");
   await expect(pack.locator("[data-pack-skill]:checked")).toHaveCount(1);
   await expect(pack.getByRole("checkbox", { name: "Sharpen" })).toBeChecked();
   await pack.getByRole("button", { name: "Remove" }).click();
@@ -156,26 +168,81 @@ for (const width of [390, 1280, 1766, 2048]) {
 }
 
 for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
-  test(`Obsidian installs as one bundle and can be removed in ${theme} mode`, async ({ page }) => {
+  test(`Obsidian connects, keeps its choices and disconnects in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const dialog = await marketplace(page, theme);
     await dialog.getByRole("combobox").fill("oBsIdIaN");
     const row = dialog.locator(".setting-row");
     await expect(row).toHaveCount(1);
-    await expect(row.locator("img")).toBeVisible();
     await expect.poll(() => row.locator("img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-    const install = row.getByRole("button", { name: "Install Obsidian" });
-    await install.click();
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText("7 skills installed");
+    await row.getByRole("button", { name: "Connect Obsidian" }).click();
+    const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
+    await expect(detail.getByText("It does not link a vault")).toBeVisible();
+    await expect(detail.getByRole("switch", { checked: true })).toHaveCount(8);
+
+    await detail.getByRole("switch", { name: "knap" }).click();
+    await expect(detail.getByRole("switch", { name: "knap" })).not.toBeChecked();
+    const all = detail.getByRole("switch", { name: "Obsidian skills" });
+    await all.click();
+    await expect(detail.getByRole("switch", { checked: true })).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Disconnect Obsidian" })).toBeVisible();
+    await all.click();
+    await expect(detail.getByRole("switch", { checked: true })).toHaveCount(7);
+    await expect(detail.getByRole("switch", { name: "knap" })).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await closed(page);
     await row.getByRole("button", { name: "Manage Obsidian" }).click();
-    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
-    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "Remove Obsidian" }).click();
-    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
+    await expect(detail.getByRole("switch", { name: "knap" })).not.toBeChecked();
+
+    await detail.getByRole("button", { name: "Disconnect Obsidian" }).click();
+    await expect(detail.getByRole("switch")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Connect Obsidian" })).toBeVisible();
   });
 }
+
+test("Obsidian connects and changes with only the keyboard", async ({ page }) => {
+  const dialog = await marketplace(page);
+  await page.keyboard.type("obsidian");
+  await page.keyboard.press("Enter");
+  const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
+  const reach = async (name: string, role: "button" | "switch") => {
+    const target = detail.getByRole(role, { name });
+    for (let i = 0; i < 20 && !(await target.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(target).toBeFocused();
+  };
+  await reach("Connect Obsidian", "button");
+  await page.keyboard.press("Enter");
+  await expect(detail.getByRole("switch", { checked: true })).toHaveCount(8);
+  await reach("Obsidian skills", "switch");
+  await page.keyboard.press("Space");
+  await expect(detail.getByRole("switch", { checked: true })).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(detail.getByRole("switch", { checked: true })).toHaveCount(8);
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+});
+
+test("skills from providers are in Settings and work without an approval", async ({ page }) => {
+  const dialog = await marketplace(page);
+  await dialog.locator('[data-category="Skills"]').click();
+  await expect(dialog.getByRole("button", { name: "New skill" })).toBeVisible();
+  await expect(dialog.getByText(/Waiting for your approval|Release notes/)).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /Reject|Review/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Skills" }).click();
+  await expect(settings.getByRole("switch", { checked: true })).toHaveCount(3);
+  await settings.getByRole("button", { name: /^Work/ }).click();
+  await expect(settings.getByRole("switch", { name: "Release notes" })).toBeChecked();
+  await settings.getByRole("button", { name: /^Who can use Work skills/ }).click();
+  await page.getByRole("dialog", { name: "Who can use Work skills" }).getByRole("button", { name: "Quill" }).click();
+  await page.keyboard.press("Escape");
+  await settings.locator(".skills-back").click();
+  await expect(settings.getByRole("button", { name: /^Work/ })).toContainText("Quill only");
+});
 
 test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ page }) => {
   await page.goto("/?demo");
@@ -229,23 +296,23 @@ test("app suggestions wrap, stay visible, and preview Google permissions without
   await expect(drive.getByRole("button", { name: "Connect Google Drive" })).toBeEnabled();
 });
 
-test("Obsidian suggestions preview the bundle before adding it", async ({ page }) => {
+test("Obsidian suggestions open its page before anything is connected", async ({ page }) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox", { name: "Search apps" });
   await search.fill("ob");
   await search.press("s");
   await dialog.getByRole("option", { name: "Obsidian" }).click();
-  const detail = page.getByRole("dialog", { name: "Obsidian" });
+  const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
   await expect(detail.getByText("obsidian-markdown", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: "Add" })).toBeEnabled();
+  await expect(detail.getByRole("switch")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(search).toHaveValue("obs");
-  await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect Obsidian" })).toBeVisible();
+  await closed(page);
   await search.press("ArrowDown");
   await search.press("Enter");
-  await detail.getByRole("button", { name: "Add" }).click();
-  await detail.getByRole("button", { name: "Manage" }).click();
-  await expect(dialog.getByRole("button", { name: "Remove Obsidian" })).toBeFocused();
+  await detail.getByRole("button", { name: "Connect Obsidian" }).click();
+  await expect(detail.getByRole("switch", { name: "obsidian-markdown" })).toBeChecked();
 });
 
 test("app suggestions obey category, dismiss on Tab and open a matching pack by skill", async ({ page }) => {
@@ -278,6 +345,7 @@ test("every app opens its own detail page from the catalog and search", async ({
     await expect(detail.locator(".app-detail > .setting-row b")).toHaveText(name);
     await expect(detail.locator(".app-detail section").first()).toBeVisible();
     await page.keyboard.press("Escape");
+    await closed(page);
     await search.fill(name);
     await search.press("Enter");
     await expect(detail.locator(".app-detail > .setting-row b")).toHaveText(name);

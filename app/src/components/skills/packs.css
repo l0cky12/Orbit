@@ -1,6 +1,4 @@
 .apps-market .apps-templates[aria-pressed="true"] { border-color: var(--text); }
-.apps-categories [data-category="Skills"] { gap: .45em; }
-.apps-categories [aria-pressed="true"] .pending-count { color: var(--text); background: var(--dialog); }
 .apps-market .catalog-row { width: 100%; text-align: start; border-radius: 12px; }
 .apps-market .apps-grid .setting-row.catalog-row > .pill { flex: none; }
 .apps-grid .catalog-row:is(:hover, :focus-visible) .pill { background: var(--menu-hover); }
@@ -61,11 +59,11 @@
 .pack-title h2 { font-size: 24px; line-height: 1.24; font-weight: 550; letter-spacing: -.025em; }
 .pack-title p { color: var(--text-soft); margin-top: 3px; }
 .pack-description { margin: 1em 0 .3em; font-size: 16px; }
-.pack-origin, .pack-detail small, .pack-bots p { display: block; color: var(--text-soft); font-size: 13px; }
+.pack-origin, .pack-detail small { display: block; color: var(--text-soft); font-size: 13px; }
 .pack-detail b { font-weight: 500; }
 .pack-update { margin-top: 18px; padding: 13px 16px; border-radius: 12px; background: var(--surface); justify-content: space-between; }
 .pack-update button { flex: none; }
-.pack-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; gap: var(--space); margin-top: 26px; }
+.pack-columns { margin-top: 26px; }
 .pack-columns fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
 .pack-columns legend { font-size: 17px; font-weight: 550; padding: 0; margin-bottom: 12px; }
 .pack-columns label { display: flex; align-items: center; gap: 11px; cursor: pointer; min-width: 0; }
@@ -74,7 +72,7 @@
 .pack-all { font-weight: 500; background: var(--surface); padding: 10px 12px; border-radius: 11px; }
 .pack-all small { margin-left: auto; font-weight: 400; }
 .pack-skill { padding: 14px 4px 14px 12px; }
-.pack-skill + .pack-skill, .pack-bot + .pack-bot { border-top: 1px solid var(--hairline); }
+.pack-skill + .pack-skill { border-top: 1px solid var(--hairline); }
 .pack-skill > div { display: flex; gap: 6px; justify-content: space-between; align-items: start; }
 .pack-skill label { flex: 1; align-items: start; }
 .pack-skill input { margin-top: 2px; }
@@ -84,11 +82,6 @@
 .pack-skill button:hover { color: var(--text); background: var(--menu-hover); }
 .pack-skill pre, .pack-skill > p { margin: 12px 0 0; }
 .pack-skill pre { max-height: 300px; background: var(--surface); padding: 14px; border-radius: 10px; white-space: pre-wrap; font: 13px/1.5 var(--font-mono); user-select: text; }
-.pack-bot-toggle { display: none; }
-.pack-bots { position: sticky; top: 0; max-height: 58dvh; overflow-y: auto; scrollbar-width: thin; }
-.pack-bots p { margin: 8px 12px; }
-.pack-bot { padding: 9px 12px; }
-.pack-bot span { min-width: 0; }
 .pack-detail > footer { flex: none; border-top: 1px solid var(--panel-border); padding: 18px var(--space); }
 .pack-actions > div { flex: 1; }
 .pack-actions small { margin-top: 2px; }
@@ -100,12 +93,7 @@
 
 @media (max-width: 720px) {
   .pack-detail { max-height: calc(100dvh - 30px); }
-  .pack-columns { grid-template-columns: minmax(0, 1fr); margin-top: 18px; }
-  .pack-bot-toggle { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 11px 12px; width: 100%; border-radius: 11px; background: var(--surface); }
-  .pack-bot-toggle span { margin-left: auto; color: var(--text-soft); }
-  .pack-bot-toggle[aria-expanded="false"] + .pack-columns .pack-bots { display: none; }
-  .pack-bots legend { position: absolute; clip-path: inset(50%); }
-  .pack-bots { position: static; max-height: none; overflow: visible; grid-row: 1; }
+  .pack-columns { margin-top: 18px; }
   .pack-title .pack-mark { width: 46px; height: 46px; border-radius: 13px; }
   .pack-title h2 { font-size: 20px; }
   .pack-update, .pack-actions { flex-wrap: wrap; gap: 8px; }
@@ -117,8 +105,6 @@
   .pack-scroll { padding-bottom: 12px; }
   .apps-results .skills > header { flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
   .apps-results .skills > header > div { flex-basis: 100%; }
-  .skills .setting-row:has(.skill-actions) { flex-wrap: wrap; }
-  .skills .setting-row:has(.skill-actions) > span { flex-basis: 100%; }
 }
 @media (max-width: 470px) {
   .dialog-skill .skill-editor { padding: 0 12px 14px; }

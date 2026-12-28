@@ -128,7 +128,7 @@ export function matchesPack(query: string, entry: PackEntry) {
 }
 
 export function visibleToBot(skills: readonly SkillSummary[], botId: string) {
-  const visible = skills.filter(({ pack }) => !pack?.bots || pack.bots.includes(botId));
+  const visible = skills.filter(({ pack, bots = pack?.bots }) => !bots || bots.includes(botId));
   const packed = new Set(visible.filter(({ pack }) => pack).map(({ slug }) => slug));
   return visible.filter(({ provider, pack, slug }) => !provider || pack || !packed.has(slug));
 }

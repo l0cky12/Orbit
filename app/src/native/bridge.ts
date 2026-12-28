@@ -19,7 +19,7 @@ import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
-import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
+import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
@@ -453,7 +453,7 @@ export const shell = {
   listPulledSkills: () => invoke<PulledSkills>("list_pulled_skills"),
   refreshPulledSkills: () => invoke<PulledSkills>("refresh_pulled_skills"),
   loadPulledSkill: (id: string) => invoke<SkillReview>("load_pulled_skill", { id }),
-  decidePulledSkill: (id: string, decision: SkillDecision) => invoke<PulledSkills>("decide_pulled_skill", { id, decision }),
+  changeSkillAccess: (change: AccessChange) => invoke<PulledSkills>("change_skill_access", { change }),
 
   cloudView: () => invoke<CloudView>("cloud_view"),
   actOnCloud: (action: CloudAction) => invoke<CloudView>("act_on_cloud", { action }),

@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
 import { openTemplates } from "../../native/templates";
 import { openMenu } from "../../ui/overlay-state";
-import { pulledSkills, skills, useSkills } from "../../ui/skills";
+import { skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
 import { matchesCatalog } from "../../core/skills/packs";
 import { matchesObsidian, Skills } from "../dialogs/skills";
-import { PendingCount } from "../dialogs/pulled-skills";
 import { useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
 import { AppRow, openAppDetail } from "./AppDetail";
 import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
-import { openObsidian } from "./ObsidianDetail";
+import { ObsidianButton, openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { Group } from "./AppsGroup";
@@ -113,7 +112,6 @@ export function ConnectorsPage({ initial, skill }: Props) {
   const results = useRef<HTMLDivElement>(null);
   useEffect(() => {
     void skills.load();
-    void pulledSkills.load();
   }, []);
   useEffect(() => { results.current?.scrollTo(0, 0); }, [category, query]);
 
@@ -135,6 +133,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
     ...active.map(({ name, preset }) => <Tile key={`connector-${name}`} preset={preset} />),
     ...linked.map(({ id }) => <i key={id} className="app-tile" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />),
     ...(linkedSlack ? [<i key="slack" className="app-tile" dangerouslySetInnerHTML={{ __html: slackLogo }} />] : []),
+    ...(library.list?.obsidian ? [<i key="obsidian" className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>] : []),
   ];
   const presetCategory = (id: string) => id === "google-workspace" ? "Productivity" : "Developer tools";
   const shownConnectors = connectors.filter((connector) =>
@@ -157,14 +156,12 @@ export function ConnectorsPage({ initial, skill }: Props) {
     (browseApps || hit(label, description)) && (id !== TAILNET || !connectors.some(({ preset }) => preset === id)),
   );
   const showsOwnServer = (all || category === "Custom servers") && hit(OWN_SERVER.label, OWN_SERVER.note);
-  const foundObsidian = (all || category === "Productivity" || category === "Skills") && (browseApps || matchesObsidian(query));
-  const showObsidian = foundObsidian && (category !== "Skills" || !library.list?.obsidian);
+  const showObsidian = (all || category === "Productivity" || category === "Skills" || (connected && !!library.list?.obsidian)) &&
+    (browseApps || matchesObsidian(query));
   const matchedSkills = (library.list?.skills ?? []).filter(({ name, slug, description, provider, pack }) =>
-    (all || category === "Skills") && provider !== "Obsidian" && !pack && matchesCatalog(query, name, slug, description, provider ?? ""),
+    (all || category === "Skills") && !provider && !pack && matchesCatalog(query, name, slug, description),
   );
   const shownSkills = all ? matchedSkills : [];
-  const manageObsidian = () => select("Skills", { slug: "obsidian-bundle" });
-  const previewObsidian = () => openObsidian(manageObsidian);
   const suggestions: Suggestion[] = [];
   if (needle) {
     for (const connector of shownConnectors) suggestions.push({
@@ -173,9 +170,9 @@ export function ConnectorsPage({ initial, skill }: Props) {
     });
     if (showsSlack) suggestions.push({ key: "slack", label: "Slack", open: openSlack,
       icon: <i className="app-tile" dangerouslySetInnerHTML={{ __html: slackLogo }} /> });
-    if (foundObsidian) suggestions.push({
+    if (showObsidian) suggestions.push({
       key: "obsidian", label: "Obsidian", icon: <i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>,
-      open: previewObsidian,
+      open: openObsidian,
     });
     for (const preset of shownPresets) suggestions.push({
       key: "preset:" + preset.id, label: preset.label, icon: <Tile preset={preset.id} />, hint: "Preset",
@@ -195,7 +192,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
       icon: <Avatar bot={bot} size="2em" />, open: () => openCreateBot(bot, repository),
     });
     for (const item of matchedSkills) suggestions.push({
-      key: "skill:" + item.slug, label: item.name, hint: item.provider ?? "Skill",
+      key: "skill:" + item.slug, label: item.name, hint: "Skill",
       icon: <i className="app-tile"><Icon name="page" /></i>, open: () => select("Skills", item),
     });
   }
@@ -222,7 +219,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
       <div className="apps-categories" role="group" aria-label="Categories">
         {categories.map((item) => (
           <button key={item} aria-pressed={category === item} onClick={() => select(item)} data-category={item}>
-            {item}{item === "Skills" && <PendingCount />}
+            {item}
           </button>
         ))}
         <button aria-pressed={!!more} aria-haspopup="menu" onClick={(event) =>
@@ -278,16 +275,9 @@ export function ConnectorsPage({ initial, skill }: Props) {
         {(showObsidian || shownSkills.length > 0) && (
           <Group title="Skills" viewAll={viewAll("Skills")}>
             {showObsidian && (
-              <AppRow open={previewObsidian} label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
+              <AppRow open={openObsidian} label="Obsidian" note="7 skills for notes, Bases and Canvas"
                 lead={<i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>}>
-                {library.list?.obsidian ? (
-                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={manageObsidian}>Manage</button>
-                ) : (
-                  <button className="pill is-quiet" aria-label="Install Obsidian" disabled={!library.list || library.changingObsidian}
-                    onClick={() => void skills.setObsidian(true)}>
-                    {library.changingObsidian ? "Installing…" : "Install"}
-                  </button>
-                )}
+                <ObsidianButton />
               </AppRow>
             )}
             {shownSkills.map((item) => (

@@ -1,28 +1,71 @@
+import { useEffect } from "react";
 import { obsidianSkills } from "../../core/skills/obsidian";
+import type { AccessChange } from "../../core/skills/types";
 import obsidianLogo from "../../assets/obsidian.svg";
-import { closeDialog } from "../../ui/overlay-state";
-import { skills, useSkills } from "../../ui/skills";
+import { pulledSkills, skills, usePulledSkills, useSkills } from "../../ui/skills";
 import { Row, Section } from "../dialogs/setting-rows";
+import { AccessBar } from "../skills/BotAccess";
+import { Switch } from "../Switch";
 import { AppDetail, openAppDetail } from "./AppDetail";
 
-function ObsidianDetail({ manage }: { manage: () => void }) {
-  const { list, changingObsidian, trouble } = useSkills();
+const change = (request: AccessChange) => void pulledSkills.change(request);
+
+async function setConnected(connected: boolean) {
+  await skills.setObsidian(connected);
+  await pulledSkills.load();
+}
+
+function ConnectButton() {
+  const { list, changingObsidian } = useSkills();
   return (
-    <AppDetail label="Obsidian" note="Work with local vaults, notes, Bases and Canvas."
-      lead={<img src={obsidianLogo} width="48" alt="" />}
-      action={list?.obsidian ? (
-        <button className="pill is-solid" onClick={() => { closeDialog(); manage(); }}>Manage</button>
-      ) : (
-        <button className="pill is-solid" disabled={!list || changingObsidian} onClick={() => void skills.setObsidian(true)}>
-          {changingObsidian ? "Adding…" : "Add"}
-        </button>
-      )}>
+    <button className={`pill ${list?.obsidian ? "is-quiet" : "is-solid"}`} aria-label={list?.obsidian ? "Disconnect Obsidian" : "Connect Obsidian"}
+      disabled={!list || changingObsidian} onClick={() => void setConnected(!list?.obsidian)}>
+      {list?.obsidian ? "Disconnect" : "Connect"}
+    </button>
+  );
+}
+
+/** Connect turns all the skills on, so the page opens too, where the user can turn them off again. */
+export function ObsidianButton() {
+  const { list, changingObsidian } = useSkills();
+  const onClick = () => {
+    openObsidian();
+    if (!list?.obsidian) void setConnected(true);
+  };
+  return (
+    <button className="pill is-quiet" aria-label={list?.obsidian ? "Manage Obsidian" : "Connect Obsidian"} disabled={!list || changingObsidian} onClick={onClick}>
+      {list?.obsidian ? "Manage" : "Connect"}
+    </button>
+  );
+}
+
+function ObsidianDetail() {
+  const own = useSkills();
+  const pulled = usePulledSkills();
+  const trouble = own.trouble ?? pulled.trouble;
+  useEffect(() => void pulledSkills.load(), []);
+  const access = own.list?.obsidian ? pulled.list?.groups?.obsidian : undefined;
+  return (
+    <AppDetail label="Obsidian" note="Skills for notes, Bases and Canvas." lead={<img src={obsidianLogo} width="48" alt="" />} action={<ConnectButton />}>
+      <p className="obsidian-about">
+        Connecting turns on seven skills. It does not link a vault or give your Bots new files to read. Four of the skills also need a separate program.
+      </p>
       {trouble && <p role="alert">{trouble}</p>}
-      <Section title={`Skills (${obsidianSkills.length})`}>
-        {obsidianSkills.map(([name, note]) => <Row key={name} label={name} note={note}>{null}</Row>)}
+      {access && (
+        <AccessBar name="Obsidian skills" bots={access.bots} on={access.enabled} onChange={(next) => change({ kind: "group", group: "obsidian", ...next })} />
+      )}
+      <Section title="Skills">
+        {obsidianSkills.map(([slug, note, program]) => {
+          const enabled = pulled.list?.obsidian.find((skill) => skill.slug === slug)?.enabled !== false;
+          return (
+            <Row key={slug} label={slug} note={<>{note}{program && <><br />Needs {program}.</>}</>}>
+              {access && <Switch large on={access.enabled && enabled} disabled={!access.enabled} label={slug} onToggle={() => change({ kind: "obsidian", slug, enabled: !enabled })} />}
+            </Row>
+          );
+        })}
       </Section>
     </AppDetail>
   );
 }
 
-export const openObsidian = (manage: () => void) => openAppDetail("Obsidian", <ObsidianDetail manage={manage} />);
+export const openObsidian = () => openAppDetail("Obsidian", <ObsidianDetail />);

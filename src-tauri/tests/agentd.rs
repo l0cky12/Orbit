@@ -11,7 +11,7 @@ use orbit_desktop::{
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
-    skills::{SkillDecision, SkillText},
+    skills::SkillText,
     store::Sessions,
 };
 use serde_json::{Value, json};
@@ -643,7 +643,7 @@ async fn a_skill_is_created_changed_and_deleted_on_disk() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
+async fn a_provider_skill_is_on_until_the_user_turns_it_off_and_a_refresh_finds_new_ones() {
     let home = home();
     let install = |slug: &str, name: &str| {
         let folder = home.path().join(".claude").join("skills").join(slug);
@@ -673,12 +673,18 @@ async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
         json!({
             "skills": [{
                 "id": id, "slug": "trip-plan", "name": "trips", "description": "Use for trips.", "provider": "Claude Code",
-                "folder": folder, "state": "pending", "isUpdate": false,
+                "folder": folder, "summary": "Use for trips.", "category": "other", "others": [], "enabled": true, "bots": null,
             }],
             "broken": [],
+            "groups": pulled["groups"],
+            "obsidian": pulled["obsidian"],
+            "isSorting": pulled["isSorting"],
         })
     );
-    assert_eq!(usable().await, json!([]));
+    assert_eq!(pulled["groups"]["work"], json!({ "enabled": true, "bots": null }));
+    assert_eq!(pulled["obsidian"][0], json!({ "slug": "defuddle", "enabled": true, "bots": null }));
+    let shown = json!([{ "slug": "trip-plan", "name": "trips", "description": "Use for trips.", "provider": "Claude Code" }]);
+    assert_eq!(usable().await, shown);
     assert_eq!(
         serde_json::to_value(client.pulled_skill(id).await.unwrap()).unwrap(),
         json!({
@@ -687,17 +693,17 @@ async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
         })
     );
 
-    let approved = serde_json::to_value(client.decide_pulled_skill(id, SkillDecision::Approve).await.unwrap()).unwrap();
-    assert_eq!(approved["skills"][0]["state"], "approved");
-    let shown = json!([{ "slug": "trip-plan", "name": "trips", "description": "Use for trips.", "provider": "Claude Code" }]);
-    assert_eq!(usable().await, shown);
-    client.decide_pulled_skill(id, SkillDecision::Reject).await.unwrap();
+    let off = json!({ "kind": "skill", "slug": "trip-plan", "enabled": false });
+    let changed = serde_json::to_value(client.change_skill_access(off).await.unwrap()).unwrap();
+    assert_eq!(changed["skills"][0]["enabled"], false);
     assert_eq!(usable().await, json!([]));
+    let unknown = client.change_skill_access(json!({ "kind": "group", "group": "work", "bots": ["nobody"] })).await.unwrap_err();
+    assert!(matches!(unknown, ApiError::Refused(_)), "{unknown:?}");
 
     install("weekly-report", "reports");
     let refreshed = serde_json::to_value(client.refresh_pulled_skills().await.unwrap()).unwrap();
-    let states: Vec<_> = refreshed["skills"].as_array().unwrap().iter().map(|skill| (&skill["slug"], &skill["state"])).collect();
-    assert_eq!(states, [(&json!("trip-plan"), &json!("rejected")), (&json!("weekly-report"), &json!("pending"))]);
+    let enabled: Vec<_> = refreshed["skills"].as_array().unwrap().iter().map(|skill| (&skill["slug"], &skill["enabled"])).collect();
+    assert_eq!(enabled, [(&json!("trip-plan"), &json!(false)), (&json!("weekly-report"), &json!(true))]);
     let gone = client.pulled_skill("missing").await.unwrap_err();
     assert!(matches!(gone, ApiError::Missing(_)), "{gone:?}");
     shell.quit().await;

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,9 @@ struct Summary {
     description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     provider: Option<String>,
+    /// The only Bots that may use a provider or Obsidian skill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bots: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pack: Option<PackAccess>,
 }
@@ -69,10 +72,31 @@ pub struct Skill {
     provider: Option<String>,
 }
 
+/// An agentd from before the switches sends only the first two fields.
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PulledSkills {
     skills: Vec<PulledSkill>,
     broken: Vec<BrokenPulled>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    groups: Option<BTreeMap<String, Access>>,
+    #[serde(default)]
+    obsidian: Vec<ObsidianSkill>,
+    #[serde(default)]
+    is_sorting: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Access {
+    enabled: bool,
+    bots: PackBots,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ObsidianSkill {
+    slug: String,
+    #[serde(flatten)]
+    access: Access,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -84,16 +108,17 @@ struct PulledSkill {
     description: String,
     provider: String,
     folder: String,
-    state: PulledState,
-    is_update: bool,
+    #[serde(flatten)]
+    sorted: Option<Sorted>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum PulledState {
-    Pending,
-    Approved,
-    Rejected,
+struct Sorted {
+    summary: String,
+    category: String,
+    others: Vec<String>,
+    #[serde(flatten)]
+    access: Access,
 }
 
 /// Everything that a Bot can read of a skill, cut where agentd cuts it for a Bot.
@@ -114,13 +139,6 @@ struct BrokenPulled {
     folder: String,
     problem: String,
     provider: String,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SkillDecision {
-    Approve,
-    Reject,
 }
 
 /// The page can name a catalog entry. Only the daemon decides which GitHub files it may read.
@@ -193,9 +211,9 @@ impl Client {
         understood(self.call(Method::GET, &path_of(&["pulled-skills", id]), None).await?)
     }
 
-    pub async fn decide_pulled_skill(&self, id: &str, decision: SkillDecision) -> Result<PulledSkills, ApiError> {
-        let body = json!({ "decision": decision });
-        understood(self.call(Method::POST, &path_of(&["pulled-skills", id, "decision"]), Some(body)).await?)
+    /// agentd checks what the change names.
+    pub async fn change_skill_access(&self, change: Value) -> Result<PulledSkills, ApiError> {
+        understood(self.call(Method::POST, "/v1/pulled-skills/access", Some(change)).await?)
     }
 }
 
@@ -223,8 +241,18 @@ mod tests {
             {"slug":"editing-quotes","name":"Quotes","description":"Use for quotes","provider":"Editing",
              "pack":{"repository":"team/catalog","id":"editing","bots":["ada"]}},
             {"slug":"editing-dates","name":"Dates","description":"Use for dates","provider":"Editing",
-             "pack":{"repository":"team/catalog","id":"editing","bots":null}}
+             "pack":{"repository":"team/catalog","id":"editing","bots":null}},
+            {"slug":"review","name":"Review","description":"Use for changes","provider":"Claude Code","bots":["ada"]}
         ], "broken":[]});
         assert_eq!(to_value(from_value::<SkillList>(list.clone()).unwrap()).unwrap(), list);
+    }
+
+    #[test]
+    fn an_older_agentd_lists_its_skills_without_switches() {
+        let old = json!({"skills":[{"id":"1","slug":"review","name":"Review","description":"Use for changes","provider":"Claude Code",
+            "folder":"/skills/review","state":"pending","isUpdate":false}],"broken":[]});
+        let list = to_value(from_value::<PulledSkills>(old).unwrap()).unwrap();
+        assert_eq!(list["skills"][0]["slug"], "review");
+        assert!(list.get("groups").is_none() && list["skills"][0].get("enabled").is_none());
     }
 }

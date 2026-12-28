@@ -1,7 +1,7 @@
 import { obsidianSkills } from "./obsidian";
 import type { MarketService } from "./packs";
 import { createSampleMarket } from "./sample-market";
-import type { PulledSkill, PulledSkillService, Skill, SkillSummary, SkillReview, SkillService } from "./types";
+import type { Access, Category, PulledSkill, PulledSkills, PulledSkillService, Skill, SkillSummary, SkillReview, SkillService } from "./types";
 
 const samples: readonly Skill[] = [
   {
@@ -22,89 +22,84 @@ const samples: readonly Skill[] = [
 
 type SamplePulled = PulledSkill & { readonly instructions: string; readonly files: SkillReview["files"] };
 
-const samplePulled: readonly SamplePulled[] = [
-  {
-    id: "claude-release-notes",
-    slug: "release-notes",
-    name: "Release notes",
-    description: "Use to turn merged changes into notes for users.",
-    instructions: "Group the changes by what a user can do now.\n\nLeave out changes that no user can see.",
-    files: [{ name: "template.md", text: "## New\n\n## Fixed" }],
-    provider: "Claude Code",
-    folder: "/home/sam/.claude/skills/release-notes",
-    state: "pending",
-    isUpdate: false,
-  },
-  {
-    id: "codex-meeting-notes",
-    slug: "meeting-notes",
-    name: "Meeting minutes",
-    description: "Use to write formal minutes.",
-    instructions: "List who was there, then each motion and its result.",
-    files: [],
-    provider: "Codex",
-    folder: "/home/sam/.codex/skills/meeting-notes",
-    state: "pending",
-    isUpdate: false,
-  },
+const samplePulled = (provider: string, category: Category, slug: string, name: string, summary: string, more: Partial<SamplePulled> = {}): SamplePulled => ({
+  id: `${provider}-${slug}`,
+  slug, name, summary, provider, category,
+  description: `Use this to ${summary.toLowerCase()}.`,
+  instructions: "Ask what is missing first.\n\nThen do the work in small steps.",
+  files: [],
+  folder: `/home/sam/.${provider === "Claude Code" ? "claude" : provider.toLowerCase()}/skills/${slug}`,
+  others: [],
+  enabled: true,
+  bots: null,
+  ...more,
+});
+
+const installed: readonly SamplePulled[] = [
+  samplePulled("Claude Code", "work", "release-notes", "Release notes", "Turn finished changes into notes", { files: [{ name: "template.md", text: "## New\n\n## Fixed" }] }),
+  samplePulled("Codex", "work", "meeting-notes", "Meeting minutes", "Write formal minutes"),
+  samplePulled("Claude Code", "work", "slide-deck", "Slide deck", "Make and edit slides", { others: ["Codex"] }),
+  samplePulled("Claude Code", "personal", "meal-plan", "Meal plan", "Plan a week of dinners"),
+  samplePulled("Codex", "personal", "trip-planner", "Trip planner", "Plan a trip day by day"),
+  samplePulled("Claude Code", "other", "code-review", "Code review", "Look for mistakes in a change"),
+  samplePulled("Claude Code", "other", "lesson-plan", "Lesson plan", "Plan a class from a topic"),
+  samplePulled("OpenCode", "other", "poster", "Poster", "Design a poster to print"),
 ];
 
 /** What a refresh finds, so that the browser preview can show one. */
-const sampleInstalledLater: SamplePulled = {
-  id: "grok-bug-report",
-  slug: "bug-report",
-  name: "Bug report",
-  description: "Use to turn a complaint into steps that show the bug.",
-  instructions: "Write the steps, then what happened, then what should happen.",
-  files: [],
-  provider: "Grok",
-  folder: "/home/sam/.grok/skills/bug-report",
-  state: "pending",
-  isUpdate: false,
-};
+const installedLater = samplePulled("Grok", "other", "bug-report", "Bug report", "Turn a complaint into clear steps");
 
 /** The browser preview has no agentd, so its skills last until the page is closed. */
 export function createSampleSkills(): SkillService & PulledSkillService & MarketService {
   const market = createSampleMarket();
   let obsidian = false;
-  const bundle: SkillSummary[] = obsidianSkills.map(([slug, description]) => ({ slug, name: slug, description, provider: "Obsidian" }));
-  const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
+  const open: Access = { enabled: true, bots: null };
+  const groups: Record<Category | "obsidian", Access> = { work: open, personal: open, other: open, obsidian: open };
+  const bundle = new Map(obsidianSkills.map(([slug, description]) => [slug, { slug, name: slug, description, provider: "Obsidian", ...open }]));
+  const pulled = new Map(installed.map((skill) => [skill.slug, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {
     const skill = skills.get(slug);
     if (!skill) throw new Error(`There is no skill ${slug}`);
     return skill;
   };
-  const foundPulled = (id: string) => {
-    const skill = pulled.get(id);
-    if (!skill) throw new Error("This version of the skill is no longer installed");
-    return skill;
-  };
-  const approved = () => [...pulled.values()].filter(({ slug, state }) => state === "approved" && !skills.has(slug));
-  const overview = () => ({
-    skills: [...pulled.values()]
-      .map(({ instructions: _instructions, files: _files, ...skill }) => skill)
-      .sort((a, b) => a.slug.localeCompare(b.slug)),
-    broken: [],
-  });
   const keep = (skill: Skill) => {
     skills.set(skill.slug, skill);
     return skill;
   };
+  type Shared = Access & Pick<PulledSkill, "slug" | "name" | "description" | "provider">;
+  const allowed = (list: Iterable<Shared>, groupOf: (slug: string) => Access): SkillSummary[] =>
+    [...list].filter(({ slug, enabled }) => enabled && groupOf(slug).enabled && !skills.has(slug))
+      .map(({ slug, name, description, provider, bots }) => ({ slug, name, description, provider, ...(bots && { bots }) }));
+  const overview = (): PulledSkills => ({
+    skills: [...pulled.values()]
+      .map(({ instructions: _instructions, files: _files, ...skill }) => skill)
+      .sort((a, b) => a.slug.localeCompare(b.slug)),
+    broken: [],
+    groups: { ...groups },
+    obsidian: [...bundle.values()].map(({ slug, enabled, bots }) => ({ slug, enabled, bots })),
+    isSorting: false,
+  });
   return {
     ...market,
-    async setObsidianSkills(installed) {
-      obsidian = installed;
+    async setObsidianSkills(connected) {
+      if (connected !== obsidian) {
+        groups.obsidian = open;
+        for (const [slug, skill] of bundle) bundle.set(slug, { ...skill, ...open });
+      }
+      obsidian = connected;
     },
     listSkills: async () => ({
       ...(obsidian && { obsidian }),
-      skills: [...skills.values(), ...approved(), ...(obsidian ? bundle : []), ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
-        pack.skills.filter(({ id }) => selected.includes(id) && !skills.has(`${pack.id}-${id}`)).map(({ id, name, description }) => ({
-          slug: `${pack.id}-${id}`, name, description, provider: pack.name, pack: { repository, id: pack.id, bots },
-        })),
-      )]
-        .map(({ slug, name, description, provider, pack }) => ({ slug, name, description, ...(provider && { provider }), ...(pack && { pack }) }))
-        .sort((a, b) => a.slug.localeCompare(b.slug)),
+      skills: [
+        ...[...skills.values()].map(({ slug, name, description }) => ({ slug, name, description })),
+        ...(obsidian ? allowed(bundle.values(), () => groups.obsidian) : []),
+        ...allowed(pulled.values(), (slug) => groups[pulled.get(slug)?.category ?? "other"]),
+        ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
+          pack.skills.filter(({ id }) => selected.includes(id) && !skills.has(`${pack.id}-${id}`)).map(({ id, name, description }) => ({
+            slug: `${pack.id}-${id}`, name, description, provider: pack.name, pack: { repository, id: pack.id, bots },
+          }))),
+      ].sort((a, b) => a.slug.localeCompare(b.slug)),
       broken: [],
     }),
     loadSkill: async (slug) => found(slug),
@@ -118,15 +113,30 @@ export function createSampleSkills(): SkillService & PulledSkillService & Market
     },
     listPulledSkills: async () => overview(),
     async refreshPulledSkills() {
-      if (!pulled.has(sampleInstalledLater.id)) pulled.set(sampleInstalledLater.id, sampleInstalledLater);
+      pulled.set(installedLater.slug, pulled.get(installedLater.slug) ?? installedLater);
       return overview();
     },
     async loadPulledSkill(id) {
-      const { name, description, instructions, files } = foundPulled(id);
+      const skill = [...pulled.values()].find((candidate) => candidate.id === id);
+      if (!skill) throw new Error("This version of the skill is no longer installed");
+      const { name, description, instructions, files } = skill;
       return { source: `---\nname: ${name}\ndescription: ${description}\n---\n\n${instructions}`, files };
     },
-    async decidePulledSkill(id, decision) {
-      pulled.set(id, { ...foundPulled(id), state: decision === "approve" ? "approved" : "rejected" });
+    async changeSkillAccess(change) {
+      const choice = { ...(change.enabled !== undefined && { enabled: change.enabled }), ...(change.bots !== undefined && { bots: change.bots }) };
+      if (change.kind === "group") {
+        const { group } = change;
+        groups[group] = { ...groups[group], ...choice };
+        const { bots } = groups[group];
+        if (group === "obsidian") for (const [slug, skill] of bundle) bundle.set(slug, { ...skill, bots });
+        else for (const [slug, skill] of pulled) if (skill.category === group) pulled.set(slug, { ...skill, bots });
+      } else if (change.kind === "obsidian") {
+        const skill = bundle.get(change.slug);
+        if (skill) bundle.set(change.slug, { ...skill, ...choice });
+      } else {
+        const skill = pulled.get(change.slug);
+        if (skill) pulled.set(change.slug, { ...skill, ...choice, category: change.category ?? skill.category });
+      }
       return overview();
     },
   };

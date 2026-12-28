@@ -11,6 +11,7 @@ import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
 import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
+import { SkillsPage } from "../skills/SkillsPage";
 import { VaultPage } from "../vault/VaultPage";
 import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
@@ -26,7 +27,7 @@ import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -160,6 +161,7 @@ function Roster() {
 /** `go` lets a page point at another page of the same Settings window. */
 interface PageProps {
   readonly go: (page: SettingsPage) => void;
+  readonly find?: string | undefined;
 }
 
 /** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
@@ -181,13 +183,14 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
+  { id: "skills", label: "Skills", title: "", icon: "page", Content: SkillsPage },
   { id: "boxes", label: "Boxes", title: "Cloud & Self-Hosted Boxes", icon: "window", Content: BoxesPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },
 ];
 
-function Settings({ first }: { first: SettingsPage }) {
+function Settings({ first, find }: { first: SettingsPage; find?: string | undefined }) {
   const [shown, setShown] = useState(first);
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -220,8 +223,8 @@ function Settings({ first }: { first: SettingsPage }) {
           ({ id, label, title = label, Content }) =>
             id === shown && (
               <Fragment key={id}>
-                <h2>{title}</h2>
-                <Content go={go} />
+                {title && <h2>{title}</h2>}
+                <Content go={go} find={id === first ? find : undefined} />
               </Fragment>
             ),
         )}
@@ -230,5 +233,6 @@ function Settings({ first }: { first: SettingsPage }) {
   );
 }
 
-export const openSettings = (page: SettingsPage = "general") =>
-  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} /> });
+/** `find` is what the page searches for when it opens. */
+export const openSettings = (page: SettingsPage = "general", find?: string) =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} find={find} /> });

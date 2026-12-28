@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { findChromium } from '../../tools/visual/browser.mjs';
@@ -173,7 +173,9 @@ const skills = {
       await agent.cli('approve', ...(await agent.nextApproval()));
       assert.equal(existsSync(join(agent.home, 'skills/packing-list')), false);
     });
-    await step('a refresh finds the skills of every CLI provider, and none reaches a bot yet', async () => {
+    const usable = async () => (await agent.http('GET', '/v1/skills')).skills.map(({ slug }) => slug).sort();
+    const load = (slug) => agent.cli('send', id, call('skill_load', { slug }));
+    await step('a refresh finds the skills of every CLI provider, and every bot can use them without an approval', async () => {
       installSkill(agent, '.claude/skills/review', 'Code review', 'Read the whole change first.');
       writeFileSync(join(agent.home, '.claude/skills/review/style.md'), 'Prefer short names.');
       installSkill(agent, '.codex/skills/deploy', 'Deploy', 'Check the release notes.');
@@ -181,38 +183,53 @@ const skills = {
       installSkill(agent, '.config/opencode/skills/weekly-report', 'Other report', 'Write one line.');
       const { skills } = await agent.http('POST', '/v1/pulled-skills/refresh');
       assert.deepEqual(
-        skills.map(({ slug, provider, state }) => [slug, provider, state]),
-        [['deploy', 'Codex', 'pending'], ['review', 'Claude Code', 'pending'], ['triage', 'Grok', 'pending'], ['weekly-report', 'OpenCode', 'pending']],
+        skills.map(({ slug, provider, enabled, bots }) => [slug, provider, enabled, bots]),
+        [['deploy', 'Codex', true, null], ['review', 'Claude Code', true, null], ['triage', 'Grok', true, null], ['weekly-report', 'OpenCode', true, null]],
       );
-      assert.deepEqual((await agent.http('GET', '/v1/skills')).skills.map(({ slug }) => slug), ['weekly-report']);
-      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'review' })), /there is no such skill/);
+      assert.deepEqual(await usable(), ['deploy', 'review', 'triage', 'weekly-report']);
+      assert.match(await load('review'), /Read the whole change first\./);
+      assert.match(await load('triage'), /Sort by severity\./);
     });
     const pulled = async (slug) => (await agent.http('GET', '/v1/pulled-skills')).skills.find((skill) => skill.slug === slug);
-    await step('every bot can use a provider skill after agentctl skill approve', async () => {
+    await step('agentctl skill review shows the text, and skill off and on decide who has it', async () => {
       const review = await pulled('review');
       assert.match(await agent.cli('skill', 'review', review.id), /^Folder: .*\n---\nname: Code review\n[^]*Read the whole change first\.\n\n==> style\.md <==\nPrefer short names\./);
-      await agent.cli('skill', 'approve', review.id);
-      await agent.cli('skill', 'reject', (await pulled('deploy')).id);
-      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'review' })), /Read the whole change first\./);
-      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'deploy' })), /there is no such skill/);
+      await agent.cli('skill', 'off', 'deploy');
+      await agent.cli('skill', 'off', 'review');
+      assert.match(await load('deploy'), /there is no such skill/);
+      await agent.cli('skill', 'on', 'review');
+      assert.match(await load('review'), /Read the whole change first\./);
     });
-    await step('a saved skill wins over an approved provider skill with the same slug', async () => {
-      await agent.cli('skill', 'approve', (await pulled('weekly-report')).id);
-      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'weekly-report' })), /Write three sections/);
+    await step('a skill can be for one bot, and the others do not get it', async () => {
+      const other = await agent.cli('new', 'without review');
+      const agents = [['ada', 'Ada', id], ['bo', 'Bo', other]].map(([bot, name, sessionId]) => ({ id: bot, name, instructions: '', selection: null, sessionId }));
+      await agent.http('PUT', '/v1/agents', { agents });
+      await agent.http('POST', '/v1/pulled-skills/access', { kind: 'skill', slug: 'review', bots: ['ada'] });
+      assert.match(await load('review'), /Read the whole change first\./);
+      assert.match(await agent.cli('send', other, call('skill_load', { slug: 'review' })), /there is no such skill/);
+      await agent.http('POST', '/v1/pulled-skills/access', { kind: 'skill', slug: 'review', bots: null });
     });
-    await step('the decisions stay after a restart, and a changed skill waits again', async () => {
+    await step('the approval of an older app or agentctl is refused, and the skill stays as it was', async () => {
+      const { id: version } = await pulled('review');
+      await assert.rejects(agent.cli('skill', 'reject', version), /agentctl skill off/);
+      await assert.rejects(agent.http('POST', `/v1/pulled-skills/${version}/decision`, { decision: 'reject' }), /Settings/);
+      assert.equal((await pulled('review')).enabled, true);
+    });
+    await step('a saved skill wins over a provider skill with the same slug', async () => {
+      assert.match(await load('weekly-report'), /Write three sections/);
+    });
+    await step('the choices stay after a restart, a changed skill is live, and a removed one is gone', async () => {
       installSkill(agent, '.claude/skills/review', 'Code review', 'Skip the tests.');
+      rmSync(join(agent.home, '.grok/skills/triage'), { recursive: true });
       await agent.shutDown();
       await agent.boot();
-      const review = await pulled('review');
-      assert.deepEqual([review.state, review.isUpdate], ['pending', true]);
-      assert.equal((await pulled('deploy')).state, 'rejected');
-      assert.deepEqual((await agent.http('GET', '/v1/skills')).skills.map(({ slug }) => slug), ['weekly-report']);
-      await agent.cli('skill', 'reject', (await pulled('weekly-report')).id);
+      assert.deepEqual(await usable(), ['review', 'weekly-report']);
+      assert.equal((await pulled('deploy')).enabled, false);
+      assert.match(await load('review'), /Skip the tests\./);
     });
     await step('agentctl skill remove deletes the skill', async () => {
       await agent.cli('skill', 'remove', 'weekly-report');
-      assert.deepEqual(await agent.http('GET', '/v1/skills'), { skills: [], broken: [] });
+      assert.match(await agent.cli('skill', 'list'), /- weekly-report \(Other report, from OpenCode\)/, 'the copy of the provider takes over');
     });
   },
 };

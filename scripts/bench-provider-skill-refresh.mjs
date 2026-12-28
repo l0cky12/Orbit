@@ -122,7 +122,7 @@ async function worker(build, root, mode) {
   fs.writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
   const daemon = await startDaemon(home, { presets: [], keychain: 'encrypted-file', cliFolders: [] });
   const api = new ApiClient(daemon.url, daemon.token);
-  assert.deepEqual(await api.call('GET', '/v1/pulled-skills'), { skills: [], broken: [] });
+  assert.deepEqual((await api.call('GET', '/v1/pulled-skills')).skills, []);
   process.on('message', async (kind) => {
     try {
       if (kind === 'stop') {
