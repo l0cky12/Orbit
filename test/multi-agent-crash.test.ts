@@ -16,8 +16,7 @@ describe.concurrent('teammates and workers, killed at any event', () => {
     const first = await spawnDaemon(home, { entry: 'test/crashing-daemon.mjs', env: { CRASH_AT: String(at), CRASH_WHEN: when } });
     const bots: Bots = await enlist(first.api, 'Pip', 'Quill');
     await bots.Pip!.post(WORK, 'the-work').catch(() => {});
-    await Promise.race([first.exited, new Promise((resolve) => setTimeout(resolve, 1_500))]);
-    await first.kill();
+    await first.exited;
     expect(existsSync(join(home.path, 'crash.json'))).toBe(true);
 
     const { api, kill } = await spawnDaemon(home);

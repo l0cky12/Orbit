@@ -1,7 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import type { AgentEvent, EventBody } from '../src/events.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog, type AgentEvent, type EventBody } from '../src/events.js';
+import { Secrets } from '../src/secrets.js';
 import { appendLine, call, DaemonExit, makeHome, mcpArgs, mcpProcesses, onFileFinished, processesNaming, Session, shell, sleepTwice, spawnDaemon, uniqueNap, until, withLookup, type DaemonProcess, type Home } from './helpers.js';
 
 const APPENDS_IN_ONE_TURN = 19;
@@ -15,11 +17,13 @@ const PROMPT = [
 
 type Crash = { at: number; when: 'before' | 'after'; everyLife?: boolean };
 
+const killedByCrash = (home: Home, { child }: Pick<DaemonProcess, 'child'>) => windows
+  ? child.exitCode === 1 && existsSync(join(home.path, `killed-${child.pid}`))
+  : child.signalCode === 'SIGKILL';
+
 async function finishDespiteCrashes(home: Home, crash: Crash): Promise<{ lives: number; events: AgentEvent[]; memories: number }> {
   const crashing = () => spawnDaemon(home, { entry: 'test/crashing-daemon.mjs', env: { CRASH_AT: String(crash.at), CRASH_WHEN: crash.when } });
-  const wasKilled = ({ child }: Pick<DaemonProcess, 'child'>) => windows
-    ? child.exitCode === 1 && existsSync(join(home.path, `killed-${child.pid}`))
-    : child.signalCode === 'SIGKILL';
+  const wasKilled = (daemon: Pick<DaemonProcess, 'child'>) => killedByCrash(home, daemon);
   let lives = 1;
   let daemon: DaemonProcess = await crashing();
   let sessionId: string | null = null;
@@ -161,4 +165,71 @@ describe.concurrent('a daemon killed from outside', () => {
     expect(await new Session(third.api, session.id).results()).toEqual([{ status: 'ok', output: expect.stringContaining('exit code 0') }]);
     expect(linesIn(home, 'effects.log')).toBe(1);
   });
+});
+
+it('finishes the startup denial sweep after a crash between approvals', async ({ expect }) => {
+  const home = makeHome();
+  const rulesPath = join(home.path, 'tool-rules.json');
+  writeFileSync(rulesPath, JSON.stringify({ rules: { read_file: 'ask' } }));
+  const first = await spawnDaemon(home);
+  const completed = await Session.create(first.api);
+  expect(await completed.send('hello')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
+  const completedEvents = await completed.events();
+  const pending = await Session.create(first.api);
+  writeFileSync(home.file('input.txt'), 'hello');
+  const waiting = await pending.send(call('read_file', { path: 'input.txt' }));
+  expect(waiting.status).toBe('waiting_approval');
+
+  const denied = await Promise.all(['a.txt', 'b.txt'].map(async (path) => {
+    const session = await Session.create(first.api);
+    const view = await session.send(call('write_file', { path, content: 'unexpected write' }));
+    expect(view).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'write_file' }] });
+    return { id: session.id, path, callId: view.approvals[0]?.callId, cursor: view.lastSeq };
+  }));
+  await first.kill('SIGTERM');
+  writeFileSync(rulesPath, JSON.stringify({ rules: { read_file: 'ask', write_file: 'deny' } }));
+
+  const crashed = await spawnDaemon(home, {
+    entry: 'test/crashing-daemon.mjs',
+    env: { CRASH_AT: '2', CRASH_WHEN: 'before', CRASH_BEFORE_RESUME_YIELDS: '1' },
+  }).then(() => null, (error: unknown) => error);
+  expect(crashed).toBeInstanceOf(DaemonExit);
+  expect(killedByCrash(home, crashed as DaemonExit)).toBe(true);
+  const attempted = JSON.parse(readFileSync(join(home.path, 'crash.json'), 'utf8')) as EventBody[];
+  expect(attempted).toEqual([expect.objectContaining({ kind: 'tool_result', status: 'denied' })]);
+
+  const db = openDatabase(join(home.path, 'agentd.sqlite'));
+  try {
+    const log = new EventLog(db, new Secrets({}));
+    const written = log.readAll(Math.max(...denied.map(({ cursor }) => cursor)), 2);
+    expect(written).toEqual([expect.objectContaining({ kind: 'tool_result', status: 'denied' })]);
+    expect([...written, ...attempted].flatMap((event) => event.kind === 'tool_result' ? [event.callId] : []).sort())
+      .toEqual(denied.map(({ callId }) => callId).sort());
+  } finally {
+    db.close();
+  }
+
+  const recovered = await spawnDaemon(home);
+  const recoveredEvents = await Promise.all(denied.map(async ({ id, path, callId, cursor }) => {
+    const session = new Session(recovered.api, id);
+    expect(await session.settled()).toMatchObject({ status: 'idle', approvals: [], lastTurn: { status: 'completed' } });
+    const events = await session.events();
+    expect(events.filter(({ seq }) => seq > cursor)).toMatchObject([
+      { kind: 'tool_result', callId, status: 'denied' },
+      { kind: 'assistant_message' },
+      { kind: 'turn_ended', status: 'completed' },
+    ]);
+    expect(home.read(path)).toBeNull();
+    return events;
+  }));
+  expect(await recovered.api.call('GET', '/v1/approvals')).toEqual({ approvals: waiting.approvals });
+  await recovered.kill('SIGTERM');
+
+  const restarted = await spawnDaemon(home);
+  expect(await Promise.all(denied.map(({ id }) => new Session(restarted.api, id).events()))).toEqual(recoveredEvents);
+  expect(await new Session(restarted.api, completed.id).events()).toEqual(completedEvents);
+  const stillWaiting = new Session(restarted.api, pending.id);
+  expect(await stillWaiting.view()).toEqual(waiting);
+  expect(await stillWaiting.decideNext('approve')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
+  expect(await stillWaiting.results()).toEqual([{ status: 'ok', output: 'hello' }]);
 });

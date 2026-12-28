@@ -12,6 +12,9 @@ import { listen } from '../src/http.js';
 import { runCommand } from '../src/process.js';
 import { makeHome, onFileFinished, startInProcess, until, type Home } from './helpers.js';
 
+// Managed cloud commands use a Unix socket and a Linux network namespace.
+const LINUX = process.platform === 'linux';
+
 function throughProxy(proxy: string, url: string, body?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const upstream = request(proxy, {
@@ -40,7 +43,7 @@ function runWithProxy(home: Home, proxySocket: string, program: string, args: st
   });
 }
 
-it('stops a routed write on disconnect and uses direct egress for subsequent connections', async ({ expect }) => {
+it.runIf(LINUX)('stops a routed write on disconnect and uses direct egress for subsequent connections', async ({ expect }) => {
   const home = makeHome();
   const { daemon } = await startInProcess(home, undefined, { managedAccountId: randomUUID() });
   const current = homeRouteFor(daemon.config.home)!;
@@ -123,7 +126,7 @@ it('blocks private destinations before calling the home route', async ({ expect 
   await expect(throughProxy(proxy.url, 'http://[::1]/')).rejects.toThrow();
 });
 
-it('gives a cloud command an HTTP proxy while keeping the host network out of its sandbox', async ({ expect }) => {
+it.runIf(LINUX)('gives a cloud command an HTTP proxy while keeping the host network out of its sandbox', async ({ expect }) => {
   const home = makeHome();
   mkdirSync(home.workspace);
   const socket = join(home.path, 'egress.sock');
