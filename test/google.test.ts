@@ -140,7 +140,7 @@ describe('signing in to Google', () => {
   it('is off without an OAuth client, and never shows that a client is missing as an account problem', async ({ expect }) => {
     const { api } = await boot(makeHome(), await MockGoogle.start());
     expect(await overview(api)).toMatchObject({ configured: false, login: null });
-    await expect(startLogin(api, 'gmail')).rejects.toThrow(/not set up/);
+    await expect(startLogin(api, 'gmail')).rejects.toThrow(/isn't included in this build/);
   });
 });
 

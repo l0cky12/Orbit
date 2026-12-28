@@ -102,7 +102,7 @@ test("a sign-in that waits or failed shows in its own service", () => {
 
 test("without an OAuth client nothing can be connected, and no field asks for one", () => {
   const markup = renderToStaticMarkup(createElement(GoogleServices, { overview: overview({ configured: false, services: [service("gmail", "Gmail")] }) }));
-  assert.match(markup, /Google is not set up on this computer yet/);
+  assert.match(markup, /Google sign-in isn&#x27;t included in this build of Skydocked\. Check for an update\./);
   assert.match(markup, /data-google-connect="gmail"[^>]*disabled/);
   assert.doesNotMatch(markup, /<input|agentd|OAuth|docs\//);
 });

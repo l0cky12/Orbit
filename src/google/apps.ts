@@ -31,7 +31,7 @@ const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
 type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
-const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
+const NOT_SET_UP = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
 
 function refusalText(code: string): string {

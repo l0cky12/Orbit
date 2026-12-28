@@ -107,7 +107,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>
-    {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
+    {!configured && <p className="connector-note">Google sign-in isn't included in this build of Skydocked. Check for an update.</p>}
     {configured && services.some((service) => service.configured === false) && <p className="connector-note">Some Google apps are unavailable on this computer.</p>}
     {services.map((service) => (
       <ServiceCard key={service.id} service={service} login={login} configured={service.configured ?? configured} />
