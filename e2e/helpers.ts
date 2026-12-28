@@ -97,3 +97,12 @@ export function contrastRatio(foreground: [number, number, number], background: 
   const [hi, lo] = first > second ? [first, second] : [second, first];
   return (hi + 0.05) / (lo + 0.05);
 }
+
+export const CLAUDE = "Claude (Anthropic)";
+
+/** The yes that sign-in to Google waits for. Asked once, so later connects do not show it. */
+export async function allowGoogleSharing(page: Page, label = CLAUDE) {
+  const consent = page.getByRole("dialog", { name: `Share Google data with ${label}?` });
+  await consent.getByRole("button", { name: `Allow ${label} and continue to Google` }).click();
+  await expect(consent).toHaveCount(0);
+}

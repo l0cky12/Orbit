@@ -10,6 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
+| `google-sharing.json` | Permission to send built-in Google data to each model provider in this daemon home. Stores opaque recipient IDs and yes or no decisions. A missing or unreadable file grants nothing. |
 | `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
@@ -513,6 +514,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
+| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. |
+| `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
 | `POST /v1/google/login` | `{service, account?, attempt?}`. Use a service ID or `all` for all nine apps. `account` is the ID of an account to reconnect. Give each attempt a unique ID. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
 | `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |

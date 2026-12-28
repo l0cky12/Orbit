@@ -199,7 +199,7 @@ jobs:
         run: |
           npm ci
           npx playwright install chromium --only-shell
-          npm test -- github.spec.ts gmail.spec.ts google.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts goals.spec.ts
+          npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts goals.spec.ts
 
   box:
     runs-on: ubuntu-26.04

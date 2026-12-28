@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp } from "./helpers";
+import { allowGoogleSharing, openApp } from "./helpers";
 
 const services = ["Gmail", "Google Calendar", "Google Sheets", "Google Docs", "Google Sites", "Google Drive", "Google Tasks", "Google Slides", "Google Contacts"];
 
@@ -12,6 +12,7 @@ for (const service of services.slice(1)) {
     const card = apps.locator("[data-google-service]").filter({ hasText: service });
     await expect(card.locator(".app-tile svg")).toBeVisible();
     await card.getByRole("button", { name: `Connect ${service}` }).click();
+    await allowGoogleSharing(page);
     await expect(card.getByText("Connecting...")).toBeVisible();
     await expect(card.getByText("ana@example.com · Default")).toBeVisible();
     await expect(card.getByText("Connected", { exact: true })).toBeVisible();
@@ -45,6 +46,7 @@ test("Connect all lists every permission before sign-in and keeps defaults separ
   await connectAll.click();
   await proceed.click();
   await expect(review).toHaveCount(0);
+  await allowGoogleSharing(page);
   await expect(drive.getByRole("button", { name: "Connect Google Drive" })).toBeDisabled();
   await search.fill("vercel");
   await apps.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -86,6 +88,7 @@ test("Reconnect and Cancel apply to the selected Google account and attempt", as
     const path = new URL(request.url()).pathname;
     if (path === "/v1/connectors") return route.fulfill({ json: { connectors: [], presets: [] } });
     if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [{ id: "claude", label: "Claude (Anthropic)", allowed: true }], defaultId: "claude" } });
     if (path === "/v1/google/login" || path === "/v1/google/login/cancel") {
       writes.push([request.method(), path, request.postDataJSON()]);
       login = path.endsWith("/cancel") ? null : { ...request.postDataJSON(), state: "pending", url: null, error: null };

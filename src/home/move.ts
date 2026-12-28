@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { z } from 'zod';
 import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
+import { hasGoogleHistory } from '../google/sharing.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
 import { localLinks, pack, type Storage } from './snapshot.js';
@@ -15,7 +16,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional() });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -88,7 +89,7 @@ export class Moves {
         } catch {
           throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
         }
-        this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
+        this.#moving = this.#move(origin, token, accountId, background, (transfer, supported) => pack(storage, local, transfer, supported));
         try {
           await this.#moving;
           return ok({ ok: true });
@@ -99,7 +100,7 @@ export class Moves {
     ]);
   }
 
-  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, changeAlerts: boolean) => string) {
+  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, supported: z.infer<typeof ImportCapabilities>) => string) {
     const db = this.#db;
     const previous = db.prepare<[], Departure>('SELECT * FROM home_departure').get();
     if (previous && (previous.server !== server || previous.accountId !== accountId)) throw new HttpError(409, 'Retry the move using the same server and account.');
@@ -132,21 +133,24 @@ export class Moves {
       try {
         await background.settle();
         this.#closing.signal.throwIfAborted();
-        let changeAlerts = false;
+        let supported: z.infer<typeof ImportCapabilities> = {};
+        const protectedChats = hasGoogleHistory(db);
         const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
-        if (hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+        if (protectedChats || hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
           const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
             if (error instanceof HttpError && error.status === 404) return null;
             throw error;
           });
-          const supported = ImportCapabilities.safeParse(capabilities).data;
-          if (hasRestrictedReads && !supported?.restrictedRoutines) {
+          supported = ImportCapabilities.safeParse(capabilities).data ?? {};
+          if (hasRestrictedReads && !supported.restrictedRoutines) {
             throw new HttpError(409, 'Update Orbit Home before moving routines with reviewed Google access. Your work is still on this device.');
           }
-          changeAlerts = supported?.changeAlerts === true;
+          if (protectedChats && !supported.googleSessions) {
+            throw new HttpError(409, 'Update Orbit Home before moving chats with Google data. Your work is still on this device.');
+          }
         }
         payload = db.transaction(() => {
-          const text = prepare(transfer, changeAlerts);
+          const text = prepare(transfer, supported);
           db.prepare('INSERT INTO home_departure VALUES (1, ?, ?, ?, ?)').run(transfer.operationId, accountId, server, text);
           return text;
         }).immediate();

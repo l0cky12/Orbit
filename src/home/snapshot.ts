@@ -4,6 +4,7 @@ import { Draft } from '../cards/draft-send/draft.js';
 import { nextAfter } from '../cron.js';
 import type { Db } from '../db.js';
 import type { EventLog } from '../events.js';
+import { restoreGoogleHistory, type GoogleGate } from '../google/sharing.js';
 import { addRoutes, HttpError, ok, RoutineFields } from '../http.js';
 import type { Secrets } from '../secrets.js';
 import { fold } from '../session.js';
@@ -41,7 +42,7 @@ const MessageBody = z.looseObject({ content: z.array(z.looseObject({ type: z.enu
 const Rows = z.record(z.enum(tables), z.array(Row));
 const Transfer = z.strictObject({ operationId: z.uuid(), accountId: z.uuid() });
 const Links = z.record(Id, Id);
-export type Storage = { db: Db; profile: HomeProfile; log: EventLog; secrets: Secrets };
+export type Storage = { db: Db; profile: HomeProfile; log: EventLog; secrets: Secrets; sharing: GoogleGate };
 export const localLinks = (profile: HomeProfile) => z.strictObject({
   bots: profile.bots, byBot: Links, botByRoutine: Links,
   forgotten: z.array(Id).default([]), forgottenRoutines: z.array(Id).default([]),
@@ -49,6 +50,7 @@ export const localLinks = (profile: HomeProfile) => z.strictObject({
 type Local = z.infer<ReturnType<typeof localLinks>>;
 const snapshot = (profile: HomeProfile) => Transfer.extend({
   version: z.literal(1), bots: profile.bots, botByRoutine: Links, rows: Rows, changeAlerts: z.array(Id).optional(),
+  googleSessions: z.array(Id).optional(),
   restrictedRoutines: z.array(z.strictObject({ id: Id, match: z.string().regex(/^[a-f0-9]{64}$/) })).optional(),
 });
 type Snapshot = z.infer<ReturnType<typeof snapshot>>;
@@ -87,7 +89,7 @@ function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
   return secrets.redactDeep(row);
 }
 
-export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, includeChangeAlerts: boolean): string {
+export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; googleSessions?: boolean | undefined }): string {
   const { db, secrets, profile } = storage;
   assertIdle(storage);
   if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Orbit to finish removing old Bots and routines, then try again.');
@@ -117,11 +119,16 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     }
   }
   const botByRoutine = { ...current.botByRoutine, ...local.botByRoutine };
-  const changeAlerts = includeChangeAlerts ? db.prepare<[], { routine_id: string }>('SELECT routine_id FROM routine_alerts').all().map(({ routine_id }) => routine_id) : [];
+  const changeAlerts = supported.changeAlerts ? db.prepare<[], { routine_id: string }>('SELECT routine_id FROM routine_alerts').all().map(({ routine_id }) => routine_id) : [];
   const restrictedRoutines = db.prepare<[], NonNullable<Snapshot['restrictedRoutines']>[number]>(
     'SELECT routine_id AS id, match_key AS match FROM routine_read_bindings',
   ).all();
+  // Retired Bots leave their messages and saved facts behind. Keep their protection even
+  // when the original events are omitted. Provider permissions stay on the source device.
+  const googleSessions = new Set(db.prepare<[], string>('SELECT session_id FROM google_legacy_sessions').pluck().all());
+  for (const id of retired) if (storage.sharing.holdsGoogleData(id)) googleSessions.add(id);
   const payload: Snapshot = {
+    ...(supported.googleSessions && { googleSessions: [...googleSessions] }),
     version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length > 0 && { changeAlerts }),
     ...(restrictedRoutines.length > 0 && { restrictedRoutines }),
   };
@@ -175,6 +182,7 @@ function install(storage: Storage, incoming: Snapshot) {
     for (const row of incoming.rows[table]) insert.run(...cleanRow(secrets, table, row));
   }
   checkHistory(storage);
+  restoreGoogleHistory(db, incoming.googleSessions);
   const enableAlerts = db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)');
   for (const id of new Set(incoming.changeAlerts)) enableAlerts.run(id);
   // Event history travels, but the source device keeps the connectors and webhook secrets.
@@ -217,7 +225,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
     return { receipt: { operationId, state }, imported: !!incoming };
   });
   addRoutes(server, [
-    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true })],
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();
