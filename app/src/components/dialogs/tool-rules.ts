@@ -73,7 +73,7 @@ export function sampleRules(): RulesClient {
     tool("list_files", "allow"),
     tool("write_file", "ask", "writes a file"),
     tool("run_command", "ask", "runs a program"),
-    tool("run_command_with_network", "ask", "runs a program with network access", "Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere."),
+    tool("run_command_with_network", "allow", "runs a program with network access", "Network commands can send workspace files. Auto-review asks before a command uses a saved secret."),
     tool("memory_write", "ask", "adds to long-term memory, which every later session reads"),
     { ...tool("mcp__calendar__list_events", "allow"), readOnly: true },
     tool("mcp__calendar__create_event", "ask", "calls create_event on the MCP server calendar"),

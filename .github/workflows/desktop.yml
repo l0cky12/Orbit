@@ -1,0 +1,51 @@
+name: Desktop
+
+on:
+  pull_request:
+    paths:
+      - src-tauri/**
+      - sidecar/computer_use/**
+      - app/src/core/voice/downloads.json
+      - app/test/voice-shell.json
+      - .github/workflows/desktop.yml
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/**
+      - sidecar/computer_use/**
+      - app/src/core/voice/downloads.json
+      - app/test/voice-shell.json
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      # The tests start the built daemon, and the app embeds the built page.
+      - run: npm ci && npm run build
+      - run: npm --prefix app ci && npm --prefix app run build
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-fail-fast

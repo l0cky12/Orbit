@@ -14,14 +14,14 @@ export const ToolName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, 'must be a to
 export type ToolRules = { permissions?: PermissionStore; ruleFor(tool: string): Rule | null };
 export const NO_RULES: ToolRules = { ruleFor: () => null };
 
-const ALWAYS_ASKS: Record<string, string> = {
+const ALLOW_REFUSALS: Record<string, string> = {
   run_command_with_network:
-    'Asks by default. Network commands can send files or secrets.',
+    'Network commands can send workspace files. Auto-review asks before a command uses a saved secret.',
   browser_sign_in: 'Asks by default. The call uses a password that you saved.',
   [VAULT_FORM_TOOL]: 'Always asks. Only you can fill in the form.',
 };
 
-export const allowRefusal = (tool: string): string | null => ALWAYS_ASKS[tool] ?? null;
+export const allowRefusal = (tool: string): string | null => ALLOW_REFUSALS[tool] ?? null;
 
 const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) }).superRefine(({ rules }, context) => {
   for (const [tool, rule] of Object.entries(rules)) {
@@ -103,7 +103,7 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
   description,
   available: tool !== null,
   ...(tool?.readOnly !== undefined && { readOnly: tool.readOnly }),
-  default: tool?.access === 'safe' ? 'allow' : 'ask',
+  default: tool?.access === 'safe' || name === 'run_command_with_network' ? 'allow' : 'ask',
   reason: tool?.approvalReason ?? '',
   rule,
   allowRefused: allowRefusal(name),

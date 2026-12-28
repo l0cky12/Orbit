@@ -35,12 +35,13 @@ export async function changeSlack(run: (client: SlackClient) => Promise<unknown>
 
 export const changeSlackOrTell = (run: (client: SlackClient) => Promise<unknown>) => void changeSlack(run).catch((error: unknown) => toast(troubleOf(error)));
 
-export function useSlack(): Shown {
+export function useSlack(poll = true): Shown {
   const pause = useStore(shown, ({ overview }) => (overview?.workspaces.some(({ state }) => state === "connecting") ? SETTLING_POLL_MS : IDLE_POLL_MS));
   useEffect(() => {
+    if (!poll) return;
     void refresh();
     const polls = window.setInterval(() => void refresh(), pause);
     return () => clearInterval(polls);
-  }, [pause]);
+  }, [pause, poll]);
   return useStore(shown, (value) => value);
 }

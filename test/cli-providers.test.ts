@@ -73,7 +73,7 @@ it('reads only complete lines while the stub CLI writes its journal', ({ expect 
 
 describe.concurrent('a turn on a CLI subscription', () => {
   it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
-    const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')] } });
+    const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')], review: says('ask') } });
     const session = await createSession(daemon.api);
     const waiting = await session.send('write a note');
     expect(waiting).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'write_file', input: { path: 'note.txt', content: 'hi' } }] });
@@ -83,9 +83,15 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect((await session.decideNext('approve')).lastTurn).toMatchObject({ status: 'completed' });
     expect(home.read('note.txt')).toBe('hi');
     expect(await session.reply()).toBe('done');
-    const [first, second] = stubs.recorded(program);
+    const requests = stubs.recorded(program);
+    expect(requests).toHaveLength(3);
+    const [first, review, second] = requests;
     expect(first?.instructions.replaceAll('\\"', '"')).toContain('"name":"write_file"');
     expect(first?.prompt).toContain('write a note');
+    expect(first?.prompt).not.toContain('"role":"tool"');
+    expect(review?.instructions).toContain('Review one Skydocked action.');
+    expect(review?.instructions.replaceAll('\\"', '"')).not.toContain('"name":"write_file"');
+    expect(JSON.parse(JSON.parse(review?.prompt ?? '').text)).toMatchObject({ messages: ['write a note'], action: { name: 'write_file', input: { path: 'note.txt', content: 'hi' } } });
     expect(second?.prompt).toContain('"role":"tool"');
   });
 

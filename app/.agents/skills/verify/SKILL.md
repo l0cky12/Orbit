@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify Skydocked's React chat UI in Chromium with Playwright when changing messages, approvals, search or conversation exports. Capture traces against the offline demo.
+description: Verify Skydocked's React chat UI in Chromium with Playwright when changing chat, approvals, permissions, search, exports, usage or Marketplace. Capture traces against the offline demo.
 ---
 
 # Verify Skydocked
@@ -18,10 +18,10 @@ e2e/node_modules/.bin/playwright install chromium --only-shell
 npm --prefix app run build
 ```
 
-Each run starts its own Vite server through `e2e/playwright.config.ts` with
+Each run starts its own Vite server with
 `npm --prefix app run dev -- --host 127.0.0.1 --port 4173 --strictPort`.
 Playwright opens a fresh Chromium context per test. The demo query seeds the chats.
-It needs no daemon, login, database migration or provider key. Each test waits for
+It needs no daemon, login, database migration or provider key. Doctor checks
 the sidebar and composer. A listening port alone does not establish readiness.
 
 ## Doctor

@@ -9,4 +9,6 @@ if (id || secret) {
     throw new Error('Set both ORBIT_GOOGLE_DESKTOP_CLIENT_ID and ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET for the same Google Desktop app.');
   }
   writeFileSync(file, JSON.stringify({ id, secret }), { flag: 'wx' });
+} else if (process.env.ORBIT_REQUIRE_GOOGLE_CLIENT) {
+  throw new Error('A release build needs a Google client. Set ORBIT_GOOGLE_DESKTOP_CLIENT_ID and ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET.');
 }

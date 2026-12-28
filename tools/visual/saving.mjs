@@ -181,6 +181,27 @@ check("typing saves changes to a Bot that the inspector already handed out", asy
   await t.see(".hero-name", "Inspecting Bot");
   equal(await composer(t), "Draft!!", "draft after reload");
 });
+for (const [field, record] of [
+  ["bots", "bots[0]"],
+  ["library", "library.test[0]"],
+]) {
+  check(`typing saves an in-place edit to ${field} supplied to the inspector`, async (t) => {
+    await t.click('.msg[data-kind="text"]', "right");
+    await t.click(".menu-reactions [data-emoji]");
+    await t.evaluate(`
+      window.supplied = JSON.parse(localStorage.getItem("orbit")).value.world;
+      supplied.library = { test: [{ name: "Before", type: "Text", group: "Today", filter: "files" }] };
+      Orbit.data.${field} = supplied.${field};
+    `);
+    await t.click("#composer-input");
+    await t.type("Draft");
+    await t.evaluate(`supplied.${record}.name = "Edited"`);
+    await t.type("!");
+    equal(await t.evaluate(`JSON.parse(localStorage.getItem("orbit")).value.world.${record}.name`), "Edited", "saved name");
+    await reload(t);
+    equal(await composer(t), "Draft!", "draft after reload");
+  });
+}
 check("a reaction survives a reload, and so does taking it back", async (t) => {
   await t.select_bot("juno");
   await t.click('.msg[data-kind="text"]', "right");
@@ -607,14 +628,33 @@ check("text on every accent is readable in light and dark", async (t) => {
   equal(accents.length, 9, "accent swatches");
   equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
 });
-check("Permissions uses tool rules for connected apps", async (t) => {
+const calendarWrite = `${OPEN_DIALOG} [data-pick="mcp__calendar__create_event"]`;
+async function pressPermissionsButton(t, label) {
+  const find = `[...document.querySelectorAll(${js(`${OPEN_DIALOG} .permissions button`)})].find((el) => el.textContent.trim().startsWith(${js(label)}))`;
+  await t.until(find);
+  await t.mark(find);
+}
+async function openCalendarWrites(t) {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="permissions"]');
-  const calendar = '[data-tool="mcp__calendar__create_event"]';
-  await t.until(`document.querySelector('${calendar} [data-rule="ask"] input:checked')`);
+  await pressPermissionsButton(t, "Open apps");
+  await pressPermissionsButton(t, "Open Calendar");
+  await pressPermissionsButton(t, "Writes");
+}
+const calendarWritePolicy = (t) => t.evaluate(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label")`);
+check("Permissions uses tool rules for connected apps", async (t) => {
+  await openCalendarWrites(t);
+  await t.until(`document.querySelector(${js(`${calendarWrite}:not(:disabled)`)})`);
+  equal(await calendarWritePolicy(t), "Create event: Auto-review", "calendar write policy before a choice");
   equal(await has(t, '.permissions [data-toggle="reads"], .permissions [data-toggle="writes"]'), false, "unused switches");
-  await t.click(`${calendar} [data-rule="deny"]`);
-  await t.until(`document.querySelector('${calendar} [data-rule="deny"] input:checked')`);
+  await t.click(calendarWrite);
+  await t.pick("Never allow");
+  await t.until(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label") === "Create event: Never allow"`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await openCalendarWrites(t);
+  await t.until(`document.querySelector(${js(calendarWrite)})?.getAttribute("aria-label") === "Create event: Never allow"`);
+  equal(await calendarWritePolicy(t), "Create event: Never allow", "calendar write policy after reopening Settings");
 });
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
@@ -2073,6 +2113,7 @@ async function openUsedDesktop(t, ...parts) {
   await t.open(installed);
   await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
 }
+
 /** Runs after usedOrbit. The Bots have no messages and no files on this computer. */
 function withoutHistory() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;

@@ -333,10 +333,11 @@ export class Engine {
 
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
     let read: ReadEvidence | undefined;
+    const readEvents = this.#log.stepReader(sessionId);
     try {
       while (!signal.aborted) {
         await untilAborted(signal, this.#ready().catch(() => {}));
-        const events = this.#log.read(sessionId);
+        const events = readEvents();
         const state = fold(events);
         const step = this.#nextStep(sessionId, state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
@@ -660,8 +661,18 @@ export class Engine {
     }
   }
 
+  #networkNeedsApproval(origin: SessionOrigin): boolean {
+    if (origin.kind === 'subagent') {
+      const parent = this.#log.read(origin.parentSessionId, 0, 1)[0];
+      if (parent?.kind !== 'session_created') return true;
+      origin = parent.origin;
+    }
+    return origin.kind !== 'chat' && origin.kind !== 'room';
+  }
+
   #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; pending?: { settings: typeof defaults; key: string } } {
     const base = this.#tools.gate(name, origin);
+    if (name === 'run_command_with_network' && base.rule === null && this.#networkNeedsApproval(origin)) base.rule = 'ask';
     const settings = this.#tools.permissions ?? defaults;
     const action = { ...base, name, input, secret: this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input)) };
     const decision = decide(settings, action);

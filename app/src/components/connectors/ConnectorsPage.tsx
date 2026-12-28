@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
 import { openTemplates } from "../../native/templates";
-import { closeDialog, menuOpen, openMenu } from "../../ui/overlay-state";
+import { openMenu } from "../../ui/overlay-state";
 import { pulledSkills, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
 import { matchesCatalog } from "../../core/skills/packs";
 import { matchesObsidian, Skills } from "../dialogs/skills";
 import { PendingCount } from "../dialogs/pulled-skills";
 import { useCatalog } from "../skills/Catalog";
+import { AppSearch, type Suggestion } from "./AppSearch";
+import { AppRow, openAppDetail } from "./AppDetail";
+import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { openObsidian } from "./ObsidianDetail";
+import { openPack, PackMark } from "../skills/PackDetail";
+import { openCreateBot } from "../dialogs/bot-dialogs";
 import { Group } from "./AppsGroup";
 import { Avatar } from "../Avatar";
 import obsidianLogo from "../../assets/obsidian.svg";
@@ -20,46 +26,50 @@ import "./marketplace.css";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
-import { CONNECT_ALL, ConnectAllGoogle, GoogleServices, GoogleTrouble, LOGOS } from "./google/GoogleSection";
+import { GoogleServices, GoogleTrouble, LOGOS, openGoogleDetail } from "./google/GoogleSection";
 import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
-import { SlackRow } from "./slack/SlackSection";
+import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { iconOf, noteOf, TAILNET, titleOf } from "./words";
+import { noteOf, TAILNET, titleOf } from "./words";
 
-const Tile = ({ preset }: { preset: string | null }) => (
-  <i className="app-tile">
-    <Icon name={iconOf(preset)} size={19} />
-  </i>
-);
+function openPresetDetail(preset: Preset) {
+  if (preset.id === "google-workspace") return openGoogleDetail(preset.id, preset.label);
+  openAppDetail(preset.label, <ConnectorDetail presetId={preset.id} />);
+}
+
+function openConnectedDetail(connector: Connector, presets: readonly Preset[]) {
+  const label = titleOf(connector, presets);
+  if (connector.preset === "google-workspace") return openGoogleDetail(connector.preset, label, connector.name);
+  openAppDetail(label, <ConnectorDetail presetId={connector.preset} name={connector.name} />);
+}
 
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
   const { name, preset, status } = connector;
   return (
-    <Row label={titleOf(connector, presets)} note={noteOf(connector)} lead={<Tile preset={preset} />}>
+    <AppRow open={() => openConnectedDetail(connector, presets)} label={titleOf(connector, presets)} note={noteOf(connector)} lead={<Tile preset={preset} />}>
       <HealthBadge connector={connector} />
       {status === "error" && <ReconnectButton name={name} />}
       <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
         Manage
       </button>
       <EnableSwitch connector={connector} />
-    </Row>
+    </AppRow>
   );
 }
 
 function PresetRow({ preset, connected }: { preset: Preset; connected: boolean }) {
   return (
-    <Row label={preset.label} note={preset.description} lead={<Tile preset={preset.id} />}>
+    <AppRow open={() => openPresetDetail(preset)} label={preset.label} note={preset.description} lead={<Tile preset={preset.id} />}>
       <button className="pill is-quiet" data-preset={preset.id} aria-label={preset.githubApp && !connected ? "Sign in with GitHub" : `Connect ${preset.label}`} onClick={() => openPreset(preset)}>
         {connected ? "Set up again" : preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>
-    </Row>
+    </AppRow>
   );
 }
 
-const OWN_SERVER = { label: "Your own server", note: "Any MCP server, on this computer or at a web address" };
 const categories = ["All", "Skills", "Productivity", "Communication", "Developer tools"] as const;
 const extra = ["Recommended for you", "Custom servers", "Connector presets", "Connected"] as const;
 const builtIn = new Set<string>([...categories, ...extra, "Bot templates"]);
@@ -100,16 +110,15 @@ export function ConnectorsPage({ initial, skill }: Props) {
   };
   const appSection = extra.find((item) => item === category);
   const catalog = useCatalog(appSection ? null : category, query, focus?.pack, select);
-  const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    input.current?.focus();
     void skills.load();
     void pulledSkills.load();
   }, []);
   useEffect(() => { results.current?.scrollTo(0, 0); }, [category, query]);
 
   const needle = query.trim().toLowerCase();
+  const browseApps = needle === "app" || needle === "apps";
   const hit = (...texts: string[]) => texts.join(" ").toLowerCase().includes(needle);
   const all = category === "All";
   const catalogOnly = category === "Skills" || category === "Bot templates";
@@ -130,28 +139,66 @@ export function ConnectorsPage({ initial, skill }: Props) {
   const presetCategory = (id: string) => id === "google-workspace" ? "Productivity" : "Developer tools";
   const shownConnectors = connectors.filter((connector) =>
     (all || connected || category === (connector.preset ? presetCategory(connector.preset) : "Custom servers")) &&
-    hit(connector.name, titleOf(connector, presets), presets.find(({ id }) => id === connector.preset)?.label ?? ""),
+    (browseApps || hit(connector.name, titleOf(connector, presets), presets.find(({ id }) => id === connector.preset)?.label ?? "")),
   );
-  const shownServices = services.filter(({ id, label, description, accounts }) =>
-    (login?.state === "pending" && login.service === id) ||
-    ((recommended || (connected && accounts.length) || category === (id === "gmail" ? "Communication" : "Productivity")) &&
-      hit("Google", label, description, ...accounts.map(({ email }) => email))),
+  const matchedServices = services.filter(({ id, label, description, accounts }) =>
+    (recommended || (connected && accounts.length) || category === (id === "gmail" ? "Communication" : "Productivity")) &&
+      (browseApps || hit("Google", label, description, ...accounts.map(({ email }) => email))),
   );
-  const showAllGoogle = recommended && services.length > 0 && (shownServices.length > 0 || hit(CONNECT_ALL));
-  const showGoogle = !catalogOnly && (showAllGoogle || shownServices.length > 0 || login?.service === "all");
+  const shownServices = services.filter(service => matchedServices.includes(service) ||
+    (login?.state === "pending" && login.service === service.id));
+  const showGoogle = !catalogOnly && shownServices.length > 0;
   const showSharing = !catalogOnly && !!google.overview && !!(google.sharing || google.sharingTrouble) && (recommended || (connected && services.some(({ accounts }) => accounts.length > 0)) || category === "Productivity") &&
     hit("Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
   const showsSlack = !!slack.overview && (recommended || category === "Communication" || (connected && workspaces.length > 0)) &&
-    hit("Slack", ...workspaces.flatMap(({ name, host }) => [name, host]));
+    (browseApps || hit("Slack", ...workspaces.flatMap(({ name, host }) => [name, host])));
   const shownPresets = presets.filter(({ id, label, description }) =>
     (all || category === "Connector presets" || category === presetCategory(id)) &&
-    hit(label, description) && (id !== TAILNET || !connectors.some(({ preset }) => preset === id)),
+    (browseApps || hit(label, description)) && (id !== TAILNET || !connectors.some(({ preset }) => preset === id)),
   );
   const showsOwnServer = (all || category === "Custom servers") && hit(OWN_SERVER.label, OWN_SERVER.note);
-  const showObsidian = (all || category === "Productivity" || (category === "Skills" && !library.list?.obsidian)) && matchesObsidian(query);
-  const shownSkills = (library.list?.skills ?? []).filter(({ name, slug, description, provider, pack }) =>
-    all && provider !== "Obsidian" && !pack && matchesCatalog(query, name, slug, description, provider ?? ""),
+  const foundObsidian = (all || category === "Productivity" || category === "Skills") && (browseApps || matchesObsidian(query));
+  const showObsidian = foundObsidian && (category !== "Skills" || !library.list?.obsidian);
+  const matchedSkills = (library.list?.skills ?? []).filter(({ name, slug, description, provider, pack }) =>
+    (all || category === "Skills") && provider !== "Obsidian" && !pack && matchesCatalog(query, name, slug, description, provider ?? ""),
   );
+  const shownSkills = all ? matchedSkills : [];
+  const manageObsidian = () => select("Skills", { slug: "obsidian-bundle" });
+  const previewObsidian = () => openObsidian(manageObsidian);
+  const suggestions: Suggestion[] = [];
+  if (needle) {
+    for (const connector of shownConnectors) suggestions.push({
+      key: "connector:" + connector.name, label: titleOf(connector, presets), hint: connector.name,
+      icon: <Tile preset={connector.preset} />, open: () => openConnectedDetail(connector, presets),
+    });
+    if (showsSlack) suggestions.push({ key: "slack", label: "Slack", open: openSlack,
+      icon: <i className="app-tile" dangerouslySetInnerHTML={{ __html: slackLogo }} /> });
+    if (foundObsidian) suggestions.push({
+      key: "obsidian", label: "Obsidian", icon: <i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>,
+      open: previewObsidian,
+    });
+    for (const preset of shownPresets) suggestions.push({
+      key: "preset:" + preset.id, label: preset.label, icon: <Tile preset={preset.id} />, hint: "Preset",
+      open: () => openPresetDetail(preset),
+    });
+    for (const { id, label } of matchedServices) suggestions.push({
+      key: "google:" + id, label, icon: <i className="app-tile" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />,
+      open: () => openGoogleDetail(id, label),
+    });
+    if (showsOwnServer) suggestions.push({ key: "custom", label: OWN_SERVER.label, icon: <Tile preset={null} />, open: openServerDetail });
+    for (const entry of catalog.packs) suggestions.push({
+      key: `pack:${entry.repository}/${entry.pack.id}`, label: entry.pack.name, hint: entry.repository,
+      icon: <PackMark id={entry.pack.id} />, open: () => openPack(entry),
+    });
+    for (const { bot, repository } of catalog.templates) suggestions.push({
+      key: `template:${repository}/${bot.id}`, label: bot.name, hint: repository,
+      icon: <Avatar bot={bot} size="2em" />, open: () => openCreateBot(bot, repository),
+    });
+    for (const item of matchedSkills) suggestions.push({
+      key: "skill:" + item.slug, label: item.name, hint: item.provider ?? "Skill",
+      icon: <i className="app-tile"><Icon name="page" /></i>, open: () => select("Skills", item),
+    });
+  }
   const hasResults = showSharing || showObsidian || catalog.hasResults || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
   const more = category.startsWith("category:") ? category.slice("category:".length) : category === "Bot templates" ? "Browse in Skydocked" : appSection;
@@ -169,18 +216,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
         </button>
       </header>
       <div className="apps-tools">
-        <label>
-          <Icon name="search" size={22} />
-          <input ref={input} type="search" placeholder="Search across apps and skills" aria-label="Search apps"
-            onKeyDown={(event) => {
-              // WebKit consumes Escape even when a search field is empty.
-              if (event.key !== "Escape" || event.nativeEvent.isComposing || menuOpen()) return;
-              event.preventDefault();
-              if (query) setQuery("");
-              else if (!event.repeat) closeDialog();
-            }}
-            value={query} onChange={(event) => setQuery(event.target.value)} />
-        </label>
+        <AppSearch query={query} setQuery={value => { setFocus(undefined); setQuery(value); }} items={suggestions} />
         <BotTemplates />
       </div>
       <div className="apps-categories" role="group" aria-label="Categories">
@@ -213,8 +249,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
           </Group>
         )}
         {(showGoogle || showsSlack) && (
-          <Group title={all ? "Recommended for you" : category} viewAll={viewAll("Recommended for you")}
-            action={google.overview && showAllGoogle && <ConnectAllGoogle overview={google.overview} />}>
+          <Group title={all ? "Recommended for you" : category} viewAll={viewAll("Recommended for you")}>
             {google.overview && showGoogle && <GoogleServices overview={{ ...google.overview, services: shownServices }} />}
             {showsSlack && slack.overview && <SlackRow overview={slack.overview} />}
           </Group>
@@ -227,9 +262,9 @@ export function ConnectorsPage({ initial, skill }: Props) {
         {catalogFirst && catalog.rows}
         {showsOwnServer && (
           <Group title="Custom servers">
-            <Row label={OWN_SERVER.label} note={OWN_SERVER.note} lead={<Tile preset={null} />}>
+            <AppRow open={openServerDetail} {...OWN_SERVER} lead={<Tile preset={null} />}>
               <button className="pill is-quiet" data-preset="custom" aria-label="Add your own server" onClick={openCustom}>Add</button>
-            </Row>
+            </AppRow>
           </Group>
         )}
         {shownPresets.length > 0 && (
@@ -243,17 +278,17 @@ export function ConnectorsPage({ initial, skill }: Props) {
         {(showObsidian || shownSkills.length > 0) && (
           <Group title="Skills" viewAll={viewAll("Skills")}>
             {showObsidian && (
-              <Row label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
+              <AppRow open={previewObsidian} label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
                 lead={<i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>}>
                 {library.list?.obsidian ? (
-                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={() => select("Skills", { slug: "obsidian-bundle" })}>Manage</button>
+                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={manageObsidian}>Manage</button>
                 ) : (
                   <button className="pill is-quiet" aria-label="Install Obsidian" disabled={!library.list || library.changingObsidian}
                     onClick={() => void skills.setObsidian(true)}>
                     {library.changingObsidian ? "Installing…" : "Install"}
                   </button>
                 )}
-              </Row>
+              </AppRow>
             )}
             {shownSkills.map((item) => (
               <Row key={item.slug} label={item.name} note={item.description} lead={<i className="app-tile"><Icon name="page" /></i>}>
