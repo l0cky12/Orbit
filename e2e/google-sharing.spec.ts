@@ -145,6 +145,8 @@ interface Setup {
   others?: { id: string; email: string; problem: string | null }[];
   /** After a cancel, the first overview arrives while a newer poll still waits for its own. */
   slowAfterCancel?: boolean;
+  /** The cancel works at once, but its answer comes after a poll and after the next sign-in, whose own overviews are slow. */
+  lateCancelAnswer?: boolean;
   /** Google refuses a sign-in that names the connected account. */
   refusesKnown?: boolean;
 }
@@ -178,6 +180,8 @@ async function daemon(page: Page, setup: Setup = {}) {
       const refused = setup.refusesKnown && request.postDataJSON().account;
       login = pathname.endsWith("/cancel") ? null : { ...request.postDataJSON(), url: null, ...(refused ? { state: "failed", error: "The administrator blocks this access." } : { state: "pending", error: null }) };
       heldFor = setup.slowAfterCancel && pathname.endsWith("/cancel") ? 1_300 : 0;
+      if (setup.lateCancelAnswer && pathname.endsWith("/cancel")) return new Promise((resolve) => setTimeout(resolve, 3_000)).then(() => route.fulfill({ json: { configured: true, services, login: null } }));
+      if (setup.lateCancelAnswer && writes.length > 1) heldFor = 8_000;
     } else if (heldFor > 0 && pathname === "/v1/google") {
       const wait = heldFor;
       const answer = { configured: true, services, login };
@@ -263,6 +267,20 @@ test.describe("agentd", () => {
     await tasks.getByRole("button", { name: "Use another account" }).click();
     await expect.poll(() => writes.length).toBe(3);
     expect(writes[2]).toEqual(["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]);
+  });
+
+  test("a late answer to a cancel leaves the next sign-in on the page", async ({ page }) => {
+    await daemon(page, { allowed: true, lateCancelAnswer: true });
+    const tasks = apps(page).locator('[data-google-service="tasks"]');
+    await apps(page).getByRole("button", { name: "Add another account to Google Docs" }).click();
+    const answered = page.waitForResponse("**/v1/google/login/cancel");
+    await apps(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await expect(tasks.getByText("Connecting...")).toBeVisible();
+    await answered;
+    await page.waitForTimeout(500);
+    // Read once: a later overview would repair the page and hide the loss.
+    expect(await tasks.getByText("Connecting...").count()).toBe(1);
   });
 
   test("when Google refuses the connected account, another account is still one click away", async ({ page }) => {
