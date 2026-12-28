@@ -216,7 +216,7 @@ pub async fn install(
             (required - available).div_ceil(1_000_000),
         ));
     }
-    // The caller holds the only installation lock, so what is left here comes from an Orbit that ended during a download.
+    // The caller holds the only installation lock, so what is left here comes from a Skydocked that ended during a download.
     for entry in fs::read_dir(parent).map_err(staging_error)?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(STAGE) {
             let _ = fs::remove_dir_all(entry.path());

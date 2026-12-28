@@ -163,7 +163,7 @@ impl Downloads {
             }
         }
         Err(format!(
-            "{} holds no model that Orbit can use. Choose the folder of a model in the list, or a whisper.cpp file.",
+            "{} holds no model that Skydocked can use. Choose the folder of a model in the list, or a whisper.cpp file.",
             folder.display()
         ))
     }

@@ -75,12 +75,12 @@ class HyprIPC:
     def guard_input(self, x=None, y=None):
         def protected(client):
             return client.get("pid") in (os.getpid(), os.getppid()) or any(
-                "orbit" in client.get(field, "").lower() for field in ("class", "title")
+                name in client.get(field, "").lower() for field in ("class", "title") for name in ("orbit", "skydocked")
             )
 
         if x is None:
             if protected(self.json("activewindow")):
-                raise WaylandError("Orbit cannot type into its own windows.")
+                raise WaylandError("Skydocked cannot type into its own windows.")
             return
         for window in self.json("clients"):
             if not protected(window) or not window.get("mapped") or window.get("hidden"):
@@ -88,7 +88,7 @@ class HyprIPC:
             left, top = window["at"]
             width, height = window["size"]
             if left <= x < left + width and top <= y < top + height:
-                raise WaylandError("Orbit cannot send input to its own windows.")
+                raise WaylandError("Skydocked cannot send input to its own windows.")
 
     def cursor_pos(self) -> tuple[float, float]:
         d = self.json("cursorpos")

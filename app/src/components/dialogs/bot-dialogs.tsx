@@ -164,7 +164,7 @@ export function confirmDelete(botId: string) {
   if (home && bot.routines.length) return toast("Remove this bot's routines before deleting it.");
   ask({
     title: `Delete ${bot.name}?`,
-    text: home ? "This removes the bot from Orbit Home on all your devices." : "The conversation, its Library and its routines go too. You can't undo this.",
+    text: home ? "This removes the bot from Skydocked Home on all your devices." : "The conversation, its Library and its routines go too. You can't undo this.",
     confirm: "Delete",
     danger: true,
     onSubmit: () => deleteBot(botId),

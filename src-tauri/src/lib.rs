@@ -140,7 +140,7 @@ pub fn run() {
         .on_page_load(on_page_load)
         .on_window_event(on_window_event)
         .build(tauri::generate_context!())
-        .expect("Orbit could not start")
+        .expect("Skydocked could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event
                 && let Some(supervisor) = app.try_state::<Supervisor>()
@@ -256,7 +256,7 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
     }
 }
 
-/// At login the bar can start after Orbit. Without a tray the window has to appear, or nothing would lead to Orbit.
+/// At login the bar can start after Skydocked. Without a tray the window has to appear, or nothing would lead to Skydocked.
 async fn stay_in_tray(app: AppHandle) {
     sleep(TRAY_WITHIN).await;
     if *app.state::<Shell>().tray.borrow() {

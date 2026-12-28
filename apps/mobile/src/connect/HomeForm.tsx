@@ -34,7 +34,7 @@ export function HomeForm({ busy, setBusy, supplied = suppliedCloudAddress }: { b
     <Card style={{ gap: space.l, padding: space.xl }}>
       {supplied === null ? (
         <Field
-          label="Orbit Cloud address"
+          label="Skydocked Cloud address"
           testID="home-address"
           placeholder="https://cloud.example.com"
           keyboardType="url"
@@ -47,7 +47,7 @@ export function HomeForm({ busy, setBusy, supplied = suppliedCloudAddress }: { b
         />
       ) : (
         <Label variant="small" color="textSoft" testID="home-supplied">
-          {`Orbit Cloud at ${new URL(supplied).host}`}
+          {`Skydocked Cloud at ${new URL(supplied).host}`}
         </Label>
       )}
       <Field

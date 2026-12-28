@@ -16,7 +16,7 @@ export function RoutineSuggestionSettings({ suggestions }: { suggestions: Routin
     <Section title="Routines">
       <Row
         label={LABEL}
-        note="Suggest a schedule after you check open Google Tasks or today's Google Calendar. Orbit keeps read metadata, such as the service and time, for up to 21 days on the daemon that runs your bots. Turning this on does not copy messages or send anything to Google."
+        note="Suggest a schedule after you check open Google Tasks or today's Google Calendar. Skydocked keeps read metadata, such as the service and time, for up to 21 days on the daemon that runs your bots. Turning this on does not copy messages or send anything to Google."
       >
         <Switch
           large

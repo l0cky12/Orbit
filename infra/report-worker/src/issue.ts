@@ -18,12 +18,12 @@ export function renderIssue({ id, description, diagnostics }: Report): { title: 
   const fence = '`'.repeat(Math.max(3, longestRun(description, '`') + 1));
   const quoted = description.split('\n').map((line) => `| ${line}`);
   const labels = {
-    version: 'Orbit', node: 'Node.js', platform: 'Platform', arch: 'Architecture',
+    version: 'Skydocked', node: 'Node.js', platform: 'Platform', arch: 'Architecture',
     daemon: 'Daemon', config: 'Configuration', sandbox: 'Bubblewrap available', errors: 'Recent errors',
   };
   const facts = Object.entries(diagnostics ?? {}).map(([name, value]) => `- ${labels[name as keyof typeof labels]}: ${value}`);
   const body = [
-    'Reported through Orbit without GitHub sign-in.',
+    'Reported through Skydocked without GitHub sign-in.',
     '',
     fence,
     ...quoted,

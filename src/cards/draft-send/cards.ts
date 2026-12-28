@@ -40,7 +40,7 @@ export type DraftCard = {
   /** Grows with every change. A Send names the revision that the user saw. */
   revision: number;
   error: string | null;
-  /** Orbit asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
+  /** Skydocked asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
   unconfirmed: boolean;
   sentAt: string | null;
   slackWorkspaces?: DraftWorkspace[];
@@ -81,7 +81,7 @@ export class DraftCards {
         this.#db.exec('ALTER TABLE draft_cards ADD COLUMN slack_delivery TEXT');
       }
     }).immediate();
-    for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Orbit stopped while it was sending.'));
+    for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Skydocked stopped while it was sending.'));
   }
 
   create(draft: Draft, { sessionId, callId }: { sessionId: string; callId: string }): DraftCard {
@@ -213,7 +213,7 @@ export class DraftCards {
   }
 
   async close(): Promise<void> {
-    this.#closing.abort(new Error('Orbit stopped'));
+    this.#closing.abort(new Error('Skydocked stopped'));
     await Promise.allSettled(this.#sending);
   }
 
@@ -237,7 +237,7 @@ export class DraftCards {
   }
 
   #refuseSecrets(draft: Draft): void {
-    if (!isDeepStrictEqual(this.#secrets.redactDeep(draft), draft)) throw new DraftCardProblem('invalid', 'This draft contains a secret that is saved in Orbit. Remove it first.');
+    if (!isDeepStrictEqual(this.#secrets.redactDeep(draft), draft)) throw new DraftCardProblem('invalid', 'This draft contains a secret that is saved in Skydocked. Remove it first.');
   }
 
   #read(where: string, ...values: string[]): DraftCard {

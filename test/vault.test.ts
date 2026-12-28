@@ -415,7 +415,7 @@ describe.concurrent('encrypted backup', () => {
     expect(visible).toContain('[redacted:PROJECT_TOKEN]');
   });
 
-  it('restores every entry on a new Orbit, and restoring again changes nothing', async ({ expect }) => {
+  it('restores every entry on a new Skydocked, and restoring again changes nothing', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);
     const bundle = await backup(api);
@@ -443,7 +443,7 @@ describe.concurrent('encrypted backup', () => {
     const costly = JSON.stringify({ ...parsed, kdf: { ...parsed.kdf, N: 2 ** 24 } });
     await expect(restore(api, bundle, 'a wrong passphrase')).rejects.toThrow('This passphrase does not open the backup. Nothing was changed.');
     await expect(restore(api, changed)).rejects.toThrow('does not open the backup');
-    for (const text of [costly, '{}', 'hello']) await expect(restore(api, text)).rejects.toThrow('not an Orbit Vault backup');
+    for (const text of [costly, '{}', 'hello']) await expect(restore(api, text)).rejects.toThrow('not a Skydocked Vault backup');
     expect(file()).toBe(before);
     expect(await list(api)).toHaveLength(2);
   });

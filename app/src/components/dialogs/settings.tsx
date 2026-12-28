@@ -179,7 +179,7 @@ interface PageProps {
   readonly go: (page: SettingsPage) => void;
 }
 
-/** Orbit Home keeps its own plan and billing out of reach, because only a local Orbit can change them. */
+/** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
 const OrbitCloud = ({ go }: PageProps) =>
   mode.kind === "home" ? <HomeCloud go={go} /> : (
     <>
@@ -193,8 +193,8 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
-  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: OrbitCloud },
-  ...(build.desktopSettings ? [{ id: "home", label: "Orbit Home", title: "Orbit Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
+  { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },
+  ...(build.desktopSettings ? [{ id: "home", label: "Skydocked Home", title: "Skydocked Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },

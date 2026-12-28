@@ -87,7 +87,7 @@ impl Voice {
         {
             let mut session = self.lock();
             if session.is_some() {
-                return Err("The microphone is already in use in Orbit".into());
+                return Err("The microphone is already in use in Skydocked".into());
             }
             recognizer = self.recognizer(&engine)?;
             *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });

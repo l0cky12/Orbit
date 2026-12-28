@@ -1,5 +1,5 @@
 [Unit]
-Description=Personal agent daemon for Orbit
+Description=Personal agent daemon for Skydocked
 
 [Service]
 ExecStart=/usr/bin/agentd

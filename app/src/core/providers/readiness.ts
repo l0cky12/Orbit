@@ -49,7 +49,7 @@ export function firstModelOf({ provider }: { readonly provider: string }, overvi
 }
 
 /**
- * What a new Orbit starts with: the configured model when it can answer, or else the first model of a CLI, or else of an API.
+ * What a new Skydocked starts with: the configured model when it can answer, or else the first model of a CLI, or else of an API.
  * Nothing yet while the configured CLI is silent. A model that is turned off is the last resort.
  */
 export function startingModel(overview: Overview, disabled?: readonly string[]): Model | undefined {

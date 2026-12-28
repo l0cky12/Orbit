@@ -45,12 +45,12 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
 function Empty() {
   if (mode.kind === "error") return (
     <div className="loading home-empty" role="alert">
-      <p>Orbit could not check your account. {mode.message}</p>
+      <p>Skydocked could not check your account. {mode.message}</p>
       <button className="pill" onClick={() => location.reload()}>Try again</button>
     </div>
   );
   if (home) return <EmptyHome sync={home} />;
-  return <div className="app" id="app"><Loading label="Opening Orbit" /></div>;
+  return <div className="app" id="app"><Loading label="Opening Skydocked" /></div>;
 }
 
 function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
@@ -58,21 +58,21 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
   const writing = useView((v) => Object.values(v.drafts).some((text) => text.trim() !== ""));
   return (
     <div className="loading home-empty">
-      {state === "loading" ? <Loading label="Opening Orbit Home" /> : (
+      {state === "loading" ? <Loading label="Opening Skydocked Home" /> : (
         <>
-          <p>{sync.loaded() ? "No bots in this home" : "Orbit could not load your bots."}</p>
+          <p>{sync.loaded() ? "No bots in this home" : "Skydocked could not load your bots."}</p>
           {sync.empty() && (
             <p>To bring existing work here, leave this Home empty. On the original computer, sign in and choose “Move this installation”.</p>
           )}
           {!sync.loaded() && (unsaved || writing) && (
             <p role="status">
-              {unsaved && "Bot changes from your last session are kept on this device and will show when Orbit Home opens. "}
+              {unsaved && "Bot changes from your last session are kept on this device and will show when Skydocked Home opens. "}
               {writing && "Message drafts are kept on this device too."}
             </p>
           )}
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
           {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
-          <button className="pill" onClick={() => openSettings("home")}>Orbit Home settings</button>
+          <button className="pill" onClick={() => openSettings("home")}>Skydocked Home settings</button>
         </>
       )}
     </div>

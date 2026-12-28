@@ -32,7 +32,7 @@ fn content(bytes: &[u8]) -> serde_json::Value {
 
 type Entry<'a> = (&'a str, &'a [u8], u32);
 const PROGRAM: Entry = ("release/bin/sherpa-onnx-offline", b"#!/bin/sh\n", 0o755);
-/// It has more programs than the one that Orbit needs.
+/// It has more programs than the one that Skydocked needs.
 const RELEASE: &[Entry] = &[
     ("release/bin/another-program", b"no", 0o755),
     PROGRAM,
@@ -257,7 +257,7 @@ async fn a_model_from_elsewhere_is_linked_when_its_content_is_right() {
     let model = write(&elsewhere, "model.ort", WEIGHTS);
     write(&elsewhere, "tokens.txt", b"the t0kens");
     let folder = format!(" {} ", elsewhere.display());
-    assert!(store.downloads.adopt(&folder).await.unwrap_err().contains("holds no model that Orbit can use"));
+    assert!(store.downloads.adopt(&folder).await.unwrap_err().contains("holds no model that Skydocked can use"));
 
     write(&elsewhere, "tokens.txt", TOKENS);
     assert_eq!(store.downloads.adopt(&folder).await.unwrap(), Adopted::Model("small".into()));

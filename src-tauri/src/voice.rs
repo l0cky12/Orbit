@@ -44,9 +44,9 @@ type Answer<T = ()> = Result<T, String>;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "runtime", rename_all = "lowercase")]
 pub enum Engine {
-    /// One of the models that Orbit downloads. Only Canary needs a language.
+    /// One of the models that Skydocked downloads. Only Canary needs a language.
     Model { id: String, language: String },
-    /// A whisper.cpp model. A bare name is a file in the models folder, and an empty program means the one that Orbit finds.
+    /// A whisper.cpp model. A bare name is a file in the models folder, and an empty program means the one that Skydocked finds.
     File { program: String, path: String },
     /// An empty model leaves the choice to the server.
     Server { address: String, model: String },
@@ -367,7 +367,7 @@ async fn ask_server(http: &reqwest::Client, url: &Url, model: &str, sound: &[u8]
     text.ok_or_else(|| "The speech server answered without a text".into())
 }
 
-/// Ends with the dictation, and with Orbit when Orbit quits or crashes.
+/// Ends with the dictation, and with Skydocked when Skydocked quits or crashes.
 pub(crate) fn child(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.kill_on_drop(true);

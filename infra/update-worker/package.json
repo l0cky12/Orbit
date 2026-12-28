@@ -2,7 +2,7 @@
   "name": "orbit-update-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Cloudflare Worker that answers Orbit's update checks",
+  "description": "Cloudflare Worker that answers Skydocked's update checks",
   "type": "module",
   "engines": {
     "node": ">=22.19"

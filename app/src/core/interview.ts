@@ -36,7 +36,7 @@ const SKIPPED = "No problem. You can tell me about yourself at any time, or add 
 
 /**
  * `unsaved` is an answer on its way. Whoever finds one saves the same text again, which changes nothing the second time.
- * An older Orbit noted it as `pending`. That one answers another question, so it is not read.
+ * An older Skydocked noted it as `pending`. That one answers another question, so it is not read.
  */
 interface Progress {
   readonly settled: number;
@@ -121,7 +121,7 @@ export function createInterview({ storage, written, memory, nameBot, onSaid, onS
   }
 
   /**
-   * The answer moves from the composer into the progress before Orbit acts on it, so it is never in both and never lost.
+   * The answer moves from the composer into the progress before Skydocked acts on it, so it is never in both and never lost.
    * It waits for the disk. To act ahead of the disk would make the next launch ask again and save a second answer.
    * An interview that ended still saves the answer, but says nothing more.
    */
@@ -133,7 +133,7 @@ export function createInterview({ storage, written, memory, nameBot, onSaid, onS
     store.set({ items: ended ? store.get().items : [...store.get().items, shown], saving: true });
     onSaving(answer);
     try {
-      if (!noted || !(await written())) throw new Error("Orbit could not save your answer on this computer");
+      if (!noted || !(await written())) throw new Error("Skydocked could not save your answer on this computer");
       await asked.save(answer, { memory, nameBot });
     } catch (error) {
       if (known()?.settled === question) progress.write({ settled: question, remembers, ended });
@@ -165,7 +165,7 @@ export function createInterview({ storage, written, memory, nameBot, onSaid, onS
 
   return {
     ...store,
-    /** Greets the user of a new Orbit. An interview that began before is left to `resume`. */
+    /** Greets the user of a new Skydocked. An interview that began before is left to `resume`. */
     start() {
       if (!isAsking() && !progress.read()) goTo(0, [line("bot", GREETING)]);
     },

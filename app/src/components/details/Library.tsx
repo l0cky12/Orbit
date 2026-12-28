@@ -97,7 +97,7 @@ function WorkspaceFiles() {
   const { detailsOpen } = useLayout();
   const runs = useWorld((world) => world.runs);
   const agentd = useDesktopStatus()?.agentd.state;
-  /* Orbit follows only the runs that it sees start, so a short one shows up in the list of runs alone. */
+  /* Skydocked follows only the runs that it sees start, so a short one shows up in the list of runs alone. */
   useEffect(() => {
     if (!detailsOpen) return;
     refresh();

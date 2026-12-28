@@ -110,7 +110,7 @@ export class RoutineSuggestions {
     this.#pruneAfter = now + 60 * 60_000;
   }
 
-  /** An opaque owner on the looked-up tool distinguishes Orbit’s Google connector from a similarly named MCP server. */
+  /** An opaque owner on the looked-up tool distinguishes Skydocked’s Google connector from a similarly named MCP server. */
   started(tool: Tool, call: Call, turn: Turn): ReadEvidence | null {
     if (tool.owner !== this.#google || turn.origin.kind !== 'chat' || turn.voiceCall !== undefined || !turn.scope) return null;
     const consent = this.#consent();

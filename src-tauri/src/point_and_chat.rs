@@ -130,7 +130,7 @@ async fn first_capture<Attempt: Future<Output = Result<Capture, Failure>>>(
         problems.push(format!("{tool}: {}", problem.trim()));
     }
     let advice = if wayland { "Install grim." } else { "Install scrot." };
-    Err(format!("Orbit could not capture the screen. {advice} ({})", problems.join("; ")))
+    Err(format!("Skydocked could not capture the screen. {advice} ({})", problems.join("; ")))
 }
 
 async fn capture_with(tool: Tool, output: Option<&str>) -> Result<Capture, Failure> {
@@ -295,7 +295,7 @@ pub async fn capture_again<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
-/// Captures first, so that the picture never shows Orbit's own window.
+/// Captures first, so that the picture never shows Skydocked's own window.
 async fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     let Ok(_one_at_a_time) = shell.point_and_chat.opening.try_lock() else { return Ok(()) };
@@ -310,7 +310,7 @@ async fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     *shell.point_and_chat.frame.lock().unwrap() = Some(frame);
 
     let mut window = windows::builder(app, POINT_AND_CHAT, &[("point", Some("screen"))])
-        .title("Orbit Point & Chat")
+        .title("Skydocked Point & Chat")
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -376,7 +376,7 @@ mod tests {
     #[tokio::test]
     async fn a_failure_names_each_tool_and_what_to_install() {
         let captured = first_capture(&[Tool::Grim, Tool::Portal], true, |_| ready(Err(Failure::Broken("broken\n".to_owned()))));
-        let expected = "Orbit could not capture the screen. Install grim. (grim: broken; the desktop portal: broken)";
+        let expected = "Skydocked could not capture the screen. Install grim. (grim: broken; the desktop portal: broken)";
         assert_eq!(captured.await, Err(expected.to_owned()));
     }
 

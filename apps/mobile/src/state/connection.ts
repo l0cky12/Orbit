@@ -18,7 +18,7 @@ const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: 
 const DRAFT_SAVE_MS = 400;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 30_000;
-/** The relay answers with this status when Orbit on the computer does not. */
+/** The relay answers with this status when Skydocked on the computer does not. */
 const ORBIT_STOPPED = 502;
 /** Answers about the session itself. A 401 there is handled by whoever asked. */
 const ACCOUNT_PATHS = ['/v1/home/account', '/v1/home/session'];
@@ -33,8 +33,8 @@ export type Reach = { status: 'online' } | Offline;
 /** Whether what is on screen is also in the keychain of the phone. */
 export type Saving = 'saved' | 'saving' | 'failed';
 /**
- * Text that you typed and did not send. `replaces` names an earlier send of an edited message, which may have reached Orbit.
- * `id` is the id that a room message got when you tapped Send, so that sending it again after a restart is dropped by Orbit if it arrived.
+ * Text that you typed and did not send. `replaces` names an earlier send of an edited message, which may have reached Skydocked.
+ * `id` is the id that a room message got when you tapped Send, so that sending it again after a restart is dropped by Skydocked if it arrived.
  */
 export type Draft = { text: string; replaces?: string; id?: string; followUpId?: string };
 export type Kept<T> = {
@@ -51,14 +51,14 @@ export type Connection = {
   store: Store<{ current: ConnectionState; reach: Reach; ended: boolean }>;
   /** Messages that did not reach the computer yet, by conversation, kept on the phone until they do or you delete them. */
   readonly unsent: Unsent;
-  /** What you typed in a conversation and did not send, kept on the phone for this account only. Nothing here goes to Orbit until you send it. */
+  /** What you typed in a conversation and did not send, kept on the phone for this account only. Nothing here goes to Skydocked until you send it. */
   readonly drafts: Drafts;
   restore(): Promise<void>;
   check(address: string, token: string): Promise<Checked>;
   connect(checked: Extract<Checked, { ok: true }>): Promise<void>;
   signIn(server: string, email: string, password: string): Promise<void>;
   forget(): Promise<boolean>;
-  /** Signs out of an Orbit Cloud session that Cloud already ended, and keeps the drafts and unsent messages of the account for the next sign-in. */
+  /** Signs out of a Skydocked Cloud session that Cloud already ended, and keeps the drafts and unsent messages of the account for the next sign-in. */
   endSession(): Promise<void>;
   readonly selection: Selection | null;
   rememberChoice(selection: Selection | null): void;
@@ -211,7 +211,7 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
   }
 
   /**
-   * Every answer from Orbit shows that the computer is there. The relay proves its identity even when Orbit is not
+   * Every answer from Skydocked shows that the computer is there. The relay proves its identity even when Skydocked is not
    * running, so that proof alone does not count. A request that was stopped, by its caller or by its time limit, says
    * nothing for sure, so it only starts a check.
    */

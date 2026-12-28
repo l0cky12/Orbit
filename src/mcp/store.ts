@@ -76,7 +76,7 @@ export const TailnetId = z.string().regex(/^[0-9a-f]{16}$/, 'must be the ID of a
 const TailnetAccount = z.strictObject({ id: TailnetId, login: z.string(), tailnet: z.string() });
 export type TailnetAccount = z.infer<typeof TailnetAccount>;
 
-/** Each account is a device that Orbit runs, and the key of the device lives in a folder of its own. The first account is the default. */
+/** Each account is a device that Skydocked runs, and the key of the device lives in a folder of its own. The first account is the default. */
 const TailnetServer = z.strictObject({ type: z.literal('tailnet'), accounts: z.array(TailnetAccount) });
 export type TailnetServer = z.infer<typeof TailnetServer>;
 export const TAILNET_CONNECTOR = 'tailscale';
@@ -92,7 +92,7 @@ const Connector = z.strictObject({
 });
 export type Connector = z.infer<typeof Connector>;
 
-/** Before Orbit had a device of its own, Tailscale used an API key or the program on this computer. Such a connector stays, but it asks for a sign-in and forgets its key. */
+/** Before Skydocked had a device of its own, Tailscale used an API key or the program on this computer. Such a connector stays, but it asks for a sign-in and forgets its key. */
 const EarlierTailscale = z
   .object({ preset: z.string().optional(), enabled: z.boolean(), server: z.object({ type: z.literal('service'), service: z.literal('tailscale') }) })
   .transform(({ preset, enabled }): Connector => ({ ...(preset !== undefined && { preset }), enabled, safeTools: [], server: { type: 'tailnet', accounts: [] } }));

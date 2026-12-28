@@ -96,7 +96,7 @@ export function SchedulePreview({ preview, isKept, isPaused }: PreviewProps) {
   if ('problem' in preview) {
     return (
       <Label variant="small" color={isKept ? 'textSoft' : 'danger'} accessibilityRole={isKept ? undefined : 'alert'}>
-        {isKept ? 'Orbit can’t preview this schedule. It stays as it is until you change it.' : preview.problem}
+        {isKept ? 'Skydocked can’t preview this schedule. It stays as it is until you change it.' : preview.problem}
       </Label>
     );
   }

@@ -48,7 +48,7 @@ export type DraftWorkspace = Pick<Workspace, 'id' | 'name' | 'host'>;
 export type SlackDestination = { workspace: DraftWorkspace; channel: Channel };
 export const SLACK_SETTINGS: SlackSettings = { api: SLACK_API, timing: SOCKET_TIMING };
 
-/** The Slack connected app: its workspaces, how their events arrive, and what Orbit may post. */
+/** The Slack connected app: its workspaces, how their events arrive, and what Skydocked may post. */
 export class SlackApps {
   readonly #workspaces: SlackWorkspaces;
   readonly #triggers: SlackTriggers;
@@ -438,7 +438,7 @@ export class SlackApps {
     if (hosts === this.#offered) return;
     this.#offered = hosts;
     if (this.#isTaken(SLACK_SERVER)) {
-      this.#log.error('another MCP server has the name that Orbit needs for Slack, so the Slack tools are left out', { server: SLACK_SERVER });
+      this.#log.error('another MCP server has the name that Skydocked needs for Slack, so the Slack tools are left out', { server: SLACK_SERVER });
       return;
     }
     if (workspaces.length === 0) this.#mcp.remove(SLACK_SERVER);

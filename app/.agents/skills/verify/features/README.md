@@ -1,4 +1,4 @@
-# Orbit verification map
+# Skydocked verification map
 
 Start with [Launch and Doctor](../SKILL.md). Use a fresh demo context for each
 path. Marlow has the sample chat. Sprocket has a pending approval.

@@ -91,14 +91,14 @@ describe('when the computer cannot be reached', () => {
   afterEach(() => void vi.useRealTimers());
 
   /**
-   * A computer behind the relay that answers, cannot be reached, never answers, or runs the relay without Orbit. Like the
-   * real relay, it proves its identity even when Orbit is not running.
+   * A computer behind the relay that answers, cannot be reached, never answers, or runs the relay without Skydocked. Like the
+   * real relay, it proves its identity even when Skydocked is not running.
    */
   function computer() {
     let state: 'up' | 'down' | 'silent' | 'stopped' = 'up';
     const checks: number[] = [];
     const relay = fakeFetch(({ url }) => {
-      if (state === 'stopped') return json({ error: 'Orbit is not running on the computer.' }, 502);
+      if (state === 'stopped') return json({ error: 'Skydocked is not running on the computer.' }, 502);
       return url.endsWith('/v1/health') ? json({ status: 'ok' }) : json({ sessions: [] });
     }, 'good');
     const fetch: Fetch = async (url, init) => {
@@ -124,7 +124,7 @@ describe('when the computer cannot be reached', () => {
     const box = computer();
     const { client, reach, start } = await connectTo(box);
     box.set('down');
-    await expect(client.sessions()).rejects.toThrow('Cannot reach Orbit');
+    await expect(client.sessions()).rejects.toThrow('Cannot reach Skydocked');
     expect(reach()).toEqual(offline('unreachable'));
     await vi.advanceTimersByTimeAsync(91_000);
     expect(box.checks.map((at) => at - start)).toEqual([0, 1_000, 3_000, 7_000, 15_000, 31_000, 61_000, 91_000]);
@@ -187,11 +187,11 @@ describe('when the computer cannot be reached', () => {
     expect(reach()).toEqual({ status: 'online' });
   });
 
-  test('when the relay answers and Orbit does not, it says that Orbit is not running, and still waits longer each time', async () => {
+  test('when the relay answers and Skydocked does not, it says that Skydocked is not running, and still waits longer each time', async () => {
     const box = computer();
     const { client, reach, start } = await connectTo(box);
     box.set('stopped');
-    await expect(client.sessions()).rejects.toThrow('Orbit is not running');
+    await expect(client.sessions()).rejects.toThrow('Skydocked is not running');
     expect(reach()).toEqual(offline('stopped'));
     await vi.advanceTimersByTimeAsync(3_000);
     expect(box.checks.map((at) => at - start)).toEqual([0, 1_000, 3_000]);
@@ -205,7 +205,7 @@ describe('when the computer cannot be reached', () => {
     const box = computer();
     const { client, reach } = await connectTo(box);
     box.set('silent');
-    const request = expect(client.sessions()).rejects.toThrow('Cannot reach Orbit');
+    const request = expect(client.sessions()).rejects.toThrow('Cannot reach Skydocked');
     await vi.advanceTimersByTimeAsync(15_000);
     await request;
     expect(reach()).toEqual({ status: 'online' });

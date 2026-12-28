@@ -112,7 +112,7 @@ function agentdRow(agentd: AgentdState): [tone: Tone, status: string, note: stri
     case "unavailable":
       return ["quiet", "Not connected", agentd.reason];
     case "connecting":
-      return ["wait", "Connecting", "Orbit is looking for agentd."];
+      return ["wait", "Connecting", "Skydocked is looking for agentd."];
   }
 }
 
@@ -157,7 +157,7 @@ function Check() {
             <CheckRow id="agentd" label="agentd" tone={agentdTone} status={agentdStatus}><p>{agentdNote}</p></CheckRow>
             <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Not reported">
               <p>
-                Bots run commands only inside bubblewrap. agentd doesn't tell Orbit whether it works, so test it in a terminal.
+                Bots run commands only inside bubblewrap. agentd doesn't tell Skydocked whether it works, so test it in a terminal.
                 If the test fails, install the <code>bubblewrap</code> package and restart agentd. Chat works without it.
               </p>
               <code className="onboarding-command">{SANDBOX_TEST}</code>
@@ -171,7 +171,7 @@ function Check() {
 }
 
 const STEPS = {
-  connect: { title: "Welcome to Orbit", text: "Connect a model to start chatting, or look around in the offline demo first." },
+  connect: { title: "Welcome to Skydocked", text: "Connect a model to start chatting, or look around in the offline demo first." },
   check: { title: "Check your setup", text: "Here is what your Bots will use." },
 };
 
@@ -187,7 +187,7 @@ export function Wizard({ onDemo, onDone }: { onDemo: () => void; onDone: () => v
         <p>{text}</p>
         {step === "connect" && build.desktopSettings && mode.kind === "local" && (
           <p>
-            Already have an Orbit Cloud plan? <button className="link-button" onClick={() => openSettings("home")}>Sign in to Orbit Home</button> to
+            Already have a Skydocked Cloud plan? <button className="link-button" onClick={() => openSettings("home")}>Sign in to Skydocked Home</button> to
             use a shared workspace on all your devices.
           </p>
         )}

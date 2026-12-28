@@ -138,7 +138,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
 
   async function useOffer<T>(shown: ShownOffer, action: () => Promise<T>): Promise<T> {
     if (!isCurrent(shown)) throw new Error(STALE);
-    if (store.get().working) throw new Error("Orbit is already saving this response.");
+    if (store.get().working) throw new Error("Skydocked is already saving this response.");
     store.set({ working: true });
     try {
       const result = await action();

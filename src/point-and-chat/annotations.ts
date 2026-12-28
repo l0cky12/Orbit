@@ -75,6 +75,6 @@ export function readAnswer(reply: string): ScreenAnswer {
     const annotations = valid.slice(0, LIMITS.annotations);
     return { text: cut(data.text), annotations, dropped: data.annotations.length - annotations.length };
   }
-  if (plain === '' || /^(```\w*\s*)?\{/.test(plain)) throw new Error('the model gave an answer that Orbit cannot read');
+  if (plain === '' || /^(```\w*\s*)?\{/.test(plain)) throw new Error('the model gave an answer that Skydocked cannot read');
   return { text: cut(plain), annotations: [], dropped: 0 };
 }

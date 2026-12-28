@@ -33,7 +33,7 @@ function CreateBox({ cloud }: { cloud: Cloud }) {
   };
   return (
     <form ref={formRef} onSubmit={(event) => void onSubmit(event)}>
-      <Field label="Name" name="name" defaultValue="orbit" pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" title="1 to 32 lowercase letters, digits or hyphens" required />
+      <Field label="Name" name="name" defaultValue="skydocked" pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" title="1 to 32 lowercase letters, digits or hyphens" required />
       <label className="field">
         <span>Region</span>
         <select name="region">{regions.map((region) => <option key={region.id} value={region.id}>{region.label}</option>)}</select>
@@ -49,7 +49,7 @@ function CreateBox({ cloud }: { cloud: Cloud }) {
           <Field label="Tailscale auth key" name="tailscaleKey" type="password" placeholder="tskey-auth-" required />
           <p>
             You reach the server only through your tailnet. Create a one-time key on{" "}
-            <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer noopener">Tailscale</a>. Orbit uses it once and does not keep it.
+            <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer noopener">Tailscale</a>. Skydocked uses it once and does not keep it.
           </p>
         </>
       )}

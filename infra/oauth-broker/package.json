@@ -2,7 +2,7 @@
   "name": "orbit-oauth-broker",
   "version": "0.1.0",
   "private": true,
-  "description": "Stateless Cloudflare Worker that holds the OAuth client secrets for Orbit's MCP presets",
+  "description": "Stateless Cloudflare Worker that holds the OAuth client secrets for Skydocked's MCP presets",
   "type": "module",
   "engines": {
     "node": ">=22.19"

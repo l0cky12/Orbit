@@ -278,7 +278,7 @@ describe.concurrent('a Tailscale account that is connected', () => {
 });
 
 describe.concurrent('the Tailscale tools', () => {
-  it('answer from the device of Orbit, and give only the fields that they name', async ({ expect }) => {
+  it('answer from the device of Skydocked, and give only the fields that they name', async ({ expect }) => {
     const { api, view } = await connected(ANN);
     expect((await view())?.tools?.map(({ name, readOnly }) => [name, readOnly])).toEqual([
       ['status', true],

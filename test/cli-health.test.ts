@@ -40,7 +40,7 @@ describe('agentctl doctor', () => {
     await daemon.kill('SIGTERM');
     const { code, stdout } = await run();
     expect(code).toBe(1);
-    expect(stdout).toContain('FAIL  daemon    agentd is not running\n                fix: run agentd, run systemctl --user start agentd, or open Orbit. If it stops at once, agentctl logs shows why\n');
+    expect(stdout).toContain('FAIL  daemon    agentd is not running\n                fix: run agentd, run systemctl --user start agentd, or open Skydocked. If it stops at once, agentctl logs shows why\n');
     expect(stdout).toMatch(/^WARN {2}provider {2}fake is chosen, but only a running agentd can check it$/m);
   });
 

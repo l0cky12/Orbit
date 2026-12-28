@@ -146,7 +146,7 @@ describe('personal data', () => {
   it('stores nothing about the request itself', async () => {
     const { points } = await send(health, {
       'cf-connecting-ip': '203.0.113.7',
-      'user-agent': 'Orbit on alice-laptop',
+      'user-agent': 'Skydocked on alice-laptop',
       'cf-ipcountry': 'CA',
       referer: 'https://alice.example.com/',
     });

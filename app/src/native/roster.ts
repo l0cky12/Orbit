@@ -35,7 +35,7 @@ function rosterOf(): RosterBot[] {
   });
 }
 
-/** agentd keeps the Bots that Orbit sends, and starts them when a teammate or a room asks. */
+/** agentd keeps the Bots that Skydocked sends, and starts them when a teammate or a room asks. */
 export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: DesktopStatus | null }>, "get" | "subscribe">) {
   let sent = "";
   let failed = "";

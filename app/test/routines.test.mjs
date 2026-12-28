@@ -101,7 +101,7 @@ test("an interval of zero is refused before it reaches agentd", async () => {
   const { bot, core, calls, list } = await openCore();
   list([routineOf({ botId: bot })]);
   const routine = { title: "Read the news", when: "Every 0 hours", on: true };
-  const message = /^Orbit can't read "Every 0 hours"\. Write it like .+ or "Every 2 hours"\.$/;
+  const message = /^Skydocked can't read "Every 0 hours"\. Write it like .+ or "Every 2 hours"\.$/;
   await assert.rejects(core.saveRoutine({ botId: bot, routine }), { message });
   await assert.rejects(core.saveRoutine({ botId: bot, routine: { id: "r1", ...routine } }), { message });
   assert.deepEqual(calls, []);
@@ -163,7 +163,7 @@ test("each run is summed up in one line that fits how it ended", () => {
   }
 });
 
-test("agentd's routines replace the ones an older Orbit saved, and runs are not saved here", async () => {
+test("agentd's routines replace the ones an older Skydocked saved, and runs are not saved here", async () => {
   const first = await openCore();
   const [{ routines: _, ...rest }, ...others] = first.core.snapshot().bots;
   const saved = { bots: [{ ...rest, routines: [{ id: "r-1", title: "Old", when: "Daily", on: true }] }, ...others], conversations: {}, library: {}, apps: [] };
@@ -228,7 +228,7 @@ test("a time that cannot be read, or a refusal by agentd, is reported", async ()
   const refuse = async () => { throw new Error("the last run of this routine is still active"); };
   const { bot, core, calls, list, troubles } = await openCore({ runRoutine: refuse });
   list([routineOf({ botId: bot })]);
-  await assert.rejects(core.saveRoutine({ botId: bot, routine: { title: "News", when: "soon", on: true } }), { message: /^Orbit can't read "soon"\. Write it like/ });
+  await assert.rejects(core.saveRoutine({ botId: bot, routine: { title: "News", when: "soon", on: true } }), { message: /^Skydocked can't read "soon"\. Write it like/ });
   core.runRoutine({ botId: bot, routineId: "r1" });
   await settled();
   assert.deepEqual(calls, [["runRoutine", "r1"]]);

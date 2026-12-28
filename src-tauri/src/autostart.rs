@@ -54,7 +54,7 @@ impl Autostart {
 
     fn register(&self) -> io::Result<()> {
         if !can_run(&self.program.file) {
-            let gone = format!("Orbit is no longer at {}. Quit Orbit and start it again first.", self.program.file.display());
+            let gone = format!("Skydocked is no longer at {}. Quit Skydocked and start it again first.", self.program.file.display());
             return Err(io::Error::new(io::ErrorKind::NotFound, gone));
         }
         let text = entry(&self.app_id, &self.program)?;
@@ -73,13 +73,13 @@ impl Autostart {
     }
 
     fn explain(&self, verb: &str, error: &io::Error) -> io::Error {
-        io::Error::new(error.kind(), format!("Orbit cannot {verb} {}: {}", self.entry.display(), error.kind()))
+        io::Error::new(error.kind(), format!("Skydocked cannot {verb} {}: {}", self.entry.display(), error.kind()))
     }
 }
 
 /// An AppImage runs from a mount that is gone after it quits, so its file has to be started instead.
-/// Programs started by another AppImage inherit its variables, so they count only when Orbit runs from that mount.
-/// Without FUSE there is no mount. The user then starts the file with a flag that it does not pass on to Orbit.
+/// Programs started by another AppImage inherit its variables, so they count only when Skydocked runs from that mount.
+/// Without FUSE there is no mount. The user then starts the file with a flag that it does not pass on to Skydocked.
 pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsString>) -> Program {
     let mount = appdir.and_then(|folder| fs::canonicalize(folder).ok());
     match (appimage, mount) {
@@ -95,13 +95,13 @@ pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsSt
 fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
     let plain = |path: &&str| !path.contains(|c: char| matches!(c, '\\' | '%' | '=') || c.is_control());
     let program = file.to_str().filter(plain).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Orbit need a simpler name: {}", file.display()))
+        io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Skydocked need a simpler name: {}", file.display()))
     })?;
     let quoted = program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$");
     Ok(format!(
         "[Desktop Entry]\n\
         Type=Application\n\
-        Name=Orbit\n\
+        Name=Skydocked\n\
         Comment=Chat with your Bots\n\
         TryExec={program}\n\
         Exec=\"{quoted}\" {flags}{AT_LOGIN}\n\
@@ -181,16 +181,16 @@ mod tests {
     fn the_entry_starts_the_program_with_the_login_flag() {
         assert_eq!(
             entry(APP_ID, &at("/usr/bin/orbit")).unwrap(),
-            "[Desktop Entry]\nType=Application\nName=Orbit\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
+            "[Desktop Entry]\nType=Application\nName=Skydocked\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
             Exec=\"/usr/bin/orbit\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
         );
     }
 
     #[test]
     fn a_path_with_special_characters_is_escaped() {
-        let text = entry(APP_ID, &at("/home/me/My \"$Apps\"/`Orbit`.AppImage")).unwrap();
-        assert!(text.contains("TryExec=/home/me/My \"$Apps\"/`Orbit`.AppImage\n"), "{text}");
-        assert!(text.contains(r#"Exec="/home/me/My \\"\\$Apps\\"/\\`Orbit\\`.AppImage" --at-login"#), "{text}");
+        let text = entry(APP_ID, &at("/home/me/My \"$Apps\"/`Skydocked`.AppImage")).unwrap();
+        assert!(text.contains("TryExec=/home/me/My \"$Apps\"/`Skydocked`.AppImage\n"), "{text}");
+        assert!(text.contains(r#"Exec="/home/me/My \\"\\$Apps\\"/\\`Skydocked\\`.AppImage" --at-login"#), "{text}");
     }
 
     #[test]
@@ -220,7 +220,7 @@ mod tests {
         assert!(!autostart.is_on().unwrap(), "the program may not run");
         fs::remove_file(home.path().join("orbit")).unwrap();
         assert!(!autostart.is_on().unwrap(), "the program is gone");
-        assert!(autostart.set(true).unwrap_err().to_string().starts_with("Orbit is no longer at "));
+        assert!(autostart.set(true).unwrap_err().to_string().starts_with("Skydocked is no longer at "));
         fs::remove_file(&autostart.entry).unwrap();
         assert!(!autostart.is_on().unwrap(), "the entry is gone");
     }
@@ -261,12 +261,12 @@ mod tests {
         let (home, autostart) = installed();
         fs::write(home.path().join("config"), "a file in the way").unwrap();
         let error = autostart.set(true).unwrap_err().to_string();
-        assert!(error.starts_with("Orbit cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
+        assert!(error.starts_with("Skydocked cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
 
         fs::remove_file(home.path().join("config")).unwrap();
         fs::create_dir_all(&autostart.entry).unwrap();
-        assert!(autostart.is_on().unwrap_err().to_string().starts_with("Orbit cannot read "));
-        assert!(autostart.set(false).unwrap_err().to_string().starts_with("Orbit cannot remove "));
+        assert!(autostart.is_on().unwrap_err().to_string().starts_with("Skydocked cannot read "));
+        assert!(autostart.set(false).unwrap_err().to_string().starts_with("Skydocked cannot remove "));
     }
 
     #[test]

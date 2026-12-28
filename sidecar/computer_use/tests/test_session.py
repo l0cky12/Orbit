@@ -49,7 +49,7 @@ if __name__ == "__main__":
 
     def allow():
         for w in Gtk.Window.list_toplevels():
-            if w.get_title() == "Review Orbit input":
+            if w.get_title() == "Review Skydocked input":
                 button = next(b for b in w.get_child().get_children()
                               if isinstance(b, Gtk.Button) and b.get_label() == "Allow once")
                 _, x, y = w.get_window().get_origin()

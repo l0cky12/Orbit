@@ -104,7 +104,7 @@ export class PageRenderer {
       const drawing = drawings.get(fence.content);
       if (drawing && 'problem' in drawing) return `the ${fence.info} block on line ${fence.line} cannot be drawn: ${drawing.problem}`;
     }
-    return this.#hidesSecret(parsed, drawings) ? 'it holds a stored secret, written so that Orbit cannot remove it' : null;
+    return this.#hidesSecret(parsed, drawings) ? 'it holds a stored secret, written so that Skydocked cannot remove it' : null;
   }
 
   async html({ title, content, version, updatedAt }: Page, theme: Theme = 'auto'): Promise<string> {
@@ -132,7 +132,7 @@ ${body}</main>
   }
 
   markdown({ content }: Page): string {
-    if (this.#hidesSecret(parse(content), new Map())) throw new PageError('refused', 'this Page holds a stored secret, written so that Orbit cannot remove it from the Markdown. Export it as HTML.');
+    if (this.#hidesSecret(parse(content), new Map())) throw new PageError('refused', 'this Page holds a stored secret, written so that Skydocked cannot remove it from the Markdown. Export it as HTML.');
     return safeMarkdown(content);
   }
 

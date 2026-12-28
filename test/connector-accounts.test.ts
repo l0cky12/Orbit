@@ -292,7 +292,7 @@ describe.concurrent('the tools of a service', () => {
     expect(await change(api, 'POST', '', { preset: 'vercel', values: { token: GOOD } })).toMatchObject({ status: 'error', error: 'Vercel answered 503: the mock is busy' });
     service.status = 200;
     service.body = '{"unknown":true}';
-    expect(await reconnect(api, 'vercel')).toMatchObject({ status: 'error', error: 'Vercel answered in a form that Orbit does not know' });
+    expect(await reconnect(api, 'vercel')).toMatchObject({ status: 'error', error: 'Vercel answered in a form that Skydocked does not know' });
   });
 
   it('never follow a redirect with the token', async ({ expect }) => {

@@ -10,7 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
-| `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
+| `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
@@ -39,13 +39,13 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
-| `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Orbit shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
+| `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
-| `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
+| `cloudUrl` | | The address of an [Skydocked Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Skydocked Cloud**. |
 | `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
 
 The `kind` of the provider decides which other keys it takes:
@@ -104,11 +104,11 @@ No reply of the API contains a password as text. A site can still draw one in th
 
 ### Vault forms in chat
 
-A Bot can ask for a secret with the tool `request_secret_form`. Orbit saves your answer in `vault.enc`.
+A Bot can ask for a secret with the tool `request_secret_form`. Skydocked saves your answer in `vault.enc`.
 `agentctl` and the approval route can deny a form, but not approve it.
 The turn learns only the names. One field is `{{secret:NAME}}`, and several fields are `{{secret:NAME_FIELD}}`.
-A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Orbit itself, such as `password`.
-Forms appear under API keys in Settings. Encrypted Vault backups include every current form field. To change a form value, ask the Bot to replace it. Orbit keeps earlier secrets on this computer to redact them in chat.
+A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Skydocked itself, such as `password`.
+Forms appear under API keys in Settings. Encrypted Vault backups include every current form field. To change a form value, ask the Bot to replace it. Skydocked keeps earlier secrets on this computer to redact them in chat.
 While the keyring is locked, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Connectors
@@ -298,7 +298,7 @@ Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12
 
 A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
 
-Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Orbit adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
 
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
@@ -314,7 +314,7 @@ Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#pub
 
 To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
 
-Each workspace keeps its own downloads and approvals. A [move to Orbit Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
+Each workspace keeps its own downloads and approvals. A [move to Skydocked Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
 
 ### Skills from your providers
 
@@ -390,8 +390,8 @@ An `unhealthy` box did not start, or is not complete. Its `region` and `size` ar
 | `agentctl skill approve <id>` | Lets every Bot use a provider skill. |
 | `agentctl skill reject <id>` | Keeps a provider skill from the Bots. |
 | `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
-| `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
-| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
+| `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Skydocked version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
+| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Skydocked app. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
 | `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, `config.json`, and the Slack workspaces and triggers. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
 | `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
@@ -625,7 +625,7 @@ A send names the `draft` and the `revision` that the user saw. The daemon moves 
 A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. For Gmail, the user can check the Sent folder and choose to send again. For Slack, the card links to the conversation for the user to check and prevents a second send from that card.
 A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
 Gmail and Slack use connections from Connect apps. Slack cards list connected workspaces in `slackWorkspaces`. Review resolves the workspace and channel and saves them in `slackDelivery` alongside the exact draft. For a reply, the Slack app must be able to read the thread's first message in that channel. Edits clear the review. Send requires the reviewed revision and checks the destination and thread again. A successful Slack send records the message timestamp and link in `slackDelivery`.
-Reviewing a Slack draft addressed to a person requires the bot's `im:write` scope so Orbit can resolve the direct conversation before sending.
+Reviewing a Slack draft addressed to a person requires the bot's `im:write` scope so Skydocked can resolve the direct conversation before sending.
 
 ### Point & Chat
 
@@ -650,9 +650,9 @@ A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus
 
 ### Decision reminders
 
-When you return to Orbit on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
+When you return to Skydocked on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
 
-If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Orbit asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
+If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Skydocked asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
 
 ### Routines
 
@@ -672,13 +672,13 @@ A run asks for approval like any other session. To stop a run, send its `id` as 
 
 #### Routine suggestions
 
-In the main desktop window, go to Settings > General > Routines and turn on Suggest routines. Try asking “Show my open tasks” or “What's on my calendar today?” after connecting Google. When the Bot completes a single matching read, Orbit can offer a Friday task review or a weekday agenda. Review the schedule, upcoming runs, instructions, Google account, permitted read and scheduled model before saving. A suggestion expires after ten minutes.
+In the main desktop window, go to Settings > General > Routines and turn on Suggest routines. Try asking “Show my open tasks” or “What's on my calendar today?” after connecting Google. When the Bot completes a single matching read, Skydocked can offer a Friday task review or a weekday agenda. Review the schedule, upcoming runs, instructions, Google account, permitted read and scheduled model before saving. A suggestion expires after ten minutes.
 
-Orbit can also suggest the time you usually check. It looks for three checks within a 90-minute band on consecutive days, consecutive weekdays or the same weekday in three consecutive weeks. The checks must use the same Bot, account, source and time zone. Orbit offers at most one draft per Google account per local day. It skips matching saved and paused routines.
+Skydocked can also suggest the time you usually check. It looks for three checks within a 90-minute band on consecutive days, consecutive weekdays or the same weekday in three consecutive weeks. The checks must use the same Bot, account, source and time zone. Skydocked offers at most one draft per Google account per local day. It skips matching saved and paused routines.
 
 The daemon uses a 21-day window of read metadata. It makes no extra Google or model request to find a pattern. Turning suggestions off clears that history and open offers. Saved routines keep running. Use Reset dismissals to allow previously dismissed suggestions again.
 
-Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Orbit pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Orbit Home](orbit-home.md) keeps the history but leaves Google access on the original device.
+Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Skydocked pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Skydocked Home](orbit-home.md) keeps the history but leaves Google access on the original device.
 
 ### Triggers
 
@@ -724,7 +724,7 @@ GitHub's signature has no time in it. If somebody may have copied a signed reque
 tailscale funnel --bg --set-path /hooks http://127.0.0.1:7717/hooks
 ```
 
-Then set `publicUrl` in `config.json` to the address that Funnel prints, without `/hooks`, and restart the daemon. For an Orbit Cloud Box, use the address of the box.
+Then set `publicUrl` in `config.json` to the address that Funnel prints, without `/hooks`, and restart the daemon. For a Skydocked Cloud Box, use the address of the box.
 
 ### Notifications
 

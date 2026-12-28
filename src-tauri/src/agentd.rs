@@ -438,8 +438,8 @@ impl Client {
         let mut link = self.link();
         timeout(STARTED_BY, link.wait_for(|state| !matches!(state, Link::Connecting)))
             .await
-            .map_err(|_| "Orbit took too long to connect.")?
-            .map_err(|_| "Orbit disconnected.")?;
+            .map_err(|_| "Skydocked took too long to connect.")?
+            .map_err(|_| "Skydocked disconnected.")?;
         Ok(())
     }
 
@@ -519,10 +519,10 @@ impl Client {
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
         if self.sessions.was_removed(bot) {
-            return Err(ApiError::Missing("This Bot was removed. Choose another Bot in Orbit.".into()));
+            return Err(ApiError::Missing("This Bot was removed. Choose another Bot in Skydocked.".into()));
         }
         if self.sessions.is_home() {
-            return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
+            return Err(ApiError::Missing("Save this bot to Skydocked Home before opening a conversation.".into()));
         }
         let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": short_title(title) }))).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
@@ -665,7 +665,7 @@ impl Client {
         let body = json!({ "operationId": id });
         let answer = self.call(reqwest::Method::POST, "/v1/desktop/restore-queues", Some(body)).await?;
         if answer["restored"] != true {
-            return Err(ApiError::Refused("Orbit could not reopen the queue. Restart Orbit and try again.".into()));
+            return Err(ApiError::Refused("Skydocked could not reopen the queue. Restart Skydocked and try again.".into()));
         }
         self.sessions.set_pending_retirement(None)?;
         Ok(())
@@ -701,7 +701,7 @@ impl Client {
         let answer = match response {
             Err(ApiError::Missing(_)) => {
                 self.sessions.set_pending_retirement(None)?;
-                return Err(ApiError::Refused("Update and restart Orbit to check queued messages first.".into()));
+                return Err(ApiError::Refused("Update and restart Skydocked to check queued messages first.".into()));
             }
             other => other?,
         };
@@ -711,7 +711,7 @@ impl Client {
                 self.sessions.set_pending_retirement(None)?;
                 match bots.into_iter().find(|(_, id)| *id == session_id) {
                     Some((bot, _)) => Err(ApiError::Queued(bot)),
-                    None => Err(ApiError::Refused("Orbit could not verify which chat has queued messages.".into())),
+                    None => Err(ApiError::Refused("Skydocked could not verify which chat has queued messages.".into())),
                 }
             }
         }
@@ -719,7 +719,7 @@ impl Client {
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         if self.sessions.is_home() {
-            return Err(ApiError::Refused("Remove the bot in your Orbit Home profile instead.".into()));
+            return Err(ApiError::Refused("Remove the bot in your Skydocked Home profile instead.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
         self.retire_queues(Some(bot)).await?;
@@ -730,7 +730,7 @@ impl Client {
 
     pub async fn forget_all(&self, bot_ids: Vec<String>) -> Result<(), ApiError> {
         if self.sessions.is_home() {
-            return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
+            return Err(ApiError::Refused("Start over is unavailable while connected to Skydocked Home.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
         self.retire_queues(None).await?;
@@ -833,7 +833,7 @@ fn key_path(provider: &str) -> String {
 
 pub(crate) fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {
     serde_json::from_value(answer)
-        .map_err(|error| ApiError::Refused(format!("agentd gave an answer that Orbit does not understand: {error}")))
+        .map_err(|error| ApiError::Refused(format!("agentd gave an answer that Skydocked does not understand: {error}")))
 }
 
 fn login_in(answer: Value) -> Result<Option<Login>, ApiError> {

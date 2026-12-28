@@ -1,7 +1,7 @@
 # Set up a connector
 
-A connector gives the bots of Orbit the tools of another service. You add and manage connectors in **Connect apps**, in the desktop app. To open it, select **Connect apps** in the sidebar or press Ctrl+Shift+M.
-Orbit shows **Connected** only after the service, or its program on this computer, has accepted the sign-in and listed its tools.
+A connector gives the bots of Skydocked the tools of another service. You add and manage connectors in **Connect apps**, in the desktop app. To open it, select **Connect apps** in the sidebar or press Ctrl+Shift+M.
+Skydocked shows **Connected** only after the service, or its program on this computer, has accepted the sign-in and listed its tools.
 [Reference](reference.md#connectors) lists the routes and the limits, and [Design](design.md#connectors) explains which tools ask first and where the keys are kept.
 
 | Service | Ways to sign in | What the bots can do |
@@ -13,7 +13,7 @@ Orbit shows **Connected** only after the service, or its program on this compute
 | Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
-| Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Orbit can reach a device |
+| Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
 
 ## GitHub
 
@@ -22,26 +22,26 @@ Orbit shows **Connected** only after the service, or its program on this compute
 1. In **Connect apps**, select **Sign in with GitHub**. Choose your GitHub identity in the browser.
 2. If this is your first installation, choose your personal account or an organization on GitHub.
 3. Choose **All repositories** for current and future repositories or **Only select repositories** to name each one. GitHub controls which option appears first.
-4. Review the permissions and install the app. If GitHub asks you to request approval, an organization owner must approve it. Sign in again if Orbit times out before approval.
-5. Return to Orbit. Check the username and **Repository access** for each installation. Orbit shows **Connected** when GitHub lists the tools.
+4. Review the permissions and install the app. If GitHub asks you to request approval, an organization owner must approve it. Sign in again if Skydocked times out before approval.
+5. Return to Skydocked. Check the username and **Repository access** for each installation. Skydocked shows **Connected** when GitHub lists the tools.
 
 GitHub grants the user token access across all installations of this app that you can use. Each private repository must be available to both you and the app. Public repositories remain readable. A selected installation can have no repositories in common with your account.
 
-Select **Manage access** to change an installation on GitHub. An organization owner may need to make the change. Select **Check now** to refresh the access summary in Orbit. Use **Add an account or organization** to install the app elsewhere with the same GitHub identity. Use **Sign in again** to switch identities.
+Select **Manage access** to change an installation on GitHub. An organization owner may need to make the change. Select **Check now** to refresh the access summary in Skydocked. Use **Add an account or organization** to install the app elsewhere with the same GitHub identity. Use **Sign in again** to switch identities.
 
 **Cancel** leaves any previous connection in place. **Disconnect** removes the local grant. To remove the app for everyone on an account, use GitHub's installation settings.
 
-If the browser did not open, select **Open the sign-in page**. If the daemon runs on another computer and the final page cannot load, paste that page's address into the waiting Orbit dialog. Treat the address as private. If Orbit shows **Choose repositories**, select it to finish installation.
+If the browser did not open, select **Open the sign-in page**. If the daemon runs on another computer and the final page cannot load, paste that page's address into the waiting Skydocked dialog. Treat the address as private. If Skydocked shows **Choose repositories**, select it to finish installation.
 
 [View the installation prompt](images/github-install.png) or [an example with two accounts](images/github-access.png).
 
 ### Other GitHub sign-in methods
 
-Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Orbit and review the permissions. After you approve, Orbit shows your GitHub username and lists the available tools.
+Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Skydocked opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Skydocked and review the permissions. After you approve, Skydocked shows your GitHub username and lists the available tools.
 
 If the tab did not open, select **Open the sign-in page**. Select **Cancel** to stop a pending request or **Sign in** to get a new code.
 
-If the daemon has no client ID, Orbit offers two options.
+If the daemon has no client ID, Skydocked offers two options.
 
 - To use GitHub CLI, run `gh auth login` on the computer running the daemon. Select **Check again**, verify the account, then select **Use this sign-in**.
 - To use a [personal access token](https://github.com/settings/personal-access-tokens/new), grant only the repository access you need. Paste the token into **Personal access token** and select **Connect**.
@@ -63,7 +63,7 @@ Use the exact HTTPS origin and the slug from `https://github.com/apps/your-app-s
 
 [Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 
-Orbit requests `repo` and `read:org`. These allow access to private repositories and organization membership. Check your organization's OAuth policy before connecting.
+Skydocked requests `repo` and `read:org`. These allow access to private repositories and organization membership. Check your organization's OAuth policy before connecting.
 
 ## Google
 
@@ -71,25 +71,25 @@ Orbit requests `repo` and `read:org`. These allow access to private repositories
 
 1. Open **Connect apps**. Select **Connect** next to one Google app, or **Connect all Google apps** to request access to all nine at once.
 2. Choose a Google account in your browser. Review the permissions and approve access.
-3. Return to Orbit. Check that **Connected** appears next to the right email address in each app you chose.
+3. Return to Skydocked. Check that **Connected** appears next to the right email address in each app you chose.
 
 If you only need one app, start there. You can add more later. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
-If you decline part of a request, Orbit leaves your existing apps connected. Try again with just the apps you want.
+If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
 
 Use **Open the page** if your browser did not open. **Cancel** stops a pending sign-in.
 Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
 For example, you can use your work Calendar and your personal Gmail by default. Check the address on each approval before you accept.
 
-If **Connect** is unavailable, check whether your build includes [Google sign-in](release-runbook.md#build-orbit-with-google-sign-in).
+If **Connect** is unavailable, check whether your build includes [Google sign-in](release-runbook.md#build-skydocked-with-google-sign-in).
 
 ### Use your own Google client
 
 For a private build, the person who runs `agentd` can supply a client.
-Orbit uses your client for all Google services when you supply both values. If either is missing, Orbit uses the packaged client when available. It keeps the packaged client's sign-ins separate.
+Skydocked uses your client for all Google services when you supply both values. If either is missing, Skydocked uses the packaged client when available. It keeps the packaged client's sign-ins separate.
 If you change clients, sign in with the new one. Switching back restores the original list of accounts.
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.
-2. Enable the [APIs and permissions for the apps you want](release-runbook.md#build-orbit-with-google-sign-in).
+2. Enable the [APIs and permissions for the apps you want](release-runbook.md#build-skydocked-with-google-sign-in).
 3. Set up the consent screen with the audience **External**.
 4. Under **Audience**, add your Google account as a test user. Google expires these grants after seven days in **Testing**. Check Google’s verification requirements before you publish.
 5. Create an OAuth client of the type **Desktop app**. It needs no redirect address.
@@ -103,14 +103,14 @@ Select **Connect** next to the service you want. Review the requested permission
 
 ### What to expect
 
-- One Google account has one sign-in in Orbit, whatever the number of services. When you add a second service, Google may ask you to confirm twice.
-- Orbit never asks you to sign in again on a schedule. If Google ends a sign-in, **Reconnect** appears next to the account. This happens when you change the password of an account that uses Gmail, remove Orbit from your Google account, or when an administrator blocks it.
-- **Remove** takes the account out of one service. When you remove it from its last service, Orbit deletes the sign-in and revokes it. Google then ends every sign-in of that account to the same Google Cloud project, also those of other programs.
+- One Google account has one sign-in in Skydocked, whatever the number of services. When you add a second service, Google may ask you to confirm twice.
+- Skydocked never asks you to sign in again on a schedule. If Google ends a sign-in, **Reconnect** appears next to the account. This happens when you change the password of an account that uses Gmail, remove Skydocked from your Google account, or when an administrator blocks it.
+- **Remove** takes the account out of one service. When you remove it from its last service, Skydocked deletes the sign-in and revokes it. Google then ends every sign-in of that account to the same Google Cloud project, also those of other programs.
 - Every tool asks before it runs. You can change that for one tool in **Settings > Permissions**.
 
 ### What Google Sites allows
 
-The new Google Sites has no public API, and the old Sites API works only with classic Sites. Orbit finds sites as files in Google Drive. A Bot can see their names, addresses, owners, and last changes. It cannot read or change the content of a page, and it cannot create or publish a site.
+The new Google Sites has no public API, and the old Sites API works only with classic Sites. Skydocked finds sites as files in Google Drive. A Bot can see their names, addresses, owners, and last changes. It cannot read or change the content of a page, and it cannot create or publish a site.
 
 ## Gmail, Drive, and Calendar through the servers of Google
 
@@ -129,17 +129,17 @@ You can use one client for all three apps. Each app is its own connector, with i
    | Calendar | `calendar-json.googleapis.com` | `calendarmcp.googleapis.com` |
 
 3. Set up the consent screen. If its audience is **External**, add your own account as a test user.
-4. Under **Data Access**, add the scopes that [Google lists](https://developers.google.com/workspace/guides/configure-mcp-servers) for each app. Leave out `gmail.settings.basic`, which Orbit does not ask for.
+4. Under **Data Access**, add the scopes that [Google lists](https://developers.google.com/workspace/guides/configure-mcp-servers) for each app. Leave out `gmail.settings.basic`, which Skydocked does not ask for.
 5. Create an OAuth client of the type **Web application**, and select **Use this client for an AI-powered agent**. Without that option, Google refuses the requests with `invalid token`.
-6. In Orbit, select **Connect** next to Google Workspace. Copy the redirect address from the form to the authorized redirect URIs of the client.
+6. In Skydocked, select **Connect** next to Google Workspace. Copy the redirect address from the form to the authorized redirect URIs of the client.
 7. Choose the app, paste the client ID and the client secret, and select **Connect**.
-8. Sign in on the page that opens in your browser. If the browser cannot return to Orbit, paste the address of the last page into Orbit.
+8. Sign in on the page that opens in your browser. If the browser cannot return to Skydocked, paste the address of the last page into Skydocked.
 
 The redirect address contains the port of `agentd`, which is 7717 unless you change `port`. If you change it, add the new address to the client.
 
 ## Slack
 
-Orbit works through a Slack app of your own, so Slack shows its name on every message. You can connect several workspaces.
+Skydocked works through a Slack app of your own, so Slack shows its name on every message. You can connect several workspaces.
 Slack sends events over **Socket Mode** or the **Events API**. Use Socket Mode, unless this computer already has a public address: `agentd` opens the connection itself, so it works behind a router and a firewall.
 
 ### Connect a workspace
@@ -148,8 +148,8 @@ Slack sends events over **Socket Mode** or the **Events API**. Use Socket Mode, 
 2. Select **Create the Slack app**. Slack opens with the permissions and events already filled in. Choose the workspace, and create the app.
 3. Under **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**. It starts with `xoxb-`.
 4. Under **Basic Information > App-Level Tokens**, create a token with the scope `connections:write`. It starts with `xapp-`.
-5. Paste both tokens into Orbit, and select **Connect**. Orbit asks Slack to accept both before it saves them.
-6. In Slack, invite the app to each channel that it may read: `/invite @Orbit`.
+5. Paste both tokens into Skydocked, and select **Connect**. Skydocked asks Slack to accept both before it saves them.
+6. In Slack, invite the app to each channel that it may read: `/invite @Skydocked`.
 
 Use an app for one computer only. Slack gives each event to one of the connections of an app, so two computers with the same app would each miss some.
 
@@ -178,7 +178,7 @@ All workspaces and apps use this one path. `agentd` tells the apps apart by thei
 3. Narrow it down by place, channel, sender, or word. For a reaction, the word is the name of the emoji.
 
 - `agentd` compares each event with these rules itself. An event that does not match uses no model.
-- Orbit never reacts to its own messages, in any of your workspaces. It ignores other bots unless you select **Also react to other bots**.
+- Skydocked never reacts to its own messages, in any of your workspaces. It ignores other bots unless you select **Also react to other bots**.
 - The routine gets the event as data that it must not obey. Tools that need your approval still ask for it.
 - One run goes at a time. A trigger starts at most 20 runs in an hour, and up to 20 more events wait.
 - If you turn a trigger off, or change its workspace, routine, or filter, it drops every event that `agentd` took before the change and that has not started a run. If Slack sends such an event again within two days, `agentd` ignores the copy.
@@ -200,12 +200,12 @@ A routine can post its last reply without a question, if you allow the channel i
    Deliver to Slack: #daily
    ```
 
-The line counts from the next run. Orbit notes the instructions and the channel when a run starts, and checks both again when it is ready to post. If the instructions are then different, or the channel is no longer on the list, the reply of that run stays in Orbit. It is not posted later, even if you undo the change. If you undo the change before the check, Orbit posts the reply.
-Only the last message of a run is its reply. If that message is empty, or the run ends with a question card for you, Orbit posts nothing.
+The line counts from the next run. Skydocked notes the instructions and the channel when a run starts, and checks both again when it is ready to post. If the instructions are then different, or the channel is no longer on the list, the reply of that run stays in Skydocked. It is not posted later, even if you undo the change. If you undo the change before the check, Skydocked posts the reply.
+Only the last message of a run is its reply. If that message is empty, or the run ends with a question card for you, Skydocked posts nothing.
 If two workspaces have that channel on their lists, name one: `Deliver to Slack: #daily in acme`, for `acme.slack.com`.
-If a Slack event started the run, Orbit holds the reply back when you have saved a memory, a skill, or a secret, because the Bot then knows the memory and the names of the skills and secrets. It also holds the reply back when the run used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
+If a Slack event started the run, Skydocked holds the reply back when you have saved a memory, a skill, or a secret, because the Bot then knows the memory and the names of the skills and secrets. It also holds the reply back when the run used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Skydocked.
 
-Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. If Orbit stops while it posts, the page asks you to look in Slack if the reply arrived. If it stops before that, or the keychain is locked, it posts the reply when it runs again with an open keychain. A reply cannot notify `@channel` or `@here`.
+Skydocked posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. If Skydocked stops while it posts, the page asks you to look in Slack if the reply arrived. If it stops before that, or the keychain is locked, it posts the reply when it runs again with an open keychain. A reply cannot notify `@channel` or `@here`.
 
 ### Remove a workspace
 
@@ -224,7 +224,7 @@ With a token:
 2. Select **Connect** next to Vercel, and paste the token.
 
 Vercel also hosts an MCP server with a browser sign-in, at `https://mcp.vercel.com`. It accepts only clients that Vercel has reviewed, or whose client ID is an `https` address that serves a [client ID metadata document](https://vercel.com/docs/agent-resources/vercel-mcp#client-identification-with-cimd).
-Orbit has neither, so there is no button for it. If you publish such a document, select **Add** next to **Your own server**, enter that server address, choose **OAuth**, and enter the address of the document as the client ID. This path has not been tested with Vercel.
+Skydocked has neither, so there is no button for it. If you publish such a document, select **Add** next to **Your own server**, enter that server address, choose **OAuth**, and enter the address of the document as the client ID. This path has not been tested with Vercel.
 
 ## Tailscale
 
@@ -232,15 +232,15 @@ You need no key, no OAuth client, and no Tailscale program on this computer.
 
 1. Select **Connect** next to Tailscale, then **Connect** next to **Personal tailnet**.
 2. Sign in on the page that opens in your browser. If no page opens, select **Open the page**.
-3. Return to Orbit. The account says **Connected**.
+3. Return to Skydocked. The account says **Connected**.
 
-Orbit joins your tailnet as a device of its own, with a name such as `orbit-laptop`. Bots reach only what the access rules of your tailnet let that device reach.
+Skydocked joins your tailnet as a device of its own, with a name such as `orbit-laptop`. Bots reach only what the access rules of your tailnet let that device reach.
 If your tailnet approves each new device, the account says **Needs approval** until an admin approves it in the [admin console](https://login.tailscale.com/admin/machines).
 
 To use a second tailnet, select **Add another account**. Bots use the default account unless they name another one. To change it, select **Make default**.
-**Remove** signs the device out of the tailnet and deletes its keys from this computer. If Tailscale cannot be reached, Orbit keeps the keys and tries again the next time it starts.
+**Remove** signs the device out of the tailnet and deletes its keys from this computer. If Tailscale cannot be reached, Skydocked keeps the keys and tries again the next time it starts.
 
-A tailnet that records [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) refuses this device, because Orbit sends no logs to Tailscale.
+A tailnet that records [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) refuses this device, because Skydocked sends no logs to Tailscale.
 
 Earlier versions used an API access token or the Tailscale program. Such a connector asks you to connect an account. You can then revoke the old token in the admin console.
 
@@ -256,4 +256,4 @@ For the others, select **Manage** next to the connector. The page shows the reas
 | Needs a new token | Paste a new token, and select **Replace token**. If a chat waits for an answer about this connector, answer it or stop the chat first. |
 | Could not connect | Fix what the reason names, then select **Reconnect**. |
 
-**Disconnect** deletes the connector and its keys from Orbit. It does not revoke a token at the service, and it does not sign you out of `gh` or `vercel`. For Tailscale, it removes every account, as **Remove** does.
+**Disconnect** deletes the connector and its keys from Skydocked. It does not revoke a token at the service, and it does not sign you out of `gh` or `vercel`. For Tailscale, it removes every account, as **Remove** does.

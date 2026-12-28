@@ -128,7 +128,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
     {(problem || error) && <p role="alert">{problem || `Showing the last loaded goal. ${error}`}</p>}
     {goal.closedAt && <p>Closed</p>}
     <dl>
-      <dt>Owner</dt><dd>{goal.owner === "local" ? "This Orbit profile" : "This Orbit Home account"}</dd>
+      <dt>Owner</dt><dd>{goal.owner === "local" ? "This Skydocked profile" : "This Skydocked Home account"}</dd>
       <dt>Source</dt><dd>{sourceTitle === null ? goal.source.kind === "routine" ? "The original routine and its run history are unavailable." : "The original chat is unavailable on this profile."
         : goal.source.kind === "chat" ? <button className="link-button" onClick={() => setOpened({ kind: "session", sessionId: goal.source.id, turnId: null })}>{sourceTitle || "Chat"}</button>
         : routineBot ? <button className="link-button" onClick={openRoutine}>{sourceTitle}</button> : sourceTitle}</dd>

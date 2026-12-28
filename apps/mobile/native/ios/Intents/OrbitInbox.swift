@@ -47,7 +47,7 @@ enum OrbitInbox {
   /// Models do not take HEIC, which the camera saves. Drawing the image again also drops the place where a photo was taken.
   private static func jpeg(from data: Data) throws -> Data {
     guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
-      throw Problem(errorDescription: "Orbit cannot read this image.")
+      throw Problem(errorDescription: "Skydocked cannot read this image.")
     }
     let scale = min(1, maxSide / max(image.size.width, image.size.height))
     let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)

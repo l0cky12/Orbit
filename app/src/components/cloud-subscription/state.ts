@@ -29,7 +29,7 @@ export async function refresh(): Promise<void> {
   if (before === actions) shown.set(answer);
 }
 
-/** The box that Orbit Home runs on stays out of reach of Open and Delete, whatever asks. */
+/** The box that Skydocked Home runs on stays out of reach of Open and Delete, whatever asks. */
 function isReserved(action: CloudAction): boolean {
   const { view } = shown.get();
   return (action.kind === "open_box" || action.kind === "delete_box") && view?.state === "signed_in"

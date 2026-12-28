@@ -70,7 +70,7 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
       <Field testID="routine-title" label="Title" placeholder="Plan the day" value={draft.title} onChangeText={(title) => change({ title })} editable={!isSaving} maxLength={200} />
       <Field
         testID="routine-prompt"
-        label="What Orbit should do"
+        label="What Skydocked should do"
         placeholder="Read my notes and list the three most important tasks."
         value={draft.prompt}
         onChangeText={(prompt) => change({ prompt })}
@@ -81,8 +81,8 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
       {routine?.schedule.kind === 'event' ? (
         <Label variant="small" color="textSoft">
           {scheduleText(routine.schedule)}. {client.account
-            ? 'Choose a schedule on any desktop signed in to Orbit Home.'
-            : 'Change what starts this routine in Orbit on your computer.'}
+            ? 'Choose a schedule on any desktop signed in to Skydocked Home.'
+            : 'Change what starts this routine in Skydocked on your computer.'}
         </Label>
       ) : (
         <>

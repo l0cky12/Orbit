@@ -221,9 +221,9 @@ const voice = {
   name: 'voice',
   async run({ agent, step }) {
     await step('the shared dictionary takes words, and one spelling of each', async () => {
-      await agent.http('POST', '/v1/dictionary', { words: ['type script', 'Ada Lovelace', 'Orbit'] });
-      assert.deepEqual(await agent.http('POST', '/v1/dictionary', { words: ['TypeScript'] }), { words: ['Ada Lovelace', 'Orbit', 'TypeScript'] });
-      assert.deepEqual(await agent.http('DELETE', '/v1/dictionary/Orbit'), { removed: true });
+      await agent.http('POST', '/v1/dictionary', { words: ['type script', 'Ada Lovelace', 'Skydocked'] });
+      assert.deepEqual(await agent.http('POST', '/v1/dictionary', { words: ['TypeScript'] }), { words: ['Ada Lovelace', 'Skydocked', 'TypeScript'] });
+      assert.deepEqual(await agent.http('DELETE', '/v1/dictionary/Skydocked'), { removed: true });
     });
     await step('cleanup shows the model the transcript, the draft, the words and the cue', async () => {
       const spoken = { transcript: 'meet monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };

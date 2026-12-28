@@ -9,7 +9,7 @@ export interface CloudBox {
   readonly name: string;
   readonly status: string;
   readonly createdAt: string;
-  /** The box that Orbit Home runs on. It is reserved, so Orbit neither opens nor deletes it here. */
+  /** The box that Skydocked Home runs on. It is reserved, so Skydocked neither opens nor deletes it here. */
   readonly isHome?: true;
 }
 
