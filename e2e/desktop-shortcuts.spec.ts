@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp } from "./helpers";
+import { openApp, openSettingsPage } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   page.on("console", (entry) => { if (entry.type() === "error") throw new Error(entry.text()); });
@@ -28,6 +28,22 @@ test("visits follow clicks, preserve drafts and discard forward history on a bra
   await expect(chat).toContainText("Pip");
   await page.keyboard.press("Control+[");
   await expect(chat).toContainText("Pip");
+});
+
+test("a completed reset clears visits even when the same Bots return", async ({ page }) => {
+  const chat = page.locator("#identity");
+  await page.locator('#sidebar [data-bot="quill"]').click();
+  await page.locator('#sidebar [data-bot="pip"]').click();
+  await expect(chat).toContainText("Pip");
+  const settings = await openSettingsPage(page, "account");
+  await settings.getByRole("button", { name: "Reset", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Go back to the sample data?" });
+  await confirm.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(chat).toContainText("Marlow");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("Control+[");
+  await expect(chat).toContainText("Marlow");
 });
 
 test("Bot switch previews until Control is released and Escape cancels", async ({ page }) => {
