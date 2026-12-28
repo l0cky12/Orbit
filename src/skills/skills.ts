@@ -11,19 +11,27 @@ import { isMissing, SKILL_FILE, SkillFolder } from './skill-folder.js';
 
 const MAX_CATALOG_BYTES = 8_000;
 const MAX_CATALOG_DESCRIPTION_BYTES = 300;
+const MAX_SUMMARY_BYTES = 90;
 
-/** `provider` names the program a skill comes from. A skill the user saved in agentd has none. */
-export type SkillSummary = { slug: string; name: string; description: string; provider?: string; pack?: { repository: string; id: string; bots: string[] | null } };
+/** `provider` names the program a skill comes from. A skill the user saved in agentd has none. `bots` names the only Bots that may use a provider or Obsidian skill. `summary` is a few words for a list that has no room for the description. */
+export type SkillSummary = { slug: string; name: string; description: string; summary?: string; provider?: string; bots?: string[]; pack?: { repository: string; id: string; bots: string[] | null } };
 export type BrokenSkill = { folder: string; problem: string };
 export type SkillList = { obsidian?: boolean; skills: SkillSummary[]; broken: BrokenSkill[] };
 export type Skill = SkillSummary & { instructions: string; files: string[] };
 
 export type SkillSource = {
   packRevision?(scope: Scope): string | undefined;
+  /** Changes when the reader gets or loses a skill of a provider or of Obsidian. Undefined without any. */
+  installedRevision?(scope: Scope): Promise<string | undefined>;
   list(scope?: Scope | typeof ALL_SCOPES): Promise<SkillList>;
   load(slug: string, scope?: Scope): Promise<{ skill: Skill; source: string }>;
   readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean }>;
 };
+
+export const shorten = (description: string) => cut(description, MAX_SUMMARY_BYTES, '…');
+
+/** The user installed it for another program. They saved, connected or downloaded every other skill for Skydocked. */
+const isInstalledElsewhere = ({ provider, pack }: SkillSummary) => provider !== undefined && provider !== 'Obsidian' && !pack;
 
 const renderSkill = ({ slug, name, description, provider }: SkillSummary) => `- ${slug} (${name}${provider === undefined ? '' : `, from ${provider}`}): ${description}`;
 
@@ -34,24 +42,38 @@ export function renderSkills({ skills, broken }: SkillList): string {
 
 export const NO_SKILLS = 'No skills are saved.';
 
-export async function renderCatalog(source: SkillSource, scope: Scope = null): Promise<string> {
+export async function renderCatalog(source: SkillSource, scope: Scope = null, { installed = true } = {}): Promise<string> {
   let skills: SkillSummary[];
   try {
     ({ skills } = await source.list(scope));
   } catch {
     return 'The skills cannot be read right now.';
   }
+  if (!installed) skills = skills.filter((skill) => !isInstalledElsewhere(skill));
   if (skills.length === 0) return NO_SKILLS;
+  const described = skills.map((skill) => renderSkill({ ...skill, description: cut(skill.description, MAX_CATALOG_DESCRIPTION_BYTES, '…') }));
+  if (sizeOf(described) <= MAX_CATALOG_BYTES) return described.join('\n');
+  return shortCatalog(skills);
+}
+
+const sizeOf = (lines: string[]) => lines.reduce((size, line) => size + Buffer.byteLength(line) + 1, 0);
+
+/** Tells every Bot at least the name of each skill, because a Bot hardly ever asks for the ones it is not told about. */
+function shortCatalog(skills: SkillSummary[]): string {
+  const nameSize = ({ slug }: SkillSummary) => Buffer.byteLength(slug) + 2;
+  const byNameOnly = (count: number, names: string) => `${count} more, by name only: ${names}. Call skill_list to see what they do.`;
+  const limit = MAX_CATALOG_BYTES - Buffer.byteLength(byNameOnly(skills.length, ''));
   const lines: string[] = [];
-  let size = 0;
+  let room = limit - skills.reduce((size, skill) => size + nameSize(skill), 0);
   for (const skill of skills) {
-    const line = renderSkill({ ...skill, description: cut(skill.description, MAX_CATALOG_DESCRIPTION_BYTES, '…') });
-    size += Buffer.byteLength(line) + 1;
-    if (size > MAX_CATALOG_BYTES) break;
+    const line = renderSkill({ ...skill, description: skill.summary ?? shorten(skill.description) });
+    room -= sizeOf([line]) - nameSize(skill);
+    if (room < 0) break;
     lines.push(line);
   }
-  const left = skills.length - lines.length;
-  return [...lines, ...(left > 0 ? [`${left} more: call skill_list to see them.`] : [])].join('\n');
+  const rest = skills.slice(lines.length).map(({ slug }) => slug);
+  if (rest.length === 0) return lines.join('\n');
+  return [...lines, byNameOnly(rest.length, cut(rest.join(', '), limit - sizeOf(lines), '…'))].join('\n');
 }
 
 export class SkillStore implements SkillSource {

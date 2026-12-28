@@ -130,6 +130,30 @@ function addRoutineAlerts(db: Db): void {
   `);
 }
 
+/** The skills of the providers need no approval any more. One whose newest version the user had rejected stays off. */
+function chooseSkillAccess(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS skill_groups (
+      id TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL,
+      bots TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS skill_access (
+      source TEXT NOT NULL CHECK (source IN ('provider', 'obsidian')),
+      slug TEXT NOT NULL,
+      category TEXT,
+      summary TEXT,
+      described TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      bots TEXT,
+      PRIMARY KEY (source, slug)
+    ) STRICT, WITHOUT ROWID;
+    INSERT OR IGNORE INTO skill_access (source, slug, enabled)
+      SELECT 'provider', slug, 0 FROM (SELECT slug, decision, max(decided_at) FROM skill_decisions GROUP BY slug, provider)
+      GROUP BY slug HAVING max(decision = 'approved') = 0;
+  `);
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -159,6 +183,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   },
   addSuggestionTables,
   addChatTasks,
+  chooseSkillAccess,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

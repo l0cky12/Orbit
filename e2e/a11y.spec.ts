@@ -102,7 +102,6 @@ test.describe("Skydocked accessibility", () => {
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
 
-    await expect(page.locator('.settings-nav [data-page="skills"]')).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+M");
     await expect(page.getByRole("dialog", { name: "Connect apps" })).toBeVisible();
@@ -124,6 +123,41 @@ test.describe("Skydocked accessibility", () => {
     const skillPicker = await runAxe(page, "skill-picker");
     expect(skillPicker.filter((violation) => violation.impact === "critical")).toEqual([]);
   });
+
+  for (const theme of ["dark", "light"]) {
+    test(`finds no axe violations on the skill pages in ${theme} mode`, async ({ page }) => {
+      const scan = async (name: string) => expect(await runAxe(page, `${name}-${theme}`)).toEqual([]);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/?demo&theme=${theme}`);
+      await expect(page.locator("#composer-input")).toBeVisible();
+      await page.keyboard.press("Control+,");
+      await page.locator('.settings-nav [data-page="skills"]').click();
+      const work = page.getByRole("switch", { name: "Work skills" });
+      await expect(work).toBeChecked();
+      await scan("skills");
+      await work.click();
+      await expect(work).not.toBeChecked();
+      await scan("skills-off");
+      await page.locator('.skill-open[data-category="work"]').click();
+      await page.locator(".skill-row [data-skill]").first().click();
+      await expect(page.getByRole("button", { name: /^Category/ })).toBeVisible();
+      await scan("category-off");
+      await work.click();
+      await expect(work).toBeChecked();
+      await page.locator(".skill-row [data-skill]").first().hover();
+      await scan("category");
+      await page.keyboard.press("Escape");
+
+      await page.keyboard.press("Control+Shift+m");
+      await page.getByRole("button", { name: "Connect Obsidian" }).click();
+      const obsidian = page.getByRole("switch", { name: "Obsidian skills" });
+      await expect(obsidian).toBeChecked();
+      await scan("obsidian");
+      await obsidian.click();
+      await expect(obsidian).not.toBeChecked();
+      await scan("obsidian-off");
+    });
+  }
 
   test("meets WCAG AA contrast for primary chrome text", async ({ page }) => {
     await openApp(page);

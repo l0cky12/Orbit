@@ -5,12 +5,15 @@ import { load } from "./vite.mjs";
 const { createSampleSkills } = await load("/src/core/skills/sample.ts");
 const { findSkills, skillIn, withSkill } = await load("/src/core/skills/pick.ts");
 const { slugOf } = await load("/src/core/skills/slug.ts");
-const { createPulledSkills, pendingIn } = await load("/src/core/skills/pulled.ts");
+const { createPulledSkills } = await load("/src/core/skills/pulled.ts");
+const { commonBots, pickBot, whoCan } = await load("/src/core/skills/access.ts");
 const { createSkills } = await load("/src/core/skills/store.ts");
 
 const troubleOf = (error) => error.message;
 const text = { name: "Trip plan", description: "Use for travel.", instructions: "Ask for the dates." };
-const slugsIn = (skills) => skills.get().list.skills.map(({ slug }) => slug);
+/** The samples also have skills from providers, and these tests are about the user's own. */
+const slugsIn = (skills) => skills.get().list.skills.filter(({ provider }) => !provider).map(({ slug }) => slug);
+const usable = (skills) => skills.get().list.skills.map(({ slug }) => slug);
 
 test("a name becomes a folder name that agentd accepts", () => {
   assert.equal(slugOf("Weekly report"), "weekly-report");
@@ -51,7 +54,7 @@ test("a skill is created, read, changed and deleted, and the list follows", asyn
   await skills.create("trip-plan", text);
   assert.deepEqual(slugsIn(skills), ["meeting-notes", "trip-plan", "weekly-report"]);
   await skills.save("trip-plan", { ...text, name: "Travel plan" });
-  assert.equal(skills.get().list.skills[1].name, "Travel plan");
+  assert.equal(skills.get().list.skills.find(({ slug }) => slug === "trip-plan").name, "Travel plan");
   assert.deepEqual(await skills.read("trip-plan"), { slug: "trip-plan", ...text, name: "Travel plan", files: [] });
   await skills.remove("trip-plan");
   assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
@@ -87,52 +90,71 @@ test("an old answer never replaces a newer list", async () => {
   assert.deepEqual(skills.get().list, newer);
 });
 
-const pulledStates = (pulled) => Object.fromEntries(pulled.get().list.skills.map(({ slug, state }) => [slug, state]));
 function bothStores(service = createSampleSkills()) {
   const skills = createSkills(service, troubleOf);
   return { skills, pulled: createPulledSkills(service, troubleOf, skills.load) };
 }
 
-test("a pulled skill reaches the Bots after the approval, and a rejection takes it away", async () => {
+test("the Bots can use a provider skill without a choice, and switches take it away and give it back", async () => {
   const { skills, pulled } = bothStores();
   await skills.load();
   await pulled.load();
-  assert.deepEqual(pulledStates(pulled), { "meeting-notes": "pending", "release-notes": "pending" });
-  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
-  assert.equal(await pulled.decide("claude-release-notes", "approve"), true);
-  assert.equal(pulledStates(pulled)["release-notes"], "approved");
   assert.equal(skills.get().list.skills.find(({ slug }) => slug === "release-notes").provider, "Claude Code");
-  await pulled.decide("claude-release-notes", "reject");
-  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
+  await pulled.change({ kind: "skill", slug: "release-notes", enabled: false });
+  assert.equal(usable(skills).includes("release-notes"), false);
+  assert.equal(usable(skills).includes("slide-deck"), true);
+  await pulled.change({ kind: "group", group: "work", enabled: false });
+  assert.equal(usable(skills).includes("slide-deck"), false);
+  await pulled.change({ kind: "group", group: "work", enabled: true });
+  assert.equal(usable(skills).includes("slide-deck"), true);
+  assert.equal(usable(skills).includes("release-notes"), false, "a skill that was off stays off");
 });
 
-test("the user's own skill wins over an approved one with the same folder name", async () => {
-  const { skills, pulled } = bothStores();
-  await pulled.decide("codex-meeting-notes", "approve");
+test("the user's own skill wins over a provider skill with the same folder name", async () => {
+  const { skills } = bothStores();
+  await skills.load();
   assert.equal(skills.get().list.skills.find(({ slug }) => slug === "meeting-notes").name, "Meeting notes");
 });
 
-test("a refresh adds the skills installed since the last one, and they wait for approval", async () => {
-  const { pulled } = bothStores();
-  await pulled.load();
+test("a refresh adds the skills installed since the last one, and the Bots can use them", async () => {
+  const { skills, pulled } = bothStores();
+  await skills.load();
+  assert.equal(usable(skills).includes("bug-report"), false);
   assert.equal(await pulled.refresh(), true);
-  assert.equal(pulledStates(pulled)["bug-report"], "pending");
-  assert.equal(pendingIn(pulled.get().list).length, 3);
+  assert.equal(usable(skills).includes("bug-report"), true);
 });
 
-test("a decision that fails says why and keeps the list, and the next one still runs", async () => {
-  const { pulled } = bothStores();
+test("a change that fails says why and keeps the list, and the next one still runs", async () => {
+  const service = createSampleSkills();
+  const change = service.changeSkillAccess;
+  service.changeSkillAccess = (request) => (request.slug === "gone" ? Promise.reject(new Error("There is no skill gone")) : change(request));
+  const { pulled } = bothStores(service);
   await pulled.load();
-  const [gone, approved] = await Promise.all([pulled.decide("gone", "approve"), pulled.decide("claude-release-notes", "approve")]);
-  assert.deepEqual([gone, approved], [false, true]);
-  assert.equal(pulledStates(pulled)["release-notes"], "approved");
+  const count = pulled.get().list.skills.length;
+  const off = (slug) => pulled.change({ kind: "skill", slug, enabled: false });
+  assert.deepEqual(await Promise.all([off("gone"), off("release-notes")]), [false, true]);
+  assert.equal(pulled.get().list.skills.find(({ slug }) => slug === "release-notes").enabled, false);
   assert.equal(pulled.get().loading, false);
-  await pulled.decide("gone", "approve");
-  assert.match(pulled.get().trouble, /no longer installed/);
-  assert.equal(pulled.get().list.skills.length, 2);
+  await off("gone");
+  assert.equal(pulled.get().trouble, "There is no skill gone");
+  assert.equal(pulled.get().list.skills.length, count);
 });
 
-test("Obsidian ignores duplicate clicks, reports installation errors and allows retry", async () => {
+test("the Bot menu says who can use a skill and picks Bots one by one", () => {
+  const bots = [{ id: "a", name: "Ada" }, { id: "b", name: "Bo" }, { id: "c", name: "Cy" }];
+  assert.deepEqual([null, ["b"], ["a", "b"], [], undefined].map((who) => whoCan(who, bots)), ["All Bots", "Bo only", "2 Bots", "No Bots", "Mixed"]);
+  assert.equal(whoCan(["b", "deleted"], bots), "Bo only");
+  assert.deepEqual(pickBot(null, "b", bots), ["b"]);
+  assert.deepEqual(pickBot(undefined, "b", bots), ["b"]);
+  assert.deepEqual(pickBot(["a", "b"], "a", bots), ["b"]);
+  assert.deepEqual(pickBot(["b"], "b", bots), []);
+  assert.equal(pickBot(["a", "b"], "c", bots), null, "everyone is also every Bot made later");
+  assert.deepEqual(commonBots([{ bots: ["a", "b"] }, { bots: ["b", "a", "deleted"] }], bots), ["a", "b"]);
+  assert.equal(commonBots([{ bots: null }, { bots: ["a"] }], bots), undefined);
+  assert.equal(commonBots([], bots), null);
+});
+
+test("Obsidian ignores duplicate clicks, reports connection errors and allows retry", async () => {
   const service = createSampleSkills();
   const change = service.setObsidianSkills;
   let attempts = 0;
@@ -149,7 +171,7 @@ test("Obsidian ignores duplicate clicks, reports installation errors and allows 
   await skills.setObsidian(true);
   assert.equal(skills.get().trouble, null);
   assert.equal(skills.get().list.obsidian, true);
-  assert.equal(slugsIn(skills).includes("knap"), true);
+  assert.equal(usable(skills).includes("knap"), true);
   await skills.setObsidian(false);
-  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
+  assert.equal(usable(skills).includes("knap"), false);
 });

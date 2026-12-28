@@ -165,11 +165,32 @@ It replaces the value of a secret with its placeholder before it stores or shows
 
 ### Skills from the providers
 
-Each CLI provider has a `skills` field in `CliTool`, which lists the skills installed for its program. `PulledSkillStore` calls all of them at startup and on a refresh, and `AvailableSkills` puts the approved ones after the saved ones.
+Each CLI provider has a `skills` field in `CliTool`, which lists the skills installed for its program. `PulledSkillStore` calls all of them at startup and on a refresh, and `AvailableSkills` puts the ones that a Bot may use after the saved ones.
 
-A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Skydocked approves a skill only from there.
-The approval is for a hash of the slug, `SKILL.md`, and the helper files. A changed skill has a new hash, so it waits again, and the daemon refuses a helper file that changed after the last look.
-The database keeps only the decisions. The daemon reads the skills into memory and makes no copy on the disk, so a skill that you uninstall is gone at the next look.
+Every Bot can use these skills without an approval, including the ones that you install or update later. The rule is in the daemon, so the app, `agentctl` and Skydocked Home agree. `SkillAccess` saves only what you change: a switch and a list of Bots, for a category or for one skill. The choice belongs to the slug and not to a version, so a skill that you turned off stays off when it is updated or installed again.
+The daemon reads the skills into memory and makes no copy on the disk, so a skill that you uninstall is gone at the next look.
+
+If two providers have different skills with the same slug, the first provider in the order Claude Code, Codex, Grok, OpenCode wins. The dates of the files and the speed of the disk do not matter, so the same copy wins after a refresh, a restart or an edit. Settings names the providers whose version is not used.
+
+A model files each new skill in a category and writes a summary of a few words. It gets the names and the descriptions, without secrets, and no tools. Its answer can only choose one of the three categories and a text of up to 80 characters. One request has up to 60 skills, so the description of one skill can affect the category or summary of another. A skill without an answer is in Other, and works in the meantime. If you turn Other off while a skill waits there, it stays there, because it would come back on in another category.
+
+The prompt has up to 8,000 bytes for the list of skills. When the descriptions do not fit, the list has the summaries, and names only for what is left. Bots hardly ever called `skill_list` to find a skill that the list left out.
+
+The first message after a start waits until the daemon has read the skills. Without that wait, the first message has no skills, and the second one sends the prompt again.
+
+#### Who can write to those folders
+
+Whoever can write to a skill folder can give instructions to all your Bots. You chose this when you installed the skill, but others can write there too:
+
+- **You, and each program that you run.** An installer such as `npx skills add` writes there, and a skill that is a link into a Git checkout changes with each pull.
+- **An MCP server.** It runs as your user, outside the sandbox. With the default permissions, Skydocked asks before a Bot writes a file through one. It does not ask if you set the writes of the server to Always allow, put the tool in `safeTools`, or choose Run everything.
+- **A Bot, through a link.** File tools and commands cannot write to `~/.claude/skills` or the other folders without asking. If a skill folder is a link into the workspace of the Bots, a Bot can edit that skill with `write_file`, often without a question.
+
+The new text reaches the Bots at the next refresh, which is also when you open Settings, Skills, or start the daemon. No Bot has a tool for a refresh. After that, each prompt has the name and the description or the summary, and `skill_load` gives the whole text to a Bot that asks for it.
+
+A skill still gives no rights. It cannot approve a call, change a rule or read a secret. A run that a Slack event starts does not get the names of these skills, because its reply can go to a channel without a question.
+
+To keep this risk small, do not link a skill into the workspace, and do not give an MCP server write access to a folder with skills. Settings, Skills shows the text and the folder of every skill, and turns one off for all your Bots.
 
 ## Scheduled jobs
 
@@ -332,7 +353,7 @@ Each service has its own default account. Each call names its account, so the ap
 Several Slack apps can be in one workspace. An event counts only if it comes from the app that the user connected there. The signing secret shows that for the Events API, and the app ID that Slack sends when a socket opens shows it for Socket Mode.
 
 Anybody in a channel can write an event, so an event never adds rights. It reaches the routine between two random markers, as data. The delivery line counts only in the saved instructions of a routine, never in an event. When a run starts, the daemon records its instructions and the IDs of the workspace and channel in `deliveries`. Both must hold again when the daemon is ready to post, and that one check is final. A later edit can therefore stop a delivery, but cannot add one or send it elsewhere.
-The reply to an event can go to a channel without a question. The daemon therefore holds it back if the instructions of the run had memory, skills, or the names of secrets in them, or if it used a tool that did not ask the user. For the same reason, no rule can let `post_message` run without a question.
+The reply to an event can go to a channel without a question. The daemon therefore holds it back if the instructions of the run had memory, skills that you wrote, connected or downloaded, or the names of secrets in them, or if it used a tool that did not ask the user. For the same reason, no rule can let `post_message` run without a question.
 The daemon stores an event before it answers Slack, and looks up the names of its channel and sender afterwards. Until the keychain has returned the signing secrets, it answers 503, so Slack sends the event again. A trigger remembers the last event that the daemon took before its settings changed, and takes only newer ones. The key of each event stays for two days without its content, so a copy that Slack sends again does not count as new. It repeats a lookup that fails for up to an hour, and keeps the events of the workspace in order meanwhile. When 1,000 events of a workspace wait, it does not acknowledge more, so Slack sends them again.
 Each match gets the ID of its run before the run starts. After a crash, the daemon asks for the same run again, and `Routines.runNow` answers with the one that exists. Slack has no such key for a post, so the daemon marks a delivery before it posts, and never repeats a marked one. If it stopped during the post, the Slack page says that the reply may be missing. A delivery without the mark was never sent. The daemon tries it when it starts and every 30 seconds, until the keychain has returned the tokens. It deletes the record once the reply is posted, refused, or held back.
 

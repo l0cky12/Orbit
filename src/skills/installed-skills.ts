@@ -78,7 +78,7 @@ async function read(root: string, slug: string): Promise<ProviderSkill | null> {
       const expected = helpers.get(file);
       if (expected === undefined) throw new SkillError('missing', `the skill ${slug} has no file ${file}`);
       const { bytes, truncated } = await folder.read(file, MAX_HELPER_BYTES);
-      if (truncated || digest(bytes) !== expected) throw new SkillError('missing', `a helper file has changed since agentd read the skill ${slug}. The user must refresh the skills and approve it again.`);
+      if (truncated || digest(bytes) !== expected) throw new SkillError('missing', `a helper file has changed since agentd read the skill ${slug}. Refresh the skills to read the new version.`);
       return { bytes: bytes.subarray(0, limit), truncated: bytes.length > limit };
     },
   };

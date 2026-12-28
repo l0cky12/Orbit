@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { matchesCatalog } from "../../core/skills/packs";
-import { pendingIn } from "../../core/skills/pulled";
 import { slugOf, sourceOf } from "../../core/skills/slug";
 import type { Skill, SkillSummary } from "../../core/skills/types";
 import { troubleOf } from "../../native/bridge";
 import { openDialog, toast, topDialog } from "../../ui/overlay-state";
-import { pulledSkills, skills, usePulledSkills, useSkills } from "../../ui/skills";
+import { skills, useSkills } from "../../ui/skills";
 import { Icon } from "../Icon";
 import { AreaField, ask, Field, textIn } from "./form";
-import { PulledReview, PulledRows, type Reviewed } from "./pulled-skills";
 import { Row, Section } from "./setting-rows";
 
 const askDelete = ({ slug, name }: SkillSummary, onDeleted: () => void) =>
@@ -109,12 +107,11 @@ export const matchesObsidian = (query: string) =>
   matchesCatalog(query, "Obsidian", "Markdown", "Bases", "JSON Canvas", "Defuddle", "Knap", "Headless", "CLI");
 
 function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: string }) {
-  const { list, trouble, changingObsidian } = useSkills();
-  const pulledBroken = usePulledSkills().list?.broken ?? [];
+  const { list, trouble } = useSkills();
   const [opening, setOpening] = useState(false);
   if (!list) return trouble ? null : <p role="status">Loading skills</p>;
   const own = list.skills.filter(({ provider, name, description, slug }) => !provider && matchesCatalog(query, name, description, slug));
-  const broken = [...list.broken, ...pulledBroken].filter(({ folder, problem }) => matchesCatalog(query, folder, problem));
+  const broken = list.broken.filter(({ folder, problem }) => matchesCatalog(query, folder, problem));
   const open = async (slug: string) => {
     if (opening) return;
     setOpening(true);
@@ -128,18 +125,6 @@ function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: s
   };
   return (
     <>
-      {list.obsidian && matchesObsidian(query) && (
-        <Section title="Obsidian">
-          <Row label="Installed skills" note="CLI features need their tools in the Bot’s environment. Open Obsidian and enable its CLI for desktop commands.">
-            <button className="pill is-quiet" data-skill="obsidian-bundle" aria-label="Remove Obsidian" disabled={changingObsidian}
-              onClick={() => void skills.setObsidian(false)}>
-              {changingObsidian ? "Removing…" : "Remove"}
-            </button>
-          </Row>
-          {list.skills.filter(({ provider, pack }) => !pack && provider === "Obsidian").map(({ slug, name, description }) =>
-            <Row key={slug} label={name} note={description} />)}
-        </Section>
-      )}
       {own.length > 0 && (
         <Section title="Your skills">
           {own.map(({ slug, name, description }) => (
@@ -152,7 +137,7 @@ function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: s
           ))}
         </Section>
       )}
-      {!query && list.skills.length === 0 && (
+      {!query && own.length === 0 && (
         <div className="empty">
           <Icon name="page" size={22} />
           <b>No skills yet</b>
@@ -169,12 +154,9 @@ function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: s
 }
 
 export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; query: string }) {
-  const own = useSkills();
-  const pulled = usePulledSkills();
+  const { list, loading, trouble } = useSkills();
   const root = useRef<HTMLElement>(null);
   const [target, setTarget] = useState<{ row: string | null } | null>(null);
-  const loading = own.loading || pulled.loading;
-  const trouble = own.trouble ?? pulled.trouble;
   useEffect(() => {
     if (skillSlug) setTarget({ row: `[data-skill="${skillSlug}"]` });
   }, [skillSlug]);
@@ -190,22 +172,21 @@ export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; q
       setTarget(null);
     });
     return () => clearTimeout(timer);
-  }, [target, loading, own.list, pulled.list]);
+  }, [target, loading, list]);
 
   // A late file read should never replace a dialog the user has opened in the meantime.
-  const show = (page: { edit: Skill | null } | { review: Reviewed }) => {
+  const show = (skill: Skill | null) => {
     const parent = root.current?.closest("dialog");
     if (!parent || parent !== topDialog()) return;
-    let row = "review" in page ? `[data-pulled="${page.review.pulled.id}"]` : page.edit ? `[data-skill="${page.edit.slug}"]` : null;
-    const close = () => dialog?.close();
+    let row = skill && `[data-skill="${skill.slug}"]`;
     const onClose = (slug?: string) => {
       row = slug ? `[data-skill="${slug}"]` : null;
-      close();
+      dialog?.close();
     };
     openDialog({
-      title: "review" in page ? "Review skill" : page.edit ? "Edit skill" : "New skill",
+      title: skill ? "Edit skill" : "New skill",
       className: "dialog-skill",
-      body: "review" in page ? <PulledReview {...page.review} onClose={close} /> : <Editor skill={page.edit} onClose={onClose} />,
+      body: <Editor skill={skill} onClose={onClose} />,
       onClose: () => setTarget({ row }),
     });
     const dialog = topDialog();
@@ -214,27 +195,17 @@ export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; q
     /* The button leaves with the error, so the page takes the focus first. */
     root.current?.focus();
     void skills.load();
-    void pulledSkills.load();
-  };
-  const refresh = async () => {
-    if (loading) return;
-    const known = new Set(pulledSkills.get().list?.skills.map(({ id }) => id));
-    if (!(await pulledSkills.refresh())) return;
-    const found = pendingIn(pulledSkills.get().list).filter(({ id }) => !known.has(id)).length;
-    toast(found === 0 ? "No new skills" : `${found} new ${found === 1 ? "skill" : "skills"} to review`);
   };
 
-  const onReview = (review: Reviewed) => show({ review });
   return (
-    <section className="skills" aria-label="Personal and provider skills" aria-busy={loading} tabIndex={-1} ref={root}>
+    <section className="skills" aria-label="Your skills" aria-busy={loading} tabIndex={-1} ref={root}>
       {!query && (
         <header>
           <div>
-            <h3>Manage skills</h3>
-            <p>Write your own skill or approve one from a provider on this computer.</p>
+            <h3>Your own skills</h3>
+            <p>Write a skill for your Bots. The ones from Claude Code, Codex and other programs are in Settings, Skills.</p>
           </div>
-          <button className="pill is-quiet" data-action="refresh-skills" aria-disabled={loading} onClick={() => void refresh()}>Refresh providers</button>
-          <button className="pill is-solid" data-action="new-skill" onClick={() => show({ edit: null })}>New skill</button>
+          <button className="pill is-solid" data-action="new-skill" onClick={() => show(null)}>New skill</button>
         </header>
       )}
       {trouble && (
@@ -243,10 +214,7 @@ export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; q
           <button className="pill is-quiet" data-action="retry-skills" onClick={retry}>Try again</button>
         </div>
       )}
-      <PulledRows query={query} title="Waiting for your approval" state="pending" onReview={onReview} />
-      <SkillRows query={query} onOpen={(edit) => show({ edit })} />
-      <PulledRows query={query} title="Approved from your providers" state="approved" onReview={onReview} />
-      <PulledRows query={query} title="Rejected" state="rejected" onReview={onReview} />
+      <SkillRows query={query} onOpen={show} />
     </section>
   );
 }

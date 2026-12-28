@@ -34,7 +34,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
-- The Ctrl K palette opens skills in Connect apps and routines in the Routines window ([#65])
+- The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
@@ -98,7 +98,9 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Edit Markdown skills in Connect apps or with `agentctl skill`. Pick one for a message with Use a skill in the chat.
 - Search private catalogs in Connect apps. Choose the skills to download and the Bots that can use them. Each update waits for your approval.
 - Edit a template’s name, instructions and avatar before you create a Bot.
-- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in Connect apps under Skills or with `agentctl skill approve`
+- The skills that you installed for Claude Code, Codex, Grok and OpenCode work for every Bot without an approval, also after an update. **Settings > Skills** sorts them into Work, Personal and Other, and turns a category or a skill off or limits it to some Bots. A skill that you rejected before stays off. Use `agentctl skill on` and `agentctl skill off` in place of `approve` and `reject`
+- Obsidian in Connect apps has a page of its own with **Connect**, one switch for all of its skills, and one for each
+- With many skills, a Bot sees the name of each one and a short summary, in place of only the first ones
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - Grok and OpenCode as model services, through their installed programs

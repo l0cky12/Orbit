@@ -20,7 +20,9 @@ import { Routines } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
 import { AvailableSkills } from '../src/skills/available-skills.js';
 import { MarketCatalogs, OFFICIAL_CATALOG, PackChange } from '../src/skills/market-catalog.js';
+import type { ProviderSkill } from '../src/skills/installed-skills.js';
 import { PulledSkillStore } from '../src/skills/pulled-skills.js';
+import { SkillAccess } from '../src/skills/skill-access.js';
 import { composeSkill } from '../src/skills/skill-file.js';
 import { SkillPacks } from '../src/skills/skill-packs.js';
 import { renderCatalog, SkillStore } from '../src/skills/skills.js';
@@ -75,8 +77,14 @@ async function setup(more: string[] = []) {
   const catalogs = new MarketCatalogs(() => github, more);
   const packs = new SkillPacks(db, catalogs, secrets);
   const skills = new SkillStore(home.path, secrets);
-  const pulled = new PulledSkillStore(db, [], secrets, config.outputLimitBytes);
-  const available = new AvailableSkills(skills, pulled, packs);
+  const access = new SkillAccess(db);
+  const installed: ProviderSkill[] = [];
+  const pulled = new PulledSkillStore(access, [{ name: 'Studio', list: async () => ({ skills: installed, broken: [] }) }], secrets, config.outputLimitBytes);
+  const install = (slug: string) => {
+    installed.push({ slug, id: slug, folder: slug, name: slug, description: `Use for ${slug}`, source: slug, instructions: slug, files: [], readFile: () => Promise.reject(new Error('no file')) });
+    return pulled.pull();
+  };
+  const available = new AvailableSkills(skills, pulled, packs, access);
   const refresh = async () => {
     const result = await packs.refresh(signal);
     const version = result.catalogs[0]?.packs[0]?.version;
@@ -86,7 +94,7 @@ async function setup(more: string[] = []) {
   const version = await refresh();
   const download = { kind: 'download' as const, repository, packId, previous: null, version, skills: ['quotes'], bots: ['ada'] };
   const decide = (request: PackChange) => packs.change(PackChange.parse(request), hasBot, signal);
-  return { github, db, home, config, secrets, packs, skills, available, download, decide, refresh };
+  return { github, db, home, config, secrets, packs, skills, access, available, install, download, decide, refresh };
 }
 
 describe.concurrent('private skill packs', () => {
@@ -335,7 +343,7 @@ describe.concurrent('private skill packs', () => {
   });
 
   it('resolves matching provider slugs and helper files for each bot separately', async ({ expect }) => {
-    const { skills, packs, download, decide, db, secrets, config } = await setup();
+    const { skills, packs, download, decide, access, secrets, config } = await setup();
     const slug = 'editing-quotes';
     const provider = {
       name: 'Studio',
@@ -348,10 +356,9 @@ describe.concurrent('private skill packs', () => {
         }],
       }),
     };
-    const pulled = new PulledSkillStore(db, [provider], secrets, config.outputLimitBytes);
+    const pulled = new PulledSkillStore(access, [provider], secrets, config.outputLimitBytes);
     await pulled.pull();
-    await pulled.decide('studio-quotes', 'approved');
-    const available = new AvailableSkills(skills, pulled, packs);
+    const available = new AvailableSkills(skills, pulled, packs, access);
     const { downloads } = await decide(download);
     const names = async (bot: string | typeof ALL_SCOPES) => (await available.list(bot)).skills.map(({ name }) => name);
     expect(await names(ALL_SCOPES)).toEqual(['quotes', 'Studio quotes']);
@@ -450,7 +457,7 @@ function toolResults({ messages }: ModelRequest) {
 }
 
 async function engineWithPacks() {
-  const { db, config, secrets, skills, available, download, decide } = await setup();
+  const { db, config, secrets, skills, available, install, download, decide } = await setup();
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, 8000);
   const logger = createLogger(secrets.redactDeep);
@@ -468,7 +475,7 @@ async function engineWithPacks() {
       resolve();
     });
   });
-  return { engine, provider, log, routines, download, decide, config, memory, completed };
+  return { engine, provider, log, routines, install, download, decide, config, memory, completed };
 }
 
 it('uses the routine owner for skill access without granting access to private memories', async ({ expect }) => {
@@ -527,7 +534,7 @@ it('restores a desktop routine owner once and never overwrites an existing assig
 });
 
 it('checks the acting bot and current approval on every turn, including after a summary', async ({ expect }) => {
-  const { engine, provider, download, decide, config, completed } = await engineWithPacks();
+  const { engine, provider, install, download, decide, config, completed } = await engineWithPacks();
   const session = engine.createSession('Drafts');
   async function send(id: string, bot: string, message: string) {
     const result = engine.post(id, message, undefined, undefined, { id: bot, instructions: '' });
@@ -548,6 +555,10 @@ it('checks the acting bot and current approval on every turn, including after a 
     expect(JSON.stringify(list.messages.at(-1))).not.toContain('editing-quotes');
     const read = await send(session, 'ada', call('skill_load', { slug: 'editing-quotes' }));
     expect(JSON.stringify(read.messages.at(-1))).toContain('Check quotes.');
+    await install('drawing');
+    const informed = await send(session, 'ada', 'Go on.');
+    expect(informed.system).toContain('Use for drawing');
+    expect(toolResults(informed)).toContain('Check quotes.');
     let moved = await decide({ kind: 'access', repository, packId, previous, skills: ['quotes'], bots: ['bo'] });
     const reassigned = await send(session, 'ada', 'Continue this task.');
     expect(reassigned.system).not.toContain('editing-quotes');

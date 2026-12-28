@@ -53,7 +53,7 @@ test("preview does not download a skill, and approval changes only the chosen bo
   assert.deepEqual(changes, []);
   assert.deepEqual(market.get().market.downloads, []);
   await market.change(download);
-  const slugs = (bot) => visibleToBot(changes.at(-1), bot).map(({ slug }) => slug);
+  const slugs = (bot) => visibleToBot(changes.at(-1).filter(({ provider, pack }) => !provider || pack), bot).map(({ slug }) => slug);
   assert.deepEqual(slugs("ada"), ["meeting-notes", "pstack-sharpen", "weekly-report"]);
   assert.deepEqual(slugs("bo"), ["meeting-notes", "weekly-report"]);
   const reopened = packEntries(market.get().market).find(({ pack }) => pack.id === entry.pack.id);

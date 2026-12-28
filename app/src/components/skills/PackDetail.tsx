@@ -4,9 +4,8 @@ import { troubleOf } from "../../native/bridge";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
 import { market, useSkills } from "../../ui/skills";
-import { Icon } from "../Icon";
-import { Avatar } from "../Avatar";
 import { ask } from "../dialogs/form";
+import { BotPicker } from "./BotAccess";
 import "./packs.css";
 
 export function PackMark({ id }: { id: string }) {
@@ -50,15 +49,12 @@ function PackDetail({ entry }: { entry: PackEntry }) {
   const [preview, setPreview] = useState<SkillPreview>();
   const [trouble, setTrouble] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [showBots, setShowBots] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pack = download && !updating ? download.pack : entry.pack;
   const localOnly = offline || (hasUpdate(entry) && !updating);
   const available = localOnly ? pack.skills.filter(({ id }) => download?.skills.includes(id)) : pack.skills;
   const ids = available.map(({ id }) => id);
   const botIds = bots.map(({ id }) => id);
-  const botNames = bots.map(({ name }) => name.trim().toLowerCase());
-  const duplicates = new Set(botNames.filter((name, index) => botNames.indexOf(name) !== index));
   const selected = selection.skills.filter((id) => ids.includes(id));
   const allowed = selection.bots?.filter((id) => botIds.includes(id)) ?? null;
   const decision = packChange(entry, { skills: selected, bots: allowed }, updating);
@@ -127,11 +123,10 @@ function PackDetail({ entry }: { entry: PackEntry }) {
           </div>
         )}
         {offline && <p className="pack-update">This pack is offline. You can change access to the downloaded skills.</p>}
-        <button type="button" className="pack-bot-toggle" aria-expanded={showBots} onClick={() => setShowBots(!showBots)}>
+        <div className="access-bar">
           <b>Bot access</b>
-          <span>{allowed === null ? "All bots" : botCount}</span>
-          <Icon name={showBots ? "chevronUp" : "chevronDown"} size={16} />
-        </button>
+          <BotPicker title={`Who can use ${pack.name}`} bots={allowed} disabled={busy} onPick={(bots) => setSelection((current) => ({ ...current, bots }))} />
+        </div>
         <div className="pack-columns">
           <fieldset disabled={busy}>
             <legend>Skills</legend>
@@ -164,21 +159,6 @@ function PackDetail({ entry }: { entry: PackEntry }) {
                 </div>
               );
             })}
-          </fieldset>
-          <fieldset className="pack-bots" disabled={busy}>
-            <legend>Bot access</legend>
-            <All label="All bots" all={allowed === null} selected={allowed?.length ?? bots.length} total={bots.length}
-              onChange={(checked) => setSelection({ ...selection, bots: checked ? null : [] })} />
-            <p>{allowed === null ? "Includes bots you create later." : "Only the bots you select can use these skills."}</p>
-            {allowed && allowed.length !== selection.bots?.length && <p role="status">A bot you selected is no longer in the workspace.</p>}
-            {bots.map((bot) => (
-              <label key={bot.id} className="pack-bot">
-                <input type="checkbox" data-pack-bot={bot.id} checked={allowed === null || allowed.includes(bot.id)}
-                  onChange={() => setSelection({ ...selection, bots: toggleId(allowed ?? botIds, bot.id) })} />
-                <Avatar bot={bot} size="28px" />
-                <span>{bot.name}{duplicates.has(bot.name.trim().toLowerCase()) && <small>{bot.id}</small>}{bot.hidden && <small>Hidden</small>}</span>
-              </label>
-            ))}
           </fieldset>
         </div>
       </div>

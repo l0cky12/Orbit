@@ -11,6 +11,7 @@ import { core, useCurrentBot, useWorld, view } from "../../ui/session";
 import { skills as skillStore, useBotSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
+import { openObsidian } from "../connectors/ObsidianDetail";
 import { openRoutines } from "../routines/Routines";
 import { openApps, openSkills } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
@@ -53,8 +54,14 @@ const COMMANDS: readonly Result[] = [
 
 const GROUP_LIMIT = 5;
 
+function openSkill(skill: SkillSummary) {
+  if (skill.pack || !skill.provider) openSkills(skill);
+  else if (skill.provider === "Obsidian") openObsidian();
+  else openSettings("skills", skill.slug);
+}
+
 const skillResult = (skill: SkillSummary): Result => ({
-  key: `skill ${skill.slug}`, group: "Skills", label: skill.name, note: skill.description, face: "page", run: () => openSkills(skill),
+  key: `skill ${skill.slug}`, group: "Skills", label: skill.name, note: skill.description, face: "page", run: () => openSkill(skill),
 });
 
 let stopWaiting = () => {};

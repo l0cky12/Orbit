@@ -1,13 +1,11 @@
 import { createStore } from "../../lib/store";
-import type { PulledSkills, PulledSkillService, SkillDecision } from "./types";
+import type { AccessChange, PulledSkills, PulledSkillService } from "./types";
 
 interface Pulled {
   readonly list: PulledSkills | null;
   readonly loading: boolean;
   readonly trouble: string | null;
 }
-
-export const pendingIn = (list: PulledSkills | null) => list?.skills.filter(({ state }) => state === "pending") ?? [];
 
 /** `onUsableChange` runs after each change that can give Bots a skill or take one away. */
 export function createPulledSkills(service: PulledSkillService, troubleOf: (error: unknown) => string, onUsableChange: () => Promise<void>) {
@@ -44,6 +42,6 @@ export function createPulledSkills(service: PulledSkillService, troubleOf: (erro
     load: () => show(() => service.listPulledSkills()),
     refresh: () => changing(() => service.refreshPulledSkills()),
     read: (id: string) => service.loadPulledSkill(id),
-    decide: (id: string, decision: SkillDecision) => changing(() => service.decidePulledSkill(id, decision)),
+    change: (change: AccessChange) => changing(() => service.changeSkillAccess(change)),
   };
 }

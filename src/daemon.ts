@@ -79,6 +79,8 @@ import { addMarketRoutes } from './skills/market-routes.js';
 import { SkillPacks } from './skills/skill-packs.js';
 import { AvailableSkills } from './skills/available-skills.js';
 import { PulledSkillStore } from './skills/pulled-skills.js';
+import { SkillAccess } from './skills/skill-access.js';
+import { sortSkills } from './skills/sorter.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { initializeTrustedCAs } from './trusted-ca.js';
@@ -162,7 +164,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
-  const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
+  const skillAccess = new SkillAccess(db);
+  const pulledSkills = new PulledSkillStore(skillAccess, skillProviders, secrets, config.outputLimitBytes, logger);
   void pulledSkills.pull();
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
   const mcp = new McpServers({
@@ -213,7 +216,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     return activeGitHub;
   };
   const packs = new SkillPacks(db, new MarketCatalogs(github, config.skillCatalogs, { home: !!accountId }), secrets);
-  const availableSkills = new AvailableSkills(skills, pulledSkills, packs);
+  const availableSkills = new AvailableSkills(skills, pulledSkills, packs, skillAccess);
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
   const commandProxy = homeRoute && problem === null ? join(config.home, 'command-egress.sock') : undefined;
@@ -226,6 +229,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const sorting = new AbortController();
+  releases.push(() => sorting.abort());
+  pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null), sorting.signal));
   const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   await removeChromiumProfile(config.home);
   const program = findChromium(config.browser.path);
@@ -284,7 +290,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
-  const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);

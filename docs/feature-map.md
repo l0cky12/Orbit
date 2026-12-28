@@ -257,7 +257,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Install or remove all seven Obsidian skills in Connect apps | `PUT /v1/skill-bundles/obsidian` | `npx vitest run test/obsidian.test.ts` |
+| Connect Obsidian, which turns on its seven skills, and disconnect it | `PUT /v1/skill-bundles/obsidian` | `npx vitest run test/obsidian.test.ts` |
 | Save a skill from a file | `agentctl skill save`, `PUT /v1/skills/:slug` | `npm run verify:live -- skills` |
 | List skills | `agentctl skill list`, `GET /v1/skills`, `skill_list` | `npm run verify:live -- skills` |
 | Read a skill | `agentctl skill show`, `GET /v1/skills/:slug` | `npm run verify:live -- skills` |
@@ -265,11 +265,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
 | A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "is in the first request, whole and once"` |
-| Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
+| Let every Bot use the skills of every CLI provider without an approval | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts` |
 | Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
-| Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
-| Approve or reject a provider skill for every Bot | `agentctl skill approve`, `agentctl skill reject`, `POST /v1/pulled-skills/:id/decision` | `npm run verify:live -- skills` |
-| A provider skill that changed waits for approval again | `GET /v1/pulled-skills` | `npm run verify:live -- skills` |
+| Read a provider skill | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
+| Turn a provider skill on or off, or limit it to some Bots | `agentctl skill on`, `agentctl skill off`, `POST /v1/pulled-skills/access` | `npm run verify:live -- skills`, `npx vitest run test/skill-access.test.ts` |
+| Tell an older app or `agentctl` where the switches are when it approves or rejects a skill | `POST /v1/pulled-skills/:id/decision` | `npm run verify:live -- skills` |
+| A provider skill that changed is live after a refresh, and one that is off stays off | `GET /v1/pulled-skills` | `npm run verify:live -- skills` |
+| File each provider skill in a category with a short summary | `GET /v1/pulled-skills` | `npx vitest run test/skill-access.test.ts` |
 | A saved skill wins over a provider skill with the same slug | `skill_load`, `GET /v1/skills` | `npm run verify:live -- skills` |
 | The assistant saves and deletes a skill after approval | `skill_save`, `skill_delete` | `npm run verify:live -- skills` |
 | A skill cannot reach files outside its folder | `skill_load`, `skill_save` | `npx vitest run test/skills.test.ts -t "never follows a link or a path out of a skill"`, `npx vitest run test/skills.test.ts -t "does not write through a linked SKILL.md"` |
@@ -618,15 +620,15 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Limit a pack to selected Bots in chats and routines | `skill_list`, `skill_load` | `npx vitest run test/skill-packs.test.ts -t "checks the acting bot"`, `npx vitest run test/skill-packs.test.ts -t "uses the routine owner"` |
 | Edit a Bot template before creating a Bot | Connect apps, Bot templates | `node --test app/test/native.test.mjs` |
 | Create, edit and delete skills | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
-| Review, approve and reject a provider skill | Connect apps, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
-| Look for new provider skills | Connect apps, Skills, Refresh providers | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
+| Turn a category or a provider skill on or off, pick its Bots, read it and move it | Settings, Skills | `node tools/visual/saving.mjs "provider skills are on in Settings" "the Skills page"` |
+| Connect Obsidian, and turn its skills on or off | Connect apps, Obsidian | `npm --prefix e2e test -- marketplace.spec.ts` |
 | See where a skill comes from, and why the list is empty | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps shows where a skill comes from" "Connect apps says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
 | Connect Slack, set up its triggers and delivery channels, and see its health | Connect apps, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
 | Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
-| Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
+| Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings has the installed skills" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
 | Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |

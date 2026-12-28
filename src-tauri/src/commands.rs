@@ -41,7 +41,7 @@ use crate::{
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
-    skills::{PackAction, PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
+    skills::{PackAction, PulledSkills, Skill, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
@@ -87,6 +87,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         capture_again,
         captured_picture,
         captured_region,
+        change_skill_access,
         check_connector,
         check_for_update,
         clean_transcript,
@@ -103,7 +104,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_suggested_routine,
         create_skill,
         decide,
-        decide_pulled_skill,
         decide_run,
         delete_cloud_token,
         delete_library_file,
@@ -529,7 +529,7 @@ client_commands! {
     list_pulled_skills() -> Answer<PulledSkills> => pulled_skills();
     refresh_pulled_skills() -> Answer<PulledSkills> => refresh_pulled_skills();
     load_pulled_skill(id: String) -> Answer<SkillReview> => pulled_skill(&id);
-    decide_pulled_skill(id: String, decision: SkillDecision) -> Answer<PulledSkills> => decide_pulled_skill(&id, decision);
+    change_skill_access(change: Value) -> Answer<PulledSkills> => change_skill_access(change);
     box_overview() -> Answer<Vec<BoxHost>> => box_hosts();
     attach_box_host(host: Value) -> Answer => attach_box_host(host);
     detach_box_host(name: String) -> Answer => detach_box_host(&name);

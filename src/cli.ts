@@ -35,9 +35,8 @@ const USAGE = `Usage: agentctl <command>
   skill list | skill show <slug> | skill remove <slug>
   skill save <slug> <file>             save a SKILL.md file as a skill, or replace the skill
   skill pulled | skill refresh         list the skills found at your providers, or look for them again first
-  skill review <id>                    print a provider skill before you decide
-  skill approve <id> | skill reject <id>
-                                       let every Bot use a provider skill, or not
+  skill review <id>                    print a provider skill
+  skill on <slug> | skill off <slug>   let Bots use a provider skill, or not
   home init <email> [port]             set up a private Home on this host
   home login <server> <email>          sign in using the prompt or standard input
   home status | home logout            check or end this device's session
@@ -130,8 +129,8 @@ async function decide(api: ApiClient, sessionId: string, callId: string, decisio
 
 const describeMemory = ({ id, category, subject, text }: Memory) => `${id}  [${category}] ${subject ? `${subject}: ` : ''}${text}`;
 
-const describePulled = ({ id, slug, provider, state, isUpdate, description }: PulledSkill) =>
-  `${id.slice(0, 12)}  ${state}${isUpdate ? ', changed since you approved it' : ''}  ${slug} (from ${provider}): ${description}`;
+const describePulled = ({ id, slug, provider, state, category, bots, others, summary }: PulledSkill) =>
+  [id.slice(0, 12), state === 'approved' ? 'on' : 'off', category, `${slug} (from ${provider}): ${summary}`, ...(bots ? [`only for ${bots.join(', ') || 'no Bot'}`] : []), ...(others.length > 0 ? [`not used: another version from ${others.join(', ')}`] : [])].join('  ');
 
 function printPulled({ skills, broken }: PulledSkills): void {
   if (skills.length + broken.length === 0) print('Your providers have no skills.');
@@ -238,12 +237,16 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
       process.stderr.write(`Folder: ${visible(skill.folder)}\n`);
       return printReview(await api.call<SkillReview>('GET', pulledPath(skill)));
     }
-    case 'skill approve':
-    case 'skill reject': {
-      const skill = await findPulled(api, need(second));
-      await api.call('POST', `${pulledPath(skill)}/decision`, { decision: first });
-      return print(`${first === 'approve' ? 'approved' : 'rejected'} ${skill.slug} (from ${skill.provider})`);
+    case 'skill on':
+    case 'skill off': {
+      const slug = need(second);
+      const { skills } = await api.call<PulledSkills>('POST', '/v1/pulled-skills/access', { kind: 'skill', slug, enabled: first === 'on' });
+      const held = first === 'on' && skills.find((skill) => skill.slug === slug && skill.state === 'rejected');
+      return print(`${slug} is ${first}${held ? `, but no Bot can use it, because its category ${held.category} is off. Turn the category on in Settings, Skills.` : ''}`);
     }
+    case 'skill approve':
+    case 'skill reject':
+      throw new Error('Skydocked no longer asks before Bots use the skills of your providers. Run agentctl skill off <slug> to keep one from every Bot, and agentctl skill on <slug> to give it back.');
     default:
       throw new Error(USAGE);
   }

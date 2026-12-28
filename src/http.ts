@@ -46,6 +46,7 @@ import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
 import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
+import { AccessChange, type SkillAccess } from './skills/skill-access.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import { setTrustedCAs, trustedCAs, TrustedCAInputError } from './trusted-ca.js';
@@ -81,7 +82,7 @@ const cronPattern = {
   expression: z.string().min(1),
   timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
 };
-const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
+const NO_DECISION = 'Skydocked no longer asks before Bots use the skills of your providers. Turn a skill on or off in Settings, Skills, or with agentctl skill on and agentctl skill off.';
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
 export const RoutineFields = z.strictObject({
   changeAlerts: z.boolean().optional(),
@@ -134,6 +135,7 @@ export type ApiDeps = {
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
+  skillAccess: SkillAccess;
   library: Library;
   attachments: Attachments;
   browser: Browser | null;
@@ -270,7 +272,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -813,6 +815,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['PUT', '/v1/skill-bundles/obsidian', async (request) => {
       const { installed } = await request.body(z.strictObject({ installed: z.boolean() }));
       await skills.setObsidian(installed);
+      if (!installed) skillAccess.forgetObsidian();
       return ok({ installed });
     }],
     ['GET', '/v1/skills', async ({ url }) => ok(await availableSkills.list(url.searchParams.get('allBots') === '1' ? ALL_SCOPES : url.searchParams.get('botId')))],
@@ -839,13 +842,14 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['GET', '/v1/pulled-skills/:id', async (request) => ok(await pulledSkills.review(param(request, 'id')))],
     [
       'POST',
-      '/v1/pulled-skills/:id/decision',
+      '/v1/pulled-skills/access',
       async (request) => {
-        const { decision } = await request.body(DecideSkill);
-        await pulledSkills.decide(param(request, 'id'), decision === 'approve' ? 'approved' : 'rejected');
+        await pulledSkills.change(await request.body(AccessChange), hasBot);
         return ok(await pulledSkills.overview());
       },
     ],
+    // Desktop apps from before the switches still offer Approve and Reject.
+    ['POST', '/v1/pulled-skills/:id/decision', () => Promise.reject(new HttpError(409, NO_DECISION))],
     [
       'POST',
       '/v1/attachments',
