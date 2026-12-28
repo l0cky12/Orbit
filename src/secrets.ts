@@ -245,6 +245,18 @@ export class Secrets {
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
+  redactStoredEvents<T>(value: T): T {
+    const seen = new Map<string, string>();
+    return mapStrings(value, (text) => {
+      if (text.length > 2048) return this.redact(text);
+      const clean = seen.get(text);
+      if (clean !== undefined) return clean;
+      const redacted = this.redact(text);
+      if (seen.size < 256) seen.set(text, redacted);
+      return redacted;
+    });
+  }
+
   redactCut(text: string): { clean: string; unfinished: string } {
     const tail = Math.max(0, text.length - this.longestForm);
     const unfinished = this.#forms.reduce((first, form) => Math.min(first, scan(text, tail, form).unfinished), text.length);

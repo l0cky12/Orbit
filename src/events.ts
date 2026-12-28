@@ -185,7 +185,7 @@ export class EventLog {
 
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
-    const clean = this.#secrets.redactDeep(stored);
+    const clean = this.#secrets.redactStoredEvents(stored);
     const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
     return events.map((event) => this.#withRestriction(event));
   }
