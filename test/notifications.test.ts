@@ -89,7 +89,7 @@ function openNotifications(apns: Apns | null) {
     return id;
   };
   const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse(more));
-  return { home, log, secrets, notifications, say, create, register };
+  return { home, db, log, secrets, notifications, say, create, register };
 }
 
 const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, body);
@@ -627,6 +627,147 @@ describe.concurrent('dispatch', () => {
       { id: 'plants', name: 'Plants', sessionId: newest },
     ] satisfies BotView[]);
     expect(notifications.card('missing')).toBeNull();
+  });
+
+  describe('the Bot list between changes', () => {
+    /** Counts the times that the Bot list is read from the events, which is the cost that the reuse saves. */
+    function watched() {
+      const rig = openNotifications(null);
+      const prepare = vi.spyOn(rig.db, 'prepare');
+      const reads = () => prepare.mock.calls.filter(([sql]) => sql.includes('created.session_id AS sessionId') && !sql.includes('WHERE id = ?')).length;
+      const other = closeLater(openDatabase(join(rig.home.path, 'agentd.sqlite')));
+      return { ...rig, reads, other };
+    }
+    const ids = (bots: BotView[]) => bots.map(({ sessionId }) => sessionId);
+    const insertCreated = (db: ReturnType<typeof openDatabase>, sessionId: string, title = 'Outside') =>
+      db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(sessionId, 'session_created', JSON.stringify({ kind: 'session_created', title, origin: { kind: 'chat' } }), new Date().toISOString());
+
+    it('reads the events once while nothing changes, and hands out a new list each time', ({ expect }) => {
+      const { notifications, create, reads } = watched();
+      const chat = create('Chat');
+      const first = notifications.bots();
+      first[0]!.name = 'changed by the caller';
+      first.pop();
+      expect(notifications.bots()).toEqual([{ id: chat, name: 'Chat', sessionId: chat }]);
+      expect(notifications.bots()).toEqual(notifications.bots());
+      expect(reads()).toBe(1);
+    });
+
+    it('lists a change made through this connection right away, in the same order', ({ expect }) => {
+      const { log, notifications, create, say, reads } = watched();
+      const [older, newer] = [create('Older'), create('Newer')];
+      expect(ids(notifications.bots())).toEqual([newer, older]);
+      say(older);
+      expect(ids(notifications.bots())).toEqual([older, newer]);
+      log.append(newer, [{ kind: 'turn_started', turnId: 'again', text: 'hi', context: '', persona: { id: 'chief', instructions: '' } }]);
+      expect(notifications.bots().map(({ id, sessionId }) => [id, sessionId])).toEqual([['chief', newer], [older, older]]);
+      const added = create('Added');
+      expect(ids(notifications.bots())).toEqual([added, newer, older]);
+      expect(reads()).toBe(4);
+    });
+
+    it('lists a change that another connection made, and one that it removed', ({ expect }) => {
+      const { notifications, create, other, reads } = watched();
+      const chat = create('Chat');
+      expect(ids(notifications.bots())).toEqual([chat]);
+      insertCreated(other, 'outside-1');
+      expect(ids(notifications.bots())).toEqual(['outside-1', chat]);
+      expect(reads()).toBe(2);
+      other.exec('DROP TRIGGER events_no_delete');
+      other.prepare('DELETE FROM events WHERE session_id = ?').run('outside-1');
+      expect(ids(notifications.bots())).toEqual([chat]);
+      expect(reads()).toBe(3);
+    });
+
+    it('lists a removal that this connection made through a bulk delete', ({ expect }) => {
+      const { db, notifications, create } = watched();
+      const [first, second] = [create('First'), create('Second')];
+      expect(ids(notifications.bots())).toEqual([second, first]);
+      db.exec('DROP TRIGGER events_no_delete');
+      db.exec('DELETE FROM events');
+      expect(notifications.bots()).toEqual([]);
+    });
+
+    it('never lists a Bot from a transaction that rolled back, and still lists a later write', ({ expect }) => {
+      const { db, log, notifications, create, reads } = watched();
+      const chat = create('Chat');
+      expect(ids(notifications.bots())).toEqual([chat]);
+      let inside: BotView[] = [];
+      expect(() => log.transaction(() => {
+        log.append('pending', [{ kind: 'session_created', title: 'Pending', origin: { kind: 'chat' } }]);
+        inside = notifications.bots();
+        expect(notifications.bots()).toEqual(inside);
+        throw new Error('rolled back');
+      })).toThrow('rolled back');
+      expect(ids(inside)).toEqual(['pending', chat]);
+      expect(db.inTransaction).toBe(false);
+      expect(ids(notifications.bots())).toEqual([chat]);
+      expect(ids(notifications.bots())).toEqual([chat]);
+      const added = create('Added');
+      expect(ids(notifications.bots())).toEqual([added, chat]);
+      expect(reads()).toBeLessThanOrEqual(7);
+    });
+
+    it('lists a rolled back write that nothing read, as it was before', ({ expect }) => {
+      const { log, notifications, create } = watched();
+      const chat = create('Chat');
+      const before = notifications.bots();
+      expect(() => log.transaction(() => {
+        log.append('pending', [{ kind: 'session_created', title: 'Pending', origin: { kind: 'chat' } }]);
+        throw new Error('rolled back');
+      })).toThrow('rolled back');
+      expect(notifications.bots()).toEqual(before);
+      expect(ids(before)).toEqual([chat]);
+    });
+
+    it('lists a transaction that commits several chats at once', ({ expect }) => {
+      const { log, notifications, create } = watched();
+      create('Chat');
+      notifications.bots();
+      const imported = ['a', 'b', 'c'].map((name) => `import-${name}`);
+      log.transaction(() => {
+        for (const id of imported) log.append(id, [{ kind: 'session_created', title: id, origin: { kind: 'chat' } }]);
+      });
+      expect(ids(notifications.bots()).slice(0, 3)).toEqual([...imported].reverse());
+    });
+
+    it('hides a secret that was added after the list was read', ({ expect }) => {
+      const { secrets, notifications, create, reads } = watched();
+      const chat = create('Deploy with hunter2-hunter2-token');
+      expect(notifications.bots()).toEqual([{ id: chat, name: 'Deploy with hunter2-hunter2-token', sessionId: chat }]);
+      secrets.hide({ DEPLOY_TOKEN: 'hunter2-hunter2-token' });
+      expect(notifications.bots()).toEqual([{ id: chat, name: 'Deploy with [redacted:DEPLOY_TOKEN]', sessionId: chat }]);
+      expect(reads()).toBe(1);
+    });
+
+    it('keeps no list of oversized titles, and still lists them in order', ({ expect }) => {
+      const { notifications, create, reads } = watched();
+      const huge = 'x'.repeat(100_000);
+      const [a, b] = [create(huge), create('Small')];
+      expect(notifications.bots().map(({ name, sessionId }) => [name.length, sessionId])).toEqual([[5, b], [100_000, a]]);
+      notifications.bots();
+      expect(reads()).toBe(2);
+    });
+
+    it('lists the newest 200 Bots and keeps that limit on reuse', ({ expect }) => {
+      const { notifications, create, reads } = watched();
+      const chats = Array.from({ length: 205 }, (_, i) => create(`Chat ${i}`));
+      const first = notifications.bots();
+      expect(ids(first)).toEqual(chats.slice(5).reverse());
+      expect(notifications.bots()).toEqual(first);
+      expect(reads()).toBe(1);
+    });
+
+    it('lists the same Bots after a restart on the same file', ({ expect }) => {
+      const { home, secrets, notifications, create } = watched();
+      const chats = [create('One'), create('Two')];
+      const warm = notifications.bots();
+      const reopened = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+      const restarted = new Notifications({ home: home.path, db: reopened, log: new EventLog(reopened, secrets), secrets, logger: quietLogger, apns: null });
+      expect(restarted.bots()).toEqual(warm);
+      const third = create('Three');
+      expect(ids(restarted.bots())).toEqual([third, ...chats.reverse()]);
+    });
   });
 
   it('treats a run that an event started as a run of its routine', async ({ expect }) => {
