@@ -261,7 +261,13 @@ export function openPreset(preset: Preset) {
       return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
     }
   }
-  if (preset.id !== TAILNET) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+  if (preset.id !== TAILNET) {
+    if (preset.fields.length || preset.cli) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+    const current = connectorNow(preset.id);
+    if (current?.preset === preset.id) return openConnector(current.name);
+    if (current) return toast(`You already have your own connector named ${preset.id}. Disconnect it first.`);
+    return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
+  }
   const current = connectorNow(TAILNET);
   if (current && current.server.type !== "tailnet") return toast(`You already have your own connector named ${TAILNET}. Disconnect it first.`);
   openConnector(preset.id, preset.label);

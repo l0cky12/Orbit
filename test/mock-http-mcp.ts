@@ -25,7 +25,8 @@ export class MockHttpMcp {
     { name: 'show_headers', description: 'Shows the headers of the request.' },
   ];
   wanted: { header: string; value: string } | 'oauth' | null = null;
-  client: { id: string; secret: string } | null = null;
+  client: { id: string; secret?: string } | null = null;
+  publicClient = false;
   tokenLifetime = 3_600;
   refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' | 'described error' | 'unknown error' = 'works';
   refreshGate: Promise<void> = Promise.resolve();
@@ -69,7 +70,7 @@ export class MockHttpMcp {
   #refreshToken = '';
   readonly #grants = new Map<string, { challenge: string; redirect: string }>();
 
-  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'describesSignIn' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn' | 'streams'>> = {}): Promise<MockHttpMcp> {
+  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'publicClient' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'describesSignIn' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn' | 'streams'>> = {}): Promise<MockHttpMcp> {
     const mock = Object.assign(new MockHttpMcp(), setup);
     const server = createServer((incoming, response) => {
       if (mock.down) return void incoming.socket.destroy();
@@ -125,9 +126,11 @@ export class MockHttpMcp {
     if ([this.resourcePath, '/described'].includes(url.pathname)) return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
     if (url.pathname === '/.well-known/oauth-authorization-server' && this.describesSignIn) return { status: 200, body: this.#metadata(url.origin) };
     if (url.pathname === '/register' && (!this.client || this.registrations > 0)) {
+      const metadata = JSON.parse(text) as { token_endpoint_auth_method?: string };
+      if (this.publicClient && metadata.token_endpoint_auth_method !== 'none') return { status: 400, body: { error: 'invalid_client_metadata' } };
       this.registrations++;
-      if (!this.client || !this.repeatsCredentials) this.client = { id: 'mock-client', secret: secret('client') };
-      return { status: 201, body: { ...(JSON.parse(text) as object), client_id: this.client.id, client_secret: this.client.secret, token_endpoint_auth_method: 'client_secret_post' } };
+      if (!this.client || !this.repeatsCredentials) this.client = { id: 'mock-client', ...(!this.publicClient && { secret: secret('client') }) };
+      return { status: 201, body: { ...metadata, client_id: this.client.id, client_secret: this.client.secret, token_endpoint_auth_method: this.publicClient ? 'none' : 'client_secret_post' } };
     }
     if (url.pathname === '/authorize') return this.#authorize(url);
     if (url.pathname === '/token') return this.#token(new URLSearchParams(text), incoming.headers.authorization);
@@ -142,7 +145,7 @@ export class MockHttpMcp {
       registration_endpoint: `${origin}/register`,
       response_types_supported: ['code'],
       code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: ['client_secret_post'],
+      token_endpoint_auth_methods_supported: [this.publicClient ? 'none' : 'client_secret_post'],
     };
   }
 
@@ -160,7 +163,10 @@ export class MockHttpMcp {
   async #token(form: URLSearchParams, basic = ''): Promise<Answer> {
     if (this.tokenEcho) return { status: 500, body: { echo: form.toString() } };
     const given = basic ? Buffer.from(basic.replace('Basic ', ''), 'base64').toString() : `${form.get('client_id')}:${form.get('client_secret')}`;
-    if (given !== `${this.client?.id}:${this.client?.secret}`) return { status: 401, body: { error: 'invalid_client' } };
+    const accepted = this.publicClient
+      ? !basic && !form.has('client_secret') && form.get('client_id') === this.client?.id
+      : given === `${this.client?.id}:${this.client?.secret}`;
+    if (!accepted) return { status: 401, body: { error: 'invalid_client' } };
     if (form.get('grant_type') === 'refresh_token') {
       this.refreshes++;
       await this.refreshGate;
