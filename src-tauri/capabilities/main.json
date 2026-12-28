@@ -86,8 +86,6 @@
     "allow-follow-routines",
     "allow-follow-run",
     "allow-forget-bot",
-    "allow-goal-chat-source",
-    "allow-goal-request",
     "allow-google-overview",
     "allow-google-sharing",
     "allow-home-login",

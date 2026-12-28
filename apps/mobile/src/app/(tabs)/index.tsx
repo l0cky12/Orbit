@@ -72,7 +72,6 @@ export default function Chats() {
           ))}
         </Card>
       )}
-      <Button label="Goals" kind="soft" onPress={() => router.push("/goals")} />
       <RoomsCard canCreate={(agents.data?.length ?? 0) >= 2} />
       {sessions?.length === 0 && bots.length === 0 && !unsentNewChat && (
         <Notice icon="bubble.left.and.bubble.right" title="No chats yet" text="Ask Skydocked something and follow along here.">

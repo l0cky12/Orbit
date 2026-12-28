@@ -95,7 +95,7 @@ function EventCard({ decision, refresh }: { decision: Exclude<DecisionTarget, { 
   return <p role="status">This card is closed.</p>;
 }
 
-export function OriginalDecisionCard({ decision, refresh }: { decision: DecisionTarget; refresh(): Promise<void> }) {
+function OriginalDecisionCard({ decision, refresh }: { decision: DecisionTarget; refresh(): Promise<void> }) {
   return decision.kind === "draft"
     ? <DraftSendCard id={decision.source.draftId} fallback={<p role="status">Loading original draft…</p>} />
     : <EventCard decision={decision} refresh={refresh} />;

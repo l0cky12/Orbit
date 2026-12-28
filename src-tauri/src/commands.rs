@@ -4,8 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use reqwest::Method;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
@@ -137,8 +136,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
-        goal_chat_source,
-        goal_request,
         google_overview,
         google_sharing,
         hide_quick_chat,
@@ -389,39 +386,6 @@ client_commands! {
     list_site_logins() -> Answer<SiteLogins> => site_logins();
     save_site_login(site: String, username: String, password: String) -> Answer => save_site_login(&site, &username, &password);
     delete_site_login(site: String) -> Answer => delete_site_login(&site);
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
-enum GoalRequest {
-    List,
-    Read { id: String },
-    Create { draft: Value },
-    Close { id: String, pause_schedule: bool },
-}
-
-#[tauri::command]
-async fn goal_request(shell: State<'_, Shell>, request: GoalRequest) -> Answer<Value> {
-    use agentd::path_of;
-    let closes = matches!(request, GoalRequest::Close { .. });
-    let (method, path, body) = match request {
-        GoalRequest::List => (Method::GET, path_of(&["goals"]), None),
-        GoalRequest::Read { id } => (Method::GET, path_of(&["goals", &id]), None),
-        GoalRequest::Create { draft } => (Method::POST, path_of(&["goals"]), Some(draft)),
-        GoalRequest::Close { id, pause_schedule } => {
-            (Method::POST, path_of(&["goals", &id, "close"]), Some(json!({ "pauseSchedule": pause_schedule })))
-        }
-    };
-    let answer = shell.client.call(method, &path, body).await?;
-    if closes {
-        shell.client.routines_changed.notify_one();
-    }
-    Ok(answer)
-}
-
-#[tauri::command]
-fn goal_chat_source(shell: State<'_, Shell>, bot_id: String) -> Answer<String> {
-    shell.client.session_of(&bot_id)
 }
 
 #[tauri::command]

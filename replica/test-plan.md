@@ -6,7 +6,7 @@ Use Node 24, a test profile and the prerequisites in the [feature map](../docs/f
 npm ci && npm --prefix app ci && npm --prefix e2e ci
 npm run build && npm --prefix app run build
 npm --prefix e2e exec -- playwright install chromium --only-shell
-npm --prefix e2e test -- desktop-shortcuts.spec.ts chat-layout.spec.ts goals.spec.ts
+npm --prefix e2e test -- desktop-shortcuts.spec.ts chat-layout.spec.ts
 node --test app/test/visits.test.mjs
 npm run verify:live -- rooms
 npm --prefix app run test:interact -- "every listed shortcut runs without an error"

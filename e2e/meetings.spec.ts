@@ -255,7 +255,7 @@ async function openDesktop(page: Page, system: string) {
   }, { userAgent: `Mozilla/5.0 (${system})`, call });
   await page.goto("/");
   const header = page.locator(".chat-head");
-  await expect(header.getByRole("button", { name: "Track goal" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Share" })).toBeVisible();
   return header;
 }
 
@@ -302,7 +302,7 @@ test("the header follows a call that starts from an open dialog after Start over
   await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
 });
 
-test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {
+test("desktop meeting controls wait for registration and fit beside Share", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   const open = header.getByRole("button", { name: "Add meeting" });
   await expect(open).toHaveCount(0);

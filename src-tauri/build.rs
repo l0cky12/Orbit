@@ -77,8 +77,6 @@ const COMMANDS: &[&str] = &[
     "follow_routines",
     "follow_run",
     "forget_bot",
-    "goal_chat_source",
-    "goal_request",
     "google_overview",
     "google_sharing",
     "hide_quick_chat",

@@ -11,7 +11,6 @@
   --compact-control-left: calc((var(--compact-inner) - var(--control-size)) / 2);
 }
 .sidebar:has([data-action="decision-inbox"]) { --compact-foot: 168px; }
-.sidebar:has(.rail-button[data-action="open-goals"]) { --compact-foot: 204px; }
 .sidebar-toggle { position: absolute; top: var(--header-inset); left: var(--pane-gutter); z-index: 3; }
 .sidebar-toggle::after { left: 0; transform: translate(0, -3px); }
 .sidebar-toggle:is(:hover, :focus-visible)::after, .sidebar [data-tip-end]:focus-visible::after { transform: none; }

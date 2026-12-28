@@ -93,7 +93,7 @@ export function messageOf(questions: Question[], settlement: Settlement): string
 
 export const asksQuestion = (tool: string, status: string): boolean => tool === ASK_QUESTION && status === 'ok';
 
-export function cardEntries(events: AgentEvent[]): { card: QuestionCard; opened: { seq: number; at: string } }[] {
+function cardEntries(events: AgentEvent[]): { card: QuestionCard; opened: { seq: number; at: string } }[] {
   const asked = new Map<string, QuestionCard>();
   const cards = new Map<string, { card: QuestionCard; opened: { seq: number; at: string } }>();
   for (const event of events) {

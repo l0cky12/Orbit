@@ -3,7 +3,6 @@ import { toggleDetails, toggleSidebar } from "../../ui/actions";
 import { useLayout } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openShare } from "../dialogs/share";
-import { GoalsButton } from "../goals/Goals";
 import { Icon } from "../Icon";
 import { MeetingButton } from "../meetings/Meetings";
 
@@ -35,7 +34,6 @@ export function Head({ bot }: { bot: Bot }) {
         {bot.shared && <Icon name="people" size={14} />}
         <span className="identity-more"><Icon name="chevronRight" size={12} /></span>
       </button>
-      <GoalsButton label="Track goal" entry={{ botId: bot.id }} />
       <MeetingButton bot={bot} />
       <button className="pill share" data-action="share" onClick={() => openShare()}>Share</button>
     </header>
