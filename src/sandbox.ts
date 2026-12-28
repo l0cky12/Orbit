@@ -8,7 +8,7 @@ const SYSTEM_SETTINGS = [
 
 const NULL_IN_OPTIONS = 'a path or an environment variable contains a null character';
 
-/** Where a command finds the workspace on Windows. The drive exists only in the logon session of that command. */
+/** Where a command finds the workspace on Windows. Only the programs of that command see the drive. */
 export const WINDOWS_WORKSPACE = 'W:\\';
 
 export type Sandbox = { home: string; workspace: string; cwd: string; env: Record<string, string>; network?: boolean };

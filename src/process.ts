@@ -245,7 +245,8 @@ export async function sandboxProblem(home: string, workspace: string): Promise<s
       cwd: workspace,
       home,
       workspace,
-      timeoutMs: 10_000,
+      // The first start after an installation waits for the virus scanner of Windows.
+      timeoutMs: windows ? 30_000 : 10_000,
       captureBytes: 1_000,
       signal: new AbortController().signal,
     });
