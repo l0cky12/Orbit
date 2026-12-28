@@ -86,6 +86,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Read and save the permission mode, computer access and rules | `GET /v1/permissions`, `PUT /v1/permissions`, Settings, Permissions | `npx vitest run test/permissions.test.ts -t "saves rules, enforces them in the daemon and keeps denied commands out of the workspace"` |
 | List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
 | Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
 | Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
