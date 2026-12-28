@@ -75,7 +75,11 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
-  const vouched = useMemo(() => vouchedUrls(items), [items]);
+  const evidence = useMemo(() => vouchedUrls(items), [items]);
+  const [vouched, setVouched] = useState(evidence);
+  if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
+    setVouched(evidence);
+  }
   return (
     <VouchedUrls value={vouched}>
       {list.map((item, i) => (

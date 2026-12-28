@@ -47,10 +47,15 @@ export class MemoryStore {
   }
 
   #visible(reader: Reader, origins?: FactOrigins): Visible {
-    const all = this.#db.prepare<[], Memory & { sessionId: string }>(`SELECT ${COLUMNS}, session_id AS sessionId FROM memories ORDER BY id`).all();
+    type Row = Memory & { sessionId: string };
+    const select = `SELECT ${COLUMNS}, session_id AS sessionId FROM memories`;
+    // SQLite binding replaces lone surrogates, which cannot match a decoded scope.
+    const scope = typeof reader === 'string' && !/[\uD800-\uDFFF]/u.test(reader) ? reader : null;
+    const visible = reader === ALL_SCOPES
+      ? this.#db.prepare<[], Row>(`${select} ORDER BY id`).all()
+      : this.#db.prepare<[Scope], Row>(`${select} WHERE scope IS NULL OR scope = ? ORDER BY id`).all(scope);
     let google = false;
-    const kept = all.filter(({ scope, sessionId }) => {
-      if (reader !== ALL_SCOPES && scope !== null && scope !== reader) return false;
+    const kept = visible.filter(({ sessionId }) => {
       if (!origins?.isGoogle(sessionId)) return true;
       google ||= !origins.withhold;
       return !origins.withhold;
