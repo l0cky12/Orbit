@@ -1,7 +1,7 @@
 import type { Connector, Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row, Section } from "../dialogs/setting-rows";
-import { AppDetail, openAppDetail } from "./AppDetail";
+import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
 import { openCustom, openPreset } from "./ConnectorForm";
 import { useOverview } from "./state";
@@ -13,7 +13,7 @@ export const Tile = ({ preset }: { preset: string | null }) => (
 
 export const OWN_SERVER = { label: "Your own server", note: "Any MCP server, on this computer or at a web address" };
 
-export const openServerDetail = () => openAppDetail(OWN_SERVER.label,
+export const openServerDetail = (open: OpenAppDetail = openAppDetail) => open(OWN_SERVER.label,
   <AppDetail {...OWN_SERVER} lead={<Tile preset={null} />}
     action={<button className="pill is-solid" onClick={openCustom}>Add server</button>}>
     <Section title="Connection types">

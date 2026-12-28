@@ -172,7 +172,7 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
         {draft.service === "gmail" ? <GmailLines draft={draft} {...lines} /> : <SlackLines draft={draft} workspaces={workspaces} {...lines} />}
       </div>
       {reviewed && <div className="draft-send-destination"><SlackPlace {...reviewed} /></div>}
-      {isSlack && workspaces.length === 0 && !isUnconfirmed && <p className="draft-send-problem">Slack posting is unavailable. Connect a workspace in Connect apps.</p>}
+      {isSlack && workspaces.length === 0 && !isUnconfirmed && <p className="draft-send-problem">Slack posting is unavailable. Connect a workspace in Apps.</p>}
       {(isReply(draft) || reviewed) && (
         <p className="draft-send-reply">
           <Icon name="reply" size={13} />

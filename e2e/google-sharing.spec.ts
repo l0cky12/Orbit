@@ -4,7 +4,7 @@ import { allowGoogleSharing, CLAUDE, openApp } from "./helpers";
 const CODEX = "Codex (OpenAI)";
 const PRIVACY = "https://www.skydocked.com/privacy#sharing";
 const consentFor = (page: Page, label = CLAUDE) => page.getByRole("dialog", { name: `Share Google data with ${label}?` });
-const apps = (page: Page) => page.getByRole("dialog", { name: "Connect apps" });
+const apps = (page: Page) => page.getByRole("dialog", { name: "Apps" });
 const card = (page: Page) => apps(page).locator("[data-google-sharing]");
 const row = (page: Page, label: string) => card(page).locator(".setting-row").filter({ has: page.getByText(label, { exact: true }) });
 
@@ -106,7 +106,7 @@ test.describe("simulated app", () => {
     await expect(docs.getByText("Connected", { exact: true })).toHaveCount(1);
   });
 
-  test("another provider can be approved from Connect apps without touching the chosen one", async ({ page }) => {
+  test("another provider can be approved from Apps without touching the chosen one", async ({ page }) => {
     await openApps(page);
     await card(page).getByRole("button", { name: `Allow sharing Google data with ${CODEX}` }).click();
     const consent = consentFor(page, CODEX);
@@ -297,7 +297,7 @@ test.describe("agentd", () => {
   test("Connect on an app's own page also goes straight to the connected account", async ({ page }) => {
     const { writes } = await daemon(page, { allowed: true });
     await apps(page).getByRole("button", { name: "View Google Tasks details" }).click();
-    const detail = page.getByRole("dialog", { name: "Google Tasks" });
+    const detail = page.getByRole("region", { name: "Google Tasks" });
     await detail.getByRole("button", { name: "Connect Google Tasks" }).click();
     await expect(detail.getByRole("button", { name: "Use another account" })).toBeVisible();
     expect(writes).toEqual([["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String), account: "1001" }]]);

@@ -1,6 +1,6 @@
 import logo from "../../../assets/slack/slack.svg?raw";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
-import { AppDetail, AppRow, openAppDetail } from "../AppDetail";
+import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
@@ -142,15 +142,16 @@ export function SlackDetails({ overview, trouble }: { overview: SlackOverview; t
   );
 }
 
-export const openSlack = () => openAppDetail("Slack", <SlackPage />);
+export const openSlack = (open: OpenAppDetail = openAppDetail) => open("Slack", <SlackPage />);
 
-export function SlackRow({ overview }: { overview: SlackOverview }) {
+export function SlackRow({ overview, openDetail = openAppDetail }: { overview: SlackOverview; openDetail?: OpenAppDetail }) {
   const { workspaces } = overview;
+  const show = () => openSlack(openDetail);
   const worst = (["problem", "connecting", "waiting", "connected"] as const).flatMap((state) => workspaces.find((workspace) => workspace.state === state) ?? [])[0];
   return (
-    <AppRow open={openSlack} label="Slack" note={summaryOf(overview)} lead={<Logo />}>
+    <AppRow open={show} label="Slack" note={summaryOf(overview)} lead={<Logo />}>
       {worst && <Badge workspace={worst} />}
-      <button className="pill is-quiet" data-slack-open aria-label={worst ? "Manage Slack" : "Connect Slack"} onClick={openSlack}>
+      <button className="pill is-quiet" data-slack-open aria-label={worst ? "Manage Slack" : "Connect Slack"} onClick={show}>
         {worst ? "Manage" : "Connect"}
       </button>
     </AppRow>
