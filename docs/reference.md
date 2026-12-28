@@ -507,6 +507,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
+| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. |
+| `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
 | `POST /v1/google/login` | `{service, account?, attempt?}`. Use a service ID or `all` for all nine apps. `account` is the ID of an account to reconnect. Give each attempt a unique ID. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
 | `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |

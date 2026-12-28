@@ -70,8 +70,9 @@ Orbit requests `repo` and `read:org`. These allow access to private repositories
 ### Connect Google apps
 
 1. Open **Connect apps**. Select **Connect** next to one Google app, or **Connect all Google apps** to request access to all nine at once.
-2. Choose a Google account in your browser. Review the permissions and approve access.
-3. Return to Orbit. Check that **Connected** appears next to the right email address in each app you chose.
+2. Check the provider name and what it can receive. **Cancel** leaves your choices unchanged. **Allow** saves permission for this provider immediately, even if you later cancel in the browser. Orbit skips this step if you already approved the default provider.
+3. Choose a Google account in your browser. Review the permissions and approve access.
+4. Return to Orbit. Check that **Connected** appears next to the right email address in each app you chose.
 
 If you only need one app, start there. You can add more later. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Orbit leaves your existing apps connected. Try again with just the apps you want.
@@ -81,6 +82,16 @@ Use **Add another account** to connect another address. **Make default** changes
 For example, you can use your work Calendar and your personal Gmail by default. Check the address on each approval before you accept.
 
 If **Connect** is unavailable, check whether your build includes [Google sign-in](release-runbook.md#build-orbit-with-google-sign-in).
+
+### Choose who receives Google data
+
+In **Connect apps**, search for `sharing`. Under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
+
+Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
+
+Stopping sharing leaves your Google sign-in in place. It stops new transfers to that model provider. It cannot recall earlier requests or erase saved chats. Removing a Google account stops future reads. To stop using old results too, withdraw sharing separately.
+
+Hosted voices use a separate permission for each reply you play or call you start. Choose **Offline voices** to keep playback on your computer. Text you copy into other apps or prompts can still leave this workspace.
 
 ### Use your own Google client
 
