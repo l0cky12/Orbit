@@ -62,7 +62,7 @@ Four cases get through:
 `Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
 Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
 
-Using an entry never asks, because the user decided that when they saved it. The rule of the tool still applies: a command with network access asks every time.
+In Auto-review, `run_command_with_network` runs without a prompt in chat by default. If the command uses a saved secret, the daemon asks first.
 
 ## What the workspace protects
 
@@ -100,7 +100,7 @@ Windows Server 2025 and older versions refuse `NUL` to a container. There the co
 
 Some things stay open:
 
-- A command can use the network, and that includes services on your own computer.
+- On Linux, `run_command_with_network` can reach services on this computer. `run_command` stays offline.
 - An MCP server runs as your user, with access to all your files. Bubblewrap does not cover it.
 - An MCP server from `mcpServers` starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time. A connector starts in the home of the daemon instead, where commands cannot write.
 - A bug in the Linux kernel could let a program out.
