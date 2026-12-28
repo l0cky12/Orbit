@@ -1,7 +1,6 @@
 import { isOpen, type Changes, type Draft, type DraftCard } from "../../../core/cards/draft-send";
 import { createStore, type Store } from "../../../lib/store";
 import { shell, troubleOf, type Shell } from "../../../native/bridge";
-import { decisionReminders } from "../../../native/decision-reminders";
 
 const SAVE_EVERY_MS = 100;
 const CHANGED = "This draft changed on another device. Check it, then send again.";
@@ -46,7 +45,6 @@ export function createDraftEditor(client: DraftClient, id: string): DraftEditor 
     const { card: before, unsaved, trouble } = store.get();
     const hasMoved = before !== null && before.state !== card.state;
     store.set({ card, unsaved: isOpen(card) ? differing(unsaved, card.draft) : {}, trouble: hasMoved || trouble?.from === done ? null : trouble });
-    if (hasMoved) decisionReminders.refresh();
   }
   const fail = (from: Action, error: unknown) => store.set({ trouble: { from, text: troubleOf(error) } });
 

@@ -8,7 +8,6 @@ import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
 import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
-import { Decisions } from '../decisions/schema';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
@@ -121,15 +120,6 @@ export class DaemonClient {
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
 
   sessions = async () => (await this.#call('/v1/sessions', Sessions)).sessions;
-  decisions = async () => {
-    try {
-      return (await this.#call('/v1/decisions', Decisions)).decisions;
-    } catch (error) {
-      // Old daemons and Home gateways use different text for the missing endpoint.
-      if (error instanceof DaemonError && error.status === 404) return null;
-      throw error;
-    }
-  };
   session = (id: string) => this.#call(`/v1/sessions/${seg(id)}`, Session);
   createSession = (title: string) => this.#call('/v1/sessions', Session, { method: 'POST', body: { title } });
   post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined }) =>

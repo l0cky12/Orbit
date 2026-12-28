@@ -136,9 +136,5 @@ export function decisionIndex(db: Db, secrets: Secrets) {
     FROM decision_calls WHERE ${visible}
     ORDER BY opened
   `);
-  const counts = db.prepare<[], { sessionId: string; count: number }>(`
-    SELECT session_id AS sessionId, count(*) AS count FROM decision_calls
-    WHERE ${visible} GROUP BY session_id
-  `);
-  return { pending: () => pending.all(), counts: () => counts.all() };
+  return { pending: () => pending.all() };
 }

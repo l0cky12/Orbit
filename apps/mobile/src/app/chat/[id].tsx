@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
-import { DraftSendCard } from '../../cards/draft-send/DraftSendCard';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
@@ -14,7 +13,6 @@ import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useFollowUps } from '../../chat/use-follow-ups';
 import { useMessageMenu } from '../../chat/use-message-menu';
-import { cardFocus, sourceEntry, type CardFocus } from '../../decisions/source';
 import { providerGroups, selectionText } from '../../lib/models';
 import { PageSplit } from '../../pages/PageSplit';
 import { connection, useClient } from '../../state/app';
@@ -35,9 +33,8 @@ import { SessionSubagents } from '../../rooms/SubagentPills';
 const NEAR_END = 120;
 
 export default function ChatScreen() {
-  const params = useLocalSearchParams<{ id: string; draft?: string; decision?: string; callId?: string; draftId?: string }>();
-  const { id, draft = '', decision, callId, draftId } = params;
-  return <ChatView key={JSON.stringify([id, decision, callId, draftId])} sessionId={id === 'new' ? null : id} draft={draft} card={cardFocus(params)} />;
+  const { id, draft = '' } = useLocalSearchParams<{ id: string; draft?: string }>();
+  return <ChatView key={id} sessionId={id === 'new' ? null : id} draft={draft} />;
 }
 
 function useOverview() {
@@ -53,15 +50,13 @@ function useOverview() {
   return { ...state, load };
 }
 
-function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft: string; card?: CardFocus }) {
+function ChatView({ sessionId, draft }: { sessionId: string | null; draft: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { chat, state } = useChat(sessionId);
   const { overview, error: overviewError, load: loadOverview } = useOverview();
   const [sheet, setSheet] = useState<'activity' | 'model' | 'follow-ups' | null>(null);
-  const [fullChat, setFullChat] = useState(false);
-  const focus = fullChat ? undefined : card;
   const key = state.sessionId ?? NEW_CHAT;
   /** What you typed is read from the phone's own copy, so that the text on screen is the text that is kept. */
   const { byChat: typed, saving: draftSaving } = useStore(connection.drafts.store);
@@ -79,7 +74,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
 
   const { reach } = useStore(connection.store);
   const isOffline = reach.status === 'offline';
-  const followUps = useFollowUps(focus ? null : state.sessionId, !isOffline);
+  const followUps = useFollowUps(state.sessionId, !isOffline);
   const { queue } = followUps;
   useEffect(() => {
     if (!isOffline) chat.reconnect();
@@ -90,7 +85,6 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
   const selection = selectionOf(state);
   const status = statusOf(transcript);
   const entries = useMemo(() => chatEntries(transcript), [transcript]);
-  const original = focus && focus.kind !== 'draft' ? sourceEntry(entries, focus.kind, focus.callId) : undefined;
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
   const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
@@ -111,7 +105,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={space.s - insets.bottom} style={styles.fill}>
         <FlatList
           ref={list}
-          data={focus ? (original ? [original] : []) : entries}
+          data={entries}
           keyExtractor={({ id }) => id}
           renderItem={({ item }) => <EntryRow sessionId={state.sessionId} entry={item} deciding={deciding} isRunning={status !== null} onDecide={decide} onSettle={settle} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
@@ -128,22 +122,17 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
             if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
           }}
           scrollEventThrottle={64}
-          onContentSizeChange={() => !focus && isNearEnd.current && scrollToEnd(transcript.turnId !== null)}
-          onLayout={() => !focus && isNearEnd.current && scrollToEnd(false)}
-          ListHeaderComponent={focus && <Button label="Open full chat" kind="soft" onPress={() => setFullChat(true)} />}
+          onContentSizeChange={() => isNearEnd.current && scrollToEnd(transcript.turnId !== null)}
+          onLayout={() => isNearEnd.current && scrollToEnd(false)}
           ListEmptyComponent={
-            focus?.kind === 'draft' ? (
-              <DraftSendCard id={focus.draftId} fallback={<Label color="textSoft">Loading original draft…</Label>} />
-            ) : phase === 'loading' ? (
+            phase === 'loading' ? (
               <ActivityIndicator color={theme.textSoft} style={styles.loading} />
-            ) : focus && phase === 'ready' ? (
-              <Label color="textSoft">This card is closed.</Label>
             ) : phase === 'new' && !outgoing ? (
               <Notice icon="sparkles" title="What can I do for you?" text="Skydocked works on your computer. It asks before it changes a file or runs a command." />
             ) : undefined
           }
           ListFooterComponent={
-            !focus && outgoing ? (
+            outgoing ? (
               <OutgoingRow outgoing={outgoing} saving={unsentSaving} onRetry={() => void chat.retry()} onEdit={edit} onDiscard={discard} />
             ) : undefined
           }
@@ -167,12 +156,12 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
             )}
           </Pressable>
         )}
-        {!focus && <SessionSubagents sessionId={state.sessionId} />}
+        <SessionSubagents sessionId={state.sessionId} />
         {queue && (queue.paused || queue.messages.length > 0) && (
           <Button label={`${queue.messages.length} queued${queue.paused ? ' · Paused' : ''}`} kind="soft" onPress={() => setSheet('follow-ups')} style={styles.queue} />
         )}
-        {!focus && followUps.problem && sheet !== 'follow-ups' && <Label color="danger" accessibilityRole="alert" style={styles.queue}>{followUps.problem}</Label>}
-        {!focus && <Composer
+        {followUps.problem && sheet !== 'follow-ups' && <Label color="danger" accessibilityRole="alert" style={styles.queue}>{followUps.problem}</Label>}
+        <Composer
           text={text}
           onChangeText={chat.type}
           saved={draftStatus(draftSaving, text !== '')}
@@ -192,7 +181,7 @@ function ChatView({ sessionId, draft, card }: { sessionId: string | null; draft:
             setSheet('model');
             loadOverview();
           }}
-        />}
+        />
         <View style={{ height: Math.max(insets.bottom, space.m) }} />
       </KeyboardAvoidingView>
 

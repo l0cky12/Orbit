@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { approvalOutcome } from "../../core/text";
 import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionItem, ToolItem } from "../../core/types";
@@ -177,12 +177,9 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
   );
 }
 
-export function ApprovalCard({ botId, item, onDecide }: CardProps<ApprovalItem> & { onDecide?(allow: boolean): void }) {
-  const { app, icon, state, title, body, detail, rule, always } = item;
-  const [sourceExpanded, expandSource] = useState(false);
-  const expanded = onDecide ? sourceExpanded : item.expanded ?? false;
+export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
+  const { app, icon, state, title, body, detail, rule, always, expanded = false } = item;
   const ref: ItemRef = { botId, itemId: item.id };
-  const decide = onDecide ?? ((allow: boolean) => core.resolveApproval({ ...ref, allow }));
   const outcome = approvalOutcome(item);
   if (outcome) return <Receipt app={app} icon={icon} ok={state === "allowed"} note={outcome} />;
   const busy = state === "processing";
@@ -195,7 +192,7 @@ export function ApprovalCard({ botId, item, onDecide }: CardProps<ApprovalItem> 
         className="link-button"
         data-action="toggle-details-text"
         aria-expanded={expanded}
-        onClick={() => onDecide ? expandSource(!expanded) : core.setExpanded({ ...ref, expanded: !expanded })}
+        onClick={() => core.setExpanded({ ...ref, expanded: !expanded })}
       >
         Details <Icon name="chevronDown" size={13} />
       </button>
@@ -212,7 +209,7 @@ export function ApprovalCard({ botId, item, onDecide }: CardProps<ApprovalItem> 
           className="pill is-quiet"
           data-action="approval-deny"
           disabled={busy}
-          onClick={() => decide(false)}
+          onClick={() => core.resolveApproval({ ...ref, allow: false })}
         >
           Deny
         </button>
@@ -221,7 +218,7 @@ export function ApprovalCard({ botId, item, onDecide }: CardProps<ApprovalItem> 
             className="pill is-solid"
             data-action="approval-allow"
             disabled={busy}
-            onClick={() => decide(true)}
+            onClick={() => core.resolveApproval({ ...ref, allow: true })}
           >
             {busy ? <><Spinner />Working</> : always ? "Always allow" : "Allow"}
           </button>{" "}
