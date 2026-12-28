@@ -139,6 +139,18 @@ describe.concurrent('the library API', () => {
     if (process.platform === 'win32') expect(far.file.modifiedAt).toBe('2106-02-07T06:28:15.000Z');
   });
 
+  it('gives a file the same time in the list and in its preview', async ({ expect }) => {
+    const names = ['down.txt', 'up.txt'];
+    const { list, preview } = await start((home) => {
+      for (const [index, name] of names.entries()) {
+        writeFileSync(home.file(name), name);
+        utimesSync(home.file(name), 1_700_000_000, index === 0 ? 1_700_000_000.1232 : 1_700_000_000.1238);
+      }
+    });
+    const listed = new Map((await list()).files.map(({ path, modifiedAt }) => [path, modifiedAt]));
+    for (const name of names) expect((await preview(name)).file.modifiedAt, name).toBe(listed.get(name));
+  });
+
   it('leaves out a name that cannot round-trip through Unicode', async ({ expect }) => {
     const { list } = await start((home) => {
       writeFileSync(home.file('plain.txt'), 'plain');

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -74,7 +75,8 @@ func answer(r fileRequest) (reply fileReply, err error) {
 	case "metadata":
 		var info fs.FileInfo
 		if info, err = root.Lstat(r.Path); err == nil && info.Mode().IsRegular() {
-			reply.Regular, reply.Size, reply.ModifiedAt = true, info.Size(), info.ModTime().UnixMilli()
+			// Node rounds the time of an open file, so the list and the preview agree.
+			reply.Regular, reply.Size, reply.ModifiedAt = true, info.Size(), info.ModTime().Round(time.Millisecond).UnixMilli()
 		}
 	case "identity":
 		reply.Volume, reply.Index, err = identity(root, r.Path)
