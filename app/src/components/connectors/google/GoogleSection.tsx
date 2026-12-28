@@ -8,7 +8,6 @@ import sites from "../../../assets/google/sites.svg?raw";
 import slides from "../../../assets/google/slides.svg?raw";
 import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
-import { ConnectorDetail } from "../ConnectorDetail";
 import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
@@ -130,7 +129,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
     </>
   );
   if (detail) return (
-    <AppDetail label={label} note={description} lead={lead} action={connect}>
+    <AppDetail appId={`google:${id}`} label={label} note={description} lead={lead} action={connect}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section title="Permissions">
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
@@ -147,7 +146,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   );
   return (
     <div className="setting-card google-service" data-google-service={id}>
-      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, undefined, openDetail)}>{connect}</AppRow>
+      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, openDetail)}>{connect}</AppRow>
       {accountRows}
     </div>
   );
@@ -162,8 +161,8 @@ function GoogleDetail({ id }: { id: GoogleServiceId }) {
 }
 
 export const openGoogleDetail = (
-  id: GoogleServiceId | "google-workspace", label: string, connection?: string, open: OpenAppDetail = openAppDetail,
-) => open(label, id === "google-workspace" ? <ConnectorDetail presetId={id} {...(connection && { name: connection })} /> : <GoogleDetail id={id} />);
+  id: GoogleServiceId, label: string, open: OpenAppDetail = openAppDetail,
+) => open(label, <GoogleDetail id={id} />);
 
 export const GoogleServiceRow = ServiceCard;
 

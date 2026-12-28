@@ -692,7 +692,7 @@ check("the order of the Library survives a reload", async (t) => {
 });
 const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
 const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
-const PRESETS = ["github", "google-workspace", "tailscale", "vercel"];
+const PRESETS = ["github", "tailscale", "vercel"];
 check("Apps lists Google and the connectors, and Settings has the installed skills", async (t) => {
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
@@ -720,20 +720,14 @@ check("the search in Apps filters Google and the connectors", async (t) => {
   await t.type("zzzz");
   await t.see(OPEN_DIALOG, "No apps match that search.");
 });
-check("the search in Apps finds a connected app by the name of its service", async (t) => {
+check("the search in Apps finds Gmail by its connected account", async (t) => {
   await t.act("open-apps");
-  await t.until(`document.querySelector('dialog[open] [data-preset="google-workspace"]')`);
-  await t.click(`${OPEN_DIALOG} [data-preset="google-workspace"]`);
-  await fill(t, "clientId", "sample-id");
-  await fill(t, "clientSecret", "sample-secret");
-  await t.click(`.dialog-connector [type="submit"]`);
-  await t.until(`document.querySelector("dialog[open] .connector-page")`);
-  await t.key("Escape");
-  await t.gone(".connector-page");
+  await connectGmail(t);
+  await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
-  await t.type("google workspace");
-  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
-  equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
+  await t.type("ana@example.com");
+  await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
+  equal(await servicesShown(t), ["gmail"], "Google services for the connected account");
 });
 async function connectGmail(t) {
   await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);

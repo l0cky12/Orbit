@@ -29,7 +29,7 @@ import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { noteOf, TAILNET, titleOf } from "./words";
+import { LEGACY_WORKSPACE, noteOf, TAILNET, titleOf } from "./words";
 import { APP_CATEGORIES, catalogCategories, filterCatalog, RECOMMENDED, type CatalogItem } from "./app-search";
 import "./connectors.css";
 import "./marketplace.css";
@@ -42,7 +42,7 @@ type Target = Pick<SkillSummary, "slug" | "pack">;
 
 const presetCategory = (preset?: Preset) => {
   if (preset && "category" in preset && typeof preset.category === "string" && preset.category.trim()) return preset.category;
-  return preset?.id === "google-workspace" ? "Productivity" : preset ? "Developer tools" : "Your apps";
+  return preset?.id === LEGACY_WORKSPACE ? "Productivity" : preset ? "Developer tools" : "Your apps";
 };
 
 const appMatches = (query: string, ...words: string[]) =>
@@ -130,7 +130,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       connected: accounts.some(({ problem }) => !problem), managed,
       icon: <i className="app-tile google-tile" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />,
       matches: value => appMatches(value, "Google", label, description, ...accounts.map(({ email }) => email)),
-      open: () => openGoogleDetail(id, label, undefined, openAppDetail),
+      open: () => openGoogleDetail(id, label, openAppDetail),
       row: <GoogleServiceRow service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
     });
   }
@@ -158,6 +158,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   }
   for (const preset of presets) {
     const { id, label, description } = preset;
+    if (id === LEGACY_WORKSPACE) continue;
     const linked = connectors.some(({ preset: key }) => key === id);
     if (linked && id === TAILNET) continue;
     const icon = <Tile preset={id} />;

@@ -20,6 +20,43 @@ async function selectSkills(page: Page) {
   await page.getByRole("menuitemradio", { name: "Skills", exact: true }).click();
 }
 
+test("legacy Workspace setup is absent from browse, suggestions and search", async ({ page }) => {
+  const dialog = await marketplace(page);
+  const setup = dialog.locator('[data-preset="google-workspace"]');
+  await expect(setup).toHaveCount(0);
+  const search = dialog.getByRole("combobox");
+  await search.fill("Google");
+  await expect(dialog.getByRole("option", { name: "Google Calendar", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: "Google Workspace", exact: true })).toHaveCount(0);
+  await search.fill("Google Workspace");
+  await expect(dialog.getByText("No apps match that search.")).toBeVisible();
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await search.press("Enter");
+  await expect(setup).toHaveCount(0);
+  await closed(page);
+});
+
+test("existing Workspace connections can still be managed", async ({ page }) => {
+  await page.goto("/?demo");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = "/src/components/connectors/state.ts";
+    const { change } = await import(modulePath);
+    await change((client: import("../app/src/components/connectors/client").ConnectorsClient) => client.add({
+      preset: "google-workspace", values: { service: "calendar", clientId: "sample-id", clientSecret: "sample-secret" },
+    }));
+  });
+  await page.keyboard.press("Control+Shift+m");
+  const dialog = page.getByRole("dialog", { name: "Apps" });
+  await dialog.getByRole("combobox").fill("Google Workspace");
+  await expect(dialog.locator('[data-preset="google-workspace"]')).toHaveCount(0);
+  await dialog.getByRole("option", { name: /Calendar/ }).click();
+  const detail = details(page, "Calendar");
+  await expect(detail.getByText("google-calendar", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "Manage" }).click();
+  await expect(page.locator(".connector-page")).toBeVisible();
+});
+
 test("search, filter and open a skill or a custom connector", async ({ page }) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox");
@@ -35,6 +72,7 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
   await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "All", exact: true }).click();
   await dialog.getByRole("button", { name: "Add a custom app" }).click();
+  await expect(details(page, "Your own server").getByRole("heading", { name: "Information" })).toHaveCount(0);
   await details(page, "Your own server").getByRole("button", { name: "Add server" }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(2);
   await page.keyboard.press("Escape");
@@ -143,22 +181,27 @@ for (const width of [390, 1280]) {
     await dialog.getByRole("button", { name: "Productivity", exact: true }).click();
     await search.fill("Google");
     await search.press("Tab");
-    const workspace = dialog.getByRole("button", { name: "View Google Workspace details" });
-    await workspace.scrollIntoViewIfNeeded();
-    if (width === 390) await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    const calendar = dialog.getByRole("button", { name: "View Google Calendar details" });
+    await calendar.scrollIntoViewIfNeeded();
+    if (width === 390) {
+      await results.evaluate(el => el.scrollBy(0, 24));
+      await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    }
     const scroll = await results.evaluate(el => el.scrollTop);
-    await workspace.click();
-    const detail = details(page, "Google Workspace");
+    await calendar.click();
+    const detail = details(page, "Google Calendar");
     const back = detail.getByRole("button", { name: "Back to apps" });
     await expect(back).toBeFocused();
     await expect(detail.getByRole("tablist")).toHaveCount(0);
     await expect(page.locator("dialog[open]")).toHaveCount(1);
     await expect(dialog.getByRole("combobox")).toHaveCount(0);
     await dialog.screenshot({ path: info.outputPath(`detail-${width}.png`) });
+    await detail.getByRole("link", { name: "calendar.google.com" }).scrollIntoViewIfNeeded();
+    await dialog.screenshot({ path: info.outputPath(`information-${width}.png`) });
     await back.click();
     await expect(search).toHaveValue("Google");
     await expect(dialog.getByRole("button", { name: "Productivity", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(workspace).toBeFocused();
+    await expect(calendar).toBeFocused();
     await expect.poll(() => results.evaluate(el => el.scrollTop)).toBe(scroll);
   });
 }
@@ -347,16 +390,31 @@ test("app suggestions obey category, dismiss on Tab and open a matching pack by 
 test("every app opens its own detail page from the catalog and search", async ({ page }) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox", { name: "Search apps" });
-  const names = [
-    "GitHub", "Google Workspace", "Tailscale", "Vercel", "Obsidian", "Slack", "Gmail",
-    "Google Calendar", "Google Sheets", "Google Sites", "Google Docs", "Google Drive", "Google Slides",
-    "Google Tasks", "Google Contacts",
+  const apps = [
+    ["GitHub", "GitHub", "Developer tools", "https://github.com/"],
+    ["Tailscale", "Tailscale", "Developer tools", "https://tailscale.com/"],
+    ["Vercel", "Vercel", "Developer tools", "https://vercel.com/"],
+    ["Obsidian", "Obsidian", "Productivity", "https://obsidian.md/"],
+    ["Slack", "Slack", "Communication", "https://slack.com/"],
+    ["Gmail", "Google", "Communication", "https://mail.google.com/"],
+    ["Google Calendar", "Google", "Productivity", "https://calendar.google.com/"],
+    ["Google Sheets", "Google", "Productivity", "https://workspace.google.com/products/sheets/"],
+    ["Google Sites", "Google", "Productivity", "https://workspace.google.com/products/sites/"],
+    ["Google Docs", "Google", "Productivity", "https://workspace.google.com/products/docs/"],
+    ["Google Drive", "Google", "Productivity", "https://workspace.google.com/products/drive/"],
+    ["Google Slides", "Google", "Productivity", "https://workspace.google.com/products/slides/"],
+    ["Google Tasks", "Google", "Productivity", "https://workspace.google.com/products/tasks/"],
+    ["Google Contacts", "Google", "Productivity", "https://contacts.google.com/"],
   ];
-  for (const name of names) {
+  for (const [name, developer, category, website] of apps) {
     const detail = details(page, name);
     await dialog.getByRole("button", { name: `View ${name} details`, exact: true }).click();
     await expect(detail.locator(".app-detail > .setting-row b")).toHaveText(name);
-    await expect(detail.locator(".app-detail section").first()).toBeVisible();
+    const information = detail.locator(".app-detail > section").last();
+    await expect(information.getByRole("heading", { name: "Information" })).toBeVisible();
+    await expect(information.locator(".setting-row").filter({ has: page.getByText("Developer", { exact: true }) }).locator(".fact")).toHaveText(developer);
+    await expect(information.locator(".setting-row").filter({ has: page.getByText("Category", { exact: true }) }).locator(".fact")).toHaveText(category);
+    await expect(information.getByRole("link")).toHaveAttribute("href", website);
     await page.keyboard.press("Escape");
     await closed(page);
     await search.fill(name);
@@ -381,4 +439,5 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await expect(page.locator(".connector-page")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
+  await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
 });

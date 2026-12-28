@@ -113,7 +113,7 @@ export function SlackDetails({ overview, trouble }: { overview: SlackOverview; t
   const { workspaces, triggers, routines, deliveryProblem } = overview;
   const add = workspaces.length ? "Add another workspace" : "Connect a workspace";
   return (
-    <AppDetail label="Slack" lead={<Logo />} note={summaryOf(overview)}
+    <AppDetail appId="slack" label="Slack" lead={<Logo />} note={summaryOf(overview)}
       action={<button className="pill is-solid" data-slack-add onClick={() => openWorkspaceForm(workspaces.length ? add : "Connect Slack")}>{workspaces.length > 0 && "+ "}{add}</button>}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
