@@ -41,11 +41,14 @@ test("the agentd client sends each change to its route and reports a refusal", a
   assert.deepEqual(sent.slice(1, 3), [["PUT /v1/tools/mcp__a__b%2Fc/rule", '{"rule":"deny"}'], ["DELETE /v1/tools/write_file/rule", undefined]]);
 });
 
-test("the simulated rules keep a pick, refuse allow where it always asks, and export both formats", async () => {
+test("the simulated rules keep a pick, reject an unconditional Allow rule for network commands, and export both formats", async () => {
   const rules = sampleRules();
   await rules.set("write_file", "deny");
   assert.equal((await rules.list()).find(({ name }) => name === "write_file").rule, "deny");
   await assert.rejects(rules.set("run_command_with_network", "allow"), /cannot be set to allow/);
+  const network = (await rules.list()).find(({ name }) => name === "run_command_with_network");
+  assert.equal(network.default, "allow");
+  assert.match(noteOf(network), /^Default: Allow .*saved secret/);
   assert.match(await rules.exportHistory("csv"), /^at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n/);
   assert.equal(JSON.parse(await rules.exportHistory("json")).entries.length, 2);
 });
