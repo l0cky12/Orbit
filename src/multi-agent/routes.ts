@@ -12,7 +12,7 @@ const CreateRoom = z.strictObject({ title: Title, members: Members });
 const UpdateRoom = z.strictObject({ title: Title.optional(), members: Members.optional() });
 const PostToRoom = z.strictObject({ text: z.string().trim().min(1).max(100_000), id: z.string().min(1).max(100).optional() });
 const Nothing = z.strictObject({});
-const REFUSED_STATUS: Record<Refused['kind'], number> = { missing: 404, invalid: 400, conflict: 409 };
+const REFUSED_STATUS: Record<Refused['kind'], number> = { missing: 404, invalid: 400, conflict: 409, queued: 409 };
 
 const answeringRefusals = ([method, path, handle]: Route): Route => [
   method,

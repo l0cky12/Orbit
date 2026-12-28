@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SIGN_IN_COMMANDS, type CliProgram } from './cli-accounts.js';
+import { githubApp, installUrl } from './github-app.js';
 import { githubClientId } from './github-login.js';
 import { oauth, SecretText, TAILNET_CONNECTOR, type ConnectorServer } from './store.js';
 
@@ -97,6 +98,10 @@ export const presets: Preset[] = [
 ];
 
 export function presetView({ build: _, cli, ...preset }: Preset) {
+  const app = preset.id === 'github' && githubApp();
+  if (app) {
+    return { ...preset, githubApp: true, setup: 'Choose an account and repositories on GitHub.', setupUrl: installUrl(app.slug), fields: [], cli: null };
+  }
   if (preset.id === 'github' && githubClientId()) {
     return { ...preset, setup: 'Sign in with GitHub in your browser.', setupUrl: 'https://github.com/login/device', fields: [], cli: null };
   }

@@ -1,12 +1,14 @@
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
-import type { Look, Routine } from "../core/types";
+import { skillIn } from "../core/skills/pick";
+import type { BotDraft, Routine, Send } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
+import { ask } from "../components/dialogs/form";
 import { closeRoom } from "../components/multi-agent/state";
 import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
@@ -14,14 +16,30 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
+import { Visits } from "./visits";
 import { voiceOf } from "./voice";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
+const visits = new Visits();
+
 export function selectBot(botId: string) {
+  const current = currentBot();
+  if (current && current.id !== botId) visits.leave(current.id);
+  openBot(botId);
+}
+
+export function revisit(by: -1 | 1) {
+  const current = currentBot();
+  if (!current) return;
+  const target = visits.step(by, current.id, new Set(core.snapshot().bots.map((bot) => bot.id)));
+  if (target) openBot(target);
+}
+
+function openBot(botId: string) {
   closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
@@ -29,7 +47,8 @@ export function selectBot(botId: string) {
   core.open(botId);
 }
 
-export function createBot(look: Look) {
+export function createBot(look: BotDraft) {
+  if (chatChange.get().pending === "reset") return toast(checkingChats);
   selectBot(core.createBot(look));
 }
 
@@ -41,42 +60,92 @@ export async function toggleRoutine(botId: string, routine: Routine) {
   }
 }
 
+function explainRefusal(error: unknown) {
+  if (!error || typeof error !== "object" || !("kind" in error) || error.kind !== "queued") return toast(troubleOf(error));
+  const bot = core.snapshot().bots.find(({ id }) => id === troubleOf(error));
+  if (!bot) return toast("Check queued messages in your chats. For missing chats, review queued messages in Orbit Home settings.");
+  ask({
+    title: `${bot.name} has queued messages`,
+    text: 'Expand the queued messages above the message box. Choose "Cancel message" for each one, or wait for them to send. If paused, choose "Resume queue". Then try again.',
+    confirm: "Open chat",
+    onSubmit: () => {
+      document.querySelector<HTMLDialogElement>("dialog.dialog-settings[open]")?.close();
+      selectBot(bot.id);
+    },
+  });
+}
+
+const checkingChats = "Orbit is already checking your chats. Wait for it to finish, then try again.";
+const waitingActs = new Map<string, () => void>();
+async function changeChats(pending: ChatChange, change: () => void | Promise<void>, onSuccess: () => void) {
+  if (chatChange.get().pending) return toast(checkingChats);
+  chatChange.set({ pending });
+  try {
+    if (pending === "reset") waitingActs.clear();
+    else waitingActs.delete(pending.botId);
+    const result = change();
+    if (result) await result;
+  } catch (error) {
+    return explainRefusal(error);
+  } finally {
+    chatChange.set({ pending: null });
+  }
+  onSuccess();
+}
+
 export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
-  const { [botId]: _draft, ...drafts } = view.get().drafts;
-  const next = core.snapshot().bots.find((bot) => bot.id !== botId);
-  if (next && currentBot()?.id === botId) selectBot(next.id);
-  core.deleteBot(botId);
-  view.set({ ...(!home && { drafts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  const remove = () => core.deleteBot(botId);
+  return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
+    const next = core.snapshot().bots[0];
+    if (next && view.get().selected === botId) selectBot(next.id);
+    const { [botId]: _draft, ...drafts } = view.get().drafts;
+    const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
+    if (!home) dropPending(botId);
+    view.set({ ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  });
 }
 
 export function startOver() {
   if (home) return;
-  cancelDictation();
-  view.set({ ...startView, ...freshChat });
-  dropPending();
-  core.reset();
-  core.open(startView.selected);
-  interview.clear();
+  return changeChats("reset", () => core.reset(), () => {
+    visits.clear();
+    cancelDictation();
+    view.set({ ...startView, ...freshChat, followUpAttempts: {} });
+    dropPending();
+    core.open(startView.selected);
+    interview.clear();
+  });
 }
 
-export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
+/** Skills picked in a menu, by Bot. The same words typed or pasted do not count, so Orbit reads ahead only what the user picked. */
+const pickedSkills = new Map<string, string>();
+
+export function writeMessage(botId: string, text: string) {
+  if (skillIn(text) !== pickedSkills.get(botId)) pickedSkills.delete(botId);
+  view.set(patchDrafts(botId, text));
+}
+
+export function writeWithSkill(botId: string, text: string, slug: string) {
+  pickedSkills.set(botId, slug);
+  writeMessage(botId, text);
+}
 
 export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
 const ownModelOf = (botId: string) => core.snapshot().bots.find(({ id }) => id === botId)?.selection;
 
-function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
+function send(message: Omit<Send, "selection">) {
   const model = currentChoice(ownModelOf(message.botId));
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-const waitingActs = new Map<string, () => void>();
 /** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
 function onceModelIsKnown(botId: string, act: () => void) {
   waitingActs.delete(botId);
+  if (changingChat(botId)) return toast(checkingChats);
   if (!needsProviders(ownModelOf(botId))) return act();
   waitingActs.set(botId, act);
   void providers.load().then(() => {
@@ -98,7 +167,9 @@ export function sendMessage(text: string, attached?: { readonly isUnchanged: () 
     const now = view.get();
     if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
     if (attached && !attached.isUnchanged()) return;
-    send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+    const skill = pickedSkills.get(bot.id);
+    send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(skill && skill === skillIn(text) && { skill }) });
+    pickedSkills.delete(bot.id);
     view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
     attached?.onSent();
   });
@@ -107,7 +178,7 @@ export function sendMessage(text: string, attached?: { readonly isUnchanged: () 
 /** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
 export function canSendAgain(botId: string) {
   const { voiceChat, recording } = view.get();
-  return isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
+  return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
 }
 
 export function sendAgain(botId: string, text: string) {

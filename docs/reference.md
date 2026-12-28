@@ -16,7 +16,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your decisions about [provider skills](#skills-from-your-providers), and [downloaded skill packs](#skill-packs-and-bot-templates). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -43,6 +43,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
+| `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 | `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
 | `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
@@ -144,10 +145,12 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in when the daemon has `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
 | `tailscale` | | | The daemon, with one device in each tailnet |
+
+The GitHub App preset has `githubApp: true`. During login, `login.phase` is `authorize` for the browser sign-in or `install` for repository selection. After approval, `server.auth.installations` lists the installation ID, owner, organization flag, and repository selection mode for each accessible installation. GitHub enforces the grant on each request. GitHub triggers use the Marketplace preset. A custom MCP server at the same address cannot supply credentials to triggers.
 
 For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
 For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.
@@ -193,7 +196,7 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 | Tool | Access | Input |
 |---|---|---|
-| `read_file` | safe | `path` |
+| `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
@@ -226,11 +229,14 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
 
+With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
+
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
-The daemon does not offer `run_command` when bubblewrap cannot start.
+On Windows, the program runs in an AppContainer. It sees the workspace as the drive `W:`, Windows, most programs in `Program Files`, and an empty `TEMP`. A program that is installed for one user only, such as in `AppData`, can fail. `run_command` refuses a batch file, because `cmd.exe` would read its arguments again. Run `cmd.exe` with `/d /c` instead.
+The daemon does not offer `run_command` when the sandbox cannot start.
 
 The browser tools open pages in a Chromium without a window. The daemon offers them only when it finds a Chromium at start. It looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
 Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
@@ -258,7 +264,7 @@ While `agentd` cannot read the Vault, for example with a locked keyring, no Bot 
 ## Skills
 
 A skill is a playbook in Markdown that you save once and use in many sessions.
-Each skill is a folder in `skills/` with a `SKILL.md` file:
+Open Connect apps and choose Skills to create, edit or delete one. Each skill you write has a folder in `skills/` with a `SKILL.md` file.
 
 ```markdown
 ---
@@ -278,8 +284,38 @@ The folder can also have helper files, such as templates. You add them yourself.
 The daemon does not follow a symbolic link in `skills/`.
 
 The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
+When you pick a skill in the picker or the slash menu, the daemon reads it before the model starts. This saves one model call. If a rule asks about or denies `skill_load`, or the skill cannot be read, the model gets your message without it and can call `skill_load` itself. A message that waits in the queue, or that only names a skill in its text, works that way too.
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
-A session that has already started gets a new catalog only after its next summary.
+Changes to a Bot’s pack access refresh its catalog before its next model request. Other changes usually appear after the next summary.
+
+### Skill packs and bot templates
+
+Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) through your GitHub connection. Your GitHub account needs read access to the repository. If you signed in with the GitHub App, include the catalog in its repository selection under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents. A catalog refresh reads the index, which includes template instructions and skill descriptions.
+
+1. Search for a pack such as `P-Stack` in Connect apps. Choose Skills to narrow the results without clearing your search. Select Download to review a pack.
+2. Choose Preview to read a skill before deciding. Preview fetches that file without saving it or giving any Bot access.
+3. Start with all skills and all Bots selected, or choose a subset of each. All Bots includes future Bots. Picking individual Bots limits access to their IDs, even if another Bot has the same name.
+4. Choose Approve & download. The daemon checks the selected Markdown files against the reviewed index and saves them together in the workspace database. It leaves your own files and provider folders alone. It runs no installer or script.
+
+A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
+
+Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Orbit adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+
+Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
+
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your personal and provider skills. To change access or remove a download, select Manage on the pack, even offline.
+
+When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
+
+For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
+
+#### Add another catalog
+
+Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#publish-a-change) to add a skill or template. A merge that includes the generated `catalog.json` makes it available on refresh. Set `category` in a pack or template to group related entries.
+
+To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
+
+Each workspace keeps its own downloads and approvals. A [move to Orbit Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
 
 ### Skills from your providers
 
@@ -294,9 +330,9 @@ The daemon also finds the skills that you installed for the CLI providers, which
 
 If the environment of the daemon sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR`, or `XDG_CONFIG_HOME`, the daemon uses that folder.
 
-A skill that the daemon finds waits for you. To read it, choose **Review** in **Settings, Skills** in Orbit, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
+A skill that the daemon finds waits for you. To read it, open Connect apps, choose Skills and select Review, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
 
-- The daemon looks once when it starts, and again when you choose **Refresh** in Orbit or run `agentctl skill refresh`.
+- The daemon looks once when it starts, and again when you choose Refresh providers in Connect apps or run `agentctl skill refresh`.
 - You approve one version. If `SKILL.md` or a helper file changes, the Bots lose the skill at the next look, and the new version waits for you.
 - A chat keeps the text of a skill that it has already read, also after you reject the skill or it changes. Start a new chat to leave that text out.
 - If two providers have different skills with the same slug, you can approve one of them. A new approval replaces the old one.
@@ -378,13 +414,15 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
-| `POST /v1/sessions/:id/messages` | `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
+| `POST /v1/sessions/:id/messages` | Optional `?skill=<slug>`, a skill to read before the first model call. `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/approvals` | | `{approvals}` |
+| `GET /v1/decision-counts` | | `{counts}` groups pending decisions by `botId` or `routineId`. Each group has a `count`. The desktop filters groups against its visible Bots. |
+| `GET /v1/decisions` | | `{decisions}` lists pending approvals, questions and drafts with references to their original cards. |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
@@ -403,8 +441,16 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
 | `GET /v1/cron/:id/runs` | | `{runs}` |
-| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories: true` indicates support for `/v1/routine-runs`. |
-| `POST /v1/routines` | `{title, prompt, schedule}` | 201 and the routine |
+| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories` and `restoreOwners` indicate support for batch histories and restoring local owners. |
+| `POST /v1/routines` | `{title, prompt, schedule, botId?}` | 201 and the routine |
+| `POST /v1/routine-owners` | An array of 1 to 200 `{routineId, botId}` pairs | Desktop only. Returns `{restored}`. Skips missing routines, unknown Bots and routines that already have an owner. |
+| `GET /v1/routines/suggestions/settings` | | `{enabled}`. Suggestions default to off. |
+| `PUT /v1/routines/suggestions/settings` | `{enabled, resetDismissals?}` | `{enabled}` |
+| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone}` | `{suggestion}` with a draft for an eligible read, or `null` for the suggestion. |
+| `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `{}` | `{dismissed: true}` |
+| `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `{botId, title, prompt, schedule, changeAlerts?}` | 201 and the timed routine with `restrictedRead: true` |
+| `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
+| `POST /v1/routines/:id/read-access` | `{review}` from the latest access check | Updates access for the same Google account and source. The routine stays paused until you resume it. |
 | `GET /v1/routines/:id` | | The routine |
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
 | `DELETE /v1/routines/:id` | | `{removed}` |
@@ -432,6 +478,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/draft-cards/:id` | | `{card}` |
 | `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
 | `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
@@ -447,11 +494,15 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
 | `DELETE /v1/library?path=` | | `{removed}` |
-| `GET /v1/skills` | | `{skills, broken}`, without the instructions. An approved provider skill has the name of its `provider`. |
+| `GET /v1/skills` | | `{skills, broken}` without instructions. Use `?botId=<id>` to include packs for that Bot. The desktop uses `?allBots=1` to get summaries with access lists. With no filter, only packs shared with every Bot appear. |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
-| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
+| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files`. Use `?botId=<id>` for packs limited to a Bot. |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
+| `GET /v1/skill-packs` | | `{catalogs, downloads, problems}` using local data only |
+| `POST /v1/skill-packs/refresh` | `{}` | The same overview after reading the configured catalog indexes |
+| `POST /v1/skill-packs/preview` | `{repository, packId, version, skillId}` | `{source}` for one reviewed file |
+| `POST /v1/skill-packs/decision` | `{kind, repository, packId, previous}` plus the fields for the action | Updated overview. Send the previous download’s `revision`, or `null` for a first download. Both `download` and `access` take `skills` and `bots` as lists of IDs. Use `bots: null` for all Bots. Only `download` takes the reviewed `version`. Use `remove` to delete the copy. |
 | `GET /v1/pulled-skills` | | `{skills, broken}`. Each skill has an `id`, its `provider` and `folder`, and a `state`: `pending`, `approved` or `rejected`. `isUpdate` is true if it changed after you approved it. |
 | `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
@@ -572,9 +623,10 @@ A card has a `draft`, a `state`, a `revision` that grows with every change, an `
 | `discarded` | The user discarded it | |
 
 A send names the `draft` and the `revision` that the user saw. The daemon moves the card to `sending` only if that revision is still the newest. A second click or a repeated request therefore sends nothing, and the reply is the card as it is now, or the status 409 if the card is still open but has changed.
-A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. The daemon does not repeat it by itself. The user can check the Sent folder and then choose to send again.
+A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. For Gmail, the user can check the Sent folder and choose to send again. For Slack, the card links to the conversation for the user to check and prevents a second send from that card.
 A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
-Gmail uses the accounts from **Connect apps**. Draft cards cannot use the connected Slack workspaces yet, so a Slack card fails with that reason. A Bot posts to Slack with `mcp__orbit-slack__post_message`, which waits for your approval.
+Gmail and Slack use connections from Connect apps. Slack cards list connected workspaces in `slackWorkspaces`. Review resolves the workspace and channel and saves them in `slackDelivery` alongside the exact draft. For a reply, the Slack app must be able to read the thread's first message in that channel. Edits clear the review. Send requires the reviewed revision and checks the destination and thread again. A successful Slack send records the message timestamp and link in `slackDelivery`.
+Reviewing a Slack draft addressed to a person requires the bot's `im:write` scope so Orbit can resolve the direct conversation before sending.
 
 ### Point & Chat
 
@@ -597,6 +649,12 @@ Positions are fractions of the image, from 0 to 1, so they fit at every display 
 A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
 A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
+### Decision reminders
+
+When you return to Orbit on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
+
+If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Orbit asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
+
 ### Routines
 
 A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
@@ -612,6 +670,16 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+#### Routine suggestions
+
+In the main desktop window, go to Settings > General > Routines and turn on Suggest routines. Try asking “Show my open tasks” or “What's on my calendar today?” after connecting Google. When the Bot completes a single matching read, Orbit can offer a Friday task review or a weekday agenda. Review the schedule, upcoming runs, instructions, Google account, permitted read and scheduled model before saving. A suggestion expires after ten minutes.
+
+Orbit can also suggest the time you usually check. It looks for three checks within a 90-minute band on consecutive days, consecutive weekdays or the same weekday in three consecutive weeks. The checks must use the same Bot, account, source and time zone. Orbit offers at most one draft per Google account per local day. It skips matching saved and paused routines.
+
+The daemon uses a 21-day window of read metadata. It makes no extra Google or model request to find a pattern. Turning suggestions off clears that history and open offers. Saved routines keep running. Use Reset dismissals to allow previously dismissed suggestions again.
+
+Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Orbit pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Orbit Home](orbit-home.md) keeps the history but leaves Google access on the original device.
 
 ### Triggers
 
@@ -709,7 +777,7 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
 | `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
 | `turn_steered` | A background worker gets new instructions while it works. |
-| `assistant_message` | The model replies. |
+| `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
 | `approval_decided` | You approve or deny the call. |

@@ -5,7 +5,7 @@ pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
 arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
-depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
+depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils')
 makedepends=('cargo' 'git' 'go' 'python')
 # Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
 options=('!debug' '!lto')

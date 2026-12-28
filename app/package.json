@@ -11,16 +11,18 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "tauri": "TAURI_APP_PATH=../src-tauri npx @tauri-apps/cli",
-    "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form && npm run test:home",
-    "test:unit": "node --test --test-concurrency=$(node -p \"Math.min(8, Math.max(1, require('os').availableParallelism() - 1))\") test/*.test.mjs",
-    "test:interact": "ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs",
+    "tauri": "node scripts/tauri.mjs",
+    "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form && npm run test:home && npm run test:decisions",
+    "test:unit": "node --test --test-concurrency=4 test/*.test.mjs",
+    "test:interact": "node -e \"process.env.ORBIT_PAGE='dist/index.html'; import('../tools/visual/interact.mjs')\"",
     "test:saving": "node ../tools/visual/saving.mjs",
     "test:home": "node ../tools/visual/home-settings.mjs",
-    "test:vault-form": "node ../tools/visual/vault-form.mjs"
+    "test:vault-form": "node ../tools/visual/vault-form.mjs",
+    "test:decisions": "node ../tools/visual/decisions.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-deep-link": "^2.6.3",
     "croner": "11.2.0",
     "dompurify": "^3.5.2",
     "react": "^19.3.1",

@@ -17,6 +17,26 @@ Orbit shows **Connected** only after the service, or its program on this compute
 
 ## GitHub
 
+### Choose repositories with the GitHub App
+
+1. In **Connect apps**, select **Sign in with GitHub**. Choose your GitHub identity in the browser.
+2. If this is your first installation, choose your personal account or an organization on GitHub.
+3. Choose **All repositories** for current and future repositories or **Only select repositories** to name each one. GitHub controls which option appears first.
+4. Review the permissions and install the app. If GitHub asks you to request approval, an organization owner must approve it. Sign in again if Orbit times out before approval.
+5. Return to Orbit. Check the username and **Repository access** for each installation. Orbit shows **Connected** when GitHub lists the tools.
+
+GitHub grants the user token access across all installations of this app that you can use. Each private repository must be available to both you and the app. Public repositories remain readable. A selected installation can have no repositories in common with your account.
+
+Select **Manage access** to change an installation on GitHub. An organization owner may need to make the change. Select **Check now** to refresh the access summary in Orbit. Use **Add an account or organization** to install the app elsewhere with the same GitHub identity. Use **Sign in again** to switch identities.
+
+**Cancel** leaves any previous connection in place. **Disconnect** removes the local grant. To remove the app for everyone on an account, use GitHub's installation settings.
+
+If the browser did not open, select **Open the sign-in page**. If the daemon runs on another computer and the final page cannot load, paste that page's address into the waiting Orbit dialog. Treat the address as private. If Orbit shows **Choose repositories**, select it to finish installation.
+
+[View the installation prompt](images/github-install.png) or [an example with two accounts](images/github-access.png).
+
+### Other GitHub sign-in methods
+
 Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Orbit and review the permissions. After you approve, Orbit shows your GitHub username and lists the available tools.
 
 If the tab did not open, select **Open the sign-in page**. Select **Cancel** to stop a pending request or **Sign in** to get a new code.
@@ -28,7 +48,18 @@ If the daemon has no client ID, Orbit offers two options.
 
 To switch methods or retry a browser connection that failed because the client ID was missing, select **Manage**, then **Disconnect**. Select **Connect** again.
 
-### Enable browser sign-in for GitHub
+### Configure GitHub for a distribution
+
+For repository selection, [register a GitHub App and deploy the broker](../infra/oauth-broker/README.md#set-up-a-provider). Set these public values as GitHub Actions variables for release builds, or export them before `npm run build`. To override the packaged values, set both in the environment of `agentd` and restart it.
+
+```sh
+ORBIT_GITHUB_BROKER=https://oauth.example.com
+ORBIT_GITHUB_APP_SLUG=your-app-slug
+```
+
+Use the exact HTTPS origin and the slug from `https://github.com/apps/your-app-slug`. Keep the client secret on the broker. The GitHub App takes priority over device sign-in. Existing connections keep their original permissions until you sign in again or disconnect them.
+
+### Configure the older device sign-in
 
 [Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 

@@ -158,6 +158,17 @@ test('an edit sends only what changed', async () => {
   ]);
 });
 
+test('edits change-only alerts independently of the schedule', async () => {
+  const client = fakeClient();
+  const draft = { ...draftOf(routine), changeAlerts: true };
+  expect(isChanged(draft, routine)).toBe(true);
+  const enabled = await saveDraft(client, draft, routine);
+  const [loaded] = Routines.parse({ routines: [{ ...enabled, comparisonValue: 'OK' }] }).routines;
+  expect(loaded).toMatchObject({ changeAlerts: true, comparisonValue: 'OK' });
+  await saveDraft(client, { ...draftOf(enabled), changeAlerts: false }, enabled);
+  expect(client.updateRoutine.mock.calls).toEqual([['r1', { changeAlerts: true }], ['r1', { changeAlerts: false }]]);
+});
+
 test('another way to write the same schedule is not a change', () => {
   const { when } = draftOf(routine);
   expect(isScheduleChanged({ ...when, count: '120', unit: 'minute' }, routine)).toBe(false);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -28,7 +28,7 @@ const allowed = new Map(
 const commandOf = new Map([...read('app/src/native/bridge.ts').matchAll(/^ {2}(\w+): (?:(?!^ {2}\w+: )[^])*?\binvoke<.+>\("(\w+)"/gm)].map(([, method, command]) => [method, command]));
 const calledIn = (files) => new Set(files.flatMap((file) => matches(read(file), /\bshell\.(\w+)/g)).flatMap((method) => commandOf.get(method) ?? []));
 
-const otherWindows = Object.values(ownFiles).flat();
+const otherWindows = Object.values(ownFiles).flat().map(normalize);
 const calledElsewhere = calledIn(globSync('app/src/**/*.{ts,tsx}', { cwd: root }).filter((file) => !otherWindows.includes(file)));
 const onlyInOtherWindows = new Set(missing(calledIn(otherWindows), calledElsewhere));
 const needed = new Map([

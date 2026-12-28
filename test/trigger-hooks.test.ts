@@ -12,7 +12,7 @@ import { Hooks } from '../src/triggers/hooks.js';
 import { Triggers, type LoggedEvent } from '../src/triggers/triggers.js';
 import { makeClockRig } from './clock-rig.js';
 import { FakeProvider } from '../src/fake.js';
-import { call, everythingServer, makeHome, Session, startInProcess, until } from './helpers.js';
+import { call, everythingServer, makeHome, Session, startInProcess, touch, until } from './helpers.js';
 
 type Answer = { status: number; body: unknown };
 type Overview = { events: LoggedEvent[]; hook: { url: string; isPublic: boolean; hasSecret: boolean } };
@@ -230,7 +230,7 @@ describe('a webhook when the keychain is slow or locked', () => {
 });
 
 describe('a run that an event started', () => {
-  const COMMAND = call('run_command', { program: 'touch', args: ['made.txt'] });
+  const COMMAND = call('run_command', touch('made.txt'));
 
   it('asks before passing an outside event to a worker with ordinary tool rules', async ({ expect }) => {
     const { api, url, secret, runs } = await start({ prompt: call('spawn_subagent', { title: 'Check report', task: 'Read the report' }) });
@@ -250,7 +250,7 @@ describe('a run that an event started', () => {
     const { api, url, secret, runs, home } = await start({ prompt: COMMAND });
     await api.call('PUT', '/v1/tools/run_command/rule', { rule: 'allow' });
     const chat = await Session.create(api);
-    expect((await chat.send(call('run_command', { program: 'touch', args: ['chat.txt'] }))).approvals).toEqual([]);
+    expect((await chat.send(call('run_command', touch('chat.txt')))).approvals).toEqual([]);
     expect(home.read('chat.txt')).toBe('');
 
     await deliver(url, '{}', standard(secret, '{}'));
@@ -261,14 +261,6 @@ describe('a run that an event started', () => {
     await api.call('POST', `/v1/sessions/${view.id}/approvals/${view.approvals[0]?.callId}`, { decision: 'approve' });
     expect((await waiting(api, view.id)).lastTurn?.status).toBe('completed');
     expect(home.read('made.txt')).toBe('');
-  });
-
-  it('cannot be forked into a chat, where the rules of the user would approve its calls', async ({ expect }) => {
-    const { api, url, secret, runs } = await start();
-    await deliver(url, '{}', standard(secret, '{}'));
-    const run = new Session(api, (await waiting(api, (await runs())[0]?.sessionId ?? '')).id);
-    const reply = (await run.events()).findLast((event) => event.kind === 'assistant_message');
-    await expect(api.call('POST', `/v1/sessions/${run.id}/fork`, { title: 'Fork', at: { seq: reply?.seq } })).rejects.toThrow('a run that an event started cannot be forked');
   });
 
   it('asks before a connector tool, although the user listed it as safe', async ({ expect }) => {

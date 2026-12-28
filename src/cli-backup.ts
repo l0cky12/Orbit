@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { z } from 'zod';
 import { lockHome, openDatabase } from './db.js';
 import { errorMessage } from './logger.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 import { hasCode } from './workspace.js';
 
 const FORMAT = 'agentd-backup';
@@ -70,6 +71,7 @@ function* writing(fd: number, source: Iterable<Buffer>): Generator<Buffer> {
 function writeNew<T>(path: string, work: (fd: number) => T): T {
   const fd = openSync(path, 'wx', 0o600);
   try {
+    if (process.platform === 'win32') windowsPrivateStorage([path], { action: 'secureFiles' });
     return work(fd);
   } finally {
     closeSync(fd);
@@ -89,6 +91,7 @@ function agentdVersion(): string | null {
 function inTempFolder<T>(work: (folder: string) => T): T {
   const folder = mkdtempSync(join(tmpdir(), 'agentctl-backup-'));
   try {
+    if (process.platform === 'win32') windowsPrivateStorage([folder], { action: 'secure' });
     return work(folder);
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -244,7 +247,8 @@ function swapIn(home: string, staging: string, safetyCopy: string): string | nul
 }
 
 function restoreInto(home: string, file: string): RestoreOutcome {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const created = mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') windowsPrivateStorage([home], { action: created ? 'secure' : 'check' });
   const lock = lockStoppedHome(home);
   const stamp = new Date().toISOString().replaceAll(':', '-');
   const staging = join(home, `.restore-${stamp}`);

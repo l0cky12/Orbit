@@ -8,10 +8,13 @@ import type { VoiceCall } from './voice/call-mode.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
-  | { kind: 'cron'; jobId: string; scheduledFor: string }
-  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string }
+  | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string; restrictedRead?: true }
+  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'subagent'; parentSessionId: string };
+export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { restrictedRead: true };
+export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
+
 /** Who wrote the text of a turn, when it was not the user. */
 export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
 export type Decision = 'approve' | 'deny';
@@ -19,25 +22,28 @@ export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled'
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
 export type Persona = { id: string; instructions: string };
 
+/** What one model reply used. Older events do not name the provider. */
+export type ModelCall = { usage: Usage; model: string; provider?: string };
+
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall }
+  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
-  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
+  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
   | { kind: 'request_rejected'; turnId: string }
-  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string };
+  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
 
 export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string };
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
 
-const FORK_PREFIX_LIMIT = 128;
+const QUESTION_CALL = `kind = 'tool_call' AND json_extract(body, '$.tool') = '${ASK_QUESTION}'`;
 
 const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
 
@@ -59,11 +65,15 @@ export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
   readonly #viewRows;
+  readonly #restrictedRun;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
+    this.#restrictedRun = db.prepare<[string], { jobId: string; scheduledFor: string }>(`
+      SELECT run.routine_id AS jobId, COALESCE(run.scheduled_for, run.started_at) AS scheduledFor
+      FROM routine_runs AS run JOIN routine_read_bindings USING (routine_id) WHERE run.session_id = ?`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -92,33 +102,12 @@ export class EventLog {
   readForView(sessionId: string): AgentEvent[] {
     // Creation sets metadata and the last end clears active calls. Only the
     // suffix can affect approvals and status. Never use this for execution.
-    return this.#readView(sessionId) ?? this.read(sessionId);
-  }
-
-  readForkPrefix(sessionId: string, through: number): { events: AgentEvent[]; view: AgentEvent[] } | null {
-    const rows = this.#db.prepare<[string, number], Row>(`
-      SELECT seq, session_id, body, created_at FROM events
-      WHERE session_id = ? AND seq > 0 AND seq <= ? ORDER BY seq LIMIT ${FORK_PREFIX_LIMIT + 1}
-    `).all(sessionId, through);
-    if (rows.length > FORK_PREFIX_LIMIT) return null;
-
-    const events = this.#load(rows);
-    // A kept call can need outcomes from the tail. Live redaction anywhere in
-    // the source can remove signed thinking from the prefix.
-    if (events.some((event) => event.kind === 'tool_call'
-      || (event.kind === 'assistant_message' && event.content.some((block) => block.type !== 'text')))) return null;
-
-    const view = this.#readView(sessionId);
-    return view && { events, view };
-  }
-
-  #readView(sessionId: string): AgentEvent[] | null {
     const rows = this.#viewRows.all({ id: sessionId });
     if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
       if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
-    return null;
+    return this.read(sessionId);
   }
 
   readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
@@ -174,14 +163,14 @@ export class EventLog {
 
   readForQuestionCards(sessionId: string): AgentEvent[] {
     // Call IDs can match after live redaction even when their stored values differ.
-    const rows = this.#db.prepare<[string, string], Row>(`
+    const rows = this.#db.prepare<[string], Row>(`
       SELECT seq, session_id, body, created_at FROM events
       WHERE session_id = ? AND seq > 0 AND (
-        (kind = 'tool_call' AND json_extract(body, '$.tool') = ?)
+        (${QUESTION_CALL})
         OR (kind = 'tool_result' AND json_extract(body, '$.status') = 'ok')
         OR (kind = 'turn_started' AND json_extract(body, '$.card') IS NOT NULL)
       )
-      ORDER BY seq`).all(sessionId, ASK_QUESTION);
+      ORDER BY seq`).all(sessionId);
     return this.#load(rows);
   }
 
@@ -196,7 +185,17 @@ export class EventLog {
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);
-    return isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    return events.map((event) => this.#withRestriction(event));
+  }
+
+  // Redaction also rewrites keys, so a saved secret can spell the marker of a restricted run. Its limits come from the reviewed binding instead.
+  #withRestriction(event: AgentEvent): AgentEvent {
+    if (event.kind !== 'session_created' || event.origin?.kind === 'chat') return event;
+    const run = this.#restrictedRun.get(event.sessionId);
+    if (!run) return event;
+    const botId = event.origin?.kind === 'cron' ? event.origin.botId : undefined;
+    return { ...event, origin: { kind: 'cron', ...run, ...(botId && { botId }), restrictedRead: true } };
   }
 
   recentSessionIds(limit: number): string[] {

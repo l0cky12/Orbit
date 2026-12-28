@@ -1,11 +1,14 @@
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { addFollowUpTables } from './chat-follow-ups.js';
 import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { addSuggestionTables } from './routines/suggestion-tables.js';
 import { recordTriggerEvents } from './triggers/tables.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 export type Db = Database.Database;
 
@@ -115,6 +118,17 @@ function addDictionary(db: Db) {
   db.exec('CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID');
 }
 
+function addRoutineAlerts(db: Db): void {
+  db.exec(`
+    CREATE TABLE routine_alerts (
+      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,
+      value TEXT,
+      generation TEXT
+    ) STRICT;
+    ALTER TABLE routine_runs ADD COLUMN alert_generation TEXT;
+  `);
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -126,6 +140,23 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   decideOnSkills,
   addDictionary,
   recordTriggerEvents,
+  addRoutineAlerts,
+  (db) => {
+    // Earlier follow-up builds used version 7 for the queue tables.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'routine_alerts' AND type = 'table'").get()) addRoutineAlerts(db);
+    addFollowUpTables(db);
+  },
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS retired_chat_queues (
+        owner TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        operation_id TEXT,
+        PRIMARY KEY (owner, session_id)
+      ) STRICT;
+    `);
+  },
+  addSuggestionTables,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));
@@ -168,7 +199,9 @@ export function openDatabase(path: string): Db {
   try {
     const version = versionOf(db);
     if (version > MIGRATIONS.length) refuseNewer(db, path, version);
-    for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
+    const files = [path, `${path}-wal`, `${path}-shm`].filter(existsSync);
+    if (process.platform === 'win32') windowsPrivateStorage(files, { action: 'secureFiles' });
+    else for (const file of files) chmodSync(file, 0o600);
     db.pragma('synchronous = FULL');
     if (version < MIGRATIONS.length) migrate(db, path, version);
     db.pragma('journal_mode = WAL');

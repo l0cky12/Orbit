@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -8,7 +8,7 @@ import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import type { ApiClient } from '../src/client.js';
 import type { PulledSkills } from '../src/skills/pulled-skills.js';
-import { call, makeHome, Session, until } from './helpers.js';
+import { call, expectPrivateFile, makeHome, Session, until } from './helpers.js';
 import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, MockSlack, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
 import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger, type Overview } from './slack-helpers.js';
 
@@ -33,7 +33,7 @@ describe('connecting Slack', () => {
     logged.mockRestore();
     expect(seen).toContain(ACME.team_id);
     for (const token of [ACME_BOT, APP_TOKEN, 'xoxb-wrong-token-000000']) expect(seen).not.toContain(token);
-    for (const file of ['slack-workspaces.json', 'slack.sqlite']) expect(statSync(join(home.path, file)).mode & 0o777).toBe(0o600);
+    for (const file of ['slack-workspaces.json', 'slack.sqlite']) expectPrivateFile(join(home.path, file));
   });
 
   it('connects several workspaces, shares the link of one app, and removes them one by one', async ({ expect }) => {
@@ -389,28 +389,6 @@ describe('posting to Slack', () => {
     expect((await overview(api)).deliveryProblem).toBeNull();
   });
 
-  it('delivers nothing from a fork of a routine run', async ({ expect }) => {
-    const { api, slack } = await start();
-    await connect(api);
-    await setDelivery(api, ['#daily']);
-    const { id } = await addRoutine(api, 'Say ok.\nDeliver to Slack: #daily');
-    const deliver = async (count: number) => {
-      await api.call('POST', `/v1/routines/${id}/run`);
-      const runs = await finished(api, id, count);
-      await until(`delivery ${count}`, () => slack.posts.length >= count);
-      return runs[0]?.sessionId ?? '';
-    };
-    const source = await deliver(1);
-    for (const { kind, seq } of await new Session(api, source).events()) {
-      if (kind !== 'turn_started' && kind !== 'assistant_message') continue;
-      const fork = await api.call<{ id: string }>('POST', `/v1/sessions/${source}/fork`, { title: 'Fork', at: { seq } });
-      await new Session(api, fork.id).send('and a question of the user');
-    }
-    await deliver(2);
-    expect(slack.posts).toHaveLength(2);
-    expect((await overview(api)).deliveryProblem).toBeNull();
-  });
-
   it('holds back the reply to an event if the run could have read something private', async ({ expect }) => {
     const { api, slack } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
     await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
@@ -444,6 +422,7 @@ describe('posting to Slack', () => {
   it('holds back the reply to an event once the user approves a skill of a provider', async ({ expect }) => {
     const folder = makeHome().path;
     vi.stubEnv('HOME', folder);
+    if (process.platform === 'win32') vi.stubEnv('USERPROFILE', folder);
     vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
     onTestFinished(() => void vi.unstubAllEnvs());
     mkdirSync(join(folder, '.claude/skills/tax-return'), { recursive: true });

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { DraftCards, type DraftCard } from '../src/cards/draft-send/cards.js';
 import { NotSent, sendWithGmail, type DraftConnectors } from '../src/cards/draft-send/connectors.js';
-import type { Draft } from '../src/cards/draft-send/draft.js';
+import type { Draft, SlackMessage } from '../src/cards/draft-send/draft.js';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { openDatabase } from '../src/db.js';
@@ -13,6 +13,8 @@ import { EncryptedFileKeychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
 import { call, closeLater, makeHome, onFileFinished, Session, until, type Home } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
+import { ACME, ACME_BOT, BETA, BETA_BOT, SIGNING_SECRET } from './mock-slack.js';
+import { boot as bootSlack, connect, start as startSlack } from './slack-helpers.js';
 
 const TOOL = 'draft_external_message';
 const SEND = '/gmail/users/me/messages/send';
@@ -21,11 +23,19 @@ const slackDraft: Draft = { service: 'slack', target: '#team', threadTs: '', bod
 const gmailDraft: Draft = { service: 'gmail', account: '', to: 'kim@example.com', cc: '', bcc: '', subject: 'Friday', body: 'See you at nine.', threadId: '' };
 const source = { sessionId: 's', callId: 'c' };
 
-function open(connectors: Partial<DraftConnectors> = {}, path = join(makeHome().path, 'cards.sqlite'), secrets = new Secrets({})) {
+const destination = { workspace: { id: ACME.team_id, name: ACME.team, host: 'acme.slack.com' }, channel: { id: 'C0GENERAL', name: 'general' } };
+
+function open(connectors: { gmail?: DraftConnectors['gmail']; slack?: (message: SlackMessage, signal: AbortSignal) => Promise<void> } = {}, path = join(makeHome().path, 'cards.sqlite'), secrets = new Secrets({})) {
   const gmail = vi.fn<DraftConnectors['gmail']>(connectors.gmail ?? (async () => {}));
-  const slack = vi.fn<DraftConnectors['slack']>(connectors.slack ?? (async () => {}));
+  const slack = vi.fn(connectors.slack ?? (async () => {}));
   const db = closeLater(openDatabase(path));
-  return { cards: new DraftCards({ db, secrets, connectors: { gmail, slack } }), gmail, slack, path, db };
+  const connector = { workspaces: () => [destination.workspace], prepare: async (message: SlackMessage, signal: AbortSignal) => ({
+    destination, post: async () => {
+      await slack(message, signal);
+      return '1700000009.000100';
+    },
+  }) };
+  return { cards: new DraftCards({ db, secrets, connectors: { gmail, slack: connector } }), gmail, slack, path, db };
 }
 
 async function boot(home: Home, google: MockGoogle) {
@@ -58,6 +68,8 @@ async function draftIn(api: ApiClient, input: unknown): Promise<DraftCard> {
 const cardOf = async (api: ApiClient, id: string) => (await api.call<{ card: DraftCard }>('GET', `/v1/draft-cards/${id}`)).card;
 const isSending = (api: ApiClient, { id }: DraftCard) => until('the send to start', async () => (await cardOf(api, id)).state === 'sending');
 const sendCard = async (api: ApiClient, { id, revision }: DraftCard, draft: Draft) => (await api.call<{ card: DraftCard }>('POST', `/v1/draft-cards/${id}/send`, { draft, revision })).card;
+const reviewCard = async (api: ApiClient, { id, revision }: DraftCard, draft: Draft) => (await api.call<{ card: DraftCard }>('POST', `/v1/draft-cards/${id}/review`, { draft, revision })).card;
+const saveCard = async (api: ApiClient, { id }: DraftCard, changes: Record<string, string>) => (await api.call<{ card: DraftCard }>('PATCH', `/v1/draft-cards/${id}`, { changes })).card;
 const sentBy = (google: MockGoogle) => google.requests.filter(({ method }) => method === 'POST');
 const textOf = (request: { body: unknown } | undefined) => {
   const [head = '', body = ''] = Buffer.from((request?.body as { raw: string }).raw, 'base64url').toString().split('\r\n\r\n');
@@ -94,9 +106,133 @@ describe('the tool draft_external_message', () => {
     cards.save(id, { body: 'Edited' });
     expect(cards.create(slackDraft, source)).toMatchObject({ id, draft: { body: 'Edited' } });
   });
+
+  it('keeps a card made before Slack workspace review was available', async ({ expect }) => {
+    const { cards, db, path } = open();
+    const card = cards.create(slackDraft, source);
+    db.exec('ALTER TABLE draft_cards DROP COLUMN slack_delivery');
+    const restarted = open({}, path);
+    expect(restarted.cards.get(card.id)).toMatchObject({ draft: slackDraft, revision: card.revision });
+    await expect(restarted.cards.send(card.id, slackDraft, card.revision)).rejects.toThrow('Review the Slack destination');
+    expect(restarted.slack).not.toHaveBeenCalled();
+  });
 });
 
 describe('sending a draft card', () => {
+  it('posts the reviewed edit once to the selected workspace and keeps the receipt', async ({ expect }) => {
+    const { api, daemon, home, slack } = await startSlack();
+    slack.channelLists.set(ACME_BOT, [{ id: 'C0SUPPORT', name: 'support', is_member: true }]);
+    slack.channelLists.set(BETA_BOT, [{ id: 'C1SUPPORT', name: 'support', is_member: true }]);
+    await connect(api, { mode: 'events', botToken: ACME_BOT, signingSecret: SIGNING_SECRET });
+    await connect(api, { mode: 'events', botToken: BETA_BOT, signingSecret: SIGNING_SECRET });
+    const threadTs = '1700000001.000100';
+    slack.channelHistory.set('C1SUPPORT', [{ ts: threadTs, text: 'Parent message' }]);
+    const card = await draftIn(api, { slack: { target: '#support', body: 'Fixture message', threadTs } });
+    expect(card.slackWorkspaces?.map(({ id }) => id)).toEqual([ACME.team_id, BETA.team_id]);
+    await expect(reviewCard(api, card, card.draft)).rejects.toThrow('Choose a connected Slack workspace');
+    await expect(sendCard(api, card, card.draft)).rejects.toThrow('Review the Slack destination');
+    const edited = { ...card.draft, workspace: BETA.team_id, body: 'Edited fixture message\nSecond line' };
+    const reviewed = await reviewCard(api, card, edited);
+    expect(reviewed).toMatchObject({ draft: edited, slackDelivery: { workspace: { id: BETA.team_id, host: 'beta.slack.com' }, channel: { id: 'C1SUPPORT', name: 'support' }, messageTs: null } });
+    expect(slack.posts).toEqual([]);
+    await expect(sendCard(api, reviewed, { ...edited, body: 'Different text' })).rejects.toThrow('Review the Slack destination');
+    await Promise.all([sendCard(api, reviewed, edited), sendCard(api, reviewed, edited)]);
+    const sent = await cardOf(api, card.id);
+    expect(sent).toMatchObject({
+      state: 'sent', draft: edited,
+      slackDelivery: { messageTs: '1700000009.000100', url: `https://beta.slack.com/archives/C1SUPPORT/p1700000009000100?thread_ts=${threadTs}&cid=C1SUPPORT` },
+    });
+    expect(slack.requests).toContainEqual({
+      method: 'conversations.history', token: BETA_BOT, form: { channel: 'C1SUPPORT', latest: threadTs, inclusive: 'true', limit: '1' },
+    });
+    expect(slack.requests.filter(({ method }) => method === 'chat.postMessage')).toEqual([
+      { method: 'chat.postMessage', token: BETA_BOT, form: { channel: 'C1SUPPORT', thread_ts: threadTs, text: edited.body } },
+    ]);
+    await daemon.stop();
+    const again = await bootSlack(home, slack);
+    expect((await cardOf(again.api, card.id)).slackDelivery).toEqual(sent.slackDelivery);
+    expect(slack.posts).toHaveLength(1);
+  });
+
+  it('refuses a Slack reply until its parent exists in the selected channel and checks again before sending', async ({ expect }) => {
+    const { api, slack } = await startSlack();
+    await connect(api);
+    const threadTs = '1700000001.000100';
+    const parent = { ts: threadTs, text: 'Parent message' };
+    slack.channelHistory.set('C0DAILY', [parent]);
+    slack.channelHistory.set('C0GENERAL', []);
+    const card = await draftIn(api, { slack: { workspace: ACME.team_id, target: '#general', body: 'A reply', threadTs } });
+    await expect(reviewCard(api, card, card.draft)).rejects.toThrow('first message of that thread');
+    slack.channelHistory.set('C0GENERAL', [{ ...parent, thread_ts: '1700000000.000100' }]);
+    await expect(reviewCard(api, card, card.draft)).rejects.toThrow('first message of that thread');
+    expect(slack.posts).toEqual([]);
+    slack.channelHistory.set('C0GENERAL', [parent]);
+    const reviewed = await reviewCard(api, card, card.draft);
+    expect(reviewed.draft).toMatchObject({ threadTs });
+    slack.channelHistory.set('C0GENERAL', []);
+    await expect(sendCard(api, reviewed, reviewed.draft)).rejects.toThrow('first message of that thread');
+    expect((await cardOf(api, card.id)).slackDelivery).toBeUndefined();
+    expect(slack.posts).toEqual([]);
+  });
+
+  it('requires a new review after edits or a destination change, and blocks discard and disconnect', async ({ expect }) => {
+    const { api, slack } = await startSlack();
+    await connect(api);
+    slack.channelLists.set(ACME_BOT, [{ id: 'C0SUPPORT', name: 'support', is_member: true }]);
+    const input = { workspace: ACME.team_id, target: '#support', body: 'Fixture message' };
+    const card = await draftIn(api, { slack: input });
+    const before = await reviewCard(api, card, card.draft);
+    const saved = await saveCard(api, before, { body: 'Other device edit' });
+    await expect(sendCard(api, before, before.draft)).rejects.toThrow('409:');
+    await expect(sendCard(api, saved, saved.draft)).rejects.toThrow('Review the Slack destination');
+    const reviewed = await reviewCard(api, saved, saved.draft);
+    slack.channelLists.set(ACME_BOT, [{ id: 'C1SUPPORT', name: 'support', is_member: true }]);
+    await expect(sendCard(api, reviewed, reviewed.draft)).rejects.toThrow('409: The Slack destination changed');
+    const changed = await cardOf(api, reviewed.id);
+    expect(changed.slackDelivery).toBeUndefined();
+    const resolved = await reviewCard(api, changed, changed.draft);
+    expect(resolved.slackDelivery?.channel.id).toBe('C1SUPPORT');
+    await api.call('POST', `/v1/draft-cards/${resolved.id}/discard`, {});
+    expect(await sendCard(api, resolved, resolved.draft)).toMatchObject({ state: 'discarded' });
+    const next = await draftIn(api, { slack: input });
+    const ready = await reviewCard(api, next, next.draft);
+    await api.call('DELETE', `/v1/slack/workspaces/${ACME.team_id}`);
+    await expect(sendCard(api, ready, ready.draft)).rejects.toThrow('Slack posting is unavailable');
+    expect(slack.posts).toEqual([]);
+  });
+
+  it('keeps the destination to check after a dropped Slack acknowledgment and never reposts', async ({ expect }) => {
+    const { api, daemon, home, slack } = await startSlack();
+    await connect(api);
+    const card = await draftIn(api, { slack: { workspace: ACME.team_id, target: '#general', body: 'Fixture message' } });
+    const reviewed = await reviewCard(api, card, card.draft);
+    slack.dropReplies.add('chat.postMessage');
+    const unsure = await sendCard(api, reviewed, reviewed.draft);
+    expect(unsure).toMatchObject({ state: 'failed', unconfirmed: true, slackDelivery: { messageTs: null, url: 'https://acme.slack.com/archives/C0GENERAL' } });
+    expect(unsure.error).toContain('Open the conversation in Slack to check.');
+    await daemon.stop();
+    const again = await bootSlack(home, slack);
+    expect((await cardOf(again.api, card.id)).slackDelivery).toEqual(unsure.slackDelivery);
+    expect(await sendCard(again.api, reviewed, reviewed.draft)).toMatchObject({ unconfirmed: true });
+    expect(await sendCard(again.api, unsure, unsure.draft)).toMatchObject({ unconfirmed: true });
+    expect(await reviewCard(again.api, unsure, unsure.draft)).toMatchObject({ unconfirmed: true });
+    expect(slack.posts).toEqual([{ channel: 'C0GENERAL', text: 'Fixture message' }]);
+  });
+
+  it('reviews a Slack direct message and clears the review when Slack refuses to post', async ({ expect }) => {
+    const { api, slack } = await startSlack();
+    await connect(api);
+    const card = await draftIn(api, { slack: { workspace: 'acme.slack.com', target: '@ana', body: 'Fixture DM' } });
+    const reviewed = await reviewCard(api, card, card.draft);
+    expect(reviewed.slackDelivery?.channel).toEqual({ id: 'D0ANA', name: '@ana' });
+    slack.refusals.set('chat.postMessage', 'missing_scope');
+    const refused = await sendCard(api, reviewed, reviewed.draft);
+    expect(refused).toMatchObject({ state: 'failed', unconfirmed: false });
+    expect(refused.slackDelivery).toBeUndefined();
+    await expect(sendCard(api, refused, refused.draft)).rejects.toThrow('Review the Slack destination');
+    expect(slack.posts).toHaveLength(1);
+  });
+
   it('sends what the user edited, from the connected account, and keeps it after a restart', async ({ expect }) => {
     const { api, daemon, google, home } = await start();
     await connectGmail(api);
@@ -188,7 +324,8 @@ describe('a send that fails', () => {
   it('says that Gmail or Slack is not connected, and sends after the user connects it', async ({ expect }) => {
     const { api, google } = await start();
     const slack = await draftIn(api, { slack: { target: '#team', body: 'Hi' } });
-    expect(await sendCard(api, slack, slackDraft)).toMatchObject({ state: 'failed', sentAt: null, unconfirmed: false, error: expect.stringContaining('Slack is not connected') });
+    expect(slack.slackWorkspaces).toEqual([]);
+    await expect(reviewCard(api, slack, slack.draft)).rejects.toThrow('Slack posting is unavailable');
 
     const card = await draftIn(api, { gmail: mail });
     const failed = await sendCard(api, card, gmailDraft);
@@ -271,31 +408,35 @@ describe('a send that fails', () => {
   it('warns that a message may have been sent when nobody knows', async ({ expect }) => {
     const { cards } = open({ slack: async () => Promise.reject(new Error('socket hang up')) });
     const { id } = cards.create(slackDraft, source);
-    const card = await cards.send(id, slackDraft, 0);
+    const reviewed = await cards.reviewSlack(id, slackDraft, 0);
+    const card = await cards.send(id, slackDraft, reviewed.revision);
     expect(card.unconfirmed).toBe(true);
-    expect(card.error).toBe('The send was not confirmed (socket hang up). The message may have been sent. Check the conversation in Slack before you send it again.');
+    expect(card.error).toBe('The send was not confirmed (socket hang up). The message may have been sent. Open the conversation in Slack to check.');
     expect(cards.discard(id)).toMatchObject({ state: 'discarded', error: null, unconfirmed: true });
   });
 
   it('keeps that warning when a later try certainly fails, and drops it once a try succeeds', async ({ expect }) => {
-    const outcomes = [new Error('socket hang up'), new NotSent('Slack is not connected.'), null];
+    const outcomes = [new Error('socket hang up'), new NotSent('Gmail is not connected.'), null];
     const { cards } = open({
-      slack: async () => {
+      gmail: async () => {
         const outcome = outcomes.shift();
         if (outcome) throw outcome;
       },
     });
-    const { id } = cards.create(slackDraft, source);
-    await cards.send(id, slackDraft, 0);
-    const second = await cards.send(id, slackDraft, cards.get(id).revision);
-    expect(second).toMatchObject({ state: 'failed', unconfirmed: true, error: 'Slack is not connected. An earlier try may have been sent. Check the conversation in Slack before you send it again.' });
-    expect(await cards.send(id, slackDraft, second.revision)).toMatchObject({ state: 'sent', unconfirmed: false, error: null });
+    const { id } = cards.create(gmailDraft, source);
+    await cards.send(id, gmailDraft, 0);
+    const second = await cards.send(id, gmailDraft, cards.get(id).revision);
+    expect(second).toMatchObject({ state: 'failed', unconfirmed: true, error: 'Gmail is not connected. An earlier try may have been sent. Check the Sent folder in Gmail before you send it again.' });
+    expect(await cards.send(id, gmailDraft, second.revision)).toMatchObject({ state: 'sent', unconfirmed: false, error: null });
   });
 
   it('does not send again after a crash, and says that it does not know', async ({ expect }) => {
     const first = open({ slack: () => new Promise(() => {}) });
     const { id } = first.cards.create(slackDraft, source);
-    void first.cards.send(id, { ...slackDraft, body: 'Edited' }, 0);
+    const edited = { ...slackDraft, body: 'Edited' };
+    const reviewed = await first.cards.reviewSlack(id, edited, 0);
+    void first.cards.send(id, edited, reviewed.revision);
+    await until('Slack post to start', () => first.cards.get(id).state === 'sending');
     expect(first.cards.get(id).state).toBe('sending');
     expect(first.cards.discard(id).state).toBe('sending');
     expect(first.cards.save(id, { body: 'Too late' }).draft.body).toBe('Edited');
@@ -308,7 +449,9 @@ describe('a send that fails', () => {
   it('writes down the outcome of a send before the daemon stops', async ({ expect }) => {
     const { cards } = open({ slack: (_, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error))) });
     const { id } = cards.create(slackDraft, source);
-    const sending = cards.send(id, slackDraft, 0);
+    const reviewed = await cards.reviewSlack(id, slackDraft, 0);
+    const sending = cards.send(id, slackDraft, reviewed.revision);
+    await until('Slack post to start', () => cards.get(id).state === 'sending');
     await cards.close();
     expect(await sending).toMatchObject({ state: 'failed', error: expect.stringContaining('may have been sent') });
   });
@@ -327,7 +470,8 @@ describe('discarding a draft card', () => {
   it('works after a failed send, and clears the error', async ({ expect }) => {
     const { cards } = open({ slack: async () => Promise.reject(new NotSent('Slack is not connected.')) });
     const { id } = cards.create(slackDraft, source);
-    await cards.send(id, slackDraft, 0);
+    const reviewed = await cards.reviewSlack(id, slackDraft, 0);
+    await cards.send(id, slackDraft, reviewed.revision);
     expect(cards.discard(id)).toMatchObject({ state: 'discarded', error: null });
   });
 

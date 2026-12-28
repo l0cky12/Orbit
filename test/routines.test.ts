@@ -8,7 +8,7 @@ import type { ModelReply, ModelRequest } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
 import { makeClockRig } from './clock-rig.js';
-import { call, makeHome, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { call, makeHome, processesNaming, Session, shell, sleepTwice, spawnDaemon, startInProcess, uniqueNap, until, writeLine } from './helpers.js';
 
 const at = (time: string, day = '01') => new Date(`2030-01-${day}T${time}Z`);
 const everyFiveMinutes = { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } as const;
@@ -91,10 +91,12 @@ describe('the routine clock', () => {
 
   it('does not run while paused, and plans from now when resumed', ({ expect }) => {
     const { routines, slots } = makeClockRig();
-    const { id } = routines.create({ ...brief, schedule: everyTenMinutes }, at('10:00:00'));
+    const { id } = routines.create({ ...brief, schedule: everyTenMinutes, changeAlerts: true }, at('10:00:00'));
     const paused = routines.update(id, { paused: true }, at('10:01:00'));
     expect(paused).toMatchObject({ paused: true, nextRunAt: null });
     routines.tick(at('12:00:00'));
+    expect(routines.runNow(id, at('12:00:00'), { runId: 'slack-check', text: 'New message', receivedAt: at('12:00:00').toISOString() })).toBeNull();
+    expect(routines.runs(id)).toEqual([]);
     const resumed = routines.update(id, { paused: false }, at('12:03:00'));
     expect(resumed).toMatchObject({ paused: false, nextRunAt: '2030-01-01T12:13:00.000Z' });
     routines.tick(at('12:03:01'));
@@ -246,16 +248,16 @@ const create = (api: ApiClient, prompt: string) => api.call<Routine>('POST', '/v
 const runNow = (api: ApiClient, routine: Routine) => api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
 const history = async (api: ApiClient, routine: Routine) => (await api.call<{ runs: RoutineRun[] }>('GET', `/v1/routines/${routine.id}/runs`)).runs;
 const approvals = async (api: ApiClient) => (await api.call<{ approvals: PendingApproval[] }>('GET', '/v1/approvals')).approvals;
-const commandGone = (nap: string) => until('the command to be gone', () => processesNaming(nap).length === 0);
+const commandGone = (nap: string) => until('the command to be gone', async () => (await processesNaming(nap)).length === 0);
 
 async function startNap(api: ApiClient) {
   const nap = uniqueNap();
-  const routine = await create(api, [shell(`sleep ${nap} & sleep ${nap}; true`), shell('echo later > later.txt')].join('\n'));
+  const routine = await create(api, [shell(sleepTwice(nap)), shell(writeLine('later.txt', 'later'))].join('\n'));
   const run = await runNow(api, routine);
   const session = new Session(api, run.sessionId);
   const [pending] = (await session.settled()).approvals;
   await session.decide(pending?.callId ?? '', 'approve');
-  await until('the command to start', () => processesNaming(nap).length > 0);
+  await until('the command to start', async () => (await processesNaming(nap)).length > 0);
   return { nap, routine, run };
 }
 
@@ -268,7 +270,7 @@ describe.concurrent('the routines API', () => {
     const empty = await create(api, 'empty');
     const db = openDatabase(join(home.path, 'agentd.sqlite'));
     try {
-      const insert = db.prepare("INSERT INTO routine_runs VALUES (?, ?, 'manual', NULL, ?, ?)");
+      const insert = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, ?, ?)");
       db.transaction(() => {
         for (let i = 0; i < 101; i++) {
           for (const { id } of [first, second]) insert.run(id + i, id, first.createdAt, id + i);
@@ -291,7 +293,7 @@ describe.concurrent('the routines API', () => {
     const routine = await create(api, 'say hello');
     const path = `/v1/routines/${routine.id}`;
     expect(await api.call('GET', '/v1/routines')).toEqual({ routines: [routine] });
-    expect(await api.call('GET', '/v1/routines?capabilities=1')).toEqual({ routines: [routine], batchHistories: true });
+    expect(await api.call('GET', '/v1/routines?capabilities=1')).toEqual({ routines: [routine], batchHistories: true, restoreOwners: true });
     expect(await api.call('PATCH', path, { title: 'Weekly report', schedule: everyFiveMinutes })).toMatchObject({ title: 'Weekly report', prompt: 'say hello', schedule: everyFiveMinutes });
     expect(await api.call('PATCH', path, { paused: true })).toMatchObject({ paused: true, nextRunAt: null });
     expect(await api.call('PATCH', path, { paused: false })).toMatchObject({ paused: false, nextRunAt: expect.any(String) as string });
@@ -404,7 +406,7 @@ describe.concurrent('the routines API', () => {
     const { api } = await startInProcess(home);
     const { nap, routine, run } = await startNap(api);
     await api.call('DELETE', `/v1/routines/${routine.id}`);
-    expect(processesNaming(nap)).toEqual([]);
+    expect(await processesNaming(nap)).toEqual([]);
     expect(await api.call<SessionView>('GET', `/v1/sessions/${run.sessionId}`)).toMatchObject({ status: 'idle', lastTurn: { status: 'cancelled' } });
     expect(home.read('later.txt')).toBeNull();
   });

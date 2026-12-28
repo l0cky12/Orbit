@@ -60,10 +60,12 @@
 .room-picks { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
 .room-picks legend { padding: 0 0 2px 14.5px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--ui-line); }
 .room-picks .fine { padding: 0 14.5px 8px; }
+.room-picks .field { margin-bottom: 8px; }
+.room-picks ul:empty { display: none; }
 .room-picks ul { max-height: 232px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--field-border); border-radius: 12px; list-style: none; scrollbar-width: thin; }
-.room-picks label { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
-.room-picks label:hover { background: var(--option-hover); }
-.room-picks input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.room-picks li label { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.room-picks li label:hover { background: var(--option-hover); }
+.room-picks li input { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
 .room-picks .avatar { flex: none; }
 .room-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-pick-order { flex: none; min-width: 28px; color: var(--text-soft); font-size: var(--small-size); text-align: right; }

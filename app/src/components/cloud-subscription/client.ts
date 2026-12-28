@@ -1,6 +1,5 @@
 import type { CloudAction, CloudView } from "../../core/cloud/types";
-import { isNative, shell } from "../../native/bridge";
-import { isSimulated } from "../connectors/client";
+import { selectClient, shell } from "../../native/bridge";
 import { sampleCloud } from "./sample";
 
 export interface CloudClient {
@@ -27,9 +26,4 @@ export function agentdCloud(send: Send = (path, init) => fetch(path, init), open
   };
 }
 
-function chooseClient(): CloudClient {
-  if (isNative) return { view: shell.cloudView, act: shell.actOnCloud };
-  return isSimulated ? sampleCloud() : agentdCloud();
-}
-
-export const client = chooseClient();
+export const client = selectClient<CloudClient>({ view: shell.cloudView, act: shell.actOnCloud }, sampleCloud, agentdCloud);

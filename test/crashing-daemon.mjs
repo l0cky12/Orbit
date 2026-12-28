@@ -20,6 +20,7 @@ if (process.env.CRASH_BEFORE_RESUME_YIELDS === '1') {
 
 const crash = (bodies) => {
   writeFileSync(join(process.env.AGENTD_HOME, 'crash.json'), JSON.stringify(bodies));
+  if (process.platform === 'win32') writeFileSync(join(process.env.AGENTD_HOME, `killed-${process.pid}`), '');
   process.kill(process.pid, 'SIGKILL');
 };
 

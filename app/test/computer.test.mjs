@@ -127,6 +127,13 @@ test("a report that is not JSON or lacks the machine and daemon is unreadable", 
   }
 });
 
+test("Windows names its own sandbox instead of bubblewrap", async () => {
+  const windows = async (available) => describeComputer(CONNECTED, await collected(report({ os: { platform: "win32", name: null, kernel: "10.0.26200", arch: "x64" }, bwrap: { available, version: null } })), NOW);
+  assert.equal(facts(await windows(true)).Sandbox, "Windows AppContainer");
+  assert.equal(facts(await windows(false)).Sandbox, "Not found");
+  assert.match(note(await windows(false), "Sandbox"), /Reinstall Orbit/);
+});
+
 test("an older agentd, missing settings and no sandbox still read plainly", async () => {
   const sparse = report({
     orbitVersion: null,

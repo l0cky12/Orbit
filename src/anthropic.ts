@@ -85,12 +85,14 @@ export class AnthropicProvider implements Provider {
         output_config: { effort: this.#effort },
         cache_control: { type: 'ephemeral' },
         system: request.system,
-        tools: request.tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
-        })),
-        tool_choice: { type: request.allowTools ? 'auto' : 'none' },
+        ...(request.tools.length > 0 && {
+          tools: request.tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
+          })),
+          tool_choice: { type: request.allowTools ? 'auto' : 'none' },
+        }),
         messages: toWire(request.messages),
       },
       { signal },

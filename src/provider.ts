@@ -11,10 +11,11 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ImageBlock = { type: 'image'; mediaType: (typeof IMAGE_TYPES)[number] | 'image/gif'; data: string };
 export type UserBlock = { type: 'text'; text: string } | ImageBlock | { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
 export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistant'; content: AssistantBlock[] };
-export type Usage = { contextTokens: number; outputTokens: number };
+/** `estimated` marks a count that the provider did not report in full. */
+export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean };
+export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; outputSchema?: Record<string, unknown> };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}

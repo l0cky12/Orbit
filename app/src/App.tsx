@@ -9,6 +9,7 @@ import { openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
+import { PaneEdge, paneStyle, usePaneWidths } from "./components/PaneEdge";
 import { PagePanel } from "./components/pages/PagePanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
@@ -107,6 +108,8 @@ function useDetailsFocus(open: boolean) {
 function Panes({ bot }: { bot: Bot }) {
   const layout = useLayout();
   const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = layout;
+  const widths = usePaneWidths();
+  const resizable = !narrow && !compact;
   useSidebarFocus(layout);
   useDetailsFocus(detailsOpen);
   const [starting, setStarting] = useState(true);
@@ -128,14 +131,16 @@ function Panes({ bot }: { bot: Bot }) {
   return (
     <div className={frame} id="app">
       <Onboarding />
-      <aside className="sidebar" id="sidebar" aria-label="Bots" inert={single && !sidebarOpen}>
+      <aside className="sidebar" id="sidebar" aria-label="Bots" style={resizable ? paneStyle(widths.sidebar) : undefined} inert={single && !sidebarOpen}>
         <Sidebar />
+        {resizable && <PaneEdge {...widths.sidebar} />}
       </aside>
       <Chat bot={bot} />
       <PagePanel botId={bot.id} />
       <ArtifactPanel botId={bot.id} />
-      <aside className="details" id="details" aria-label="Bot details" inert={!detailsOpen}>
+      <aside className="details" id="details" aria-label="Bot details" style={!narrow ? paneStyle(widths.details) : undefined} inert={!detailsOpen}>
         <Details bot={bot} />
+        {!narrow && detailsOpen && <PaneEdge {...widths.details} />}
       </aside>
       <button className="scrim" data-action="close-panes" aria-label="Close panel" tabIndex={-1} onClick={closePanes} />
     </div>

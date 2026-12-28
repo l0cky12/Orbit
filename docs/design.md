@@ -67,7 +67,8 @@ Using an entry never asks, because the user decided that when they saved it. The
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
-On Linux they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Linux and Windows they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
+On Windows, `orbit-storage.exe` does this, because Node cannot open a file relative to a folder. Node opens a file to read it, and then compares its identity with the file that the helper finds.
 
 `run_command` runs each program inside bubblewrap, a small Linux tool that gives a program its own view of the system. The program sees:
 
@@ -79,6 +80,23 @@ On Linux they then open each folder from inside the one before it, so a program 
 Your other files, the daemon's token, and its database do not exist inside.
 Bubblewrap uses the same kernel features that containers use. It needs no image, no background service, and no root access.
 If bubblewrap cannot start, the daemon logs the reason and does not offer `run_command`. The other tools still work.
+
+### On Windows
+
+`orbit-storage.exe` starts each program in an AppContainer. That is the sandbox of the apps from the Microsoft Store, and it needs no administrator. Windows refuses such a program every file, registry key, pipe, and process that does not name the container.
+
+- The workspace names a capability that only the commands of this home get. The first start writes it to every file in the workspace. That took 3 seconds for 20,000 files.
+- Each command has a container and device names of its own, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
+- Windows does not pass these names on to the programs that a program starts. The helper is therefore the debugger of them all. It hears of each program before that runs its first instruction, and gives it the names then. A program can see that it has a debugger. One that throws thousands of exceptions runs several times slower, and a stack overflow can end with another exit code.
+- The command has a window station and a desktop of its own. On yours, it could take a picture of the screen.
+- A job object ends every process with the command, and limits them to half of the memory and 1,024 processes.
+- A command with network access reaches the internet and the local network, but no service on this computer. Windows keeps containers away from it.
+
+A logon session of its own, as `runas /netonly` makes one, would pass the names on without a debugger. It is not an option. Windows then encrypts what other programs of the user save with the password of that session, and nobody can read it again.
+
+A program can read the registry settings of the user. Taking the user out of the token hides them, but then PowerShell does not start, and Node cannot talk to the programs it starts.
+Programs that need the shell of Git for Windows, such as Git hooks, do not start in a container. `cmd.exe` cannot start a program by its full path there, because it looks at `C:\` first.
+Windows Server 2025 and older versions refuse `NUL` to a container. There the command gets a file in its `TEMP` folder as `NUL`.
 
 Some things stay open:
 
@@ -286,7 +304,7 @@ The answer has its own endpoint. The daemon hides the secret values, writes the 
 Saves wait for each other. A second submit joins the first one while it runs, and gets `already_saved` after it.
 An entry also holds the values that it replaced and the call that saved it. When the daemon reads the Vault, it takes back each entry whose call was never approved. That covers a crash, a failed write, and a form that was closed during the write.
 
-No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages, chats and forks with the reason, because their text can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
+No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages and chats with the reason, because their text can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
 The encrypted Vault keeps replaced secrets on this computer so the daemon can still redact them. Backups include only the current fields of each form.
 The daemon can show nonsecret fields such as user names and addresses in tool output. Otherwise your own email address would disappear from your chats. A field that sounds like a password, a key or a code must be secret.
 

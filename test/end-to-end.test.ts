@@ -1,6 +1,6 @@
 import { it } from 'vitest';
 import { ApiClient } from '../src/client.js';
-import { call, everythingServer, makeHome, runCli, Session, spawnDaemon, until } from './helpers.js';
+import { call, everythingServer, makeHome, runCli, Session, shell, spawnDaemon, until } from './helpers.js';
 
 it('runs the whole product through agentctl', async ({ expect }) => {
   const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer], safeTools: ['echo'] } } });
@@ -19,7 +19,7 @@ it('runs the whole product through agentctl', async ({ expect }) => {
   const session = (await cli('new', 'errands')).trim();
   const steps = [
     call('write_file', { path: 'notes/list.txt', content: 'milk\neggs\n' }),
-    call('run_command', { program: 'wc', args: ['-l', 'notes/list.txt'] }),
+    shell({ sh: 'wc -l notes/list.txt', js: "console.log(fs.readFileSync('notes/list.txt', 'utf8').split('\\n').length - 1, 'notes/list.txt');" }),
     call('read_file', { path: 'notes/list.txt' }),
     call('remember', { fact: 'the shopping list is in notes/list.txt' }),
     call('mcp__everything__echo', { message: 'from mcp' }),

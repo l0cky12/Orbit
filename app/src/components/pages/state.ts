@@ -20,6 +20,7 @@ export function openPage(id: string) {
   closeArtifact();
   viewer.set({ id, version: null });
 }
+export const onPageViewerChanged = viewer.subscribe;
 export const pageIsOpen = () => viewer.get().id !== null;
 export const closePage = () => viewer.set(CLOSED);
 export const showVersion = (version: number | null) => viewer.set({ version });

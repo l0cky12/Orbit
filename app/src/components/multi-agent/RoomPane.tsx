@@ -8,6 +8,7 @@ import { useLayout, useView, useWorld, view } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
+import { useSelection } from "../chat/use-selection";
 import { fitComposer } from "../chat/fit-composer";
 import { useFill } from "../chat/Chat";
 import { Content } from "../chat/Messages";
@@ -188,6 +189,8 @@ function RoomComposer({ room }: { room: RoomView }) {
   const [mention, setMention] = useState<(Mention & { dismissed: boolean }) | null>(null);
   const [chosen, setChosen] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  useSelection(text, setText);
+  const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   useLayoutEffect(fitComposer);
 
@@ -246,6 +249,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         id="composer-input"
         ref={input}
         rows={1}
+        spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
         placeholder={lead ? `Message ${lead}, or @ a Bot` : "Message the room"}

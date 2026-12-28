@@ -29,7 +29,7 @@ function filesOf(home: Home): Map<string, string> {
     readdirSync(folder).flatMap((name) => {
       const path = join(folder, name);
       if (path === home.workspace) return [];
-      return statSync(path).isDirectory() ? read(path) : [[path.slice(home.path.length + 1), readFileSync(path, 'latin1')]];
+      return statSync(path).isDirectory() ? read(path) : [[path.slice(home.path.length + 1).replaceAll('\\', '/'), readFileSync(path, 'latin1')]];
     });
   return new Map(read(home.path));
 }
@@ -85,7 +85,7 @@ describe.concurrent('a Vault form', () => {
   it('keeps the values out of the database, the model, the API and the logs, also after a restart', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const first = await spawnDaemon(home);
-    const echo = shell('printf %s "$KEY" > used.txt; printf "%s" "$KEY"', { env: { KEY: '{{secret:EXAMPLE_KEY}}' } });
+    const echo = shell({ sh: 'printf %s "$KEY" > used.txt; printf "%s" "$KEY"', js: "fs.writeFileSync('used.txt', process.env.KEY); process.stdout.write(process.env.KEY);" }, { env: { KEY: '{{secret:EXAMPLE_KEY}}' } });
     const { session, submit } = await ask(first.api, call(VAULT_FORM_TOOL, KEY), echo);
     const answers = [await submit({ api_key: API_KEY }), await submit({ api_key: API_KEY })];
     await session.approveAll();
@@ -106,7 +106,7 @@ describe.concurrent('a Vault form', () => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
     const resumed = new Session(api, session.id);
-    await resumed.send(shell('printf %s "$KEY"', { env: { KEY: '{{secret:EXAMPLE_KEY}}' } }));
+    await resumed.send(shell({ sh: 'printf %s "$KEY"', js: 'process.stdout.write(process.env.KEY);' }, { env: { KEY: '{{secret:EXAMPLE_KEY}}' } }));
     await resumed.approveAll();
     expect((await resumed.results()).at(-1)).toMatchObject({ status: 'ok', output: expect.stringContaining('[redacted:EXAMPLE_KEY]') });
     expect(provider.requests.length).toBeGreaterThan(0);
@@ -149,18 +149,15 @@ describe.concurrent('a Vault form', () => {
     expect((await session.events()).filter(({ kind }) => kind === 'approval_decided' || kind === 'tool_result')).toHaveLength(2);
   });
 
-  it('stays saved in the chat and in a fork of it, also after a restart', async ({ expect }) => {
+  it('stays saved in the chat after a restart', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const first = await startInProcess(home);
     const { session, callId, submit } = await ask(first.api, call(VAULT_FORM_TOOL, KEY));
     await submit({ api_key: API_KEY });
     await session.settled();
-    const fork = await first.api.call<{ id: string }>('POST', `/v1/sessions/${session.id}/fork`, { title: 'Copy', at: { callId, started: false } });
     await first.daemon.stop();
     const { api } = await startInProcess(home);
-    for (const id of [session.id, fork.id]) {
-      expect(await api.call('POST', `/v1/sessions/${id}/vault-forms/${callId}`, { values: { api_key: 'another-dummy-value' } })).toEqual({ result: 'already_saved' });
-    }
+    expect(await api.call('POST', `/v1/sessions/${session.id}/vault-forms/${callId}`, { values: { api_key: 'another-dummy-value' } })).toEqual({ result: 'already_saved' });
     expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
   });
 
@@ -425,7 +422,6 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     const read = call('read_file', { path: 'env.txt' });
     await expect(session.send(`${API_KEY} ${read}`)).rejects.toThrow(/503: .*Unlock it and try again/);
     await expect(Session.create(api)).rejects.toThrow(/503/);
-    await expect(api.call('POST', `/v1/sessions/${session.id}/fork`, { title: 'Copy', at: { callId: earlier.callId, started: false } })).rejects.toThrow(/503/);
     await expect(api.call('POST', '/v1/rooms', { title: API_KEY, members: [] })).rejects.toThrow(/503/);
     await expect(api.call('POST', '/v1/rooms/example/messages', { text: API_KEY })).rejects.toThrow(/503/);
     await expect(api.call('POST', `/v1/sessions/${session.id}/question-cards/example`, {})).rejects.toThrow(/503/);
@@ -545,6 +541,18 @@ it('refuses every word that saved events are built from', async ({ expect }) => 
     }
   });
   expect(accepted).toEqual([]);
+});
+
+it('protects command names in saved events when the sandbox is unavailable', ({ expect }) => {
+  for (const name of ['run_command', 'run_command_with_network']) {
+    expect(() => savedFrom(VaultForm.parse(KEY), { api_key: name }, { sessionId: 's', callId: 'c' }, [])).toThrow(/too common a word/);
+  }
+});
+
+it('protects the names of optional fields in events', ({ expect }) => {
+  for (const value of ['userStarted', 'assisted', 'restrictedRead', 'summaryCall', 'failedCall', 'estimated']) {
+    expect(() => savedFrom(VaultForm.parse(KEY), { api_key: value }, { sessionId: 's', callId: 'c' }, [])).toThrow(/too common a word/);
+  }
 });
 
 it('refuses a secret that hides in an id in another encoding', ({ expect }) => {

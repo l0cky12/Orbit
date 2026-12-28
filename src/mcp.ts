@@ -42,6 +42,7 @@ type Permit = { tool: string; connection: Connection | null; refusal: string | n
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
 export type McpServer = {
+  owner?: object;
   timeoutMs: number;
   connectTimeoutMs: number;
   isSafe(tool: string): boolean;
@@ -62,6 +63,14 @@ export function serverEnv(workspace: string): Record<string, string> {
   const { PATH = '', ...inherited } = getDefaultEnvironment();
   const folders = PATH.split(delimiter).filter((folder) => isAbsolute(folder) && !leadsInto(workspace, folder));
   return { ...inherited, PATH: folders.join(delimiter) || '/usr/bin:/bin' };
+}
+
+export function openStdio(command: string, args: string[], cwd: string, env: Record<string, string>) {
+  if (process.platform === 'win32' && isAbsolute(command) && !existsSync(command)) {
+    const extensions = (env.PATHEXT ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(delimiter);
+    if (!extensions.some((ext) => existsSync(command + ext))) throw new Error(`ENOENT: cannot find MCP server ${command}`);
+  }
+  return new StdioClientTransport({ command, args, env, cwd, stderr: 'pipe' });
 }
 
 type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
@@ -160,11 +169,16 @@ export class McpServers {
     }
   }
 
+  ownedBy(name: string, owner: object): boolean {
+    return this.#entries.get(name)?.server.owner === owner;
+  }
+
   find(name: string): Tool | null {
     const [, serverName = '', toolName = ''] = TOOL_NAME.exec(name) ?? [];
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
     return {
+      ...(entry.server.owner && { owner: entry.server.owner }),
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
@@ -178,6 +192,7 @@ export class McpServers {
           if (wasApproved && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           const check = () => {
+            context.beforeSend?.();
             if (wasApproved) return;
             if (!entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
             if (permit.refusal !== null) throw new Error(permit.refusal);
@@ -227,7 +242,7 @@ export class McpServers {
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
         const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
-        return new StdioClientTransport({ command: server.command, args: server.args, env, cwd, stderr: 'pipe' });
+        return openStdio(server.command, server.args, cwd, env);
       },
     };
   }

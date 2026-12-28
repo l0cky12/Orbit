@@ -1,27 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { z } from 'zod';
+import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
 import { localLinks, pack, type Storage } from './snapshot.js';
 
 const MOVE = '/v1/home/move';
+const FOLLOW_UPS = MOVE + '/follow-ups';
+const ReviewedMessage = z.strictObject({
+  position: z.string().regex(/^[1-9][0-9]{0,18}$/),
+  revision: z.string().regex(/^[0-9a-f]{64}$/),
+});
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
 
 export class Moves {
   readonly #db: Db;
+  readonly #followUps: ChatFollowUps;
   readonly #closing = new AbortController();
   #frozen: boolean;
   #writers = 0;
   #moving: Promise<void> | null = null;
 
-  constructor(db: Db) {
+  constructor(db: Db, followUps: ChatFollowUps) {
     this.#db = db;
+    this.#followUps = followUps;
     db.exec(`
       CREATE TABLE IF NOT EXISTS home_departure (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -55,28 +64,42 @@ export class Moves {
   }
 
   addRoutes(server: Server, storage: Storage, background: Background) {
+    const followUps = this.#followUps;
     const Move = localLinks(storage.profile).extend(credentials);
-    addRoutes(server, [['POST', MOVE, async (request) => {
-      const { server, token, accountId, ...local } = await request.body(Move, 8 * 1024 * 1024);
-      await request.canStoreText();
-      if (this.#moving) throw new HttpError(409, 'A move is already in progress.');
-      let origin: string;
-      try {
-        origin = homeOrigin(server);
-      } catch {
-        throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
-      }
-      this.#moving = this.#move(origin, token, accountId, background, (transfer) => pack(storage, local, transfer));
-      try {
-        await this.#moving;
-        return ok({ ok: true });
-      } finally {
-        this.#moving = null;
-      }
-    }]]);
+    addRoutes(server, [
+      ['GET', FOLLOW_UPS, async (request) => {
+        await request.canStoreText();
+        return ok(followUps.reviewForMove());
+      }],
+      ['POST', FOLLOW_UPS + '/cancel', async (request) => {
+        const target = await request.body(ReviewedMessage);
+        await request.canStoreText();
+        request.signal.throwIfAborted();
+        if (!followUps.cancelForMove(target)) throw new HttpError(409, 'This queued message changed. Refresh the list to review it again.');
+        return ok(followUps.reviewForMove());
+      }],
+      ['POST', MOVE, async (request) => {
+        const { server, token, accountId, ...local } = await request.body(Move, 8 * 1024 * 1024);
+        await request.canStoreText();
+        if (this.#moving) throw new HttpError(409, 'A move is already in progress.');
+        let origin: string;
+        try {
+          origin = homeOrigin(server);
+        } catch {
+          throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
+        }
+        this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
+        try {
+          await this.#moving;
+          return ok({ ok: true });
+        } finally {
+          this.#moving = null;
+        }
+      }],
+    ]);
   }
 
-  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }) => string) {
+  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, changeAlerts: boolean) => string) {
     const db = this.#db;
     const previous = db.prepare<[], Departure>('SELECT * FROM home_departure').get();
     if (previous && (previous.server !== server || previous.accountId !== accountId)) throw new HttpError(409, 'Retry the move using the same server and account.');
@@ -100,12 +123,30 @@ export class Moves {
     let payload = previous?.payload;
     if (!payload) {
       if (this.#writers) throw new HttpError(409, 'Let the current changes finish saving and try again.');
+      const blocker = this.#followUps.moveBlocker();
+      if (blocker === 'unavailable') throw new HttpError(409, 'This copy has queued messages outside the current profile. Keep this copy and check the original profile before moving.');
+      if (blocker === 'review') {
+        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Orbit Home settings.');
+      }
       this.#frozen = true;
       try {
         await background.settle();
         this.#closing.signal.throwIfAborted();
+        let changeAlerts = false;
+        const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
+        if (hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+          const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
+            if (error instanceof HttpError && error.status === 404) return null;
+            throw error;
+          });
+          const supported = ImportCapabilities.safeParse(capabilities).data;
+          if (hasRestrictedReads && !supported?.restrictedRoutines) {
+            throw new HttpError(409, 'Update Orbit Home before moving routines with reviewed Google access. Your work is still on this device.');
+          }
+          changeAlerts = supported?.changeAlerts === true;
+        }
         payload = db.transaction(() => {
-          const text = prepare(transfer);
+          const text = prepare(transfer, changeAlerts);
           db.prepare('INSERT INTO home_departure VALUES (1, ?, ?, ?, ?)').run(transfer.operationId, accountId, server, text);
           return text;
         }).immediate();

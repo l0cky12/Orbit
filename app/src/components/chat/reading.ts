@@ -1,7 +1,9 @@
+import { localSpeech } from "../../core/voice/local-speech";
+import { openLocalVoices } from "../dialogs/local-voices";
 import { useEffect } from "react";
-import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
+import { firstSpeech, readingPassages } from "../../core/voice/read-aloud";
 import { isNative } from "../../native/bridge";
-import { speak, type Speaking } from "../../native/speaking";
+import { NO_VOICES, speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { currentBot, view } from "../../ui/session";
@@ -26,7 +28,7 @@ function passagesIn(bubble: Element): readonly Passage[] {
   }
   return blocks.flatMap(({ nodes }) => {
     const text = nodes.map(({ data }) => data).join("");
-    return passagesOf(text).map(({ start, end }) => {
+    return readingPassages(text).map(({ start, end, text: spoken }) => {
       let offset = 0;
       const ranges = nodes.flatMap((node) => {
         const from = Math.max(start - offset, 0);
@@ -34,7 +36,7 @@ function passagesIn(bubble: Element): readonly Passage[] {
         offset += node.length;
         return from < to ? [rangeIn(node, from, to - from)] : [];
       });
-      return { text: text.slice(start, end).trim(), ranges };
+      return { text: spoken, ranges };
     });
   });
 }
@@ -75,11 +77,13 @@ export function readAloud(id: string) {
       if (!reading.started) view.set({ reading: { ...reading, started: true } });
     },
     onEnd: stopReading,
-    onTrouble(trouble) {
+    onTrouble(trouble, missingPack) {
       stopReading();
+      if (isNative && trouble === NO_VOICES) return openLocalVoices("No system voice is available. Download a voice here, then press Play again.");
+      if (missingPack) return openLocalVoices(trouble);
       toast(trouble);
     },
-  });
+  }, localSpeech(view.get().prefs));
 }
 
 export function toggleReading() {

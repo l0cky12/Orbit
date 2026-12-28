@@ -4,12 +4,12 @@ import { ApiClient } from '../client.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
 
-const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs']);
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'decisions', 'decision-counts', 'usage']);
 const WORKSPACE = new Set([
-  'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills',
-  'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
+  'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
+  'library', 'attachments', 'pages', 'goals', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
-const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 function allowed(method: string, target: string): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
@@ -106,6 +106,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     if (method === 'DELETE' && url === '/v1/home/session') {
       owner.revoke(device.id);
       for (const [open, id] of active) if (id === device.id) open.destroy();
+      await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
       return answer(response, 200, { ok: true });
     }
     active.set(response, device.id);

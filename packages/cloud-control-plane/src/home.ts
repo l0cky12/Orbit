@@ -55,11 +55,25 @@ export class Homes {
     return identity(account);
   }
 
-  logout(token: string) {
-    this.account(token);
+  async logout(token: string) {
+    const account = this.account(token);
     this.#accounts.signOut(token);
     for (const [response, session] of this.#streams) if (token === session) response.destroy();
+    await this.#pauseFollowUps(account.id).catch(() => {});
     return { ok: true };
+  }
+
+  async #pauseFollowUps(accountId: string) {
+    const path = '/v1/sessions/follow-ups/pause';
+    const box = this.#boxes.home(accountId);
+    const grant = await this.#tokens.sign(accountId, box.id, 'POST ' + path);
+    const response = await fetch(new URL(path, boxOrigin(box.url)), {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + grant.token },
+      signal: AbortSignal.timeout(4_000),
+      redirect: 'error',
+    });
+    await response.body?.cancel();
   }
 
   async forward(request: IncomingMessage, response: ServerResponse, token: string): Promise<void> {

@@ -9,8 +9,10 @@ import { openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
+import { decisionReminders } from "../native/decision-reminders";
 import { isMainWindow, openShellStorage } from "../native/documents";
 import { createHomeSync, type HomeStatus } from "../native/home";
+import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
@@ -134,10 +136,16 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
   return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
 }
 
+export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
+  ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
+  : null;
+
 export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
+      reminders: decisionReminders,
+      ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
         const { replyTo: newer } = view.get();
@@ -165,10 +173,20 @@ export const native = isNative
 
 export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { resetWorld: freshWorld }) });
 
+export type ChatChange = "reset" | { botId: string };
+export const chatChange = createStore<{ pending: ChatChange | null }>({ pending: null });
+export function changingChat(id: string) {
+  const { pending } = chatChange.get();
+  return pending === "reset" || pending?.botId === id;
+}
+
 export const startView: SavedView = showsSample ? firstView : {
   ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
 };
 const savedView = saved?.view ?? startView;
+// Existing v1.1 downloads contain Maple instead of the v1.0 English speaker bank.
+const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
+  await shell.kokoroInstalled("legacy").catch(() => false) && !await shell.kokoroInstalled("kokoro").catch(() => false);
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
@@ -180,6 +198,7 @@ function content(): Saved {
   const draftRevision = home?.draftRevision();
   return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
+export const saveViewToDisk = async () => Boolean(orbit?.write(content())) && await savedToDisk("orbit");
 orbit?.markCurrent(content());
 let saving = false;
 function save() {
@@ -191,6 +210,7 @@ function save() {
   });
 }
 view.subscribe(save);
+if (keepMaple) view.set({ prefs: { ...view.get().prefs, voicePack: "legacy" } });
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
@@ -297,7 +317,8 @@ function announceReplies() {
     const now = core.snapshot();
     const bot = currentBot();
     const known = bot && before.conversations[bot.id];
-    if (bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
+    const restoringSample = !native && showsSample && chatChange.get().pending === "reset";
+    if (!restoringSample && bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
       for (const text of newAnnouncements(known.items, itemsIn(now, bot.id))) announce(`${bot.name}: ${text}`);
     }
     before = now;

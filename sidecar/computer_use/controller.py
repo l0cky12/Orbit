@@ -1,0 +1,124 @@
+"""Only the local controller can turn a proposed action into input."""
+
+import base64
+import io
+import json
+import time
+
+from PIL import ImageChops
+
+
+class Stopped(Exception):
+    pass
+
+
+def picture(frame):
+    view = frame.copy()
+    view.thumbnail((1440, 1000))
+    data = io.BytesIO()
+    view.save(data, "JPEG", quality=85)
+    return {"mediaType": "image/jpeg", "data": base64.b64encode(data.getvalue()).decode()}
+
+
+def changed(before, after, action):
+    if before.size != after.size:
+        return True
+    diff = ImageChops.difference(before, after).convert("L")
+    for x, y in (("x", "y"), ("toX", "toY")):
+        if x in action:
+            left, top = round(before.width * action[x]), round(before.height * action[y])
+            if diff.crop((left - 16, top - 16, left + 16, top + 16)).getextrema()[1] > 32:
+                return True
+    # Unrelated animation can continue outside a pointer target.
+    if "x" in action:
+        return False
+    # Permit a blinking caret away from keyboard input.
+    return sum(diff.histogram()[25:]) > before.width * before.height * 0.002
+
+
+def run(backend, ui, goal, scope, plan, controls):
+    history = []
+    previous = None
+    repeats = 0
+    try:
+        for _ in range(32):
+            try:
+                ui.checkpoint()
+                frame = backend.capture()
+                observation = dict(goal=goal, scope=scope, image=picture(frame),
+                                   controls=controls(frame.size), history=history[-12:])
+                if ui.checkpoint():
+                    continue
+                result = plan(observation)
+                action = result["action"]
+                if ui.checkpoint():
+                    history.append("User took over. Check the new screen before continuing.")
+                    continue
+                kind = action["kind"]
+                if kind == "wait":
+                    ui.wait(1)
+                    continue
+                if kind == "stop":
+                    return "Stopped. " + action["message"]
+                if action == previous and repeats >= 1:
+                    return "Stopped after two identical actions. Check the application."
+                if kind != "done":
+                    ui.approve(action, frame)
+                if ui.checkpoint() or changed(frame, backend.capture(), action):
+                    history.append("The screen changed. Nothing was sent. Find the target again.")
+                    continue
+                if kind == "done":
+                    return "Model report: " + action["message"]
+                repeats = repeats + 1 if action == previous else 0
+                previous = action
+                backend.perform(action)
+                history.append(json.dumps(action, ensure_ascii=False)[:500])
+                ui.wait(0.35)
+            except RuntimeError as error:
+                reason = getattr(error, "reason", None)
+                if reason == "stop":
+                    raise Stopped() from error
+                if reason not in ("pause", "stale"):
+                    raise
+                history.append("Interrupted. Check what actually happened before continuing.")
+                previous = None
+                ui.wait(0.25)
+        return "Stopped at the 32 step limit. Check the application."
+    finally:
+        backend.close()
+
+
+def visible_controls(size):
+    """Only inspect the active desktop window. Never read editable text."""
+    try:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+        Atspi.set_timeout(80, 100)
+        deadline = time.monotonic() + 0.15
+        desktop = Atspi.get_desktop(0)
+        labels = []
+        for index in range(min(desktop.get_child_count(), 40)):
+            if time.monotonic() >= deadline:
+                break
+            app = desktop.get_child_at_index(index)
+            for i in range(min(app.get_child_count(), 16)):
+                window = app.get_child_at_index(i)
+                if not window.get_state_set().contains(Atspi.StateType.ACTIVE):
+                    continue
+                pending = [window]
+                while pending and len(labels) < 50 and time.monotonic() < deadline:
+                    item = pending.pop()
+                    if not item.get_state_set().contains(Atspi.StateType.SHOWING):
+                        continue
+                    if item.get_role() in (Atspi.Role.PUSH_BUTTON, Atspi.Role.CHECK_BOX,
+                                           Atspi.Role.MENU_ITEM, Atspi.Role.PAGE_TAB):
+                        box = item.get_extents(Atspi.CoordType.SCREEN)
+                        x, y = (box.x + box.width / 2) / size[0], (box.y + box.height / 2) / size[1]
+                        if 0 <= x <= 1 and 0 <= y <= 1 and item.get_name():
+                            labels.append(f"{round(x*1000)},{round(y*1000)} {item.get_name()[:120]}")
+                    pending.extend(item.get_child_at_index(j) for j in range(min(item.get_child_count(), 60)))
+                return labels
+        return labels
+    except Exception:
+        return []

@@ -84,3 +84,49 @@ async fn a_routine_that_events_start_keeps_its_schedule_through_the_listing() {
     assert_eq!(serde_json::to_value(&listing.routines[0].schedule).unwrap(), schedule());
     assert_eq!(serde_json::to_value(&listing.runs[0]).unwrap()["trigger"], "event");
 }
+
+#[tokio::test]
+async fn desktop_records_new_routine_owners_and_restores_only_known_missing_owners() {
+    let routine = |id| json!({ "id": id, "title": "Review", "prompt": "Review it", "schedule": schedule(), "paused": false });
+    let mut current = routine("new");
+    current["botId"] = json!("ada");
+    let daemon = Daemon::answering(move |line| match line {
+        "POST /v1/routines" => (201, current.clone()),
+        "GET /v1/routines?capabilities=1" => {
+            (200, json!({ "routines": [current, routine("old"), routine("unknown")], "restoreOwners": true }))
+        }
+        "POST /v1/routine-owners" => (200, json!({ "restored": 1 })),
+        _ => (200, json!({ "runs": [] })),
+    })
+    .await;
+    let client = &daemon.client;
+    let draft = json!({ "title": "Review", "prompt": "Review it", "schedule": schedule() });
+    client.create_routine("ada", &serde_json::from_value(draft).unwrap()).await.unwrap();
+    client.sessions.set_routine("old", "bo").unwrap();
+    client.sessions.set_routine("new", "outdated").unwrap();
+    let listing = client.routines().await.unwrap();
+    assert_eq!(listing.routines[0].bot_id.as_deref(), Some("ada"));
+    assert_eq!(listing.routines[1].bot_id.as_deref(), Some("bo"));
+    assert_eq!(listing.routines[2].bot_id, None);
+    let asked = daemon.asked();
+    assert_eq!(asked[0].1["botId"], "ada");
+    assert_eq!(asked[2], ("POST /v1/routine-owners".into(), json!([{ "routineId": "old", "botId": "bo" }])));
+}
+
+#[tokio::test]
+async fn a_paused_owner_restore_does_not_hide_the_routines_or_their_history() {
+    let routine = json!({ "id": "r1", "title": "Review", "prompt": "Review it", "schedule": schedule(), "paused": false });
+    let run = json!({ "id": "run1", "routineId": "r1", "trigger": "event", "startedAt": "2030-01-01T10:05:00Z", "sessionId": "s1", "outcome": "completed", "reason": "" });
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/routines?capabilities=1" => (200, json!({ "routines": [routine], "restoreOwners": true })),
+        "POST /v1/routine-owners" => (409, json!({ "error": "This copy is paused for Orbit Home." })),
+        "GET /v1/routines/r1/runs" => (200, json!({ "runs": [run] })),
+        _ => (404, json!({ "error": "Unexpected request" })),
+    })
+    .await;
+    daemon.client.sessions.set_routine("r1", "ada").unwrap();
+    let listing = daemon.client.routines().await.unwrap();
+    assert_eq!(listing.routines[0].bot_id.as_deref(), Some("ada"));
+    assert_eq!(listing.runs[0].id, "run1");
+    assert_eq!(daemon.asked()[1].0, "POST /v1/routine-owners");
+}

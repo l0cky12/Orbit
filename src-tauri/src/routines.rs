@@ -54,6 +54,8 @@ pub struct RoutineChange {
     pub schedule: Option<Schedule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_alerts: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -68,6 +70,14 @@ pub struct Routine {
     pub prompt: String,
     pub schedule: Schedule,
     pub paused: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted_read: bool,
+    #[serde(default)]
+    pub change_alerts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -101,6 +111,8 @@ pub struct Run {
     /// An agentd from before this field leaves it out.
     #[serde(default)]
     pub reply: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert_generation: Option<String>,
 }
 
 /// Every routine that agentd has, and their latest runs with the newest first.
@@ -132,8 +144,22 @@ impl Client {
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         if !self.sessions.is_home() {
+            let mut missing = Vec::new();
             for routine in &mut routines {
-                routine.bot_id = self.sessions.bot_of(&routine.id);
+                if routine.bot_id.is_none() {
+                    routine.bot_id = self.sessions.bot_of(&routine.id);
+                    if answer["restoreOwners"] == true
+                        && let Some(bot) = &routine.bot_id
+                    {
+                        missing.push(json!({ "routineId": routine.id, "botId": bot }));
+                    }
+                }
+            }
+            for owners in missing.chunks(200) {
+                // A move to Orbit Home can pause writes. Keep the listing and retry missing owners on the next refresh.
+                if self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await.is_err() {
+                    break;
+                }
             }
         }
         Ok((routines, answer["batchHistories"] == true))
@@ -196,9 +222,18 @@ impl Client {
         let mut body = json!(routine);
         if self.sessions.is_home() {
             self.session_of(bot)?;
-            body["botId"] = json!(bot);
         }
-        let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(body)).await?)?;
+        body["botId"] = json!(bot);
+        let created = match self.call(Method::POST, "/v1/routines", Some(body)).await {
+            // A new desktop bot may still be syncing. The next listing will restore its recorded owner.
+            Err(ApiError::Missing(_)) if !self.sessions.is_home() => self.call(Method::POST, "/v1/routines", Some(json!(routine))).await?,
+            other => other?,
+        };
+        let made: Routine = understood(created)?;
+        self.bind_created_routine(bot, made).await
+    }
+
+    pub(crate) async fn bind_created_routine(&self, bot: &str, made: Routine) -> Result<String, ApiError> {
         if let Err(error) = self.sessions.set_routine(&made.id, bot) {
             self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
             return Err(error.into());

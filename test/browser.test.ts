@@ -1,6 +1,7 @@
+import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { connect, createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { describe, it } from 'vitest';
 import { isBrowsable, startPublicProxy } from '../src/browser/proxy.js';
 import { loadConfig } from '../src/config.js';
 import { call, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
-import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, startBrowsing, startSite } from './browsing.js';
+import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, SLOW_PAGE_MS, startBrowsing, startSite } from './browsing.js';
 
 describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, () => {
   it('opens a page after approval, and shows its text and controls', async ({ expect }) => {
@@ -237,7 +238,7 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
     await until('the site to be asked', () => visits.some(({ path }) => path === '/slow'));
     await api.call('POST', `/v1/sessions/${session.id}/stop`, {});
     await session.settled();
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS + 500));
     expect((await run(api, session, 'browser_read', {})).output).toContain('Title: Shop');
   });
 
@@ -264,10 +265,12 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
 
   it('leaves no Chromium behind when agentd is killed', async ({ expect }) => {
     const home = makeHome({ browser: { path: program ?? '' } });
-    const daemon = await spawnDaemon(home);
+    // Chrome does not start with the empty user profile that a test daemon gets on Windows.
+    const { USERPROFILE } = process.env;
+    const daemon = await spawnDaemon(home, USERPROFILE ? { env: { USERPROFILE } } : {});
     const session = await Session.create(daemon.api);
-    await run(daemon.api, session, 'browser_open', { url: 'http://127.0.0.1/' });
-    expect(chromiumsOf(home).length).toBeGreaterThan(0);
+    const { output } = await run(daemon.api, session, 'browser_open', { url: 'http://127.0.0.1/' });
+    expect(chromiumsOf(home).length, output).toBeGreaterThan(0);
     await daemon.kill('SIGKILL');
     await until('Chromium to stop', () => chromiumsOf(home).length === 0);
   });
@@ -366,17 +369,16 @@ describe('what the browser needs', () => {
 
   /** Stands in for a Chromium that starts but does not do all that it is asked. */
   const startBrokenBrowser = async (script: string) => {
-    const home = makeHome({});
-    const program = join(home.path, 'broken');
-    writeFileSync(program, script, { mode: 0o755 });
-    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(home.path, 'config.json'), 'utf8')), browser: { path: program } }));
-    const { api, daemon } = await startInProcess(home);
+    const home = makeHome({ browser: { path: process.execPath } });
+    const program = join(home.path, 'broken.cjs');
+    writeFileSync(program, script);
+    const { api, daemon } = await startInProcess(home, undefined, { browserArgs: [program] });
     const session = await Session.create(api);
     await session.post(call('browser_open', { url: 'http://127.0.0.1/' }));
     await session.decide((await session.settled()).approvals[0]?.callId ?? '', 'approve');
     return { daemon, session, profile: join(home.path, 'chromium-profile') };
   };
-  const answering = (answer: string) => `#!${process.execPath}
+  const answering = (answer: string) => `
     const fs = require('node:fs');
     let unread = '';
     fs.createReadStream(null, { fd: 3 }).on('end', () => process.exit()).on('data', (chunk) => {
@@ -390,7 +392,7 @@ describe('what the browser needs', () => {
     });`;
 
   it.for([
-    ['Chromium never answers', '#!/bin/sh\ntouch asked\nexec sleep 60\n'],
+    ['Chromium never answers', "require('node:fs').writeFileSync('asked', ''); setTimeout(() => {}, 60_000)"],
     ['a Bot waits for its own context', answering('null')],
   ])('stops with agentd while %s', async ([, script = ''], { expect }) => {
     const { daemon, profile } = await startBrokenBrowser(script);
@@ -408,12 +410,23 @@ describe('what the browser needs', () => {
     expect(existsSync(profile)).toBe(false);
   });
 
+  it('waits for a Chromium helper to release the profile after the browser exits', async ({ expect }) => {
+    const { session, profile } = await startBrokenBrowser("setInterval(() => { if (require('node:fs').existsSync('done')) process.exit() }, 20)");
+    await until('the browser profile', () => existsSync(profile));
+    const helper = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 1800)'], { cwd: profile, windowsHide: true });
+    await once(helper.stdout, 'data');
+    writeFileSync(join(profile, 'done'), '');
+    await session.settled();
+    expect((await session.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('Chromium stopped') });
+    expect(existsSync(profile)).toBe(false);
+  });
+
   it('says why Chromium stopped, although a long stack trace follows', async ({ expect }) => {
-    const script = `#!/bin/sh
-echo '[7:7:1226/024640.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:128] No usable sandbox! Update your kernel.' >&2
-for line in $(seq 200); do echo "#$line 0x5597aaa5f412 base::debug::CollectStackTrace()" >&2; done
-exit 1
-`;
+    const script = `
+      console.error('[7:7:1226/024640.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:128] No usable sandbox! Update your kernel.');
+      for (let i = 0; i < 200; i++) console.error('#' + i + ' 0x5597aaa5f412 base::debug::CollectStackTrace()');
+      process.exitCode = 1;
+    `;
     const { session } = await startBrokenBrowser(script);
     await session.settled();
     const { output } = (await session.results()).at(-1) ?? {};

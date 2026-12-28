@@ -1,15 +1,22 @@
 use std::{
     env, fs, io,
-    net::Ipv4Addr,
-    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
     thread,
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, Signal, geteuid, kill_process, set_parent_process_death_signal};
+#[cfg(target_os = "linux")]
+use std::{
+    net::Ipv4Addr,
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
+    sync::mpsc,
+};
+#[cfg(windows)]
+#[path = "agentd_windows.rs"]
+mod windows;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use tokio::{
@@ -20,6 +27,8 @@ use tokio::{
     },
     time::{Instant, sleep, timeout},
 };
+#[cfg(windows)]
+use windows::serves_port;
 
 use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
@@ -74,16 +83,21 @@ impl Endpoint {
 
     /// A stopped local agentd leaves its port to any user, so check the owner before sending its token.
     pub(crate) fn request(&self, http: &reqwest::Client, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        if let Some(port) = self.local_port {
-            let sockets = fs::read_to_string("/proc/net/tcp").map_err(|error| format!("cannot check who runs agentd: {error}"))?;
-            if !is_served_by(geteuid().as_raw(), port, &sockets) {
-                return Err(format!("no agentd of this user listens on port {port}"));
-            }
+        if let Some(port) = self.local_port
+            && !serves_port(port).map_err(|error| format!("cannot check who runs agentd: {error}"))?
+        {
+            return Err(format!("no agentd of this user listens on port {port}"));
         }
         Ok(http.request(method, format!("{}{path}", self.url)).bearer_auth(&self.token))
     }
 }
 
+#[cfg(target_os = "linux")]
+fn serves_port(port: u16) -> io::Result<bool> {
+    Ok(is_served_by(geteuid().as_raw(), port, &fs::read_to_string("/proc/net/tcp")?))
+}
+
+#[cfg(target_os = "linux")]
 /// Reads the format of `/proc/net/tcp`. Accepted connections count too, because the HTTP client may use one again
 /// after its listener is gone. The kernel gives inode 0 to a socket that no program holds.
 fn is_served_by(user: u32, port: u16, sockets: &str) -> bool {
@@ -116,6 +130,8 @@ pub enum Link {
 pub enum ApiError {
     Unreachable(String),
     Busy(String),
+    /// The desktop uses the Bot ID to take the owner to the affected chat.
+    Queued(String),
     Missing(String),
     Refused(String),
     Storage(String),
@@ -124,6 +140,7 @@ pub enum ApiError {
 impl ApiError {
     pub(crate) fn into_message(self) -> String {
         match self {
+            Self::Queued(_) => "Resume or cancel the queued messages in this chat first.".to_owned(),
             Self::Unreachable(message) | Self::Busy(message) | Self::Missing(message) | Self::Refused(message) | Self::Storage(message) => {
                 message
             }
@@ -158,22 +175,35 @@ impl Launch {
     }
 
     pub fn find() -> Option<Self> {
-        let named = env::var_os("ORBIT_AGENTD").map(PathBuf::from);
+        if let Some(named) = env::var_os("ORBIT_AGENTD") {
+            return Some(Self::at(named.into()));
+        }
+        #[cfg(windows)]
+        if let Some(exe) = env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) {
+            let program = exe.join("node.exe");
+            let script = exe.join("agentd/dist/main.js");
+            if program.is_file() && script.is_file() {
+                return Some(Self { program, script: Some(script) });
+            }
+        }
         let installed = || {
             let path = env::var_os("PATH")?;
-            env::split_paths(&path).map(|folder| folder.join("agentd")).find(|file| file.is_file())
+            let name = if cfg!(windows) { "agentd.exe" } else { "agentd" };
+            env::split_paths(&path).map(|folder| folder.join(name)).find(|file| file.is_file())
         };
         let in_checkout = || {
             let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
             (cfg!(debug_assertions) && built.is_file()).then_some(built)
         };
-        named.or_else(installed).or_else(in_checkout).map(Self::at)
+        installed().or_else(in_checkout).map(Self::at)
     }
 
     /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
     pub async fn diagnostics(&self, home: &Path, log: &Path) -> Result<String, ApiError> {
         let mut command = tokio::process::Command::new(&self.program);
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         command.args(&self.script).arg("diagnostics").arg(log).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
         let output = timeout(DIAGNOSTICS_WITHIN, command.output())
             .await
@@ -186,9 +216,29 @@ impl Launch {
     }
 
     fn start(&self, home: &Path, log: &Path) -> io::Result<Daemon> {
-        let stderr = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(log)?;
+        let mut options = fs::OpenOptions::new();
+        #[cfg(target_os = "linux")]
+        options.mode(0o600);
+        let stderr = options.write(true).create(true).truncate(true).open(log)?;
         let mut command = Command::new(&self.program);
         command.args(&self.script).env("AGENTD_HOME", home).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
+        self.spawn(command).map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))
+    }
+
+    #[cfg(windows)]
+    fn spawn(&self, mut command: Command) -> io::Result<Daemon> {
+        let (mut child, job) = windows::spawn(&mut command)?;
+        let stdin = child.stdin.take();
+        let (end, ended) = oneshot::channel();
+        thread::spawn(move || {
+            let _ = child.wait();
+            let _ = end.send(());
+        });
+        Ok(Daemon { job, stdin, ended, started: Instant::now() })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn spawn(&self, mut command: Command) -> io::Result<Daemon> {
         end_with_this_thread(&mut command);
 
         let (report, reported) = mpsc::channel();
@@ -203,16 +253,18 @@ impl Launch {
             let _ = child.wait();
             let _ = end.send(());
         });
-        let pid = reported
-            .recv()
-            .map_err(io::Error::other)?
-            .map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))?;
+        let pid = reported.recv().map_err(io::Error::other)??;
         let pid = Pid::from_raw(pid.cast_signed()).ok_or_else(|| io::Error::other("agentd has no process id"))?;
         Ok(Daemon { pid, ended, started: Instant::now() })
     }
 }
 
 struct Daemon {
+    #[cfg(windows)]
+    job: std::os::windows::io::OwnedHandle,
+    #[cfg(windows)]
+    stdin: Option<std::process::ChildStdin>,
+    #[cfg(target_os = "linux")]
     pid: Pid,
     ended: oneshot::Receiver<()>,
     started: Instant,
@@ -227,8 +279,14 @@ impl Daemon {
         if !self.is_running() {
             return;
         }
+        #[cfg(windows)]
+        drop(self.stdin);
+        #[cfg(target_os = "linux")]
         let _ = kill_process(self.pid, Signal::TERM);
         if timeout(STOP_WITHIN, &mut self.ended).await.is_err() {
+            #[cfg(windows)]
+            drop(self.job);
+            #[cfg(target_os = "linux")]
             let _ = kill_process(self.pid, Signal::KILL);
             let _ = self.ended.await;
         }
@@ -377,14 +435,6 @@ pub enum Decision {
     Deny,
 }
 
-/// A text message has an event number. A tool call has its id, and is shown again when it starts after an approval.
-#[derive(Deserialize, Serialize)]
-#[serde(untagged, rename_all_fields = "camelCase")]
-pub enum ForkPoint {
-    Text { seq: u64 },
-    Call { call_id: String, started: bool },
-}
-
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VoiceCall {
@@ -398,6 +448,8 @@ pub struct Message<'a> {
     pub text: &'a str,
     pub selection: Option<&'a Selection>,
     pub instructions: &'a str,
+    /// The skill picked in a menu, which agentd reads before it asks the model.
+    pub skill: Option<&'a str>,
 }
 
 impl Message<'_> {
@@ -408,6 +460,16 @@ impl Message<'_> {
         }
         body
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
 }
 
 pub struct Client {
@@ -476,6 +538,27 @@ impl Client {
         accepted(request.send().await?).await
     }
 
+    pub async fn decision_inbox(&self, counts_only: bool) -> Result<Value, ApiError> {
+        if !counts_only {
+            return self.call(reqwest::Method::GET, "/v1/decisions", None).await;
+        }
+        // Older Home servers ignore query parameters on the inbox. A separate path keeps focus reads private.
+        match self.call(reqwest::Method::GET, "/v1/decision-counts", None).await {
+            Err(ApiError::Missing(_)) => Ok(json!({ "counts": [] })),
+            result => result,
+        }
+    }
+
+    pub(crate) async fn plan_on_device(&self, observation: Value) -> Result<Value, ApiError> {
+        let endpoint = self.endpoint()?;
+        if endpoint.local_port.is_none() {
+            return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
+        }
+        let request = endpoint.request(&self.http, reqwest::Method::POST, "/v1/computer-use/plan").map_err(ApiError::Unreachable)?;
+        let answer = request.timeout(Duration::from_secs(180)).json(&observation).send().await?;
+        Ok(accepted(answer).await?.json().await?)
+    }
+
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
         let view = self.call(reqwest::Method::GET, &path_of(&["sessions", session]), None).await?;
         Ok(view["lastSeq"].as_u64().unwrap_or(0))
@@ -490,30 +573,16 @@ impl Client {
     }
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+        if self.sessions.was_removed(bot) {
+            return Err(ApiError::Missing("This Bot was removed. Choose another Bot in Orbit.".into()));
+        }
         if self.sessions.is_home() {
             return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
         }
-        self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
-    }
-
-    async fn start_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
-        let made = self.call(reqwest::Method::POST, path, Some(body)).await?;
+        let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": short_title(title) }))).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
-        if self.sessions.is_home() && (!valid_session(session) || self.sessions.has_session(session)) {
-            return Err(ApiError::Refused("Orbit Home did not return a new conversation.".into()));
-        }
         self.sessions.set(bot, session)?;
         Ok(session.to_owned())
-    }
-
-    /// Gives the Bot `fork` a copy of the conversation of `bot` that ends at one message.
-    pub async fn fork(&self, bot: &str, fork: &str, title: &str, at: &ForkPoint) -> Result<(), ApiError> {
-        let _one_at_a_time = self.opening.lock().await;
-        if self.sessions.is_home() && self.sessions.get(fork).is_some() {
-            return Err(ApiError::Refused("This bot already has a conversation.".into()));
-        }
-        let path = path_of(&["sessions", &self.session_of(bot)?, "fork"]);
-        self.start_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
     }
 
     pub async fn open_session(&self, bot: &str, bot_name: &str) -> Result<(), ApiError> {
@@ -541,7 +610,11 @@ impl Client {
             body["voiceCall"] = json!(mode);
         }
         let post = async |session: &str| {
-            let path = path_of(&["sessions", session, "messages"]);
+            let mut path = path_of(&["sessions", session, "messages"]);
+            if let Some(skill) = message.skill {
+                path.push('?');
+                path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
+            }
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
                 Err(ApiError::Unreachable(_)) if voice.is_none() => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
                 answer => answer,
@@ -555,6 +628,51 @@ impl Client {
         }
         let session = self.create_session(bot, bot_name).await?;
         post(&session).await.map(drop)
+    }
+
+    pub async fn chat_follow_ups(&self, bot_id: &str, session_id: Option<&str>, action: FollowUpAction) -> Result<Option<Value>, ApiError> {
+        use reqwest::Method;
+        let _guard = match action {
+            FollowUpAction::Read => None,
+            _ => Some(self.opening.lock().await),
+        };
+        if matches!(action, FollowUpAction::Enqueue { .. }) {
+            self.restore_queues().await?;
+        }
+        let Some(session) = self.sessions.get(bot_id) else {
+            return if matches!(action, FollowUpAction::Read) {
+                Ok(None)
+            } else {
+                Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+            };
+        };
+        if !matches!(action, FollowUpAction::Read) && session_id != Some(session.as_str()) {
+            return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+        }
+        let path = |tail: Option<&str>| {
+            let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+            parts.extend(tail);
+            path_of(&parts)
+        };
+        let (method, target, body) = match action {
+            FollowUpAction::Read => (Method::GET, path(None), None),
+            FollowUpAction::Enqueue { id, text, selection } => {
+                let mut body = json!({ "id": id, "text": text });
+                if let Some(selection) = selection {
+                    body["selection"] = json!(selection);
+                }
+                (Method::POST, path(None), Some(body))
+            }
+            FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+            FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+            FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+        };
+        self.call(method, &target, body).await.map(Some)
+    }
+
+    pub async fn weekly_usage(&self, start: &str, end: &str) -> Result<Value, ApiError> {
+        let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("start", start).append_pair("end", end).finish();
+        self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
     }
 
     pub async fn providers(&self) -> Result<Overview, ApiError> {
@@ -600,22 +718,83 @@ impl Client {
         understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
+    /// With `opening` held, a saved operation ID means the matching removal never
+    /// committed locally. Retrying this after a lost reply or a crash is safe.
+    async fn restore_queues(&self) -> Result<(), ApiError> {
+        let Some(id) = self.sessions.pending_retirement() else { return Ok(()) };
+        let body = json!({ "operationId": id });
+        let answer = self.call(reqwest::Method::POST, "/v1/desktop/restore-queues", Some(body)).await?;
+        if answer["restored"] != true {
+            return Err(ApiError::Refused("Orbit could not reopen the queue. Restart Orbit and try again.".into()));
+        }
+        self.sessions.set_pending_retirement(None)?;
+        Ok(())
+    }
+
+    /// Called with `opening` held. The host closes the queues in one transaction so another
+    /// client cannot enqueue after this check and before the local mappings disappear.
+    async fn retire_queues(&self, only: Option<&str>) -> Result<(), ApiError> {
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+        enum Retirement {
+            Retired,
+            Blocked {
+                #[serde(rename = "sessionId")]
+                session_id: String,
+            },
+        }
+
+        self.restore_queues().await?;
+        let mut bots = self.sessions.by_bot();
+        if let Some(target) = only {
+            bots.retain(|bot, _| bot == target);
+        }
+        if bots.is_empty() {
+            return Ok(());
+        }
+        // Save the rollback ID first. Only a successful forget removes it together
+        // with the mappings. On a crash, clean_up will reopen the same chats.
+        let operation = uuid::Uuid::new_v4().to_string();
+        let body = json!({ "sessionIds": bots.values().collect::<Vec<_>>(), "operationId": operation });
+        self.sessions.set_pending_retirement(Some(operation))?;
+        let response = self.call(reqwest::Method::POST, "/v1/desktop/retire-queues", Some(body)).await;
+        let answer = match response {
+            Err(ApiError::Missing(_)) => {
+                self.sessions.set_pending_retirement(None)?;
+                return Err(ApiError::Refused("Update and restart Orbit to check queued messages first.".into()));
+            }
+            other => other?,
+        };
+        match understood(answer)? {
+            Retirement::Retired => Ok(()),
+            Retirement::Blocked { session_id } => {
+                self.sessions.set_pending_retirement(None)?;
+                match bots.into_iter().find(|(_, id)| *id == session_id) {
+                    Some((bot, _)) => Err(ApiError::Queued(bot)),
+                    None => Err(ApiError::Refused("Orbit could not verify which chat has queued messages.".into())),
+                }
+            }
+        }
+    }
+
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Remove the bot in your Orbit Home profile instead.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
+        self.retire_queues(Some(bot)).await?;
         self.sessions.forget(bot)?;
         self.routines_changed.notify_one();
         Ok(())
     }
 
-    pub async fn forget_all(&self) -> Result<(), ApiError> {
+    pub async fn forget_all(&self, bot_ids: Vec<String>) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
-        self.sessions.forget_all()?;
+        self.retire_queues(None).await?;
+        self.sessions.forget_all(bot_ids)?;
         self.routines_changed.notify_one();
         Ok(())
     }
@@ -625,7 +804,8 @@ impl Client {
         let mut changes = self.sessions.watch();
         loop {
             let (sessions, routines) = (self.sessions.forgotten(), self.sessions.forgotten_routines());
-            if sessions.is_empty() && routines.is_empty() {
+            let interrupted = self.sessions.pending_retirement().is_some();
+            if sessions.is_empty() && routines.is_empty() && !interrupted {
                 if changes.changed().await.is_err() {
                     return;
                 }
@@ -633,6 +813,16 @@ impl Client {
             }
             if link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_err() {
                 return;
+            }
+            if interrupted {
+                let result = {
+                    let _guard = self.opening.lock().await;
+                    self.restore_queues().await
+                };
+                if let Err(error) = result {
+                    eprintln!("orbit: cannot reopen queues after an interrupted removal: {error:?}");
+                    sleep(CHECK).await;
+                }
             }
             for session in sessions {
                 if let Err(error) = self.stop_work(&session).await {
@@ -725,6 +915,7 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
 }
 
 /// Linux sends the signal when the thread that starts the command ends, so a crash of the shell also ends the command.
+#[cfg(target_os = "linux")]
 pub(crate) fn end_with_this_thread(command: &mut Command) {
     // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
     unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
@@ -765,6 +956,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_port_counts_only_when_this_user_alone_serves_it() {
         const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                              \n";
         let socket = |address: [u8; 4], port: u16, state: &str, user: u32, inode: u32| {
@@ -787,6 +979,45 @@ mod tests {
         assert!(!served(&[&socket([0; 4], 7717, "0A", 1000, 11)]), "agentd listens on 127.0.0.1 only");
         assert!(!served(&[&socket(local, 7717, "01", 1000, 11)]), "an old connection is not a listener");
         assert!(!served(&[&mine, &socket(local, 7717, "01", 1001, 12)]), "a fake daemon may still hold a connection");
+    }
+
+    #[tokio::test]
+    async fn a_picked_skill_goes_in_the_query_and_not_in_the_body() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let endpoint = Endpoint { url: format!("http://{addr}"), local_port: Some(addr.port()), token: "test".into() };
+        let (_link, linked) = watch::channel(Link::Connected(endpoint));
+        let home = tempfile::tempdir().unwrap();
+        let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+        sessions.set("pip", "s1").unwrap();
+        let client = Client::new(linked, sessions);
+        for (skill, path) in [(Some("weekly-report"), "/v1/sessions/s1/messages?skill=weekly-report"), (None, "/v1/sessions/s1/messages")] {
+            let serve = async {
+                let (mut socket, _) = server.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                tokio::io::AsyncReadExt::read_exact(&mut reader, &mut body).await.unwrap();
+                assert!(serde_json::from_slice::<Value>(&body).unwrap().get("skill").is_none());
+                socket.write_all(b"HTTP/1.1 202 Test\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+            };
+            let message = Message { turn_id: "t", text: "hi", selection: None, instructions: "", skill };
+            let ((), sent) = tokio::join!(serve, client.send("pip", "Pip", &message));
+            sent.unwrap();
+        }
     }
 
     #[tokio::test]

@@ -1,0 +1,35 @@
+feature,area,priority,original,clone,baseline,notes
+Account handoff,Setup,must,yes,partial,partial,S01–02 different provider and no hosted sign-in completed
+Bot creation,Chat,must,yes,yes,yes,S06 Ctrl+N plus native second Bot
+Visit back and forward,Chat,must,yes,yes,no,F02 Ctrl+[ and Ctrl+] per window
+Hold to cycle Bots,Chat,must,yes,yes,no,F02 defer until release and Escape cancels
+Selection to draft,Chat,must,yes,yes,no,F03 transcript only and exact reference formatting unknown
+Focus chat,Chat,should,yes,yes,yes,F03 Ctrl+I and now Ctrl+L
+Submit from outside prompt,Chat,should,yes,partial,no,F03 guide only. Other fields and overlays guarded
+Read shortcut,Chat,should,yes,yes,partial,F03 Ctrl+Alt+U plus previous alias
+Spelling preference,Chat,should,yes,yes,no,S11 HTML spellcheck verified. OS dictionaries untested
+Find in conversation,Chat,should,yes,yes,yes,S05 Ctrl+F
+Search,Chat,should,yes,yes,yes,S05 both shortcuts
+Default send and line break,Chat,must,yes,yes,yes,S04 existing Enter and Shift+Enter
+Pane resizing,Layout,should,yes,yes,no,F04 docked panes only
+Compact sidebar,Layout,should,yes,yes,yes,F04 Ctrl+B
+Details,Layout,should,yes,yes,yes,F04 Ctrl+Alt+B
+Keyboard help,Layout,should,yes,yes,partial,S04 preserves additional Orbit commands
+Zoom and reset,Layout,should,yes,yes,no,F06 Tauri main window only
+Full screen,Layout,should,yes,yes,no,F06 native X11 property verified both ways
+Catalog shortcut,Apps,should,yes,yes,partial,F05 both chords
+Catalog filtering and templates,Apps,should,yes,partial,partial,S09 service coverage differs
+Group creation shortcut,Rooms,should,yes,yes,no,S06 Ctrl+Shift+N opens real room form
+Find a Bot in room creation,Rooms,could,yes,yes,no,S06 local Bot search preserves membership order. External recipients unverified
+Page comments,Pages,should,yes,no,no,S04 binding listed only
+Library controls,Pages,should,yes,partial,partial,S08 different filters
+Task teaching,Computer,should,yes,no,no,S03 menu entry observed only
+Bot knowledge,Skills,should,yes,partial,partial,S07 different distribution and permission model
+Hold to talk,Chat,should,yes,no,no,F03 Orbit retains toggle dictation
+Voice call,Chat,should,yes,partial,partial,S03 actual microphone comparison unverified
+Approval controls,Permissions,must,yes,partial,partial,S14 different policies and device permissions
+Passkey enrollment,Permissions,could,yes,skip,unknown,S14 requires service and user device
+Vault categories,Vault,should,yes,partial,partial,S15 real records out of scope
+Hardware acceleration preference,Layout,could,yes,no,no,S11 no matching toggle confirmed
+Account plans and referrals,Account,could,yes,skip,unknown,S10–12 proprietary service
+Timezone and import,Settings,should,yes,partial,partial,S13 no verified equivalent personalization flow

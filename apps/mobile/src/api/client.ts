@@ -7,7 +7,9 @@ import type { Account } from './home';
 import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
+import { Goal, GoalDetail, Goals, type GoalDraft } from '../goals/schema';
 import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
+import { Decisions } from '../decisions/schema';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
@@ -53,6 +55,12 @@ type Call = { method?: string; body?: unknown; timeoutMs?: number };
 const Failure = z.object({ error: z.string() });
 const NO_ENDPOINT = 'there is no such endpoint';
 const seg = encodeURIComponent;
+const FollowUps = z.object({
+  sessionId: z.string(),
+  paused: z.boolean(),
+  messages: z.array(z.object({ id: z.string(), text: z.string() })),
+});
+export type FollowUps = z.infer<typeof FollowUps>;
 
 /** Orbit Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
 async function failureOf(reply: Reply, isCloud = false): Promise<DaemonError> {
@@ -114,10 +122,30 @@ export class DaemonClient {
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
 
   sessions = async () => (await this.#call('/v1/sessions', Sessions)).sessions;
+  decisions = async () => {
+    try {
+      return (await this.#call('/v1/decisions', Decisions)).decisions;
+    } catch (error) {
+      // Old daemons and Home gateways use different text for the missing endpoint.
+      if (error instanceof DaemonError && error.status === 404) return null;
+      throw error;
+    }
+  };
   session = (id: string) => this.#call(`/v1/sessions/${seg(id)}`, Session);
   createSession = (title: string) => this.#call('/v1/sessions', Session, { method: 'POST', body: { title } });
   post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined }) =>
     this.#call(`/v1/sessions/${seg(id)}/messages`, z.object({ result: z.enum(['started', 'duplicate']) }), { method: 'POST', body: message });
+  followUps = (id: string) => this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps);
+  enqueueFollowUp = (id: string, message: { id: string; text: string; selection?: Selection | undefined }) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps, { method: 'POST', body: message });
+  editFollowUp = (id: string, messageId: string, text: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'PATCH', body: { text } });
+  cancelFollowUp = (id: string, messageId: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'DELETE' });
+  setFollowUpsPaused = (id: string, paused: boolean) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/state`, FollowUps, { method: 'POST', body: { paused } });
+  pauseFollowUps = () =>
+    this.#call('/v1/sessions/follow-ups/pause', z.object({ paused: z.literal(true) }), { method: 'POST', timeoutMs: 4000 });
   stop = (id: string, turnId: string) =>
     this.#call(`/v1/sessions/${seg(id)}/stop`, z.object({ result: z.enum(['stopped', 'not_running']) }), { method: 'POST', body: { turnId } });
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>
@@ -136,6 +164,11 @@ export class DaemonClient {
   stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
 
   overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
+
+  goals = async () => (await this.#call('/v1/goals', Goals)).goals;
+  goal = (id: string) => this.#call(`/v1/goals/${seg(id)}`, GoalDetail);
+  trackGoal = (body: GoalDraft) => this.#call('/v1/goals', Goal, { method: 'POST', body });
+  closeGoal = (id: string, pauseSchedule: boolean) => this.#call(`/v1/goals/${seg(id)}/close`, Goal, { method: 'POST', body: { pauseSchedule } });
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);
@@ -156,6 +189,8 @@ export class DaemonClient {
 
   draftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer)).card;
   saveDraftCard = async (id: string, changes: Changes) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes } })).card;
+  reviewDraftCard = async (id: string, draft: Draft, revision: number) =>
+    (await this.#call(`/v1/draft-cards/${seg(id)}/review`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
   sendDraftCard = async (id: string, draft: Draft, revision: number) =>
     (await this.#call(`/v1/draft-cards/${seg(id)}/send`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
   discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;

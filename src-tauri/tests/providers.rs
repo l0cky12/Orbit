@@ -137,9 +137,13 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
     let daemon = Daemon::answering(|_| (200, json!({ "id": "session-1" }))).await;
     let selection: Selection =
         serde_json::from_value(json!({ "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" })).unwrap();
-    let hello = Message { turn_id: "turn-1", text: "hello", selection: Some(&selection), instructions: "Answer in rhyme." };
+    let hello = Message { turn_id: "turn-1", text: "hello", selection: Some(&selection), instructions: "Answer in rhyme.", skill: None };
     daemon.client.send("pip", "Pip", &hello).await.unwrap();
-    daemon.client.send("pip", "Pip", &Message { turn_id: "turn-2", text: "again", selection: None, instructions: "" }).await.unwrap();
+    daemon
+        .client
+        .send("pip", "Pip", &Message { turn_id: "turn-2", text: "again", selection: None, instructions: "", skill: None })
+        .await
+        .unwrap();
     daemon.client.send_with_voice("pip", "Pip", &Message { turn_id: "call", ..hello }, Some(VoiceCall::Offline)).await.unwrap();
     let messages: Vec<Value> = daemon.asked().into_iter().filter(|(line, _)| line.ends_with("/messages")).map(|(_, body)| body).collect();
     assert_eq!(

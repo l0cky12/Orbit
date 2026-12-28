@@ -196,7 +196,34 @@ test("a crash of agentd during a send ends in the warning of agentd, not in the 
   assert.match(html, /The message may have been sent\./);
   assert.doesNotMatch(html, /agentd did not answer|Not sent/);
   assert.match(html, />Not confirmed</);
-  assert.match(html, />Send anyway</);
+  assert.match(html, />Check Sent</);
+  assert.doesNotMatch(html, /data-action="draft-send-send"/);
+});
+
+test("an uncertain Gmail draft needs a Sent check for this exact revision before a manual retry", async () => {
+  const { editor, calls, set, sync } = await open();
+  set({ state: "failed", unconfirmed: true });
+  await sync();
+  const checked = editor.store.get().card.revision;
+  await editor.send();
+  await settled();
+  assert.equal(calls.some(([action]) => action === "send"), false);
+  set({ draft: { ...mail, subject: "Plans changed" } });
+  await sync();
+  assert.equal(editor.store.get().card.revision, checked + 1);
+  await editor.send(checked);
+  assert.equal(calls.filter(([action]) => action === "send").length, 0);
+  await editor.send(editor.store.get().card.revision);
+  assert.equal(calls.filter(([action]) => action === "send").length, 1);
+});
+
+test("checking Sent cannot authorize a Slack retry", async () => {
+  const { editor, calls, set, sync } = await open();
+  set({ state: "failed", unconfirmed: true, draft: slack });
+  await sync();
+  assert.doesNotMatch(render(editor.store.get()), /Check Sent|data-action="draft-send-send"/);
+  await editor.send(editor.store.get().card.revision);
+  assert.equal(calls.some(([action]) => action === "send"), false);
 });
 
 const idle = { edit() {}, flush() {}, send: async () => {}, discard: async () => {} };

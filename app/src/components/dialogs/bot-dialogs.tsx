@@ -1,28 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { brandOf, modelsOf } from "../../core/providers/catalog";
 import type { Selection } from "../../core/providers/types";
-import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type Look, type Routine } from "../../core/types";
+import type { BotDesign } from "../../core/bot-design";
+import { ABOUT_LIMIT, BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type BotDraft, type Routine } from "../../core/types";
+import { useStore } from "../../lib/store";
 import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { core, home, useWorld } from "../../ui/session";
+import { chatChange, core, home, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
-import { ask, Field, FormButtons, textIn } from "./form";
+import { AreaField, ask, Field, FormButtons, textIn } from "./form";
 import { DraftFace, LookPicker, useDraftLook, type Face } from "./look-picker";
 
 const findBot = (id: string) => core.snapshot().bots.find((bot) => bot.id === id);
 
-function CreateBot({ first }: { first: Face }) {
+function CreateBot({ first, preset, repository }: { first: Face; preset: Partial<BotDraft>; repository?: string | undefined }) {
   const { look, choices, choose } = useDraftLook(first);
-  const [name, setName] = useState("");
+  const resetting = useStore(chatChange, (state) => state.pending === "reset");
+  const [name, setName] = useState(preset.name ?? "");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   return (
-    <form method="dialog" onSubmit={() => createBot({ ...look, name: name.trim() })}>
+    <form method="dialog" onSubmit={(event) => {
+      const form = new FormData(event.currentTarget);
+      const instructions = textIn(form, "instructions").trim();
+      const about = textIn(form, "about").trim();
+      createBot({ ...look, name: name.trim(), ...(instructions && { instructions }), ...(about && { about }) });
+    }}>
       <DraftFace id="draft" look={look} choices={choices} />
+      {repository && <p className="template-source">Template from {repository}</p>}
       <Field
         label="Name" name="name" placeholder="Name your Bot" maxLength={BOT_NAME_LIMIT} required ref={input}
         value={name} onChange={(event) => setName(event.target.value)}
@@ -31,15 +40,28 @@ function CreateBot({ first }: { first: Face }) {
         <span>Avatar</span>
         <LookPicker look={look} onChoose={choose} />
       </div>
-      <FormButtons confirm="Create" disabled={!name.trim()} />
+      {preset.about && <AreaField name="about" label="Description" defaultValue={preset.about} rows={2} maxLength={ABOUT_LIMIT} />}
+      {preset.instructions && (
+        <AreaField name="instructions" label="Instructions" defaultValue={preset.instructions} rows={5} maxLength={INSTRUCTIONS_LIMIT} />
+      )}
+      <FormButtons confirm={resetting ? "Checking chats…" : "Create"} disabled={resetting || !name.trim()} />
     </form>
   );
 }
 
-export function openCreateBot(preset: Partial<Look> = {}) {
+function freeFace(): Face {
   const taken = new Set(core.snapshot().bots.map((bot) => bot.shape));
-  const { shape = SHAPES.find((free) => !taken.has(free)) ?? "nova", color = "blue" } = preset;
-  openDialog({ className: "dialog-create", title: "Create new Bot", body: <CreateBot first={{ shape, color }} /> });
+  return { shape: SHAPES.find((free) => !taken.has(free)) ?? "nova", color: "blue" };
+}
+
+export function openCreateBot(preset: Partial<BotDraft> = {}, repository?: string) {
+  const { shape, color } = { ...freeFace(), ...preset };
+  openDialog({ className: "dialog-create", title: "Create new Bot", body: <CreateBot first={{ shape, color }} preset={preset} repository={repository} /> });
+}
+
+/** A Bot proposed in chat. Its text is long and came from a model, so it gets the wider dialog and a title that says to read it. */
+export function openBotReview(design: BotDesign) {
+  openDialog({ className: "dialog-manage", title: "Review bot", body: <CreateBot first={freeFace()} preset={design} /> });
 }
 
 function EditAvatar({ bot }: { bot: Bot }) {
@@ -100,7 +122,7 @@ function Manage({ bot }: { bot: Bot }) {
       <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
       <label className="field">
         <span>{`What ${bot.name} does`}</span>
-        <textarea name="about" rows={4} maxLength={400} defaultValue={bot.about} />
+        <textarea name="about" rows={4} maxLength={ABOUT_LIMIT} defaultValue={bot.about} />
       </label>
       <label className="field">
         <span>Instructions</span>

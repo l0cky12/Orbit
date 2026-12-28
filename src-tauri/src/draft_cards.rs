@@ -16,8 +16,22 @@ static IN_ORDER: Mutex<()> = Mutex::const_new(());
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "service", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum Draft {
-    Gmail { account: String, to: String, cc: String, bcc: String, subject: String, body: String, thread_id: String },
-    Slack { target: String, thread_ts: String, body: String },
+    Gmail {
+        account: String,
+        to: String,
+        cc: String,
+        bcc: String,
+        subject: String,
+        body: String,
+        thread_id: String,
+    },
+    Slack {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        target: String,
+        thread_ts: String,
+        body: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -31,6 +45,28 @@ pub enum DraftState {
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
+pub struct DraftWorkspace {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+pub struct SlackChannel {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackDelivery {
+    pub workspace: DraftWorkspace,
+    pub channel: SlackChannel,
+    pub message_ts: Option<String>,
+    pub url: String,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftCard {
     pub id: String,
@@ -40,6 +76,10 @@ pub struct DraftCard {
     pub error: Option<String>,
     pub unconfirmed: bool,
     pub sent_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slack_workspaces: Option<Vec<DraftWorkspace>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slack_delivery: Option<SlackDelivery>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +102,12 @@ impl Client {
     pub async fn send_draft_card(&self, id: &str, draft: &Draft, revision: u64) -> Result<DraftCard, ApiError> {
         let body = json!({ "draft": draft, "revision": revision });
         let path = path_of(&["draft-cards", id, "send"]);
+        Ok(understood::<Answer>(self.call_within(SENT_WITHIN, Method::POST, &path, Some(body)).await?)?.card)
+    }
+
+    pub async fn review_draft_card(&self, id: &str, draft: &Draft, revision: u64) -> Result<DraftCard, ApiError> {
+        let body = json!({ "draft": draft, "revision": revision });
+        let path = path_of(&["draft-cards", id, "review"]);
         Ok(understood::<Answer>(self.call_within(SENT_WITHIN, Method::POST, &path, Some(body)).await?)?.card)
     }
 

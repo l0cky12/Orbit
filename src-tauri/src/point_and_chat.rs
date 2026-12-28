@@ -1,18 +1,21 @@
+#[cfg(not(windows))]
 use std::{
     env, fmt, io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Mutex,
-    time::Duration,
 };
+use std::{sync::Mutex, time::Duration};
 
+#[cfg(not(windows))]
+use crate::hyprland::Hyprland;
+#[cfg(not(windows))]
 use ashpd::desktop::{ResponseError, screenshot::Screenshot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, LogicalPosition, Manager, Monitor, Runtime};
+#[cfg(not(windows))]
+use tokio::{fs, process::Command};
 use tokio::{
-    fs,
-    process::Command,
     sync::Notify,
     time::{sleep, timeout},
 };
@@ -20,7 +23,6 @@ use tokio::{
 use crate::{
     Shell,
     agentd::{ApiError, Client},
-    hyprland::Hyprland,
     providers::Selection,
     windows::{self, POINT_AND_CHAT},
 };
@@ -28,16 +30,20 @@ use crate::{
 /// Set to `mock`, this answers with a fixed picture and leaves the screen alone.
 const CAPTURE_WITH: &str = "ORBIT_SCREEN_CAPTURE";
 const MOCK_FRAME: &[u8] = include_bytes!("../icons/icon.png");
+#[cfg(any(test, not(windows)))]
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+#[cfg(not(windows))]
 const TOOL_WITHIN: Duration = Duration::from_secs(10);
 /// The portal may first ask the person for permission.
+#[cfg(not(windows))]
 const PORTAL_WITHIN: Duration = Duration::from_secs(60);
 const ANSWER_WITHIN: Duration = Duration::from_secs(180);
 const CLOSED_WITHIN: Duration = Duration::from_secs(2);
 /// A compositor can fade a closed window out, and the next capture must not show it.
 const FADE: Duration = Duration::from_millis(400);
 
+#[cfg(not(windows))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
     Grim,
@@ -46,6 +52,7 @@ enum Tool {
     Scrot,
 }
 
+#[cfg(not(windows))]
 impl fmt::Display for Tool {
     fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
         out.write_str(match self {
@@ -58,20 +65,24 @@ impl fmt::Display for Tool {
 }
 
 /// The tools worth trying in this session, best first.
+#[cfg(not(windows))]
 fn tools(wayland: bool, installed: impl Fn(&str) -> bool) -> Vec<Tool> {
     let order: &[Tool] =
         if wayland { &[Tool::Grim, Tool::Portal, Tool::GnomeScreenshot] } else { &[Tool::Portal, Tool::GnomeScreenshot, Tool::Scrot] };
     order.iter().copied().filter(|tool| *tool == Tool::Portal || installed(&tool.to_string())).collect()
 }
 
+#[cfg(not(windows))]
 fn on_path(program: &str) -> bool {
     env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|folder| folder.join(program).is_file()))
 }
 
+#[cfg(not(windows))]
 fn on_wayland() -> bool {
     env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
 }
 
+#[cfg(not(windows))]
 #[derive(Debug)]
 enum Failure {
     /// The person said no, so no other tool may try.
@@ -79,6 +90,7 @@ enum Failure {
     Broken(String),
 }
 
+#[cfg(not(windows))]
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self::Broken(error.to_string())
@@ -101,6 +113,7 @@ struct Capture {
     every_monitor: bool,
 }
 
+#[cfg(not(windows))]
 async fn capture(hyprland: Option<&Hyprland>) -> Result<Capture, String> {
     if env::var_os(CAPTURE_WITH).is_some_and(|tool| tool == "mock") {
         return Ok(Capture { png: MOCK_FRAME.to_vec(), every_monitor: false });
@@ -114,6 +127,7 @@ async fn capture(hyprland: Option<&Hyprland>) -> Result<Capture, String> {
     first_capture(&tools, wayland, |tool| capture_with(tool, output.as_deref())).await
 }
 
+#[cfg(not(windows))]
 async fn first_capture<Attempt: Future<Output = Result<Capture, Failure>>>(
     tools: &[Tool],
     wayland: bool,
@@ -133,6 +147,7 @@ async fn first_capture<Attempt: Future<Output = Result<Capture, Failure>>>(
     Err(format!("Orbit could not capture the screen. {advice} ({})", problems.join("; ")))
 }
 
+#[cfg(not(windows))]
 async fn capture_with(tool: Tool, output: Option<&str>) -> Result<Capture, Failure> {
     let mut command = Command::new(tool.to_string());
     let png = match tool {
@@ -150,6 +165,7 @@ async fn capture_with(tool: Tool, output: Option<&str>) -> Result<Capture, Failu
 }
 
 /// Runs a program and returns what it printed.
+#[cfg(not(windows))]
 async fn finish(command: &mut Command) -> io::Result<Vec<u8>> {
     let done = timeout(TOOL_WITHIN, command.stdin(Stdio::null()).kill_on_drop(true).output()).await??;
     if done.status.success() {
@@ -161,6 +177,7 @@ async fn finish(command: &mut Command) -> io::Result<Vec<u8>> {
 
 /// Gives the program a file to write as its last argument.
 /// The runtime folder is private and lives in memory, so the picture does not reach a disk.
+#[cfg(not(windows))]
 async fn into_file(command: &mut Command) -> io::Result<Vec<u8>> {
     let parent = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
     let folder = tempfile::Builder::new().prefix("orbit-screen-").tempdir_in(parent)?;
@@ -169,12 +186,14 @@ async fn into_file(command: &mut Command) -> io::Result<Vec<u8>> {
     take(&file).await
 }
 
+#[cfg(not(windows))]
 async fn take(file: &Path) -> io::Result<Vec<u8>> {
     let picture = fs::read(file).await;
     fs::remove_file(file).await?;
     picture
 }
 
+#[cfg(not(windows))]
 async fn through_portal() -> Result<Vec<u8>, Failure> {
     let asked = async { Screenshot::request().interactive(false).modal(false).send().await?.response() };
     let answer = timeout(PORTAL_WITHIN, asked).await.map_err(io::Error::from)?;
@@ -299,8 +318,14 @@ pub async fn capture_again<R: Runtime>(app: AppHandle<R>) {
 async fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     let Ok(_one_at_a_time) = shell.point_and_chat.opening.try_lock() else { return Ok(()) };
+    #[cfg(not(windows))]
     let captured = capture(shell.hyprland.as_ref()).await;
+    #[cfg(windows)]
+    let monitor = monitor_in_use(app)?;
+    #[cfg(windows)]
+    let captured = capture_windows::capture(monitor.as_ref()).await;
     // Wayland does not tell an app where the pointer is, so there the whole desktop stays in view.
+    #[cfg(not(windows))]
     let monitor = if on_wayland() { None } else { monitor_in_use(app)? };
     let everywhere: Vec<Area> = app.available_monitors()?.iter().map(Area::of).collect();
     let frame = captured.map(|capture| {
@@ -327,8 +352,12 @@ fn monitor_in_use<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Monito
     Ok(pointed.or(app.primary_monitor()?))
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(windows)]
+#[path = "capture_windows.rs"]
+mod capture_windows;
+
+#[cfg(all(test, not(windows)))]
+mod linux_tests {
     use std::future::ready;
 
     use super::*;
@@ -395,6 +424,11 @@ mod tests {
         let failed = finish(Command::new("sh").args(["-c", "echo first >&2; echo no display >&2; exit 3"])).await;
         assert_eq!(failed.unwrap_err().to_string(), "exit status: 3 no display");
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn a_monitor_is_found_in_a_picture_of_the_whole_desktop() {

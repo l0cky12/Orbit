@@ -34,7 +34,9 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 | Bots, their tasks and preferences, and the chat ID for each Bot | The Home profile. A new device reads the profile before it can save changes. |
 | Chat and tool history, rooms, memories, shared dictionary, pages, background work and run history | SQLite on the Cloud box. Work started there can wait for approval on another device. |
 | Timed routines and cron jobs | The box owns the schedule. The original copy stops scheduling before the import. |
+| Routines saved from a Google Tasks or Calendar suggestion | The routine arrives paused with its run history. Google access and suggestion history stay on the original computer. To replace it, save any history you need, remove the old routine, then connect Google on Home and review a new suggestion. If Home needs an update, Orbit stops the move before uploading the workspace. |
 | Email, GitHub and webhook routines | The routine and its history arrive paused. The connection and webhook secret stay on the original computer. Use Run now or choose a timed schedule on desktop and resume it. |
+| [Skill packs](reference.md#skill-packs-and-bot-templates) and Bot access | Downloads and approvals stay in the original workspace. Home needs its own GitHub connection to read private catalogs. Earlier tool results may still contain skill text. |
 | Device settings, message drafts, permissions, local workspaces, attachment files, Vault, provider keys and connector logins | Stay on the original device. A file referenced in an old chat may be unavailable on the box. Files created on the box belong to that workspace. |
 | Device sessions | The desktop shell and CLI keep private files. The iPhone uses Keychain. Orbit Cloud stores hashes of device tokens. |
 
