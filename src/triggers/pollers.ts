@@ -83,12 +83,15 @@ export class Pollers {
 
   async #poll(routine: EventRoutine, source: Polled): Promise<void> {
     const { id, updatedAt: version } = routine;
+    const routineChanged = () => this.#closing.signal.aborted || this.#routines.onEvents(id)?.updatedAt !== version;
+    let isOutdated = routineChanged;
     try {
       await this.#ready();
       if (this.#closing.signal.aborted) return;
-      const { found, cursor, current } = await this.#read(routine, source);
+      const { read, current } = this.#read(routine, source, () => !routineChanged());
       // An edit or a pause can move the place to start from, so the next tick reads again. The dedupe key drops what was already taken.
-      const isOutdated = () => this.#closing.signal.aborted || this.#routines.onEvents(id)?.updatedAt !== version || (current && !current());
+      isOutdated = () => routineChanged() || !current();
+      const { found, cursor } = await read;
       const now = this.#clock();
       for (const event of found) {
         if (isOutdated()) return;
@@ -99,7 +102,7 @@ export class Pollers {
       saveCursor(this.#db, id, cursor);
       this.#states.set(id, { version, nextAt: now.getTime() + POLL_MS, failures: 0, checkedAt: now.toISOString(), problem: null });
     } catch (error) {
-      if (this.#closing.signal.aborted) return;
+      if (isOutdated()) return;
       const { failures = 0, checkedAt = null } = this.#states.get(id) ?? {};
       const problem = problemWith(source.kind, error);
       this.#states.set(id, { version, nextAt: this.#clock().getTime() + Math.min(POLL_MS * 2 ** failures, MAX_WAIT_MS), failures: failures + 1, checkedAt, problem });
@@ -108,14 +111,15 @@ export class Pollers {
   }
 
   /** A trigger starts from when it was made or resumed, so it never fires for what was there before. */
-  async #read({ id, updatedAt }: EventRoutine, source: Polled): Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor; current?: () => boolean }> {
+  #read({ id, updatedAt }: EventRoutine, source: Polled, wanted: () => boolean): { read: Promise<{ found: Found[]; cursor: GitHubCursor | GmailCursor }>; current: () => boolean } {
     const now = this.#clock();
     if (source.kind === 'gmail') {
-      const google = this.#google.requestsFor('gmail', source.account, this.#closing.signal);
-      return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now);
+      const { google, current } = this.#google.requestsFor('gmail', source.account, this.#closing.signal, wanted);
+      return { current, read: pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now) };
     }
     const cursor = savedCursor(this.#db, id, GitHubCursor) ?? { floor: updatedAt, readAt: updatedAt };
     const github = this.#github();
-    return { current: github.current, found: await pollGitHub(source, cursor, github, this.#closing.signal), cursor: { floor: cursor.floor, readAt: now.toISOString() } };
+    const read = pollGitHub(source, cursor, github, this.#closing.signal).then((found) => ({ found, cursor: { floor: cursor.floor, readAt: now.toISOString() } }));
+    return { current: github.current, read };
   }
 }

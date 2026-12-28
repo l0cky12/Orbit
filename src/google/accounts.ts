@@ -272,7 +272,7 @@ export class GoogleAccounts {
 }
 
 function connectionIds(services: ServiceId[], previous?: GoogleAccount['connections']): GoogleAccount['connections'] {
-  const sources = services.filter((service) => service === 'calendar' || service === 'tasks');
+  const sources = services.filter((service) => service === 'calendar' || service === 'tasks' || service === 'gmail');
   if (!sources.length) return undefined;
   return Object.fromEntries(sources.map((service) => [service, previous?.[service] ?? randomUUID()]));
 }

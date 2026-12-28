@@ -47,6 +47,13 @@ export class GoogleRequestFailed extends Error {
   }
 }
 
+/** The connection or routine a request was made for stopped being current, so Orbit sent nothing more for it. */
+export class ConnectionChanged extends Error {
+  constructor() {
+    super('the connection this request was made for has changed');
+  }
+}
+
 /** Orbit has no access token for the account, so Google did not act on the request. */
 export class GoogleSignInFailed extends Error {
   readonly reason: string;
@@ -191,10 +198,16 @@ export class GoogleApps {
     }
   }
 
-  requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
+  /** The requests stop, and `current` turns false, once this connection ends or is replaced, or `wanted` says no. */
+  requestsFor(service: ServiceId, id: string, signal: AbortSignal, wanted: () => boolean = () => true): { google: Google; current: () => boolean } {
     const account = this.#ready().accounts.using(service).find((each) => each.id === id);
     if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
-    return this.#requests(account, signal);
+    const generation = account.connections?.[service];
+    const current = () => {
+      const live = this.#google?.accounts.using(service).find((each) => each.id === id);
+      return !signal.aborted && live?.ended === null && live.connections?.[service] === generation && wanted();
+    };
+    return { google: this.#requests(account, signal, current), current };
   }
 
   setDefault(service: ServiceId, account: string) {
@@ -293,7 +306,10 @@ export class GoogleApps {
     }
   }
 
-  #requests(account: GoogleAccount, signal: AbortSignal): Google {
+  #requests(account: GoogleAccount, signal: AbortSignal, current: () => boolean = () => true): Google {
+    const stillCurrent = () => {
+      if (!current()) throw new ConnectionChanged();
+    };
     const send = (url: string | URL, init?: RequestInit) => {
       checkBeforeSend();
       return fetch(url, init);
@@ -303,11 +319,16 @@ export class GoogleApps {
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
       const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
+      stillCurrent();
       const token = await this.#token(account, signal);
+      stillCurrent();
       let response = await ask(token);
       if (response.status === 401) {
         await response.body?.cancel();
-        response = await ask(await this.#token(account, signal, token));
+        stillCurrent();
+        const renewed = await this.#token(account, signal, token);
+        stillCurrent();
+        response = await ask(renewed);
       }
       if (response.status === 204) return null;
       const answer: unknown = await response.json().catch(() => null);
