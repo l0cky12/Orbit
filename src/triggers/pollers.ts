@@ -23,7 +23,7 @@ export type PollState = Pick<State, 'checkedAt' | 'problem'>;
 
 function problemWith(kind: Polled['kind'], error: unknown): string {
   const code = NetworkError.safeParse(error).data?.cause.code;
-  return code === undefined ? errorMessage(error) : `Orbit cannot reach ${NAMES[kind]} (${code})`;
+  return code === undefined ? errorMessage(error) : `Skydocked cannot reach ${NAMES[kind]} (${code})`;
 }
 
 /** Reads GitHub and Gmail once a minute, so these triggers need no address that the internet can reach. */

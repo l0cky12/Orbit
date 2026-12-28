@@ -103,7 +103,7 @@ export class Meeting {
       notice = await this.#follow(tab);
     } catch {
       if (!this.#capture.signal.aborted) notice = tab
-        ? 'Orbit lost contact with Meet. Check the connection and rejoin if the call is still running.'
+        ? 'Skydocked lost contact with Meet. Check the connection and rejoin if the call is still running.'
         : 'Could not open Google Meet. Check that Chrome can start and that you are online.';
     } finally {
       this.#capture.abort();
@@ -121,7 +121,7 @@ export class Meeting {
       return { notes, summary: false, notice: notice || reason };
     }
     checkpoint(notes, this.#notes.transcript());
-    if (this.#summary.signal.aborted) notice = 'Orbit stopped during the meeting. Only partial notes are available.';
+    if (this.#summary.signal.aborted) notice = 'Skydocked stopped during the meeting. Only partial notes are available.';
     else if (model) {
       const signal = AbortSignal.any([this.#summary.signal, AbortSignal.timeout(SUMMARY_MS)]);
       try {
@@ -129,7 +129,7 @@ export class Meeting {
         return { notes: summary, summary: true, notice };
       } catch {
         if (!this.#summary.signal.aborted) {
-          notice = [notice, 'The model could not finish a summary. Orbit saved caption excerpts.'].filter(Boolean).join(' ');
+          notice = [notice, 'The model could not finish a summary. Skydocked saved caption excerpts.'].filter(Boolean).join(' ');
         }
       }
     }

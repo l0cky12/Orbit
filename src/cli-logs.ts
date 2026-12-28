@@ -39,7 +39,7 @@ function readRange(file: number, start: number, end: number): Buffer {
 type LogOptions = { home: string; lines: number; follow: boolean };
 
 /**
- * Orbit empties its log in place at each start of agentd, and the new log can soon be as long as the old one.
+ * Skydocked empties its log in place at each start of agentd, and the new log can soon be as long as the old one.
  * So the follower keeps the bytes just before its place, and starts over from the beginning when they change.
  */
 export async function* readLogLines(path: string, { home, lines, follow }: LogOptions): AsyncGenerator<string> {

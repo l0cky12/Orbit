@@ -46,7 +46,7 @@ export function useChatFollowUps(bot: Bot, draft: string) {
         const id = isRetry ? attempt.id : crypto.randomUUID();
         const saved = { id, text, sessionId: queue.sessionId };
         view.set({ followUpAttempts: { ...view.get().followUpAttempts, [bot.id]: saved } });
-        if (!(await saveViewToDisk())) throw new Error("Orbit could not save the ID for this follow-up.");
+        if (!(await saveViewToDisk())) throw new Error("Skydocked could not save the ID for this follow-up.");
         const model = currentChoice(bot.selection);
         const selection = model ? selectionOf(model) : bot.selection;
         setQueue(await shell.chatFollowUps(bot.id, { kind: "enqueue", id, text, ...(selection && { selection }) }, queue.sessionId));

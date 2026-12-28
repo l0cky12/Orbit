@@ -55,9 +55,9 @@ function SignIn({ connector: { name, login, server, preset } }: { connector: Con
         {github?.githubApp ? (
           <p>{installing
             ? "Choose an account and all or selected repositories on GitHub. If your organization requires approval, ask an owner to approve the installation."
-            : "Sign in on GitHub. For a new installation, choose an account and which repositories Orbit can access."} Orbit updates automatically.</p>
+            : "Sign in on GitHub. For a new installation, choose an account and which repositories Skydocked can access."} Skydocked updates automatically.</p>
         ) : preset === "github" && !login.userCode ? <p>Waiting for a GitHub code…</p> : login.userCode ? (
-          <p>Enter <strong>{login.userCode}</strong> on GitHub and approve access. Orbit updates automatically.</p>
+          <p>Enter <strong>{login.userCode}</strong> on GitHub and approve access. Skydocked updates automatically.</p>
         ) : (
           <p>Sign in on the page that opens. This window updates when you are done.</p>
         )}
@@ -103,7 +103,7 @@ function SignIn({ connector: { name, login, server, preset } }: { connector: Con
               </Row>
             ))}
           </Section>
-          <p>Orbit can use repositories you and the app can both access. Public repositories remain readable.</p>
+          <p>Skydocked can use repositories you and the app can both access. Public repositories remain readable.</p>
           {github?.githubApp && <a className="pill is-quiet" href={github.setupUrl} target="_blank" rel="noreferrer">Add an account or organization</a>}
         </>
       )}

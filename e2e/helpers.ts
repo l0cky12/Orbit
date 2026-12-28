@@ -10,7 +10,7 @@ export async function openApp(page: Page, path = "/?demo") {
 
 export async function openOnboarding(page: Page) {
   await page.goto("/?onboarding");
-  await expect(page.getByRole("dialog", { name: "Set up Orbit" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Set up Skydocked" })).toBeVisible();
 }
 
 export async function openSettingsPage(page: Page, name: string) {

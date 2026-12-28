@@ -54,7 +54,7 @@ test("connect and remove a simulated account, then start a bot from a template",
   await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
   await catalog.close();
   await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
-  await page.getByRole("menuitem", { name: "Browse in Orbit" }).click();
+  await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();
   await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
   const draft = page.getByRole("dialog", { name: "Create new Bot" });
   await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");

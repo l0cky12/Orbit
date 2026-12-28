@@ -39,7 +39,7 @@ export type LoginService = z.infer<typeof LoginService>;
 export const requestedServices = (service: LoginService) => (service === 'all' ? ServiceId.options : [service]);
 
 type Held = { token: string; expiresAt: number };
-/** What a sign-in still lacks before Orbit can keep it. */
+/** What a sign-in still lacks before Skydocked can keep it. */
 export type Missing = { scopes: string[]; consent: boolean };
 
 /** Holds one refresh token for each Google account, whatever the number of services. The file on disk names the accounts, and only the keychain has the tokens. */
@@ -109,11 +109,11 @@ export class GoogleAccounts {
       const { id, email } = signIn;
       const requested = requestedServices(service);
       if (!scopesOf(requested).every((scope) => signIn.scopes.includes(scope))) {
-        const label = service === 'all' ? 'Orbit' : labelOf(service);
+        const label = service === 'all' ? 'Skydocked' : labelOf(service);
         throw new Error(`Google did not allow everything that ${label} needs. Sign in again and leave every box ticked.`);
       }
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
-        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
+        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Skydocked, then sign in again.`);
       }
       const previous = this.get(id);
       const existing = previous?.services ?? [];

@@ -165,7 +165,7 @@ export class VaultStore implements LiveSecrets {
   async test(id: string): Promise<KeyTest> {
     await this.ready();
     const { fields } = known(this.#entries.get(id));
-    if (fields.category !== 'api_key' || !fields.provider) throw new VaultProblem('invalid', 'Orbit has no test for this entry.');
+    if (fields.category !== 'api_key' || !fields.provider) throw new VaultProblem('invalid', 'Skydocked has no test for this entry.');
     return testKey(fields.provider, fields.value, this.#fetch);
   }
 
@@ -273,7 +273,7 @@ export class VaultStore implements LiveSecrets {
     if (legacy || recovered) this.#writeFile(key, entries, retired);
     if (legacy) {
       if (await keychain.get(KEY_NAME) !== key.toString('base64') || !isDeepStrictEqual(this.#readFile(key), { entries, retired })) {
-        throw new VaultProblem('locked', 'Orbit could not verify the migration. The original forms are still in the keychain.');
+        throw new VaultProblem('locked', 'Skydocked could not verify the migration. The original forms are still in the keychain.');
       }
       for (const item of legacy.items) await keychain.delete(item);
       rmSync(this.#legacyMarker, { force: true });
@@ -291,7 +291,7 @@ export class VaultStore implements LiveSecrets {
       const { entries, retired } = Contents.parse(JSON.parse(unseal(key, sealed, CONTEXT)));
       return { entries: new Map(entries.map((entry) => [entry.id, entry])), retired: new Map(retired) };
     } catch {
-      throw new VaultProblem('locked', `Orbit can't open ${this.#path}. The file is damaged, or it belongs to another keychain. To start with an empty Vault, move it away. Then restore your backup.`);
+      throw new VaultProblem('locked', `Skydocked can't open ${this.#path}. The file is damaged, or it belongs to another keychain. To start with an empty Vault, move it away. Then restore your backup.`);
     }
   }
 

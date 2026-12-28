@@ -1,10 +1,10 @@
-# Run Orbit on Windows 11
+# Run Skydocked on Windows 11
 
 ## Open the desktop preview
 
-Open the release folder and double-click **orbit.exe**. Keep **node.exe** and the **agentd** folder beside it. Orbit starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
+Open the release folder and double-click **orbit.exe**. Keep **node.exe** and the **agentd** folder beside it. Skydocked starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
 
-Closing the window normally puts Orbit in the notification area. Right-click its icon and choose **Quit Orbit** to stop the app and the daemon it started. With **Show in system tray** off, closing the window quits.
+Closing the window normally puts Skydocked in the notification area. Right-click its icon and choose **Quit Skydocked** to stop the app and the daemon it started. With **Show in system tray** off, closing the window quits.
 
 ## Build from source
 
@@ -28,11 +28,11 @@ The tray menu should say **agentd: connected**. To check a real read, save a sho
 
 If Bots cannot run commands, look for `run_command is off` in `%APPDATA%\io.github.l0cky12.Orbit\agentd.log`. The same line gives the reason.
 
-If the daemon cannot start, quit Orbit and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
+If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
 
 ## Windows limits
 
-- **Get bot** links from the template site open Orbit only after you run the installer. The release folder does not register them.
+- **Get bot** links from the template site open Skydocked only after you run the installer. The release folder does not register them.
 - The Vault key is protected by Windows for the current account. Provider keys follow the existing [provider storage policy](../README.md#common-questions). The provider file is access-controlled and unencrypted.
 - Bots run commands in a sandbox that is part of Windows. It needs no setup. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
 - Browser automation needs a compatible Chromium installation.

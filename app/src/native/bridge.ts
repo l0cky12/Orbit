@@ -114,7 +114,7 @@ export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly restrictedRead?: boolean;
-  /** Null for a routine that was made outside Orbit. */
+  /** Null for a routine that was made outside Skydocked. */
   readonly botId: string | null;
   readonly title: string;
   readonly prompt: string;

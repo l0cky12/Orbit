@@ -50,7 +50,7 @@ export class Moves {
 
   async writing(method: string, url: string, handle: () => Promise<void>): Promise<void> {
     if (method === 'GET' || (method === 'POST' && url === MOVE)) return handle();
-    if (this.#frozen) throw new HttpError(409, 'This copy is paused for Orbit Home. Sign in to the same Home and retry the move.');
+    if (this.#frozen) throw new HttpError(409, 'This copy is paused for Skydocked Home. Sign in to the same Home and retry the move.');
     this.#writers++;
     try {
       return await handle();
@@ -87,7 +87,7 @@ export class Moves {
         try {
           origin = homeOrigin(server);
         } catch {
-          throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
+          throw new HttpError(400, 'Enter the HTTPS address of your Skydocked Home.');
         }
         this.#moving = this.#move(origin, token, accountId, background, (transfer, supported) => pack(storage, local, transfer, supported));
         try {
@@ -113,7 +113,7 @@ export class Moves {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new HttpError(response.status, 'Orbit Home refused the move.');
+        throw new HttpError(response.status, 'Skydocked Home refused the move.');
       }
       return response.json();
     };
@@ -127,7 +127,7 @@ export class Moves {
       const blocker = this.#followUps.moveBlocker();
       if (blocker === 'unavailable') throw new HttpError(409, 'This copy has queued messages outside the current profile. Keep this copy and check the original profile before moving.');
       if (blocker === 'review') {
-        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Orbit Home settings.');
+        throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Skydocked Home settings.');
       }
       this.#frozen = true;
       try {
@@ -143,10 +143,10 @@ export class Moves {
           });
           supported = ImportCapabilities.safeParse(capabilities).data ?? {};
           if (hasRestrictedReads && !supported.restrictedRoutines) {
-            throw new HttpError(409, 'Update Orbit Home before moving routines with reviewed Google access. Your work is still on this device.');
+            throw new HttpError(409, 'Update Skydocked Home before moving routines with reviewed Google access. Your work is still on this device.');
           }
           if (protectedChats && !supported.googleSessions) {
-            throw new HttpError(409, 'Update Orbit Home before moving chats with Google data. Your work is still on this device.');
+            throw new HttpError(409, 'Update Skydocked Home before moving chats with Google data. Your work is still on this device.');
           }
         }
         payload = db.transaction(() => {
@@ -186,6 +186,6 @@ export class Moves {
     db.prepare('DELETE FROM home_departure').run();
     this.#frozen = false;
     if (!this.#closing.signal.aborted) background.resume();
-    throw new HttpError(409, conflict ? 'Move to an empty Orbit Home. This account already has saved work.' : 'The move was cancelled. This device is still local. Check the server and try again.');
+    throw new HttpError(409, conflict ? 'Move to an empty Skydocked Home. This account already has saved work.' : 'The move was cancelled. This device is still local. Check the server and try again.');
   }
 }

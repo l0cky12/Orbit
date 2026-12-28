@@ -50,7 +50,7 @@ function readBundle(text: string): Bundle {
   try {
     return Bundle.parse(JSON.parse(text));
   } catch {
-    throw new VaultProblem('invalid', 'This is not an Orbit Vault backup, or it is from a newer version of Orbit.');
+    throw new VaultProblem('invalid', 'This is not a Skydocked Vault backup, or it is from a newer version of Skydocked.');
   }
 }
 
@@ -64,6 +64,6 @@ export async function openBackup(text: string, passphrase: string): Promise<Entr
     throw new VaultProblem('invalid', 'This passphrase does not open the backup. Nothing was changed.');
   }
   const contents = Contents.safeParse(JSON.parse(plain));
-  if (!contents.success) throw new VaultProblem('invalid', 'Orbit could not read the entries in this backup. Nothing was changed.');
+  if (!contents.success) throw new VaultProblem('invalid', 'Skydocked could not read the entries in this backup. Nothing was changed.');
   return contents.data.entries;
 }

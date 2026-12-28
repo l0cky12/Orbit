@@ -285,7 +285,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
-  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Orbit does not know this cloud');
+  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Skydocked does not know this cloud');
   const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
   const googleService = (request: Request) => knownParam(request, 'service', ServiceId, 'there is no such Google service');
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
@@ -319,7 +319,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     return found;
   };
   const requireLocalEvents = () => {
-    if (home) throw new HttpError(409, 'Event triggers need a local connection. Choose a schedule or use Run now in Orbit Home.');
+    if (home) throw new HttpError(409, 'Event triggers need a local connection. Choose a schedule or use Run now in Skydocked Home.');
   };
   const routineBeforeChange = (request: Request, baseUpdatedAt: string | null | undefined) => {
     const routine = known(routines.get(param(request, 'id')));
@@ -372,7 +372,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
-        // In the query, because an older Orbit Home refuses a body with a field it does not know.
+        // In the query, because an older Skydocked Home refuses a body with a field it does not know.
         const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
         const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
@@ -616,7 +616,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       'POST',
       '/v1/routine-owners',
       async (request) => {
-        if (home) throw new HttpError(409, 'Orbit Home already manages routine owners.');
+        if (home) throw new HttpError(409, 'Skydocked Home already manages routine owners.');
         const owners = await request.body(RoutineOwners);
         return ok({ restored: routines.restoreOwners(owners.filter(({ botId }) => hasBot(botId))) });
       },
@@ -1006,8 +1006,8 @@ type SignInAnswer = { status: number; text: string; location?: string };
 
 async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
   const { status, text, location } = await finished.then(
-    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Continue in your browser.', location: next }),
-    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Skydocked.' } : { status: 302, text: 'Continue in your browser.', location: next }),
+    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' }),
   );
   response.writeHead(status, {
     ...(location !== undefined && { location }),
@@ -1016,7 +1016,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
     'content-security-policy': "default-src 'none'",
     'referrer-policy': 'no-referrer',
   });
-  response.end(`<!doctype html><title>Orbit</title><p>${text}</p>`);
+  response.end(`<!doctype html><title>Skydocked</title><p>${text}</p>`);
 }
 
 export function createApi(deps: ApiDeps): Server {

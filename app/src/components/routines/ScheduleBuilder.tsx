@@ -84,7 +84,7 @@ export function SchedulePreview({ preview, kept }: SchedulePreviewProps) {
     return (
       <div className="schedule-preview">
         {kept
-          ? <p role="status">Orbit can't preview this schedule. It stays as it is until you change it.</p>
+          ? <p role="status">Skydocked can't preview this schedule. It stays as it is until you change it.</p>
           : <p role="status" className="schedule-problem">{preview.problem}</p>}
       </div>
     );

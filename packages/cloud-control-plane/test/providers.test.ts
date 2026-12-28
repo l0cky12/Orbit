@@ -22,7 +22,7 @@ async function fly() {
 }
 
 describe('Fly.io', () => {
-  it('gives a box its own app, a volume for its files, and no way to start without Orbit', async () => {
+  it('gives a box its own app, a volume for its files, and no way to start without Skydocked', async () => {
     const { host, provider } = await fly();
     expect(await provider.createBox('b1')).toEqual({ url: 'https://orbit-box-b1.fly.dev' });
     const app = host.apps.get('orbit-box-b1');

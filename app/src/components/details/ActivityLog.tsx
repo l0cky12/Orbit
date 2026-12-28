@@ -36,8 +36,8 @@ const OUTCOMES: readonly { readonly label: string; readonly outcome: ApprovalOut
 const GAPS = {
   loading: { empty: "Loading activity", filtered: "Looking through activity" },
   offline: {
-    empty: "Orbit is not connected, so it can't show this activity yet.",
-    filtered: "Orbit is not connected, so some activity is missing",
+    empty: "Skydocked is not connected, so it can't show this activity yet.",
+    filtered: "Skydocked is not connected, so some activity is missing",
   },
 };
 

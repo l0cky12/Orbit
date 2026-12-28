@@ -154,7 +154,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
   );
   const hasResults = showSharing || showObsidian || catalog.hasResults || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
-  const more = category.startsWith("category:") ? category.slice("category:".length) : category === "Bot templates" ? "Browse in Orbit" : appSection;
+  const more = category.startsWith("category:") ? category.slice("category:".length) : category === "Bot templates" ? "Browse in Skydocked" : appSection;
   const otherTopics = catalog.topics.filter((topic) => !builtIn.has(topic));
   const viewAll = (group: Category) => all && !needle ? () => select(group) : undefined;
   return (
@@ -191,7 +191,7 @@ export function ConnectorsPage({ initial, skill }: Props) {
         ))}
         <button aria-pressed={!!more} aria-haspopup="menu" onClick={(event) =>
           openMenu(event.currentTarget, [
-            { label: "Browse in Orbit", run: () => select("Bot templates") },
+            { label: "Browse in Skydocked", run: () => select("Bot templates") },
             ...otherTopics.map((topic) => ({ label: topic, run: () => select(`category:${topic}`) })),
             ...extra.map((item) => ({ label: item, run: () => select(item) })),
           ])}>

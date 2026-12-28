@@ -29,7 +29,7 @@ export default function LibraryScreen() {
   if (isUnsupported(error)) {
     return (
       <Screen title="Library" resource={resource} lead={lead}>
-        <Notice icon="arrow.down.circle" title="Update Orbit on your computer" text="The version on your computer does not have the Library yet. Chats still work." />
+        <Notice icon="arrow.down.circle" title="Update Skydocked on your computer" text="The version on your computer does not have the Library yet. Chats still work." />
       </Screen>
     );
   }
@@ -40,7 +40,7 @@ export default function LibraryScreen() {
         <Field testID="library-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />
       )}
       {data?.truncated && <Label color="textSoft">The workspace has more files than the Library can list. Some files, even new ones, are not shown.</Label>}
-      {data?.files.length === 0 && <Notice icon="folder" title="Nothing here yet" text="Files that Orbit writes in the workspace will show up here." />}
+      {data?.files.length === 0 && <Notice icon="folder" title="Nothing here yet" text="Files that Skydocked writes in the workspace will show up here." />}
       {data && data.files.length > 0 && rows.length === 0 && <Label color="textSoft">No file matches your search.</Label>}
       <Capped items={rows} step={ROWS}>
         {(shown) =>

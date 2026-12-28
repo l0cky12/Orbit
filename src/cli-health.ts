@@ -8,7 +8,7 @@ import { errorMessage } from './logger.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
 const SUPPORTED_NODE_MAJOR = 24;
-const START_AGENTD = process.platform === 'win32' ? 'open Orbit' : 'run agentd, run systemctl --user start agentd, or open Orbit';
+const START_AGENTD = process.platform === 'win32' ? 'open Skydocked' : 'run agentd, run systemctl --user start agentd, or open Skydocked';
 
 type Outcome = 'pass' | 'warn' | 'fail';
 type Check = { name: string; outcome: Outcome; detail: string; fix: string | null };
@@ -77,7 +77,7 @@ function checkDaemon({ daemon: { state, url } }: DiagnosticsReport, reached: Rea
 }
 
 function checkBwrap({ bwrap }: DiagnosticsReport): Check {
-  if (process.platform === 'win32') return bwrap.available ? pass('sandbox', 'Windows AppContainer') : warn('sandbox', 'the Windows sandbox is missing, so agentd turns run_command off', 'reinstall Orbit');
+  if (process.platform === 'win32') return bwrap.available ? pass('sandbox', 'Windows AppContainer') : warn('sandbox', 'the Windows sandbox is missing, so agentd turns run_command off', 'reinstall Skydocked');
   if (bwrap.available) return pass('bwrap', `bubblewrap ${bwrap.version ?? ''}`.trim());
   return warn('bwrap', 'bubblewrap (bwrap) is not installed, so agentd turns run_command off', 'install the bubblewrap package, then restart agentd');
 }
@@ -101,11 +101,11 @@ async function checkProvider({ daemon }: DiagnosticsReport, reached: Reached, re
   const keyed = api.find(({ provider }) => provider === configured.provider);
   const tool = cli.find(({ provider }) => provider === configured.provider);
   if (keyed?.key && !keyed.key.configured) {
-    return fail('provider', `${chosen} has no API key ${keyed.key.name}`, `save the key in the settings of Orbit, or set ${keyed.key.name} for agentd`);
+    return fail('provider', `${chosen} has no API key ${keyed.key.name}`, `save the key in the settings of Skydocked, or set ${keyed.key.name} for agentd`);
   }
   if (keyed?.problem) return fail('provider', `${chosen} cannot start: ${redact(keyed.problem)}`, 'correct the provider in config.json');
   if (tool?.path === null) return fail('provider', `${chosen} needs ${tool.name}, which is not installed`, `install ${tool.name}`);
-  if (tool?.signedIn === false && !tool.worksSignedOut) return fail('provider', `${chosen} needs ${tool.name}, which is not signed in`, `sign in to ${tool.name} in the settings of Orbit`);
+  if (tool?.signedIn === false && !tool.worksSignedOut) return fail('provider', `${chosen} needs ${tool.name}, which is not signed in`, `sign in to ${tool.name} in the settings of Skydocked`);
   if (tool?.signedIn === null) return warn('provider', `${chosen} needs ${tool.name}, and agentd cannot tell whether it is signed in`, `run ${tool.name} once by hand`);
   return pass('provider', chosen);
 }

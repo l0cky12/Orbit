@@ -79,7 +79,7 @@ export const looksPrivate = (text: string): boolean => PRIVATE_TEXT.some((patter
 
 export function describeDetails(details: ReportDetails) {
   return [
-    details.version && `Orbit ${details.version}`,
+    details.version && `Skydocked ${details.version}`,
     [details.platform, details.arch].filter(Boolean).join(" "),
     details.node && `Node.js ${details.node}`,
     details.daemon && `Daemon ${details.daemon}`,

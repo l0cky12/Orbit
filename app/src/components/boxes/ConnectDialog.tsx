@@ -11,7 +11,7 @@ function PhoneAccess({ address, token }: Phone) {
   const [visible, setVisible] = useState(false);
   return (
     <>
-      <p>To use this box from your iPhone, type these in the Orbit app. They work while this computer is off.</p>
+      <p>To use this box from your iPhone, type these in the Skydocked app. They work while this computer is off.</p>
       <Field label="Address" value={address} readOnly />
       <Field label="Token" type={visible ? "text" : "password"} value={token} readOnly />
       <button type="button" className="pill is-quiet" data-action="show-token" onClick={() => setVisible(!visible)}>

@@ -28,7 +28,7 @@ export type GoogleGate = {
 export class GoogleDataWithheld extends Error {
   constructor(recipient: Recipient) {
     super(
-      `Orbit stopped this request because it may contain Google data and you haven’t allowed sharing with ${recipient.label}. ` +
+      `Skydocked stopped this request because it may contain Google data and you haven’t allowed sharing with ${recipient.label}. ` +
         `${sharingGuidance(recipient)} You can also start a new chat without Google data.`,
     );
   }
@@ -41,11 +41,11 @@ function sharingGuidance({ label, unavailable }: Recipient) {
 }
 
 export const hiddenGoogleNote = (recipient: Recipient) =>
-  `The user's Google apps in Orbit (Gmail, Calendar, Drive and the others) are not shared with ${recipient.label}, which runs this conversation, so their tools are left out. ` +
+  `The user's Google apps in Skydocked (Gmail, Calendar, Drive and the others) are not shared with ${recipient.label}, which runs this conversation, so their tools are left out. ` +
   `If the user asks for something from them, explain the following options: ${sharingGuidance(recipient)}`;
 
 export const googleToolRefusal = (recipient: Recipient) =>
-  `Not run: Orbit does not share Google data with ${recipient.label}. Tell the user: ${sharingGuidance(recipient)}`;
+  `Not run: Skydocked does not share Google data with ${recipient.label}. Tell the user: ${sharingGuidance(recipient)}`;
 
 const Saved = z.object({ decisions: z.record(z.string(), z.boolean()) });
 export const SharingChange = z.strictObject({ recipient: z.string().min(1).max(200), allowed: z.boolean() });
@@ -97,7 +97,7 @@ export function restoreGoogleHistory(db: Db, ids?: string[]) {
 }
 
 /**
- * Decides which AI providers may receive data from Orbit's built-in Google services, and which sessions hold such data.
+ * Decides which AI providers may receive data from Skydocked's built-in Google services, and which sessions hold such data.
  * A decision names a provider kind and the server it sends to, so a changed server needs a new decision.
  */
 export class GoogleSharing implements GoogleGate {
@@ -151,7 +151,7 @@ export class GoogleSharing implements GoogleGate {
     try {
       this.#write(next);
     } catch {
-      throw new HttpError(500, 'Orbit could not save your choice. Google sharing has not changed. Check that Orbit can write to its folder and try again.');
+      throw new HttpError(500, 'Skydocked could not save your choice. Google sharing has not changed. Check that Skydocked can write to its folder and try again.');
     }
     this.#decisions.set(recipient, allowed);
     return this.overview();

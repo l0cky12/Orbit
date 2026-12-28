@@ -17,7 +17,7 @@ async function deleteFact(page: Page, fact: string) {
   await expect(confirm).toHaveCount(0);
 }
 
-test.describe("Orbit memory", () => {
+test.describe("Skydocked memory", () => {
   test("adds a fact to the top of the list and deletes it", async ({ page }) => {
     await openApp(page);
     const settings = await openSettingsPage(page, "memory");

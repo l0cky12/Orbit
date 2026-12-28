@@ -7,7 +7,7 @@ export type RunNow = "started" | "busy";
 
 const isBusy = (error: unknown) => typeof error === "object" && error !== null && "kind" in error && error.kind === "busy";
 
-/** A run that Orbit knows is active refuses at once. agentd refuses too when Orbit has not heard of it yet. */
+/** A run that Skydocked knows is active refuses at once. agentd refuses too when Skydocked has not heard of it yet. */
 export async function runNow(runs: readonly RoutineRun[], botId: string, routineId: string): Promise<RunNow> {
   if (activeRun(runs, routineId)) return "busy";
   if (!native) {

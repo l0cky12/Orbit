@@ -132,7 +132,7 @@ describe('signing in to Google', () => {
   });
 });
 
-describe('cancelling while Orbit saves', () => {
+describe('cancelling while Skydocked saves', () => {
   it('says that it is too late, and keeps the account', async ({ expect }) => {
     const { api, vault } = await start();
     let open = () => {};

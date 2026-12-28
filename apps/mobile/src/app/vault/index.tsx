@@ -50,7 +50,7 @@ export default function VaultScreen() {
   if (isUnsupported(error)) {
     return (
       <Screen title="Vault" resource={resource} lead={lead}>
-        <Notice icon="arrow.down.circle" title="Update Orbit on your computer" text="The version on your computer does not have the Vault yet. Chats still work." />
+        <Notice icon="arrow.down.circle" title="Update Skydocked on your computer" text="The version on your computer does not have the Vault yet. Chats still work." />
       </Screen>
     );
   }

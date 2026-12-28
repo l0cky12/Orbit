@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 const { Visits } = await load("/src/ui/visits.ts");
 
-test("visits skip deleted and repeated Bots in both directions and reset with Orbit", () => {
+test("visits skip deleted and repeated Bots in both directions and reset with Skydocked", () => {
   const visits = new Visits();
   const present = new Set(["a", "b", "c"]);
   for (const bot of ["a", "b", "gone", "b"]) visits.leave(bot);

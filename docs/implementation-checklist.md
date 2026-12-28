@@ -174,7 +174,7 @@ Routines do not run on a schedule. **Run now** in the Routines window plays a si
 ### Differences from the prototype
 
 - **Settings**, **Account** has a new row that puts the sample data back, with a confirmation.
-- The app shows "Opening Orbit" and "Loading conversation" while it loads.
+- The app shows "Opening Skydocked" and "Loading conversation" while it loads.
 - **Save** in the Manage dialog also saves the app switches, for that Bot only. **Cancel** changes nothing.
 - The label of the computer window changes after **Wake up**.
 - Read aloud continues when it is started again on the same message.
@@ -183,7 +183,7 @@ Routines do not run on a schedule. **Run now** in the Routines window plays a si
 - Find marks "İ" when you search for "i", and marks the right letters after it.
 - A running task folds on the first click and stays folded.
 - **Move to section** is off for the primary Bot, and its submenu does not open.
-- Shortcuts do nothing until Orbit has opened.
+- Shortcuts do nothing until Skydocked has opened.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
 - A notice stays on screen when the dialog under it closes.
 - Notices and replies are announced with `document.ariaNotify`, because a screen reader hears nothing from a live region outside an open dialog.
@@ -196,10 +196,10 @@ Routines do not run on a schedule. **Run now** in the Routines window plays a si
 
 - The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
-- Orbit announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
+- Skydocked announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
   WebKitGTK, which Tauri uses on Linux, is reported to lack it too. The desktop app may need its own way to announce.
 - The status line is a live region that also shows when a message is read aloud. What a Bot is doing is not announced during that time, or while a dialog is open. The reply is.
-  The title of a task that starts and ends while Orbit is in a background tab is not announced. The reply is announced when you return.
+  The title of a task that starts and ends while Skydocked is in a background tab is not announced. The reply is announced when you return.
   When you go back to a Bot that is still working, its task is announced again.
 - When two announcements come close together, a screen reader may speak only the last one.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
@@ -253,37 +253,37 @@ These checks ran on a server without a desktop session, on a virtual X11 display
 | Tests for the connection between the interface and the shell | 21 of 21 |
 | Interaction checks on the React app | 64 of 64 |
 | Checks for saving, loading, and Bot editing | 87 of 87 |
-| Launch check, which looks for the interface and then ends Orbit with TERM, HUP, and KILL to see that `agentd` stops | Passed |
+| Launch check, which looks for the interface and then ends Skydocked with TERM, HUP, and KILL to see that `agentd` stops | Passed |
 
 ### Acceptance checks
 
 | Check | Result |
 | --- | --- |
-| Orbit opens in a desktop window with the interface of milestone 2 | Passed on X11 |
+| Skydocked opens in a desktop window with the interface of milestone 2 | Passed on X11 |
 | Bots, messages, and settings survive a restart | Passed |
 | Tiled windows and fractional scaling on Hyprland | Not tested |
 | Hyprland features turn off elsewhere | Passed on X11, not tested on another Wayland compositor |
 | Quick Chat opens from a GlobalShortcuts portal shortcut | Tested only with a stand-in for the portal |
 | Notifications use the Freedesktop interface | Tested only with a stand-in for the notification service |
 | The tray icon works with the bars that Hyprland users run | Passed in the Xfce panel, not tested in a Hyprland bar |
-| Orbit never edits the Hyprland configuration | Passed. The code has no write to it, and a sample file did not change. |
+| Skydocked never edits the Hyprland configuration | Passed. The code has no write to it, and a sample file did not change. |
 | Tested on a real Hyprland session | Not tested |
 
 A stand-in is a small test program that answers in place of the real service.
 
 ### Known limits
 
-- Replies come from the provider that `agentd` is set up with. Orbit has no settings for it until milestone 4.
+- Replies come from the provider that `agentd` is set up with. Skydocked has no settings for it until milestone 4.
 - Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
 - The Library, apps, and the computer view are still simulated.
 - The desktop app does not update itself.
 - A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
-- Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
+- Some versions of the desktop portal refuse the Quick Chat shortcut until Skydocked is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
-- A click on a notification may not bring Orbit to the front on Wayland, because no activation token is passed on.
-- When a Bot is deleted or Orbit starts over, the old sessions stay in `agentd`. Starting over also keeps the saved facts.
-- Orbit reads the whole history again at each start.
+- A click on a notification may not bring Skydocked to the front on Wayland, because no activation token is passed on.
+- When a Bot is deleted or Skydocked starts over, the old sessions stay in `agentd`. Starting over also keeps the saved facts.
+- Skydocked reads the whole history again at each start.
 - A reply that you read in Quick Chat still shows as unread in the main window.
 - When `agentd` is missing or stops, a chat that already shows messages says so only after you send. A restart takes a few seconds.
 - Some NVIDIA drivers may need `WEBKIT_DISABLE_DMABUF_RENDERER=1`.

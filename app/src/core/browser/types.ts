@@ -12,7 +12,7 @@ export interface ShownPage {
 }
 
 export type BrowserView =
-  /** Orbit has no live view of agentd at the moment. */
+  /** Skydocked has no live view of agentd at the moment. */
   | { readonly kind: "waiting" }
   /** This computer has no Chromium. */
   | { readonly kind: "missing" }

@@ -53,19 +53,19 @@ function requireEmpty(db: Db) {
     'home_owner', 'home_departure', 'home_profile', 'agents', 'events', 'memories', 'routines', 'cron_jobs', 'dictionary_words', 'rooms',
     'skill_pack_downloads', 'skill_pack_sources',
   ];
-  if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Orbit Home in an empty daemon directory. Do not replace an existing account.');
+  if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Skydocked Home in an empty daemon directory. Do not replace an existing account.');
 }
 
 // The database can outlive its settings file or be restored from a backup.
 export function bindAccount(home: string, db: Db, managedId?: string) {
   const owner = loadAccount(home);
   if (managedId !== undefined && (owner || !Account.shape.id.safeParse(managedId).success)) {
-    throw new Error('Orbit Cloud needs a dedicated workspace and a valid account ID.');
+    throw new Error('Skydocked Cloud needs a dedicated workspace and a valid account ID.');
   }
   const accountId = managedId ?? owner?.account.id;
   if (hasRows(db, 'home_owner')) {
     const match = db.prepare('SELECT 1 FROM home_owner WHERE account_id = ?').get(accountId ?? '');
-    if (!match) throw new Error('Restore the original Orbit Home account for this database.');
+    if (!match) throw new Error('Restore the original Skydocked Home account for this database.');
   } else if (accountId) {
     requireEmpty(db);
     db.exec('CREATE TABLE IF NOT EXISTS home_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL) STRICT');

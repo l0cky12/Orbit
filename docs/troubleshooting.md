@@ -1,15 +1,15 @@
-# Troubleshooting Orbit on Linux
+# Troubleshooting Skydocked on Linux
 
 Find your problem in this list:
 
 - [Bots cannot run commands on Ubuntu](#bots-cannot-run-commands-on-ubuntu)
 - [A command cannot use the network](#a-command-cannot-use-the-network)
 - [Bots cannot open web pages](#bots-cannot-open-web-pages)
-- [Orbit does not connect to agentd](#orbit-does-not-connect-to-agentd)
+- [Skydocked does not connect to agentd](#skydocked-does-not-connect-to-agentd)
 - [Restore the database from a backup](#restore-the-database-from-a-backup)
 - [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
 - [The tray icon is missing](#the-tray-icon-is-missing)
-- [Orbit does not open at login](#orbit-does-not-open-at-login)
+- [Skydocked does not open at login](#skydocked-does-not-open-at-login)
 - [Quick Chat on Wayland](#quick-chat-on-wayland)
 - [The window is blank or flickers](#the-window-is-blank-or-flickers)
 
@@ -19,7 +19,7 @@ Most problems leave a line in the log of `agentd`. Where the log is depends on w
 
 | Started by | Log |
 |---|---|
-| Orbit | `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. Each start of `agentd` empties it. |
+| Skydocked | `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. Each start of `agentd` empties it. |
 | The systemd user service | `journalctl --user -u agentd` |
 | You, in a terminal | The output in that terminal |
 
@@ -106,13 +106,13 @@ To keep it off, put this line in `/etc/sysctl.d/60-apparmor-namespace.conf`, and
 kernel.apparmor_restrict_unprivileged_userns=0
 ```
 
-Do not run Orbit or `agentd` with `sudo` to get around the restriction. An MCP server would then run as root too.
+Do not run Skydocked or `agentd` with `sudo` to get around the restriction. An MCP server would then run as root too.
 
 ### Restart agentd
 
 `agentd` checks bubblewrap only when it starts.
 
-- If Orbit started `agentd`, choose **Quit Orbit** in the tray menu, and open Orbit again.
+- If Skydocked started `agentd`, choose **Quit Skydocked** in the tray menu, and open Skydocked again.
 - If the service started it, run `systemctl --user restart agentd`.
 
 A conversation that is already open gets `run_command` only after its next summary. To use commands at once, create a new Bot. [Design](design.md#memory-and-summaries) explains why.
@@ -139,25 +139,25 @@ If the Vault cannot show or save a website login, the keyring of your desktop is
 
 If only addresses on your own computer or network fail, this is intended. Bots can open only sites on the public internet.
 
-## Orbit does not connect to agentd
+## Skydocked does not connect to agentd
 
 Open the settings with **Ctrl+,** and look at **General**, **About this build**, **agentd**. The note under it is the reason.
 
 | Reason | What to do |
 |---|---|
-| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Orbit. |
+| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Skydocked. |
 | "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
-| "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Orbit, or stop the service with `systemctl --user stop agentd`. |
+| "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Skydocked, or stop the service with `systemctl --user stop agentd`. |
 | "address already in use" | Another program, or the `agentd` of another user, has the port. Set another `port` in `~/.agentd/config.json`, for example `{"port": 7718}`. |
-| "no agentd of this user listens on port" | Orbit did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
+| "no agentd of this user listens on port" | Skydocked did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
 | "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
 | "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
 | "could not confirm the upgrade" | Saving the upgrade failed, so the database can be at the old or the new version. The end of the message is the cause. For a disk error, check the disk and its free space. Then start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
 | "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
 | Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
 
-Orbit tries again by itself. It waits longer after each failure, up to one minute.
+Skydocked tries again by itself. It waits longer after each failure, up to one minute.
 
 ## Restore the database from a backup
 
@@ -165,7 +165,7 @@ Before an upgrade changes the database, `agentd` writes a copy of it to `~/.agen
 
 A restore removes everything that happened after the copy was made. The version of `agentd` that you have installed upgrades the restored database again. To stay on the old version, install the old `agentd` first.
 
-1. Stop `agentd`. If Orbit started it, choose **Quit Orbit** in the tray menu. If the service started it, run `systemctl --user stop agentd`.
+1. Stop `agentd`. If Skydocked started it, choose **Quit Skydocked** in the tray menu. If the service started it, run `systemctl --user stop agentd`.
 
 2. Move the current database and all its backups to a new folder, together with the `-wal` and `-shm` files. SQLite could otherwise mix the old files with the restored database.
 
@@ -187,7 +187,7 @@ The new folder holds the replaced database and every backup. Delete it only when
 
 ## Text looks soft on a scaled monitor
 
-Orbit draws its window with GTK 3, which does not support the Wayland protocol for fractional scaling. At a scale such as 1.25 or 1.5, the compositor scales the finished picture, so text can look soft.
+Skydocked draws its window with GTK 3, which does not support the Wayland protocol for fractional scaling. At a scale such as 1.25 or 1.5, the compositor scales the finished picture, so text can look soft.
 
 Use a whole number as the scale of that monitor, such as 1 or 2. On Hyprland, **General** in the settings shows the scale of each monitor.
 
@@ -195,41 +195,41 @@ Tiled windows and fractional scaling are not tested on a real Hyprland session y
 
 ## The tray icon is missing
 
-Orbit shows its icon through the StatusNotifier interface, so your bar or desktop must support that interface. Orbit needs no appindicator library.
+Skydocked shows its icon through the StatusNotifier interface, so your bar or desktop must support that interface. Skydocked needs no appindicator library.
 
 - On Hyprland and other compositors without a panel, run a bar with a tray. In Waybar, add the `tray` module.
 - On GNOME, install an extension that adds AppIndicator support. GNOME has no tray of its own.
 - In the settings, check that **General**, **Show in system tray** is on. The note "No bar with a tray was found" means that nothing on the desktop shows tray icons.
 
-The tray changes what the close button does. With a tray, Orbit hides the window and keeps running. Without a tray, Orbit quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
+The tray changes what the close button does. With a tray, Skydocked hides the window and keeps running. Without a tray, Skydocked quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
 
 The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 
-## Orbit does not open at login
+## Skydocked does not open at login
 
 **General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
-- After a login, Orbit starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
-- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Orbit from the configuration of the compositor instead, with the command `orbit --at-login`.
-- If you move the AppImage or replace it with a new version, start it once yourself. Orbit then writes the new location into the file.
+- After a login, Skydocked starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
+- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `orbit --at-login`.
+- If you move the AppImage or replace it with a new version, start it once yourself. Skydocked then writes the new location into the file.
 
 ## Quick Chat on Wayland
 
-**The shortcut does nothing.** Orbit asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
+**The shortcut does nothing.** Skydocked asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
 
 ```sh
 orbit --quick-chat
 ```
 
-**The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Orbit never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Orbit Quick Chat` floating and pinned.
+**The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Skydocked never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Skydocked Quick Chat` floating and pinned.
 
-**A click on a notification does not bring Orbit to the front.** This is a known limit on Wayland. Open Orbit from the tray menu.
+**A click on a notification does not bring Skydocked to the front.** This is a known limit on Wayland. Open Skydocked from the tray menu.
 
 On Hyprland, the main window has no title bar. That is intended.
 
 ## The window is blank or flickers
 
-Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Orbit with that turned off:
+Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Skydocked with that turned off:
 
 ```sh
 WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
@@ -239,13 +239,13 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
 
 For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit.
 
-1. Open the account menu and choose **More**, **About Orbit**, then **Report a bug**.
+1. Open the account menu and choose **More**, **About Skydocked**, then **Report a bug**.
 2. Describe what you did and what happened. Remove personal details, passwords and keys.
 3. Review the technical details below the description. Turn off **Include diagnostics** to send only your description.
-4. Choose **Post public issue**. Orbit posts through a GitHub App. You do not need a GitHub account.
+4. Choose **Post public issue**. Skydocked posts through a GitHub App. You do not need a GitHub account.
 
-Open **My reports** in **About Orbit** to see your last 20 issue numbers for this profile on this device. Select an issue to read the discussion, or choose **Check status** to ask GitHub whether the issue is open or closed.
+Open **My reports** in **About Skydocked** to see your last 20 issue numbers for this profile on this device. Select an issue to read the discussion, or choose **Check status** to ask GitHub whether the issue is open or closed.
 
-If Orbit cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Orbit checks for the original issue. You can close and reopen the dialog to retry while Orbit is running. **Discard report** or quitting Orbit clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
+If Skydocked cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Skydocked checks for the original issue. You can close and reopen the dialog to retry while Skydocked is running. **Discard report** or quitting Skydocked clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
 
-If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Orbit will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).
+If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).

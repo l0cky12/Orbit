@@ -318,7 +318,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   };
   if (gateway) releases.push(() => gateway.close());
   if (accountId) {
-    if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
+    if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Skydocked Home.');
     addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
   } else {
     moves.addRoutes(server, storage, {

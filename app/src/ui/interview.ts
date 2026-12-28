@@ -23,7 +23,7 @@ export const interview = createInterview({
   async nameBot(name) {
     const before = nameNow();
     try {
-      if (!(await rename(name))) throw new Error("Orbit could not save the name on this computer");
+      if (!(await rename(name))) throw new Error("Skydocked could not save the name on this computer");
       if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
     } catch (error) {
       await rename(before);

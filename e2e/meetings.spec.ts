@@ -236,7 +236,7 @@ async function openDesktop(page: Page, system: string) {
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
       follow: ({ updates }: { updates: { id: number } }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
-      reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Orbit is offline"); },
+      reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
       meeting: ({ action }: { action: { kind: string } }) => {
         if (action.kind === "join") active = call;
         return { available: true, canSignIn: true, active, history: [] };
@@ -265,7 +265,7 @@ const startOver = (page: Page) => page.evaluate(async () => {
   await (await import(actions) as { startOver(): Promise<void> }).startOver();
 });
 
-test("Orbit for Windows leaves out the meeting button", async ({ page }) => {
+test("Skydocked for Windows leaves out the meeting button", async ({ page }) => {
   const header = await openDesktop(page, "Windows NT 10.0; Win64; x64");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   await page.getByRole("button", { name: "Toggle sidebar" }).click();

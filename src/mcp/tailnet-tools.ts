@@ -12,7 +12,7 @@ const Status = z.object({ magicDNS: z.boolean(), health: z.array(z.string()), se
 const Reached = z.object({ device: Device, port: z.number().optional(), reachable: z.boolean(), latencyMs: z.number().optional(), path: z.string().optional(), error: z.string().optional() });
 const Records = z.object({ name: z.string(), type: z.string(), code: z.string(), answers: z.array(z.string()) });
 
-/** `check_host` and `ping` run on the device of Orbit, so they reach only what the tailnet lets it reach. */
+/** `check_host` and `ping` run on the device of Skydocked, so they reach only what the tailnet lets it reach. */
 export function tailnetService(tailnets: Tailnets, setDefault: (id: string) => void): Service {
   const asks = <Input extends z.ZodObject<{ tailnet: typeof tailnet }>>(name: string, description: string, input: Input, answer: z.ZodObject) =>
     tool(name, description, input, async ({ tailnet: account, ...params }: { tailnet?: string | undefined }, signal) => {
@@ -20,12 +20,12 @@ export function tailnetService(tailnets: Tailnets, setDefault: (id: string) => v
       return { account: asked.login, tailnet: asked.tailnet, ...picked('Tailscale', answer, asked.answer) };
     });
   const accounts = () => tailnets.view().map((account, index) => ({ ...account, isDefault: index === 0 }));
-  const status = asks('status', 'Shows the devices in a tailnet, the device of Orbit in it, and the Tailscale accounts that are connected.', z.object({ tailnet }), Status);
+  const status = asks('status', 'Shows the devices in a tailnet, the device of Skydocked in it, and the Tailscale accounts that are connected.', z.object({ tailnet }), Status);
   return {
     check: (signal) => tailnets.ready(signal),
     tools: [
       { ...status, run: async (input, signal) => ({ ...((await status.run(input, signal)) as object), accounts: accounts() }) },
-      asks('check_host', 'Says whether Orbit can reach a device in a tailnet, and optionally whether a TCP port on it is open.', z.object({ host: Host, port: z.number().int().min(1).max(65_535).optional(), tailnet }), Reached),
+      asks('check_host', 'Says whether Skydocked can reach a device in a tailnet, and optionally whether a TCP port on it is open.', z.object({ host: Host, port: z.number().int().min(1).max(65_535).optional(), tailnet }), Reached),
       asks('dns_query', 'Looks up a name with the DNS of a tailnet.', z.object({ name: z.string().min(1).max(253), type: z.enum(['A', 'AAAA', 'CNAME', 'MX', 'NS', 'PTR', 'SRV', 'TXT']).default('A'), tailnet }), Records),
       asks('ping', 'Pings a device in a tailnet, and shows the time and the path that the packets take.', z.object({ host: Host, tailnet }), Reached),
       tool(

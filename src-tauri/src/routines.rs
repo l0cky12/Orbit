@@ -156,7 +156,7 @@ impl Client {
                 }
             }
             for owners in missing.chunks(200) {
-                // A move to Orbit Home can pause writes. Keep the listing and retry missing owners on the next refresh.
+                // A move to Skydocked Home can pause writes. Keep the listing and retry missing owners on the next refresh.
                 if self.call(Method::POST, "/v1/routine-owners", Some(json!(owners))).await.is_err() {
                     break;
                 }

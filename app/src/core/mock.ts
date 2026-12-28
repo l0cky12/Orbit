@@ -293,7 +293,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     reset() {
       startWith(resetWorld());
       save();
-      forgetFiles().catch((error) => console.warn("Orbit could not delete the attached files.", error));
+      forgetFiles().catch((error) => console.warn("Skydocked could not delete the attached files.", error));
     },
 
     send({ botId, text, replyTo: quotedId }) {

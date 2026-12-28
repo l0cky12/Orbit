@@ -32,8 +32,8 @@ export function useOpenMeetings(bot: Bot) {
   const tracker = useContext(Current);
   const ready = useReady(bot.id);
   return () => {
-    if (!tracker) return toast("Google Meet needs a local Bot in Orbit for Linux.");
-    if (!ready) return toast("Orbit is still connecting to this Bot. Try again in a moment.");
+    if (!tracker) return toast("Google Meet needs a local Bot in Skydocked for Linux.");
+    if (!ready) return toast("Skydocked is still connecting to this Bot. Try again in a moment.");
     openDialog({
       className: "dialog-meetings", title: "Google Meet", icon: "calendar",
       body: <MeetingDialog bot={bot} tracker={tracker} />,
@@ -62,7 +62,7 @@ function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void })
 /** Start over can finish behind an open dialog. */
 function MeetingDialog({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
   if (useReady(bot.id)) return <MeetingPanel bot={bot} tracker={tracker} />;
-  return <div className="meet-body"><p role="status">Orbit is getting this Bot ready. This takes a moment.</p></div>;
+  return <div className="meet-body"><p role="status">Skydocked is getting this Bot ready. This takes a moment.</p></div>;
 }
 
 function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
@@ -117,13 +117,13 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
-    text: "Orbit will delete this Bot’s saved Chrome profile on this computer. You’ll keep the meeting notes.",
+    text: "Skydocked will delete this Bot’s saved Chrome profile on this computer. You’ll keep the meeting notes.",
     danger: true, confirm: "Remove profile",
     onSubmit: () => void tracker.refresh({ kind: "disconnect" }),
   });
   const remove = data.hasProfile && <button type="button" disabled={busy} onClick={disconnect}>Remove profile</button>;
   if (!data.available) return <>
-    <p role="status">Install Chrome or Chromium on this computer and restart Orbit to join a meeting.</p>
+    <p role="status">Install Chrome or Chromium on this computer and restart Skydocked to join a meeting.</p>
     {remove && <div className="meet-links">{remove}</div>}
   </>;
   return (
@@ -165,7 +165,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
             <b>Use the Bot’s model</b>
             <small>{useModel
               ? `Sends captions${replies ? " and questions" : ""} to the Bot’s model provider for a summary${replies ? " and replies" : ""}.`
-              : "Orbit groups captions into notes on this computer. It saves no audio or video."}</small>
+              : "Skydocked groups captions into notes on this computer. It saves no audio or video."}</small>
           </span>
           <Switch type="button" label="Use the Bot’s model" on={useModel} onToggle={() => setUseModel(!useModel)} />
         </div>
@@ -206,9 +206,9 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
           {recent.map((line, index) => <p key={index}>{line}</p>)}
         </div>
       )}
-      {!ending && <p>You can close this window. Keep Orbit running and this computer awake.</p>}
+      {!ending && <p>You can close this window. Keep Skydocked running and this computer awake.</p>}
       {summarizing ? <>
-        <p>The Bot has left. Orbit saved the captions. You can close this window or stop the summary and use the excerpts now.</p>
+        <p>The Bot has left. Skydocked saved the captions. You can close this window or stop the summary and use the excerpts now.</p>
         <button className="pill" disabled={busy} onClick={() => finish("skipSummary")}>Use saved excerpts</button>
       </> : (
         <button className="pill is-danger" disabled={busy || ending} onClick={() => finish("leave")}>

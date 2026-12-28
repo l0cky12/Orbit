@@ -36,7 +36,7 @@ export function SetupSteps({ brand: { id, name }, api }: { brand: KeyBrand; api:
   }
   return (
     <div className="key-steps" id={`setup-${id}`}>
-      <p>{!api && "Orbit can't save keys yet. "}On the computer that runs agentd:</p>
+      <p>{!api && "Skydocked can't save keys yet. "}On the computer that runs agentd:</p>
       <ol>
         {variable ? (
           <li>

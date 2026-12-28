@@ -16,7 +16,7 @@ use super::{
 mod speech;
 use speech::{Detection, Detector, FRAME_BYTES};
 
-// A call needs a recorder, which Orbit has only on Unix. tests/voice_windows.rs checks that Windows refuses one.
+// A call needs a recorder, which Skydocked has only on Unix. tests/voice_windows.rs checks that Windows refuses one.
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -88,7 +88,7 @@ impl Voice {
         {
             let mut session = self.lock();
             if session.is_some() {
-                return Err("The microphone is already in use in Orbit".into());
+                return Err("The microphone is already in use in Skydocked".into());
             }
             recognizer = self.recognizer(&engine)?;
             *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });

@@ -64,7 +64,7 @@ test("a trigger says what it takes, what it runs and what happened last", () => 
 });
 
 test("a problem with a delivery is an alert that says only what agentd said", () => {
-  assert.match(details({ deliveryProblem: "Orbit stopped while it posted." }), /role="alert">Orbit stopped while it posted\.<\/p>/);
+  assert.match(details({ deliveryProblem: "Skydocked stopped while it posted." }), /role="alert">Skydocked stopped while it posted\.<\/p>/);
 });
 
 test("the form hides what is typed and asks only for the secret of its mode", () => {
@@ -78,7 +78,7 @@ test("the form hides what is typed and asks only for the secret of its mode", ()
   assert.equal(count(socket, 'type="password"'), 2);
 });
 
-test("the link that creates the app asks for the events and permissions that Orbit uses", () => {
+test("the link that creates the app asks for the events and permissions that Skydocked uses", () => {
   const manifest = JSON.parse(new URL(NEW_APP_URL).searchParams.get("manifest_json"));
   assert.equal(manifest.settings.socket_mode_enabled, true);
   for (const event of ["app_mention", "message.im", "message.channels", "reaction_added"]) assert.ok(manifest.settings.event_subscriptions.bot_events.includes(event));

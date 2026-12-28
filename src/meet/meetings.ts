@@ -39,7 +39,7 @@ export class Meetings {
       CREATE INDEX IF NOT EXISTS meet_by_bot ON meet_notes(bot, started_at DESC);
     `);
     options.db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE finished_at IS NULL')
-      .run(new Date().toISOString(), 'Orbit stopped before the meeting finished. These notes may be incomplete.');
+      .run(new Date().toISOString(), 'Skydocked stopped before the meeting finished. These notes may be incomplete.');
   }
 
   view(bot: string) {
@@ -70,8 +70,8 @@ export class Meetings {
   }
 
   #idle(bot: string) {
-    if (this.#closed) throw new HttpError(503, 'Orbit is closing.');
-    if (this.#clearing.has(bot)) throw new HttpError(409, 'Orbit is still clearing this Bot’s last meeting. Try again in a moment.');
+    if (this.#closed) throw new HttpError(503, 'Skydocked is closing.');
+    if (this.#clearing.has(bot)) throw new HttpError(409, 'Skydocked is still clearing this Bot’s last meeting. Try again in a moment.');
     if (this.#logins.has(bot)) throw new HttpError(409, 'Close the Google sign-in window first.');
     if (this.#calls.has(bot)) throw new HttpError(409, 'This Bot is already in a meeting. Leave it first.');
     this.#errors.delete(bot);
@@ -100,7 +100,7 @@ export class Meetings {
   join(agent: Agent, { code, signedIn, replies, useModel }: Start) {
     const bot = agent.id;
     const browser = this.#idle(bot);
-    if (!browser.available) throw new HttpError(409, 'Install Chrome or Chromium and restart Orbit to join a meeting.');
+    if (!browser.available) throw new HttpError(409, 'Install Chrome or Chromium and restart Skydocked to join a meeting.');
     if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
     const { db, providers, secrets } = this.#options;
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -113,7 +113,7 @@ export class Meetings {
     const done = meeting.run()
       .then((result) => this.#finish(meeting, result))
       .catch(() => {
-        this.#errors.set(bot, 'The meeting stopped unexpectedly. Orbit could not finish the notes.');
+        this.#errors.set(bot, 'The meeting stopped unexpectedly. Skydocked could not finish the notes.');
         this.#options.logger.error('could not finish Google Meet notes');
         db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE id = ?')
           .run(new Date().toISOString(), 'The meeting stopped unexpectedly. These notes may be incomplete.', meeting.id);
@@ -135,7 +135,7 @@ export class Meetings {
 
   beforeMove() {
     if (this.#calls.size || this.#logins.size) {
-      throw new HttpError(409, 'Leave Google Meet and close any Bot sign-in windows before moving to Orbit Home.');
+      throw new HttpError(409, 'Leave Google Meet and close any Bot sign-in windows before moving to Skydocked Home.');
     }
   }
 

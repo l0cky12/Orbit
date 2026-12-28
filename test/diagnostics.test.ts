@@ -13,7 +13,7 @@ const clean = (text: string) => redactSecrets(text, { env: {}, userHome: USER_HO
 const logLine = (fields: Record<string, unknown>) => `${JSON.stringify({ time: '2026-01-02T03:04:05.000Z', level: 'error', ...fields })}\n`;
 const writeLog = (home: Home, ...lines: string[]) => writeFileSync(join(home.path, 'agentd.log'), lines.join(''));
 
-/* Orbit brings the sandbox of Windows itself, so nothing on PATH changes it. */
+/* Skydocked brings the sandbox of Windows itself, so nothing on PATH changes it. */
 const WINDOWS_SANDBOX = process.platform === 'win32' && { available: true, version: null };
 
 function fakeBwrap(home: Home, works: boolean): string {

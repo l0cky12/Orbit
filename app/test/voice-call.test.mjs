@@ -171,7 +171,7 @@ test("voice storage includes the runtime for the detected architecture", async (
 });
 
 test("read the label or say link without spelling out tracking parameters", () => {
-  assert.deepEqual(spokenSentences("## Look here!\n- See https://example.org/a?x=1&b=2. Then try [Orbit](https://example.org)."), ["Look here!", "See link.", "Then try Orbit."]);
+  assert.deepEqual(spokenSentences("## Look here!\n- See https://example.org/a?x=1&b=2. Then try [Skydocked](https://example.org)."), ["Look here!", "See link.", "Then try Skydocked."]);
   assert.deepEqual(spokenSentences("Try <https://example.org/test>. Is 5 > 2?"), ["Try link.", "Is 5 > 2?"]);
 });
 

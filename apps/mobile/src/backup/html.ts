@@ -95,11 +95,11 @@ export function htmlFile({ bot, items }: Conversation, now = new Date()): Export
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${POLICY}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${name} · Orbit conversation</title>
+<title>${name} · Skydocked conversation</title>
 <style>${STYLE}</style>
 </head>
 <body>
-<header><h1>${name}</h1><p>Exported from Orbit on ${day}</p></header>
+<header><h1>${name}</h1><p>Exported from Skydocked on ${day}</p></header>
 <main>
 ${items.map((item) => entryHtml(entry(item))).join('\n')}
 </main>

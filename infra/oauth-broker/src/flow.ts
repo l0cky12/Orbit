@@ -69,8 +69,8 @@ export async function verifyState(state: string, provider: ProviderId, key: Uint
     });
     return payload;
   } catch (error) {
-    if (error instanceof errors.JWTExpired) throw new BrokerError(400, 'state_expired', 'This sign-in took too long. Start again in Orbit.');
-    if (error instanceof errors.JOSEError) throw new BrokerError(400, 'invalid_state', 'This sign-in link is not valid. Start again in Orbit.');
+    if (error instanceof errors.JWTExpired) throw new BrokerError(400, 'state_expired', 'This sign-in took too long. Start again in Skydocked.');
+    if (error instanceof errors.JOSEError) throw new BrokerError(400, 'invalid_state', 'This sign-in link is not valid. Start again in Skydocked.');
     throw error;
   }
 }
@@ -93,7 +93,7 @@ export async function readVerifier(cookieHeader: string | null, challenge: strin
     .find((pair) => pair.startsWith(prefix))
     ?.slice(prefix.length);
   if (!verifier || (await challengeFor(verifier)) !== challenge) {
-    throw new BrokerError(400, 'wrong_browser', 'Finish the sign-in in the browser that started it, or start again in Orbit.');
+    throw new BrokerError(400, 'wrong_browser', 'Finish the sign-in in the browser that started it, or start again in Skydocked.');
   }
   return verifier;
 }

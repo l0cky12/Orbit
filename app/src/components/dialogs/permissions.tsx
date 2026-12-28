@@ -272,7 +272,7 @@ export function Permissions() {
         <>
           <Section title="Approvals">
             <PickRow label="Review mode" name="review-mode" choices={MODE_CHOICES} value={settings.mode} disabled={busy}
-              note={settings.mode === "auto" ? "Orbit checks actions and asks when one needs your approval." : "Orbit runs actions without review unless an Ask first rule or a required check applies."}
+              note={settings.mode === "auto" ? "Skydocked checks actions and asks when one needs your approval." : "Skydocked runs actions without review unless an Ask first rule or a required check applies."}
               onPick={(mode) => void save({ mode })} />
           </Section>
           <section>

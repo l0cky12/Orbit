@@ -159,7 +159,7 @@ export class UsageHistory {
     return turn ? { sessionId: parentSessionId, turn } : null;
   }
 
-  /** Orbit once let the user fork a chat. That wrote the earlier turns again, under their old ids and at the time of the fork. */
+  /** Skydocked once let the user fork a chat. That wrote the earlier turns again, under their old ids and at the time of the fork. */
   #isCopy({ sessionId, turn }: Place): boolean {
     const original = this.#db
       .prepare(

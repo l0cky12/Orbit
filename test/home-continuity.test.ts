@@ -21,7 +21,7 @@ async function host() {
   const home = makeHome();
   const { account } = await initHome(home.path, email, password, 0);
   const { daemon, api } = await startInProcess(home);
-  if (!daemon.homeUrl) throw new Error('Orbit Home did not start');
+  if (!daemon.homeUrl) throw new Error('Skydocked Home did not start');
   return { home, daemon, api, account, server: daemon.homeUrl };
 }
 

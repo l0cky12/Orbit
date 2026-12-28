@@ -14,7 +14,7 @@ Default send and line break,Chat,must,yes,yes,yes,S04 existing Enter and Shift+E
 Pane resizing,Layout,should,yes,yes,no,F04 docked panes only
 Compact sidebar,Layout,should,yes,yes,yes,F04 Ctrl+B
 Details,Layout,should,yes,yes,yes,F04 Ctrl+Alt+B
-Keyboard help,Layout,should,yes,yes,partial,S04 preserves additional Orbit commands
+Keyboard help,Layout,should,yes,yes,partial,S04 preserves additional Skydocked commands
 Zoom and reset,Layout,should,yes,yes,no,F06 Tauri main window only
 Full screen,Layout,should,yes,yes,no,F06 native X11 property verified both ways
 Catalog shortcut,Apps,should,yes,yes,partial,F05 both chords
@@ -25,7 +25,7 @@ Page comments,Pages,should,yes,no,no,S04 binding listed only
 Library controls,Pages,should,yes,partial,partial,S08 different filters
 Task teaching,Computer,should,yes,no,no,S03 menu entry observed only
 Bot knowledge,Skills,should,yes,partial,partial,S07 different distribution and permission model
-Hold to talk,Chat,should,yes,no,no,F03 Orbit retains toggle dictation
+Hold to talk,Chat,should,yes,no,no,F03 Skydocked retains toggle dictation
 Voice call,Chat,should,yes,partial,partial,S03 actual microphone comparison unverified
 Approval controls,Permissions,must,yes,partial,partial,S14 different policies and device permissions
 Passkey enrollment,Permissions,could,yes,skip,unknown,S14 requires service and user device

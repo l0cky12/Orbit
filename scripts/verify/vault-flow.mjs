@@ -108,7 +108,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     await shoot('5-last-used');
     await click('.vault-view .is-solid');
   });
-  await step('the encrypted backup opens on a new Orbit with its passphrase only', async () => {
+  await step('the encrypted backup opens on a new Skydocked with its passphrase only', async () => {
     const { bundle } = await client.call('POST', '/v1/vault/backup', { passphrase: PASSPHRASE });
     for (const text of [...SECRETS, 'GitHub', 'ana']) assert.equal(bundle.includes(`"${text}"`), false);
     await other.boot();

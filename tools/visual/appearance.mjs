@@ -56,7 +56,7 @@ const groups = Map.groupBy(figures, ({ group }) => group);
 const sections = [...groups].map(([group, list]) => `<h2>${group}</h2><div class="grid">${
   list.map(({ label, file }) => `<figure><a href="${file}"><img src="${file}" alt="${group}: ${label}"></a><figcaption>${label}</figcaption></figure>`).join("")
 }</div>`);
-writeFileSync(join(out, "index.html"), `<!doctype html><meta charset="utf-8"><title>Orbit appearance</title>
+writeFileSync(join(out, "index.html"), `<!doctype html><meta charset="utf-8"><title>Skydocked appearance</title>
 <style>body{margin:24px;font:14px system-ui;background:#f4f4f4;color:#1c1c1c}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px}img{width:100%;border:1px solid #ccc}figure{margin:0}</style>
-<h1>Orbit appearance options</h1>${sections.join("")}`);
+<h1>Skydocked appearance options</h1>${sections.join("")}`);
 console.log(`wrote ${join(out, "index.html")}`);

@@ -30,7 +30,7 @@ function Consent({ recipient: { id, label }, intro, confirm, then }: { recipient
       <ul className="google-sharing-terms scrolls">
         <li><b>What {label} can receive</b>Your account email addresses and contacts, mail and drafts, documents, spreadsheets, presentations and files, and calendar event and task details.</li>
         <li><b>Which accounts</b>All built-in Google apps and accounts in this workspace, including ones you add later.</li>
-        <li><b>What it is for</b>To answer questions and run routines, Orbit may send past chat results and new data, even while you’re away.</li>
+        <li><b>What it is for</b>To answer questions and run routines, Skydocked may send past chat results and new data, even while you’re away.</li>
         <li><b>Training</b>Only allow providers whose terms and settings rule out training shared models on your Google data.</li>
         <li><b>Your control</b>Stop sharing in Connect apps. Each provider needs separate permission.</li>
       </ul>
@@ -59,7 +59,7 @@ const askToStop = ({ id, label }: Recipient) =>
     title: `Stop sharing Google data with ${label}?`,
     body: (
       <SubmitForm confirm="Stop sharing" busyLabel="Stopping..." troubleClass="connector-trouble" danger submit={() => stopSharing(id)}>
-        <p>Orbit will stop sending Google data to {label} for chats and routines. Your Google accounts stay connected. This won’t delete past requests or saved chats.</p>
+        <p>Skydocked will stop sending Google data to {label} for chats and routines. Your Google accounts stay connected. This won’t delete past requests or saved chats.</p>
       </SubmitForm>
     ),
   });
@@ -79,7 +79,7 @@ export async function connectGoogle(target: GoogleLoginTarget, account?: string)
     else if (recipient.allowed) signIn(target, account);
     else askToShare(recipient, () => signIn(target, account));
   } catch (error) {
-    toast(`Google was not connected, because Orbit could not check who may receive your Google data. ${troubleOf(error)}`);
+    toast(`Google was not connected, because Skydocked could not check who may receive your Google data. ${troubleOf(error)}`);
   } finally {
     checking = false;
   }
@@ -110,7 +110,7 @@ export function GoogleSharingCard({ sharing, trouble }: { sharing: GoogleSharing
       <Row label="AI access to Google data" note="Separate from signing in to Google. An AI provider receives nothing from your Google accounts until you allow it here.">
         <a className="pill is-quiet" href={PRIVACY_URL} target="_blank" rel="noreferrer noopener">Privacy</a>
       </Row>
-      {trouble && <p className="connector-trouble google-login" role="alert">Orbit could not check who may receive your Google data. Check again before using Google. {trouble}</p>}
+      {trouble && <p className="connector-trouble google-login" role="alert">Skydocked could not check who may receive your Google data. Check again before using Google. {trouble}</p>}
       {sharing?.recipients.map((recipient) => (
         <RecipientRow key={recipient.id} recipient={recipient} chosen={recipient.id === sharing.defaultId} />
       ))}

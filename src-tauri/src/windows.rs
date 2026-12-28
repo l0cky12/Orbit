@@ -15,7 +15,7 @@ const LONGEST_LINK: usize = 4096;
 pub enum Request {
     /// The page itself wants to go somewhere. A script can cause this without a click.
     Navigation,
-    /// The page wants a new window, as every external link in Orbit does. WebKit asks only after a click or a key press.
+    /// The page wants a new window, as every external link in Skydocked does. WebKit asks only after a click or a key press.
     NewWindow,
 }
 
@@ -86,7 +86,7 @@ pub fn builder<'a, R: Runtime>(
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {
-    builder(app, MAIN, &[]).title("Orbit").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
+    builder(app, MAIN, &[]).title("Skydocked").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
 }
 
 pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Result<()> {

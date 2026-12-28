@@ -132,7 +132,7 @@ function installCAs(profile: string, certs: string[]): void {
   const options = { env: { PATH: process.env.PATH, HOME: profile }, timeout: 5_000 };
   execFileSync('certutil', ['-N', '-d', `sql:${database}`, '--empty-password'], options);
   for (const [index, input] of certs.entries()) {
-    execFileSync('certutil', ['-A', '-d', `sql:${database}`, '-n', `Orbit CA ${index + 1}`, '-t', 'C,,'], { ...options, input });
+    execFileSync('certutil', ['-A', '-d', `sql:${database}`, '-n', `Skydocked CA ${index + 1}`, '-t', 'C,,'], { ...options, input });
   }
 }
 

@@ -1,15 +1,15 @@
-# Orbit OAuth broker
+# Skydocked OAuth broker
 
-A Cloudflare Worker that lets Orbit connect to Google, GitHub, Slack and Linear with one click. These providers need a client secret, and a secret inside a desktop app is not secret. The Worker holds the secrets, exchanges the authorization code, and gives the tokens to the app. It has no database, and it stores no user data.
+A Cloudflare Worker that lets Skydocked connect to Google, GitHub, Slack and Linear with one click. These providers need a client secret, and a secret inside a desktop app is not secret. The Worker holds the secrets, exchanges the authorization code, and gives the tokens to the app. It has no database, and it stores no user data.
 
-The GitHub App connector uses this Worker when configured. Deploy it separately from Orbit.
+The GitHub App connector uses this Worker when configured. Deploy it separately from Skydocked.
 
 ## How a sign-in works
 
-1. Orbit makes a P-256 key pair and a random `app_state`, and opens `/oauth/github/start` in the browser.
-2. The Worker makes a PKCE verifier and sends the browser to GitHub. The verifier stays in an `HttpOnly` cookie. The signed `state` holds the PKCE challenge and what Orbit asked for.
+1. Skydocked makes a P-256 key pair and a random `app_state`, and opens `/oauth/github/start` in the browser.
+2. The Worker makes a PKCE verifier and sends the browser to GitHub. The verifier stays in an `HttpOnly` cookie. The signed `state` holds the PKCE challenge and what Skydocked asked for.
 3. GitHub sends the browser to `/oauth/github/callback`. The Worker checks the `state` and the cookie, and exchanges the code.
-4. The Worker encrypts the tokens to Orbit's public key and sends the browser to Orbit. Only Orbit can open them.
+4. The Worker encrypts the tokens to Skydocked's public key and sends the browser to Skydocked. Only Skydocked can open them.
 
 ## Routes
 
@@ -84,11 +84,11 @@ The scopes are in [`src/providers.ts`](src/providers.ts). A caller cannot ask fo
 
 ### Register the GitHub App
 
-1. Set the callback URL in the table above. Keep expiring user access tokens enabled. Leave the setup URL blank and turn off **Request user authorization during installation**. Orbit authorizes the user first and checks installations through the API.
+1. Set the callback URL in the table above. Keep expiring user access tokens enabled. Leave the setup URL blank and turn off **Request user authorization during installation**. Skydocked authorizes the user first and checks installations through the API.
 2. For read access to code, issues, pull requests and workflow runs, grant read-only **Contents**, **Issues**, **Pull requests**, and **Actions** repository permissions. GitHub includes metadata. Grant write permissions only for tools you intend to enable. No webhook or private key is required.
 3. To let users install on other accounts, allow installation on any account. Use the app's client ID and client secret for the Worker bindings below. The numeric app ID is different.
-4. Deploy the Worker, then [configure the daemon](../../docs/connectors.md#configure-github-for-a-distribution). Never include a client secret in Orbit.
-5. On a test account, select one of two private repositories. Read each through a GitHub tool and check an issue trigger. Only the selected repository should work. Change the selection on GitHub, check again, then uninstall. Confirm Orbit asks for sign-in after **Check now**.
+4. Deploy the Worker, then [configure the daemon](../../docs/connectors.md#configure-github-for-a-distribution). Never include a client secret in Skydocked.
+5. On a test account, select one of two private repositories. Read each through a GitHub tool and check an issue trigger. Only the selected repository should work. Change the selection on GitHub, check again, then uninstall. Confirm Skydocked asks for sign-in after **Check now**.
 
 ## Deploy
 
@@ -131,7 +131,7 @@ If you set the [Turnstile](https://developers.cloudflare.com/turnstile/) keys, `
 - **Browser check:** The callback works only in the browser that has the flow's cookie. An attacker cannot make another person finish the attacker's sign-in.
 - **Replay:** The Worker has no memory, so it cannot mark a `state` as used. It clears the cookie, and the provider accepts each code once.
 - **Tokens in the redirect:** Another program can register `orbit://` or listen on a local port. It receives only encrypted tokens. A program that starts its own sign-in can still ask the user for access, as with every desktop app.
-- **Refresh:** Anyone who has a refresh token can use `/refresh`. This is how refresh tokens work for desktop apps, so Orbit must keep them in its secret store.
+- **Refresh:** Anyone who has a refresh token can use `/refresh`. This is how refresh tokens work for desktop apps, so Skydocked must keep them in its secret store.
 - **Logs:** The Worker logs the provider and an error code, never a token, code, `state` or secret. `wrangler.toml` turns off Cloudflare's request logs, because callback URLs contain authorization codes. Do not turn them on.
 - **Provider requests:** The Worker does not follow redirects from token endpoints, because that would send the client secret to another address.
 

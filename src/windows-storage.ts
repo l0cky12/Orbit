@@ -24,7 +24,7 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
     keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,
   };
   const { status, stdout, stderr, error } = spawnSync(windowsHelper, { input: JSON.stringify(payload), windowsHide: true, timeout: 10_000 });
-  if (error && 'code' in error && error.code === 'ENOENT') throw new Error('Orbit private storage is missing. Reinstall Orbit or run npm run build.');
+  if (error && 'code' in error && error.code === 'ENOENT') throw new Error('Skydocked private storage is missing. Reinstall Skydocked or run npm run build.');
   if (status === 2) {
     const problem = `${paths.join(', ')} is open to other users, has a different owner or is a link`;
     if (request.action !== 'unprotect') throw new Error(problem);
