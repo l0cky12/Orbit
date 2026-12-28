@@ -123,7 +123,7 @@ const filesUnder = (folder: string): string[] =>
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
 
-describe.skipIf(program === null)('the live view of a browser', { concurrent: true }, () => {
+describe.skipIf(program === null)('the live view of a browser', { concurrent: process.platform !== 'win32' }, () => {
   it('shows what a Bot does, to the people who watch this Bot', async ({ expect }) => {
     const { api, daemon, url } = await startBrowsing();
     const pip = watch(daemon);
