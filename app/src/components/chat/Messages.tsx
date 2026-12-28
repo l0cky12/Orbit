@@ -225,7 +225,7 @@ function Byline({ authorId }: { authorId: string }) {
 }
 
 function Bubble({ item }: { item: TextItem }) {
-  const design = item.from === "bot" && item.md.includes("```orbit-bot") && botDesign(item.md);
+  const design = item.from === "bot" && item.md.includes("````orbit-bot") && botDesign(item.md);
   const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (

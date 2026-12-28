@@ -31,7 +31,7 @@ impl Program {
     /// Outside GNOME and KDE, `xdg-open` takes quotes as part of the path, so only a path that needs them gets them.
     pub fn link_entry(&self, scheme: &str) -> io::Result<String> {
         let quoted = quoted(&self.file)?;
-        let is_plain = quoted.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c));
+        let is_plain = quoted.chars().all(|c| c.is_alphanumeric() || "/._-+@,".contains(c));
         let program = if is_plain { quoted } else { format!("\"{quoted}\"") };
         Ok(format!(
             "[Desktop Entry]\n\
@@ -341,6 +341,7 @@ mod tests {
             text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
         };
         assert_eq!(exec("/home/me/Orbit_1.0-x.AppImage", ""), "/home/me/Orbit_1.0-x.AppImage %u");
+        assert_eq!(exec("/home/me/Téléchargements/Orbit.AppImage", ""), "/home/me/Téléchargements/Orbit.AppImage %u");
         assert_eq!(exec("/home/me/My Apps/Orbit.AppImage", ""), r#""/home/me/My Apps/Orbit.AppImage" %u"#);
         assert_eq!(exec("/home/me/Orbit.AppImage", "--appimage-extract-and-run "), "/home/me/Orbit.AppImage --appimage-extract-and-run %u");
         assert!(Program { file: "/home/me/100%/Orbit".into(), flags: "" }.link_entry("orbit-bot").is_err());

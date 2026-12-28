@@ -13,6 +13,12 @@ pub fn register(program: &Program, data: &Path) -> io::Result<()> {
     replace_file(&folder.join(ENTRY), &program.link_entry(SCHEME)?)?;
     // Only a cache. `xdg-mime` below is what makes Orbit the default.
     let _ = Command::new("update-desktop-database").arg(&folder).status();
-    let status = Command::new("xdg-mime").args(["default", ENTRY, &format!("x-scheme-handler/{SCHEME}")]).status()?;
+    let links = format!("x-scheme-handler/{SCHEME}");
+    // Under KDE, `xdg-mime default` replaces a symlinked mimeapps.list with a plain file, so it runs only when needed.
+    let current = Command::new("xdg-mime").args(["query", "default", &links]).output()?;
+    if String::from_utf8_lossy(&current.stdout).trim() == ENTRY {
+        return Ok(());
+    }
+    let status = Command::new("xdg-mime").args(["default", ENTRY, &links]).status()?;
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("xdg-mime stopped with {status}"))) }
 }
