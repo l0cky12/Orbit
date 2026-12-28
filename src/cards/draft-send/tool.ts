@@ -11,7 +11,7 @@ const Input = z
   .strictObject({
     gmail: z
       .strictObject({
-        account: z.email().optional().describe('The connected Gmail account to send from. Leave it out if there is only one.'),
+        account: z.string().optional().describe('The Gmail nickname or email the user specified. Leave this out to use their Gmail default. Ask if the account cannot be resolved.'),
         to: Addresses.min(1),
         cc: Addresses.default([]),
         bcc: Addresses.default([]),
@@ -31,18 +31,18 @@ const Input = z
   })
   .refine(({ gmail, slack }) => (gmail === undefined) !== (slack === undefined), 'give either gmail or slack');
 
-function draftFrom({ gmail, slack }: z.infer<typeof Input>): Draft {
+function draftFrom({ gmail, slack }: z.infer<typeof Input>, gmailAddress: (wanted?: string) => string): Draft {
   const draft = Draft.parse(
     slack
       ? { service: 'slack', threadTs: '', ...slack }
-      : gmail && { service: 'gmail', account: '', threadId: '', ...gmail, to: gmail.to.join(', '), cc: gmail.cc.join(', '), bcc: gmail.bcc.join(', ') },
+      : gmail && { service: 'gmail', threadId: '', ...gmail, account: gmailAddress(gmail.account), to: gmail.to.join(', '), cc: gmail.cc.join(', '), bcc: gmail.bcc.join(', ') },
   );
   readyToSend(draft);
   return draft;
 }
 
 /** It gets `create` alone, so that no input of the model can reach a send. */
-export const draftTool = (create: DraftCards['create'], secrets: Pick<Secrets, 'mentionedIn'>): BuiltInTool =>
+export const draftTool = (create: DraftCards['create'], secrets: Pick<Secrets, 'mentionedIn'>, gmailAddress: (wanted?: string) => string): BuiltInTool =>
   defineTool({
     name: 'draft_external_message',
     description:
@@ -51,7 +51,7 @@ export const draftTool = (create: DraftCards['create'], secrets: Pick<Secrets, '
     access: 'safe',
     check: (input) => {
       if (secrets.mentionedIn(input).length > 0) throw new Error('a draft cannot contain a secret');
-      draftFrom(input);
+      draftFrom(input, gmailAddress);
     },
-    run: async (input, { sessionId, callId }) => ({ status: 'ok', output: JSON.stringify({ draftCard: create(draftFrom(input), { sessionId, callId }).id, note: NOTE }) }),
+    run: async (input, { sessionId, callId }) => ({ status: 'ok', output: JSON.stringify({ draftCard: create(draftFrom(input, gmailAddress), { sessionId, callId }).id, note: NOTE }) }),
   });

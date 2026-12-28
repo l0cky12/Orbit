@@ -589,8 +589,22 @@ export class Engine {
     if (calls.length > 0) {
       const messages = events.flatMap((event) => (event.kind === 'turn_started' && !event.from) || event.kind === 'turn_steered' ? [event.text] : []).slice(-4);
       const admitted: EventBody[] = [message];
-      for (const block of calls) {
-        const gate = this.#gate(block.name, block.input, turn.origin);
+      for (const received of calls) {
+        let block = received;
+        let gate = this.#gate(block.name, block.input, turn.origin);
+        const prepare = gate.tool?.prepare;
+        if (prepare && gate.rule !== 'deny' && turn.voiceCall !== 'offline' && !this.#sharing.refused(turn.selection, turn.voiceCall)) {
+          try {
+            block = { ...block, input: prepare(block.input) };
+            gate = this.#gate(block.name, block.input, turn.origin);
+          } catch (error) {
+            admitted.push(
+              { kind: 'tool_call', turnId, callId: block.id, tool: block.name, input: block.input, access: 'rejected' },
+              { kind: 'tool_result', turnId, callId: block.id, status: 'error', output: `Not run: ${errorMessage(error)}` },
+            );
+            continue;
+          }
+        }
         let review: Review | undefined;
         if (gate.pending && turn.voiceCall !== 'offline') {
           const action = { name: block.name, input: this.#secrets.redactDeep(block.input) };

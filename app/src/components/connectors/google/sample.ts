@@ -5,9 +5,11 @@ const SIGN_IN_MS = 2500;
 
 function nextAccount(services: readonly GoogleService[]): GoogleAccount {
   let number = 1;
-  while (services.length > 0 && services.every(({ accounts }) => accounts.some(({ id }) => id === String(1000 + number)))) number++;
+  const existing = services.flatMap(({ accounts }) => accounts);
+  while (existing.some(({ id }) => id === String(1000 + number))) number++;
   const name = ["ana", "bo", "cam"][number - 1] ?? `user${number}`;
-  return { id: String(1000 + number), email: `${name}@example.com`, problem: null };
+  const email = `${name}@example.com`;
+  return { id: String(1000 + number), email, nickname: existing.length ? email : "default", problem: null };
 }
 
 const services: readonly GoogleService[] = [
@@ -53,7 +55,7 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
           const working = { ...known, problem: null };
           setAccounts(service, (accounts) => accounts.some(({ id }) => id === account) ? accounts.map((each) => each.id === account ? working : each) : [...accounts, working]);
         } else {
-          const next = nextAccount(state.services.filter(({ id }) => service === id));
+          const next = nextAccount(state.services);
           setAccounts(service, (accounts) => accounts.some(({ id }) => id === next.id) ? accounts : [...accounts, next]);
         }
         state = { ...state, login: null };
@@ -62,6 +64,15 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
     },
     async cancelLogin(attempt) {
       if (state.login?.attempt === attempt) state = { ...state, login: null };
+      return state;
+    },
+    async rename(account, nickname) {
+      const name = nickname.trim();
+      const services = state.services.map((service) => ({
+        ...service,
+        accounts: service.accounts.map((each) => each.id === account ? { ...each, nickname: name } : each),
+      }));
+      state = { ...state, services };
       return state;
     },
     async setDefault(service, account) {

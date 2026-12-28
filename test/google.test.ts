@@ -73,14 +73,20 @@ describe('signing in to Google', () => {
     expect(await overview(api)).toMatchObject({ configured: true, login: null });
     expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
 
+    google.mergesScopes = true;
     await connect(api, 'calendar', ANA.sub);
-    expect(google.authorizations.at(-1)?.get('login_hint')).toBe(ANA.email);
+    const calendar = google.authorizations.at(-1);
+    const requested = calendar?.get('scope')?.split(' ');
+    expect(covers(requested, 'calendar')).toBe(true);
+    expect(covers(requested, 'gmail')).toBe(false);
+    expect(calendar?.get('login_hint')).toBe(ANA.email);
     expect(google.authorizations.at(-1)?.has('prompt')).toBe(false);
   });
 
   it('visits Google once for each app that names the connected account', async ({ expect }) => {
     const { api, google } = await start();
     await connect(api, 'gmail');
+    google.mergesScopes = true;
     const view = await connectEvery(api, ANA.sub);
     for (const { id } of view.services) expect(emailsOf(view, id)).toEqual([ANA.email]);
     const [, ...later] = google.authorizations;
@@ -138,6 +144,21 @@ describe('signing in to Google', () => {
     expect((await fetch(first.login?.url ?? '')).status).toBe(400);
     expect((await fetch(second.login?.url ?? '')).status).toBe(200);
     expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
+  });
+
+  it('expires a sign-in and allows a retry after a late callback', async ({ expect }) => {
+    const { api, daemon } = await start();
+    const first = await startLogin(api, 'gmail');
+    const state = new URL(first).searchParams.get('state');
+    const now = Date.now;
+    const time = vi.spyOn(Date, 'now').mockImplementation(() => now() + 16 * MINUTE);
+    try {
+      expect((await overview(api)).login).toMatchObject({ state: 'failed', error: 'The sign-in took too long. Start it again.' });
+      expect((await fetch(`${daemon.url}/callback?code=late&state=${state}`)).status).toBe(400);
+    } finally {
+      time.mockRestore();
+    }
+    expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([ANA.email]);
   });
 
   it('answers an older app that still asks for every service with a client error', async ({ expect }) => {
@@ -340,7 +361,7 @@ describe('several accounts', () => {
   it.for([
     { service: 'gmail', toolName: 'search_messages', input: { query: 'lunch' } },
     { service: 'calendar', toolName: 'list_calendars', input: {} },
-  ] as const)('tells the model the $service default but requires an explicit email', async ({ service, toolName, input }, { expect }) => {
+  ] as const)('uses the $service default and names it in the approval', async ({ service, toolName, input }, { expect }) => {
     const { api, google, provider } = await start();
     await connect(api, service);
     google.user = BO;
@@ -348,15 +369,63 @@ describe('several accounts', () => {
     await api.call('PUT', `/v1/google/${service}/default`, { account: BO.sub });
     const session = await Session.create(api);
     const tool = `mcp__orbit-${service}__${toolName}`;
-    await session.send(call(tool, input));
+    google.answers = { 'GET /gmail/users/me/messages': {}, 'GET /calendar/users/me/calendarList': {} };
+    const waiting = await session.send(call(tool, input));
+    expect(waiting.approvals).toMatchObject([{ input: { account: BO.email } }]);
     const schema = provider.requests[0]?.tools.find(({ name }) => name === tool)?.inputSchema;
-    expect(schema).toMatchObject({
-      required: expect.arrayContaining(['account']),
-      properties: { account: { description: expect.stringContaining(BO.email) } },
-    });
+    expect(schema).toMatchObject({ properties: { account: { description: expect.stringContaining(BO.email) } } });
+    expect((schema as { required?: string[] }).required ?? []).not.toContain('account');
+    await api.call('PUT', `/v1/google/${service}/default`, { account: ANA.sub });
     await session.approveAll();
-    expect((await session.results())[0]?.status).toBe('error');
-    expect(google.requests).toEqual([]);
+    expect((await session.results())[0]?.status).toBe('ok');
+    expect(google.requests[0]?.email).toBe(BO.email);
+  });
+
+  it('persists identity nicknames and asks before an ambiguous, missing or unavailable selection', async ({ expect }) => {
+    const { api, daemon, home, google } = await start();
+    google.mergesScopes = true;
+    await connect(api, 'gmail');
+    await connect(api, 'calendar', ANA.sub);
+    google.user = BO;
+    await connect(api, 'gmail');
+    const rename = (api: ApiClient, id: string, nickname: string) =>
+      api.call<Overview>('PUT', `/v1/google/accounts/${id}/nickname`, { nickname });
+    expect(accountsOf(await overview(api), 'gmail')[0]).toMatchObject({ id: ANA.sub, nickname: 'default' });
+    await expect(rename(api, BO.sub, '   ')).rejects.toThrow();
+    await rename(api, BO.sub, ' Work ');
+    await daemon.stop();
+
+    const again = await boot(home, google);
+    const tool = 'mcp__orbit-gmail__search_messages';
+    google.answers = { 'GET /gmail/users/me/messages': {} };
+    const use = async (account?: string, send = false) => {
+      const session = await Session.create(again.api);
+      const command = send ? 'mcp__orbit-gmail__send_message' : tool;
+      const input = send ? { to: ['recipient@example.com'], subject: 'Lunch', body: 'See you then.' } : { query: 'lunch' };
+      const view = await session.send(call(command, { ...input, ...(account !== undefined && { account }) }));
+      return { session, view };
+    };
+    for (const [wanted, email] of [[undefined, ANA.email], ['work', BO.email]] as const) {
+      const { session, view } = await use(wanted);
+      expect(view.approvals).toMatchObject([{ input: { account: email } }]);
+      await session.approveAll();
+      await session.results();
+      expect(google.requests.at(-1)?.email).toBe(email);
+    }
+
+    const renamed = await rename(again.api, ANA.sub, 'work');
+    expect(accountsOf(renamed, 'calendar')).toMatchObject([{ id: ANA.sub, nickname: 'work' }]);
+    const count = google.requests.length;
+    for (const wanted of ['work', 'missing']) {
+      const { session, view } = await use(wanted, true);
+      expect(view.approvals).toEqual([]);
+      expect((await session.results())[0]?.output).toContain('Ask the user');
+    }
+    await again.api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
+    const { session, view } = await use(ANA.email);
+    expect(view.approvals).toEqual([]);
+    expect((await session.results())[0]?.output).toContain('unavailable for Gmail');
+    expect(google.requests).toHaveLength(count);
   });
 
   it('lists the accounts of each service on their own, and removes them one by one', async ({ expect }) => {
@@ -475,6 +544,7 @@ describe('a sign-in that ends', () => {
     expect(google.refreshes).toHaveLength(asked);
 
     google.refusal = null;
+    google.refreshTokens = 'with consent';
     const fixed = await connect(restarted, 'sites', ANA.sub);
     expect(google.authorizations.at(-1)?.get('prompt')).toBe('consent');
     for (const service of ['docs', 'sites'] as const) expect(accountsOf(fixed, service)).toEqual([{ ...accountsOf(view, service)[0], problem: null }]);
@@ -608,13 +678,15 @@ describe('renewing tokens', () => {
 
   it('carries a legacy Gmail choice forward when saving a different service default', async ({ expect }) => {
     const { home, make } = await setUp();
-    const accounts = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
+    const boEmail = `bo@${'a'.repeat(62)}.example.com`;
+    const accounts = [ANA, { ...BO, email: boEmail }].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
     const path = join(home.path, 'google-accounts.json');
     const original = JSON.stringify({ accounts, gmailDefault: BO.sub });
     writeFileSync(path, original);
     const loaded = make();
     expect(readFileSync(path, 'utf8')).toBe(original);
-    expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
+    expect(loaded.using('gmail')[0]).toMatchObject({ id: BO.sub, email: boEmail, nickname: boEmail });
+    expect(loaded.get(ANA.sub)?.nickname).toBe('default');
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
     const connection = loaded.get(ANA.sub)?.connections?.calendar;
     const gmailConnection = loaded.get(ANA.sub)?.connections?.gmail;
@@ -622,7 +694,7 @@ describe('renewing tokens', () => {
     expect(gmailConnection).toEqual(expect.any(String));
     expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
     expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
-    expect(make().using('gmail')[0]?.email).toBe(BO.email);
+    expect(make().using('gmail')[0]?.email).toBe(boEmail);
     expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection, gmail: gmailConnection });
   });
 

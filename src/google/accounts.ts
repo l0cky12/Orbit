@@ -14,20 +14,23 @@ export type ReadRenewals = { renewed: boolean };
 export const RENEW_BEFORE_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
+export const Nickname = z.string().trim().min(1).max(64).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u, "Enter a nickname on one line.");
+
 const Account = z.strictObject({
   id: AccountId,
   email: z.email(),
+  nickname: z.union([Nickname, z.email()]).optional(),
   services: z.array(ServiceId).min(1),
   refreshedAt: z.number(),
   ended: EndedReason.nullable(),
   connections: z.partialRecord(ServiceId, z.uuid()).optional(),
 });
-export type GoogleAccount = z.infer<typeof Account>;
+export type GoogleAccount = z.infer<typeof Account> & { nickname: string };
 const Defaults = z.partialRecord(ServiceId, AccountId);
 type Defaults = z.infer<typeof Defaults>;
 const AccountsFile = z.strictObject({ accounts: z.array(Account), defaults: Defaults.optional(), gmailDefault: AccountId.optional() });
 
-function defaultsOf(accounts: GoogleAccount[], preferred: Defaults): Defaults {
+function defaultsOf(accounts: z.infer<typeof Account>[], preferred: Defaults): Defaults {
   const defaults: Defaults = {};
   for (const { id, services } of accounts) {
     for (const service of services) {
@@ -67,8 +70,8 @@ export class GoogleAccounts {
     const { accounts, defaults, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [] };
     // A legacy sign-in gets its IDs in memory. The first token renewal saves
     // them before any Google read, without rewriting account files on startup.
-    this.#accounts = new Map(accounts.map((account) => [
-      account.id, { ...account, connections: connectionIds(account.services, account.connections) },
+    this.#accounts = new Map(accounts.map((account, index) => [
+      account.id, { ...account, nickname: account.nickname ?? (index === 0 ? 'default' : account.email), connections: connectionIds(account.services, account.connections) },
     ]));
     this.#defaults = defaultsOf(accounts, { ...(gmailDefault && { gmail: gmailDefault }), ...defaults });
   }
@@ -87,6 +90,38 @@ export class GoogleAccounts {
     const accounts = [...this.#accounts.values()].filter(({ services }) => services.includes(service));
     const preferred = this.#defaults[service];
     return accounts.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+  }
+
+  rename(id: string, nickname: string): Promise<boolean> {
+    return this.#alone(id, async () => {
+      const account = this.get(id);
+      if (!account) return false;
+      this.#put({ ...account, nickname });
+      return true;
+    });
+  }
+
+  select(service: ServiceId, wanted?: string): GoogleAccount {
+    const available = this.using(service);
+    const key = wanted?.trim().toLowerCase();
+    const identities = [...this.#accounts.values()];
+    const matches = key === undefined ? available.slice(0, 1) : identities.filter(
+      z.email().safeParse(key).success
+        ? ({ email }) => email.toLowerCase() === key
+        : ({ nickname }) => nickname.toLowerCase() === key,
+    );
+    const [account] = matches;
+    const label = labelOf(service);
+    if (matches.length > 1) {
+      const emails = matches.map(({ email }) => email).join(', ');
+      throw new Error(`"${wanted}" matches several Google accounts (${emails}). Ask the user which email address to use for ${label}.`);
+    }
+    if (!account?.services.includes(service) || account.ended !== null) {
+      const name = wanted === undefined ? 'The default account' : `"${wanted}"`;
+      const choices = available.filter(({ ended }) => ended === null).map(({ email }) => email).join(', ');
+      throw new Error(`${name} is unavailable for ${label}. Ask the user which account to use.${choices ? ` Connected accounts: ${choices}.` : ''}`);
+    }
+    return account;
   }
 
   setDefault(service: ServiceId, id: string): boolean {
@@ -133,13 +168,13 @@ export class GoogleAccounts {
         if (rotatedToken !== undefined && scopesOf(existing).every(granted)) {
           await vault.set(this.#vaultName(id), rotatedToken);
         }
-        return { scopes, consent: signIn.refreshToken === undefined };
+        return { scopes, consent: signIn.refreshToken === undefined || (previous !== undefined && previous.ended !== null) };
       }
       const newest = tokens.refreshToken ?? refreshToken;
       await vault.set(this.#vaultName(id), newest);
       this.#hold(id, tokens, newest);
       const connections = connectionIds(services, previous?.email === email && previous.ended === null ? previous.connections : undefined);
-      this.#put({ id, email, services, refreshedAt: Date.now(), ended: null, connections });
+      this.#put({ id, email, nickname: previous?.nickname ?? (this.isEmpty ? 'default' : email), services, refreshedAt: Date.now(), ended: null, connections });
       return null;
     });
   }
