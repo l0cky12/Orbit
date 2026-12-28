@@ -859,7 +859,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
   ];
 }
 
-async function sendStream(response: ServerResponse, follow: (closed: AbortSignal) => AsyncIterable<string>): Promise<void> {
+async function sendStream(response: ServerResponse, follow: (closed: AbortSignal) => AsyncIterable<string | Buffer>): Promise<void> {
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
   response.flushHeaders();
   const heartbeat = setInterval(() => response.write(': ping\n\n'), HEARTBEAT_MS);
@@ -876,7 +876,7 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<string> {
+async function* newEvents(log: EventLog, sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
   const unsubscribe = log.subscribe((changed) => {
@@ -891,7 +891,7 @@ async function* newEvents(log: EventLog, sessionId: string | null, after: number
       const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.read(sessionId, cursor, EVENT_PAGE);
       for (const event of page) {
         cursor = event.seq;
-        yield formatEvent(event);
+        yield Buffer.from(formatEvent(event));
       }
       if (page.length < EVENT_PAGE) await changed;
     }
