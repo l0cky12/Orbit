@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -150,7 +151,7 @@ func runSandbox() (int, error) {
 	if c.Device, err = devicePath(c.Workspace); err != nil {
 		return startFailed, fmt.Errorf("open the workspace: %w", err)
 	}
-	c.Container = containerPrefix(c.Home) + strconv.Itoa(os.Getpid())
+	c.Container = fmt.Sprintf("%s%d.%s", containerPrefix(c.Home), os.Getpid(), rand.Text()[:8])
 	var sid *windows.SID
 	name := utf16(c.Container)
 	if r, _, _ := createAppContainerProfile.Call(name, name, name, 0, 0, uintptr(unsafe.Pointer(&sid))); r != 0 {
@@ -250,6 +251,7 @@ func removeAbandoned(prefix string) {
 	entries, _ := os.ReadDir(filepath.Join(os.Getenv("LOCALAPPDATA"), "Packages"))
 	for _, entry := range entries {
 		owner, found := strings.CutPrefix(entry.Name(), prefix)
+		owner, _, _ = strings.Cut(owner, ".")
 		pid, err := strconv.ParseUint(owner, 10, 32)
 		if !found || err != nil {
 			continue
@@ -281,8 +283,10 @@ func admitToWorkspace(path string, sid *windows.SID) error {
 	if inherited && direct {
 		return nil
 	}
-	if acl, err = withEntry(acl, "(A;OICIIO;"+workspaceRights+"SD;;;"+sid.String()+")"); err != nil {
-		return err
+	if !inherited {
+		if acl, err = withEntry(acl, "(A;OICIIO;"+workspaceRights+"SD;;;"+sid.String()+")"); err != nil {
+			return err
+		}
 	}
 	if err = windows.SetNamedSecurityInfo(path, kind, part, nil, nil, acl, nil); err != nil {
 		return err

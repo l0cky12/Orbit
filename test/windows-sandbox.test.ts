@@ -34,7 +34,7 @@ const powershell = (home: Home, script: string) => run(home, 'powershell.exe', [
 const tryEach = (calls: string) => `for (const [path, call] of ${calls}) try { console.log(path, 'done', call(path)); } catch (error) { console.log(path, error.code); }`;
 const refused = (path: string) => expect.stringMatching(new RegExp(`^${path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} (EPERM|EACCES|ENOENT)$`)) as string;
 const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
-const containersOf = (pid: string) => readdirSync(join(process.env.LOCALAPPDATA ?? '', 'Packages')).filter((name) => name.startsWith('orbit.') && name.endsWith(`.${pid}`));
+const containersOf = (pid: string) => readdirSync(join(process.env.LOCALAPPDATA ?? '', 'Packages')).filter((name) => name.startsWith('orbit.') && name.split('.')[2] === pid);
 
 describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', () => {
   it('hides every file outside the workspace, also from a command with network access', async ({ expect }) => {
@@ -60,7 +60,7 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     const printed = lines(stdout);
     expect(printed.slice(0, -1)).toEqual(outside.map(refused));
     for (const path of outside) expect(existsSync(path), path).toBe(false);
-    expect(printed.at(-1)).toMatch(/\\Packages\\orbit\.[0-9a-f]{16}\.\d+\\AC\\Temp\\own$/);
+    expect(printed.at(-1)).toMatch(/\\Packages\\orbit\.[0-9a-f]{16}\.\d+\.\w{8}\\AC\\Temp\\own$/);
     expect(existsSync(printed.at(-1) ?? '')).toBe(false);
     expect(home.read('kept')).toBe('x');
     expect((await run(home, 'reg.exe', ['add', `HKCU\\Software\\${name}`, '/f'])).outcome).toMatchObject({ kind: 'exited', code: 1 });
@@ -186,7 +186,7 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
       const seen = lines((await js(home, "console.log(require('os').tmpdir());")).stdout);
       return seen.length > 0 && seen;
     });
-    const abandoned = resolve(own ?? '', '../..').replace(/\d+$/, String(gone.pid));
+    const abandoned = resolve(own ?? '', '../..').replace(/\d+\.\w+$/, `${gone.pid}.ABANDONED`);
     mkdirSync(join(abandoned, 'AC'), { recursive: true });
     expect(containersOf(String(gone.pid))).toHaveLength(1);
     expect(await sandboxProblem(home.path, home.workspace)).toBeNull();
