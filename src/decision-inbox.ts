@@ -1,6 +1,5 @@
 import type { DraftCards } from './cards/draft-send/cards.js';
-import type { Db } from './db.js';
-import { decisionIndex } from './decision-index.js';
+import type { decisionIndex } from './decision-index.js';
 import type { Secrets } from './secrets.js';
 
 type Source = { sessionId: string; callId: string };
@@ -9,7 +8,7 @@ type DecisionTarget =
   | { kind: 'draft'; source: Source & { draftId: string } };
 type Reference = { openedAt: string; revision: number; reason: string } & DecisionTarget;
 type Owner = { bot: { id: string; name: string } | null; routineId?: string };
-type InboxDeps = { db: Db; secrets: Secrets; drafts: DraftCards; ownerOf(sessionId: string): Owner | undefined };
+type InboxDeps = { index: ReturnType<typeof decisionIndex>; secrets: Secrets; drafts: DraftCards; ownerOf(sessionId: string): Owner | undefined };
 
 const APPROVAL_REASONS = new Map([
   ['write_file', 'Write a file'],
@@ -18,9 +17,7 @@ const APPROVAL_REASONS = new Map([
   ['memory_forget', 'Remove a memory'],
 ]);
 
-export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
-  const index = decisionIndex(db, secrets);
-
+export function decisionInbox({ index, secrets, drafts, ownerOf }: InboxDeps) {
   function list() {
     const references: Reference[] = [];
     for (const { sessionId, callId, kind, openedAt, revision, tool } of index.pending()) {

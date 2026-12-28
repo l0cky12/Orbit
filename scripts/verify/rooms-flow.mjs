@@ -137,6 +137,30 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('Escape');
     await hides('.worker-menu');
   });
+  const ask = (prompt) => call('ask_question', { questions: [{ id: 'day', prompt, options: [{ id: 'sat', label: 'Saturday' }, { id: 'sun', label: 'Sunday' }] }] });
+  await step('a question shows in the room, and the answer brings the reply back to it', async () => {
+    await say(ask('Which day suits the swap?'));
+    await says('.room-pane .question-card[data-state="open"]', 'Which day suits the swap?');
+    await says('.room-row', 'Marlow needs you');
+    await shoot('3-room-question');
+    const replies = await tab.evaluate('document.querySelectorAll(".room-pane .byline").length');
+    await tab.click('.room-pane .question-card [data-option="sun"]');
+    await hides('.room-pane .question-card');
+    await becomes(`document.querySelectorAll('.room-pane .msg[data-kind="text"] .byline').length >= ${replies}`);
+  });
+  await step('a worker keeps its question open after it ended, and works on once it has the answer', async () => {
+    await say(call('spawn_subagent', { title: 'Poster', task: ask('Which day goes on the poster?') }));
+    await becomes('[...document.querySelectorAll(".worker-pill")].some((pill) => pill.textContent.includes("PosterNeeds you"))');
+    await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
+    await says('.worker-menu .question-card', 'Which day goes on the poster?');
+    await shoot('3-worker-question');
+    await tab.click('.worker-menu [data-option="sat"]');
+    await hides('.worker-menu .question-card');
+    await says('.worker-menu', 'Done');
+    await says('.worker-menu .worker-result', 'ok');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+  });
   await step('two Bots talk through send_to_agent', async () => {
     await say(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
     const turn = await until('the message in the private chat of Pip', async () =>
@@ -148,7 +172,7 @@ async function useTab(tab, { agent, page, step, folder }) {
   });
   await step('a worker that is stopped shows as stopped', async () => {
     await spawn('Draft', 'draft.md');
-    await becomes('document.querySelectorAll(".worker-pill").length === 2 && document.querySelector(\'.worker-pill[data-status="running"]\')');
+    await becomes('document.querySelectorAll(".worker-pill").length === 3 && document.querySelector(\'.worker-pill[data-status="running"]\')');
     await tab.click('.worker-pill[data-status="running"]');
     await tab.click('[data-action="worker-stop"]');
     await shows('.worker-pill[data-status="stopped"]');

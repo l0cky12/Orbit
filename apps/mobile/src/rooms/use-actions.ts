@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { problemText } from '../api/client';
+import type { Settlement } from '../api/schema';
 import { useClient } from '../state/app';
 import { haptics } from '../ui/haptics';
 
@@ -27,6 +28,7 @@ export function useActions(onChanged: () => Promise<void>) {
     }
   };
   const decide = (sessionId: string, callId: string, decision: 'approve' | 'deny') => void act(callId, () => client.decide(sessionId, callId, decision));
+  const settle = (sessionId: string, callId: string, settlement: Settlement) => void act(callId, () => client.settleQuestionCard(sessionId, callId, settlement));
   const stopWorker = (id: string) => void act(id, () => client.stopSubagent(id));
-  return { busy, problem, act, decide, stopWorker };
+  return { busy, problem, act, decide, settle, stopWorker };
 }

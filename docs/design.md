@@ -203,6 +203,7 @@ A room has one timeline, and each Bot in it has a session of its own for that ro
 - Send `@Weather forecast` and then `@Research sources` without waiting. Different Bots can answer in either order. The same Bot takes messages in room order.
 - The desktop room quotes the original request above each reply. Stop beside a Bot cancels its current turn. Stop all also clears queued work and stops the room’s workers.
 - If a send is unconfirmed, Retry uses the same message id so the room accepts it only once. Pending sends stay in the app window until dismissed or confirmed.
+- A question or a message draft of a Bot shows in the room until the user settles it. The turn that carries the answer stays in the chain of the turn that asked, and its reply goes to the room.
 - A message of the user that names nobody goes to the lead, which is the first Bot of the room.
 - A message of a Bot that names nobody goes to nobody, so the exchange ends.
 
@@ -219,6 +220,7 @@ A chain can start 20 background workers, and a conversation can have 5 at a time
 A worker is a session with one task and the memory, tools and model of its parent.
 New instructions reach it before its next model call. If its turn ends first, they start another turn, and the worker counts as running until that one ends.
 When a worker ends, its parent gets one message. The message wakes the parent, except when the parent itself stopped the worker. Then it waits for the next turn, because the parent already knows. Stop all in a room also stops the workers of its Bots, and their messages wait in the same way.
+A worker that asked a question stays listed after it ends. The answer starts another turn, and the parent gets one more message when that turn ends.
 
 ### Transcripts
 

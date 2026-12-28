@@ -11,6 +11,7 @@ import { callOf, workingText } from '../../rooms/room';
 import { createRoomSend } from '../../rooms/send';
 import { SubagentPills } from '../../rooms/SubagentPills';
 import { useActions } from '../../rooms/use-actions';
+import { WaitingCardView } from '../../rooms/WaitingCards';
 import { connection, useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { useStore } from '../../state/use-store';
@@ -38,7 +39,7 @@ function RoomView({ id }: { id: string }) {
   const client = useClient();
   const load = useCallback(() => client.room(id), [client, id]);
   const { data: room, error, reload } = useResource(load, REFRESH_MS);
-  const { busy, problem, act, decide } = useActions(reload);
+  const { busy, problem, act, decide, settle } = useActions(reload);
   const draft = useMemo(() => createRoomSend({ client, roomId: id, drafts: connection.drafts }), [client, id]);
   const { text, isSending, problem: sendProblem } = useStore(draft.store);
   const { saving } = useStore(connection.drafts.store);
@@ -75,6 +76,7 @@ function RoomView({ id }: { id: string }) {
       { text: 'Delete', style: 'destructive', onPress: () => void remove() },
     ]);
   const nameOf = (agentId: string) => room?.members.find((member) => member.id === agentId)?.name ?? 'A Bot';
+  const seatOf = (sessionId: string) => room?.members.find((member) => member.sessionId === sessionId);
 
   return (
     <Sky>
@@ -110,8 +112,16 @@ function RoomView({ id }: { id: string }) {
             )
           }
           ListFooterComponent={
-            room && room.approvals.length > 0 ? (
+            room && room.approvals.length + room.cards.length > 0 ? (
               <View style={styles.approvals}>
+                {room.cards.map((card) => (
+                  <View key={`${card.sessionId}:${card.callId}`} style={styles.approval}>
+                    <Label variant="small" color="textSoft" numberOfLines={1}>
+                      {`${seatOf(card.sessionId)?.name ?? 'A Bot'} asks`}
+                    </Label>
+                    <WaitingCardView card={card} isBusy={(seatOf(card.sessionId)?.status ?? 'idle') !== 'idle' || busy.includes(card.callId)} onSettle={settle} />
+                  </View>
+                ))}
                 {room.approvals.map((approval) => (
                   <View key={approval.callId} style={styles.approval}>
                     <Label variant="small" color="textSoft" numberOfLines={1}>

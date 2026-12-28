@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Question } from '../question-card/card';
 
 const Status = z.enum(['idle', 'running', 'waiting_approval']).catch('idle');
 
@@ -17,11 +18,20 @@ const Message = z.object({
 });
 export type RoomMessage = z.infer<typeof Message>;
 
-const Member = z.object({ id: z.string(), name: z.string(), sessionId: z.string(), status: Status });
+const Member = z.object({ id: z.string(), name: z.string(), sessionId: z.string(), status: Status, asks: z.boolean().optional() });
 export type Member = z.infer<typeof Member>;
 
 export const Approval = z.object({ sessionId: z.string(), callId: z.string(), tool: z.string(), input: z.unknown(), reason: z.string() });
 export type Approval = z.infer<typeof Approval>;
+
+const source = { sessionId: z.string(), callId: z.string() };
+const WaitingCard = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('question'), ...source, questions: z.array(Question).min(1) }),
+  z.object({ kind: z.literal('draft'), ...source, draftId: z.string().min(1) }),
+]);
+export type WaitingCard = z.infer<typeof WaitingCard>;
+/** Leaves out a card that this version cannot draw, so the rest of the room still opens. */
+const WaitingCards = z.array(WaitingCard.nullable().catch(null)).default([]).transform((cards) => cards.filter((card) => card !== null));
 
 export const Subagent = z.object({
   id: z.string(),
@@ -33,6 +43,7 @@ export const Subagent = z.object({
   finishedAt: z.string().nullable().default(null),
   activity: z.string().default(''),
   approvals: z.array(Approval).default([]),
+  cards: WaitingCards,
 });
 export type Subagent = z.infer<typeof Subagent>;
 export const Subagents = z.object({ subagents: z.array(Subagent) });
@@ -47,6 +58,7 @@ const RoomView = z.object({
   ...summary,
   messages: z.array(Message),
   approvals: z.array(Approval.extend({ agentId: z.string() })).default([]),
+  cards: WaitingCards,
   subagents: z.array(Subagent).default([]),
 });
 export type RoomView = z.infer<typeof RoomView>;

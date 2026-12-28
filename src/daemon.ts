@@ -95,6 +95,8 @@ import { Dictionary } from './voice/dictionary.js';
 import { DraftCards } from './cards/draft-send/cards.js';
 import { sendWithGmail, sendWithSlack } from './cards/draft-send/connectors.js';
 import { decisionInbox } from './decision-inbox.js';
+import { decisionIndex } from './decision-index.js';
+import { pendingCards } from './pending-cards.js';
 import { draftCardRoutes } from './cards/draft-send/routes.js';
 import { draftTool } from './cards/draft-send/tool.js';
 
@@ -251,7 +253,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     db, providers, secrets, logger,
     browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
-  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => meetings?.forget(bot) });
+  const team = new Orchestrator({ cards: { sessions: () => cards.sessions(), of: (id) => cards.of(id) }, db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => meetings?.forget(bot) });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -279,7 +281,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets, sharing };
   const moves = new Moves(db, followUps);
-  const decisions = decisionInbox({ db, secrets, drafts: draftCards, ownerOf: (id) => team.decisionOwner(id) });
+  const index = decisionIndex(db, secrets);
+  const cards = pendingCards({ index, drafts: draftCards, log, secrets });
+  const decisions = decisionInbox({ index, secrets, drafts: draftCards, ownerOf: (id) => team.decisionOwner(id) });
   const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, decisions, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });

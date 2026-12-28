@@ -6,7 +6,7 @@ import type { Approval, RoomSummary, RoomView } from './schema';
 type Chip = { text: 'Working' | 'Needs you'; tone: 'accent' | 'warn' };
 
 export function chipOf({ members }: Pick<RoomSummary, 'members'>): Chip | null {
-  if (members.some(({ status }) => status === 'waiting_approval')) return { text: 'Needs you', tone: 'warn' };
+  if (members.some(({ status, asks }) => asks || status === 'waiting_approval')) return { text: 'Needs you', tone: 'warn' };
   return members.some(({ status }) => status === 'running') ? { text: 'Working', tone: 'accent' } : null;
 }
 
