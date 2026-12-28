@@ -78,6 +78,16 @@ describe('signing in to Google', () => {
     expect(google.authorizations.at(-1)?.has('prompt')).toBe(false);
   });
 
+  it('visits Google once for each app that names the connected account', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    const view = await connectEvery(api, ANA.sub);
+    for (const { id } of view.services) expect(emailsOf(view, id)).toEqual([ANA.email]);
+    const [, ...later] = google.authorizations;
+    expect(later).toHaveLength(ServiceId.options.length);
+    expect(later.filter((query) => query.has('prompt'))).toEqual([]);
+  });
+
   it('refuses a callback with a wrong state, and a second use of the right one', async ({ expect }) => {
     const { api, daemon } = await start();
     const page = await startLogin(api, 'gmail');
@@ -132,7 +142,7 @@ describe('signing in to Google', () => {
 
   it('answers an older app that still asks for every service with a client error', async ({ expect }) => {
     const { api } = await start();
-    await expect(api.call('POST', '/v1/google/login', { service: 'all' })).rejects.toThrow(/^4\d\d:/);
+    await expect(api.call('POST', '/v1/google/login', { service: 'all' })).rejects.toThrow(/^400: .*Restart Skydocked, then connect each Google app on its own\./);
     expect((await overview(api)).login).toBeNull();
     expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([ANA.email]);
   });

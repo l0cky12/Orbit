@@ -6,7 +6,7 @@ Keep the OAuth project in Testing. The owner has verified the domain and saved t
 
 The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Users also need to choose whether a model provider may receive the results.
 
-The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-orbit-with-google-sign-in).
+The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-skydocked-with-google-sign-in).
 
 ## What to put in Data Access
 

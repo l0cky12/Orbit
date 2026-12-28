@@ -74,14 +74,14 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 3. Choose a Google account in your browser. Review the permissions and approve access.
 4. Return to Skydocked. Check that **Connected** appears next to the right email address in the app you chose.
 
-If you only need one app, start there. You can add more later. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
+If you only need one app, start there. You can add more later. When one account already works in Skydocked, **Connect** on another app goes straight to that account. To choose a different one, select **Use another account** while Skydocked waits for the browser. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
 
 Use **Open the page** if your browser did not open. **Cancel** stops a pending sign-in.
 Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
 For example, you can use your work Calendar and your personal Gmail by default. Check the address on each approval before you accept.
 
-If **Connect** is unavailable, check whether your build includes [Google sign-in](release-runbook.md#build-skydocked-with-google-sign-in).
+If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
 ### Choose who receives Google data
 

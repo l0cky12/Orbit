@@ -23,7 +23,8 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+const ONE_APP = 'Restart Skydocked, then connect each Google app on its own.';
+export const StartGoogleLogin = z.strictObject({ service: z.enum(ServiceId.options, ONE_APP), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });

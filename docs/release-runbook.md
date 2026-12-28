@@ -22,6 +22,8 @@ The README of each Worker has its deploy steps: [update](../infra/update-worker/
 
 ## Build Skydocked with Google sign-in
 
+[Set up Google for Skydocked](google-setup.md) lists what the project owner does at Google, first for test users and later for everyone.
+
 Use one Desktop client for all nine apps. Existing Gmail builds can keep the same client.
 Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/library). Under **Google Auth Platform > Data Access**, add `openid`, `email`, and the scopes below. Prefix each scope with `https://www.googleapis.com/auth/`.
 
