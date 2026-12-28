@@ -6,11 +6,10 @@ import type { ProviderSkill, ProviderSkills } from './installed-skills.js';
 import { obsidian } from './obsidian.js';
 import type { Access, AccessChange, Category, Described, Group, SkillAccess } from './skill-access.js';
 import { noSuchSkill, SkillError } from './skill-file.js';
-import type { BrokenSkill, Skill, SkillList, SkillSource, SkillSummary } from './skills.js';
+import { shorten, type BrokenSkill, type Skill, type SkillList, type SkillSource, type SkillSummary } from './skills.js';
 
 const MAX_NAME_BYTES = 80;
 const MAX_DESCRIPTION_BYTES = 1_024;
-const MAX_SUMMARY_BYTES = 90;
 
 type Pulled = ProviderSkill & { provider: string };
 export type PulledSkill = Access & {
@@ -87,7 +86,7 @@ export class PulledSkillStore implements SkillSource {
       const { category, summary, enabled, bots } = settings(slug);
       const shown = this.#summary(skill);
       return {
-        id, ...shown, summary: summary ?? cut(shown.description, MAX_SUMMARY_BYTES, '…'), category, enabled, bots, others,
+        id, ...shown, summary: summary ?? shorten(shown.description), category, enabled, bots, others,
         folder: this.#secrets.redact(folder), state: enabled && groups[category].enabled ? 'approved' : 'rejected', isUpdate: false,
       };
     });
@@ -121,9 +120,11 @@ export class PulledSkillStore implements SkillSource {
   async list(reader: Scope | typeof ALL_SCOPES = null): Promise<SkillList> {
     await this.#lastPull;
     const allowed = this.#access.allowed('provider', reader);
+    const settings = this.#access.settings('provider');
     const skills = [...this.#skills.values()].flatMap((skill) => {
       const limits = allowed(skill.slug);
-      return limits ? [{ ...this.#summary(skill), ...limits }] : [];
+      const { summary } = settings(skill.slug);
+      return limits ? [{ ...this.#summary(skill), ...(summary && { summary }), ...limits }] : [];
     });
     return { skills, broken: [] };
   }
