@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, it } from 'vitest';
 import type { BrowserView } from '../src/browser/browser.js';
 import type { Chromium } from '../src/browser/chromium.js';
-import { Page } from '../src/browser/page.js';
+import { Page, type Frame } from '../src/browser/page.js';
 import type { Daemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
 import { chromiumsOf, control, isTestSite, MARLOW, PIP, program, run, startBrowsing } from './browsing.js';
@@ -51,6 +51,45 @@ it('rejects input after Chromium confirms navigation and before the new document
   await page.open('https://example.com/early', signal);
   await enter(page.id);
   expect(sent).toContain('Input.dispatchKeyEvent');
+});
+
+it('asks for the picture of a page again when Chromium sent it before it named the page', async ({ expect }) => {
+  const sent: string[] = [];
+  let isPainted = false;
+  const answers: Record<string, () => unknown> = {
+    'Page.createIsolatedWorld': () => ({ executionContextId: 1 }),
+    'Page.getNavigationHistory': () => ({ currentIndex: 0, entries: [{ id: 1, url: 'https://example.com/', title: 'Example' }] }),
+    'Runtime.evaluate': () => ({ result: { value: isPainted } }),
+  };
+  const chromium: Chromium = {
+    exited: new Promise(() => {}),
+    onEvent: () => {},
+    send: async <Result>(method: string) => {
+      sent.push(method);
+      return (answers[method]?.() ?? {}) as Result;
+    },
+    async close() {},
+  };
+  const page = new Page(chromium, 'tab', 'session');
+  const seen: Frame[] = [];
+  const stop = page.watch((frame) => seen.push(frame));
+  const picture = (data: string) => page.receive({ method: 'Page.screencastFrame', params: { data, metadata: { deviceWidth: 1, deviceHeight: 1 }, sessionId: 1 } });
+  const starts = () => sent.filter((method) => method === 'Page.startScreencast').length;
+  try {
+    picture('new page');
+    page.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'tab' } } });
+    await until('two looks at the page', () => sent.filter((method) => method === 'Runtime.evaluate').length >= 2);
+    expect(starts()).toBe(1);
+    isPainted = true;
+    await until('a second start', () => starts() === 2);
+    picture('new page again');
+    await until('the picture', () => seen.at(-1)?.image === 'new page again');
+    expect(seen.at(-1)).toMatchObject({ page: page.id, title: 'Example' });
+    await sleep(1_200);
+    expect(starts()).toBe(2);
+  } finally {
+    stop();
+  }
 });
 
 function watch({ url, token }: Daemon, bot = PIP.id) {
