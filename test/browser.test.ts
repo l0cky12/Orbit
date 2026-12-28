@@ -265,10 +265,12 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
 
   it('leaves no Chromium behind when agentd is killed', async ({ expect }) => {
     const home = makeHome({ browser: { path: program ?? '' } });
-    const daemon = await spawnDaemon(home);
+    // Chrome does not start with the empty user profile that a test daemon gets on Windows.
+    const { USERPROFILE } = process.env;
+    const daemon = await spawnDaemon(home, USERPROFILE ? { env: { USERPROFILE } } : {});
     const session = await Session.create(daemon.api);
-    await run(daemon.api, session, 'browser_open', { url: 'http://127.0.0.1/' });
-    expect(chromiumsOf(home).length).toBeGreaterThan(0);
+    const { output } = await run(daemon.api, session, 'browser_open', { url: 'http://127.0.0.1/' });
+    expect(chromiumsOf(home).length, output).toBeGreaterThan(0);
     await daemon.kill('SIGKILL');
     await until('Chromium to stop', () => chromiumsOf(home).length === 0);
   });

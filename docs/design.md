@@ -87,7 +87,7 @@ If bubblewrap cannot start, the daemon logs the reason and does not offer `run_c
 
 - The workspace names a capability that only the commands of this home get. The first start writes it to every file in the workspace. That took 3 seconds for 20,000 files.
 - Each command has a container and device names of its own, so only this command sees the workspace as `W:`. A real path would not do: Git and Node look at every parent folder, and a container cannot open `C:\` or `C:\Users`.
-- Windows does not pass these names on to the programs that a program starts. The helper is therefore the debugger of them all. It hears of each program before that runs its first instruction, and gives it the names then.
+- Windows does not pass these names on to the programs that a program starts. The helper is therefore the debugger of them all. It hears of each program before that runs its first instruction, and gives it the names then. A program can see that it has a debugger. One that throws thousands of exceptions runs several times slower, and a stack overflow can end with another exit code.
 - The command has a window station and a desktop of its own. On yours, it could take a picture of the screen.
 - A job object ends every process with the command, and limits them to half of the memory and 1,024 processes.
 - A command with network access reaches the internet and the local network, but no service on this computer. Windows keeps containers away from it.
