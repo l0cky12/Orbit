@@ -263,7 +263,7 @@ it('expires a Calendar approval at local midnight without reading the next day o
   expect((await next.settled()).approvals).toMatchObject([{ input: { from: '2030-03-11T04:00:00.000Z' } }]);
   expect((await next.decideNext('approve')).lastTurn?.status).toBe('completed');
   // Only the chat read that earned the offer was reviewed. The routine runs and their approvals were not.
-  expect(reader.reviewed()).toEqual([{ name: CALENDAR, input: { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' } }]);
+  expect(reader.reviewed()).toEqual([{ secret: false, name: CALENDAR, input: { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' } }]);
 });
 
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
@@ -379,7 +379,7 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   const revoked = await run(routine);
   expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
   expect(reader.reviews[0]).toMatchObject({ allowTools: false, tools: [] });
   expect(JSON.stringify(reader.reviews)).not.toContain(PRIVATE_RESULT);
 });
@@ -481,7 +481,7 @@ it('requires a fresh review for an API key change and refuses to rebind a pendin
   expect((await (await run(routine)).approveAll()).lastTurn?.status).toBe('completed');
   expect(google.requests).toHaveLength(2);
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
 });
 
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
@@ -590,7 +590,7 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   expect((await chat.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
   expect(home.read('unreviewed.txt')).toBeNull();
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
   await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
   await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
 });

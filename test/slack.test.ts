@@ -8,7 +8,7 @@ import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import type { ApiClient } from '../src/client.js';
 import type { SkillList } from '../src/skills/skills.js';
-import { call, expectPrivateFile, makeHome, Session, until } from './helpers.js';
+import { runEverything, call, expectPrivateFile, makeHome, Session, until } from './helpers.js';
 import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, MockSlack, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
 import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger, type Overview } from './slack-helpers.js';
 
@@ -342,15 +342,13 @@ describe('posting to Slack', () => {
     expect(slack.posts.at(-1)).toMatchObject({ channel: 'C0GENERAL', text: 'Hello there' });
   });
 
-  it('honors explicit per-tool approval for posts', async ({ expect }) => {
+  it('runs posts and reads in Run everything', async ({ expect }) => {
     const { api, slack } = await start();
     await connect(api);
-    const setRule = (tool: string) => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
-    await setRule('mcp__orbit-slack__post_message');
+    await runEverything(api);
     const posting = await Session.create(api);
     expect((await posting.send(post('#general', 'Test'))).approvals).toEqual([]);
     expect(slack.posts.at(-1)).toMatchObject({ text: 'Test' });
-    await setRule('mcp__orbit-slack__list_channels');
     const session = await Session.create(api);
     expect(await session.send(call('mcp__orbit-slack__list_channels', { workspace: 'acme.slack.com' }))).toMatchObject({ status: 'idle' });
   });

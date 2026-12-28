@@ -64,7 +64,7 @@ export class ToolPolicy implements ToolRules {
   constructor(home: string) {
     this.permissions = new PermissionStore(home);
     this.#path = join(home, 'tool-rules.json');
-    this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()) : []);
+    this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()).filter(([, rule]) => rule === 'deny') : []);
   }
 
   ruleFor = (tool: string): Rule | null => this.#rules.get(tool) ?? null;

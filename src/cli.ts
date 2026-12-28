@@ -87,6 +87,7 @@ function describe(event: AgentEvent): string | null {
     case 'session_created':
     case 'segment_started':
     case 'tool_started':
+    case 'review_started':
     case 'model_deferred':
     case 'chat_pending':
     case 'chat_cancel':

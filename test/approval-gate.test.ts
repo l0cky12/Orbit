@@ -9,6 +9,14 @@ import type { Provider } from '../src/provider.js';
 import { workersOf } from './cast.js';
 import { appendLine, call, everythingServer, makeHome, scripted, Session, shell, spawnDaemon, startInProcess, touch, until, writeLine } from './helpers.js';
 
+function approvingProvider(): Provider {
+  const fake = new FakeProvider();
+  return { complete: async (request, signal) => {
+    const reply = await fake.complete(request, signal);
+    return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }) }] };
+  } };
+}
+
 function startedWithoutApproval(events: AgentEvent[]): string[] {
   const allowed = new Set<string>();
   const violations: string[] = [];
@@ -117,7 +125,7 @@ describe.concurrent('approval gate', () => {
 
   it('runs a command with network access without asking, and the history records the call', async ({ expect }) => {
     const home = makeHome();
-    const { api } = await startInProcess(home);
+    const { api } = await startInProcess(home, approvingProvider());
     const session = await Session.create(api);
     const input = scripted(writeLine('ran.txt'));
     expect(await session.send(call('run_command_with_network', input))).toMatchObject({ status: 'idle', approvals: [] });
@@ -167,12 +175,7 @@ describe.concurrent('approval gate', () => {
     { from: 'a worker that the chat started', text: (task: string) => call('spawn_subagent', { title: 'Download', task }) },
   ])('runs a network command that the apps send in $from without asking', async ({ from, text }, { expect }) => {
     const home = makeHome();
-    const fake = new FakeProvider();
-    const approving: Provider = { complete: async (request, signal) => {
-      const reply = await fake.complete(request, signal);
-      return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: 'ordinary' }] };
-    } };
-    const { api } = await startInProcess(home, approving);
+    const { api } = await startInProcess(home, approvingProvider());
     const chat = await Session.create(api);
     // The desktop and mobile apps post each chat message with concurrent=1.
     await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'sent', text: text(call('run_command_with_network', scripted(writeLine('ran.txt')))) });
