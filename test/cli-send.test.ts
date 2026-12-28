@@ -113,8 +113,9 @@ function pauseAfterEvents(id: string, ...kinds: AgentEvent['kind'][]) {
     const write = response.write.bind(response);
     const mockedWrite = vi.spyOn(response, 'write').mockImplementation((...args) => {
       const ready = write(...args);
-      const [frame] = args;
-      if (typeof frame !== 'string' || !frame.includes(`\nevent: ${kinds[0]}\n`)) return ready;
+      const [chunk] = args;
+      const frame = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      if (!frame.includes(`\nevent: ${kinds[0]}\n`)) return ready;
       kinds.shift();
       paused = response;
       // The daemon waits for drain before sending the next frame.
