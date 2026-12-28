@@ -197,6 +197,7 @@
     "allow-vault-code",
     "allow-vault-overview",
     "allow-voice-preflight",
-    "allow-voice-status"
+    "allow-voice-status",
+    "allow-weekly-usage"
   ]
 }

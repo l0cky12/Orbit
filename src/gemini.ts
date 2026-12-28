@@ -110,6 +110,7 @@ export class GeminiProvider implements Provider {
       usage: {
         contextTokens: usage?.promptTokenCount ?? estimateTokens(JSON.stringify(body)),
         outputTokens: usage ? usage.candidatesTokenCount + usage.thoughtsTokenCount : estimateTokens(JSON.stringify(content)),
+        ...(!usage && { estimated: true as const }),
       },
       model,
     };

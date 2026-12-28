@@ -776,7 +776,7 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
 | `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
 | `turn_steered` | A background worker gets new instructions while it works. |
-| `assistant_message` | The model replies. |
+| `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
 | `approval_decided` | You approve or deny the call. |

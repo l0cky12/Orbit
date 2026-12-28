@@ -11,6 +11,7 @@ import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
 import type { ModelReply, ModelRequest, Provider, ToolUseBlock } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { askedFor, isToday, localSlot, midnight, readDraft, readToolName, repeatCron } from '../src/routines/suggestion-recipes.js';
+import type { UsageCall } from '../src/usage.js';
 
 const SETTINGS = '/v1/routines/suggestions/settings';
 const TASKS = readToolName('tasks');
@@ -347,6 +348,9 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
   expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
   expect(home.read('unreviewed.txt')).toBeNull();
+  const week = new URLSearchParams({ start: new Date(Date.now() - 3_600_000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString() });
+  const { calls } = await api.call<{ calls: UsageCall[] }>('GET', `/v1/usage?${week}`);
+  expect(calls.filter(({ source }) => source === 'routine')).toEqual([expect.objectContaining({ tokens: 2, routineId: routine.id, routineName: routine.title, botId: 'orbit-bot' })]);
   await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
 
   const another = await run(routine);

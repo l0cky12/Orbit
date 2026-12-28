@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { account } from "../../core/sample";
-import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
@@ -24,6 +23,7 @@ import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Updates } from "./updates";
+import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
 export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "boxes" | "byo-cloud" | "permissions" | "vault";
@@ -140,23 +140,6 @@ const Account = () => (
     </Section>
   </>
 );
-
-const countMessages = ({ bots, conversations }: World) =>
-  bots
-    .map(({ id }) => conversations[id])
-    .flatMap((conversation) => (conversation?.phase === "ready" ? conversation.items : []))
-    .filter(({ kind }) => kind === "text").length;
-
-function Usage() {
-  const messages = useWorld(countMessages);
-  const { usage } = build;
-  return (
-    <Section title={usage.title}>
-      <Fact label="Messages" value={String(messages)} note={usage.messages} />
-      {usage.modelCalls && <Fact label="Model calls" value="0" note="No model is connected" />}
-    </Section>
-  );
-}
 
 function Roster() {
   const bots = useWorld((world) => world.bots);

@@ -254,6 +254,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_overview,
         voice_preflight,
         voice_status,
+        weekly_usage,
     ]
 }
 
@@ -550,6 +551,7 @@ async fn chat_follow_ups(
 }
 
 client_commands! {
+    weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);

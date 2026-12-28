@@ -185,7 +185,7 @@ export class CliProvider implements Provider {
     signal.throwIfAborted();
     if (alias !== undefined) ({ result, turn } = await run(alias));
     const reply = {
-      usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens },
+      usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens, estimated: true as const },
       model: turn.model ?? this.#choice.model ?? tool.kind,
     };
     if (turn.refused) return { ...reply, content: [], stopReason: 'refusal', stopDetail: 'refusal' };
