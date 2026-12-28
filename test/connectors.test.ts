@@ -1304,6 +1304,7 @@ describe.concurrent('presets', () => {
     ]);
     expect(new Set(listed.map(({ id }) => id)).size).toBe(listed.length);
     expect(listed).toContainEqual(expect.objectContaining({ id: 'linear', category: 'Productivity', fields: [], cli: null }));
+    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'paypal', 'scholar-gateway', 'webflow']));
     for (const { id, fields, cli, category } of listed.filter(({ id }) => !original.includes(id))) {
       expect(fields).toEqual([]);
       expect(cli).toBeNull();

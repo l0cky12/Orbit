@@ -76,6 +76,14 @@ const browserPresets = [
     setupUrl: 'https://docs.attio.com/mcp/overview',
   },
   {
+    id: 'canva',
+    label: 'Canva',
+    category: 'Design & media',
+    description: 'Search, edit and export Canva designs and assets.',
+    url: 'https://mcp.canva.com/mcp',
+    setupUrl: 'https://www.canva.com/help/canva-mcp-server/',
+  },
+  {
     id: 'cloudflare',
     label: 'Cloudflare',
     category: 'Developer tools',
@@ -164,12 +172,28 @@ const browserPresets = [
     setupUrl: 'https://developers.notion.com/guides/mcp/get-started-with-mcp',
   },
   {
+    id: 'paypal',
+    label: 'PayPal',
+    category: 'Finance',
+    description: 'Payments and account operations in PayPal.',
+    url: 'https://mcp.paypal.com/mcp',
+    setupUrl: 'https://developer.paypal.com/ai-tools/mcp-server/',
+  },
+  {
     id: 'posthog',
     label: 'PostHog',
     category: 'Data & analytics',
     description: 'Product analytics, experiments and feature flags.',
     url: 'https://mcp.posthog.com/mcp',
     setupUrl: 'https://posthog.com/docs/model-context-protocol',
+  },
+  {
+    id: 'scholar-gateway',
+    label: 'Wiley Scholar Gateway',
+    category: 'Research',
+    description: 'Search Wiley journals for passages and citations.',
+    url: 'https://connector.scholargateway.ai/v2/mcp',
+    setupUrl: 'https://docs.scholargateway.ai/',
   },
   {
     id: 'sentry',
@@ -194,6 +218,14 @@ const browserPresets = [
     description: 'Tasks, projects and sections.',
     url: 'https://ai.todoist.net/mcp',
     setupUrl: 'https://github.com/Doist/todoist-ai',
+  },
+  {
+    id: 'webflow',
+    label: 'Webflow',
+    category: 'Design & media',
+    description: 'Design and manage Webflow sites.',
+    url: 'https://mcp.webflow.com/mcp',
+    setupUrl: 'https://github.com/webflow/mcp-server',
   },
 ].map(({ url, ...preset }): Preset => ({
   ...preset,

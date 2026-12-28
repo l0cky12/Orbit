@@ -1,6 +1,6 @@
 # Marketplace browser sign-in
 
-Skydocked #304 adds 20 browser sign-in presets. The app descriptions, categories, MCP URLs, and links to official setup guides are in [the preset catalog](../src/mcp/presets.ts). Select Connect to start sign-in with your default browser. Use Open the sign-in page if the browser does not open. Cancel stops the pending sign-in. Sign in starts a new attempt after cancellation or denial.
+Skydocked #304 adds 24 browser sign-in presets. The app descriptions, categories, MCP URLs, and links to official setup guides are in [the preset catalog](../src/mcp/presets.ts). Select Connect to start sign-in with your default browser. Use Open the sign-in page if the browser does not open. Cancel stops the pending sign-in. Sign in starts a new attempt after cancellation or denial.
 
 ## Public evidence
 
@@ -20,8 +20,9 @@ The installed MCP SDK discovered public OAuth metadata for every enabled preset.
 | ClickUp | The docs advertise dynamic registration. The observed grant types omit the refresh grant Skydocked requests at registration. [ClickUp OAuth client setup](https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server) |
 | Ramp, Square | Their docs describe callback allowlists. Acceptance of Skydocked's callback is unconfirmed. [Ramp redirect allowlist](https://docs.ramp.com/llms-guides/mcp-redirect-whitelist-request.txt) · [Square MCP docs](https://developer.squareup.com/docs/mcp) |
 | Zapier | Zapier's setup guides direct unlisted MCP clients to the connection-token flow. [Zapier MCP quickstart](https://docs.zapier.com/mcp/get-started/quickstart) |
-| PayPal, Plaid, Ahrefs | Endpoint or public-client support needs confirmation. PayPal's setup guide gives a different route than the saved candidate. Plaid's candidate redirected and did not serve resource metadata in the probe. Ahrefs did not advertise token endpoint authentication methods. [PayPal setup](https://developer.paypal.com/ai-tools/mcp-server) · [Plaid setup](https://plaid.com/docs/resources/mcp/) · [Ahrefs setup](https://docs.ahrefs.com/en/mcp/docs/introduction) |
-| Canva, Scholar Gateway, Webflow | The candidate URLs advertised registration, but the official setup guides consulted did not confirm the matching URL and flow. The Canva and Webflow developer documentation servers are separate MCP endpoints. [Canva developer server](https://www.canva.dev/docs/apps/dev-mcp-server/) · [Scholar Gateway](https://scholargateway.ai/) · [Webflow developer server](https://developers.webflow.com/mcp/reference/overview) |
+| Plaid, Ahrefs | Plaid redirected without serving resource metadata. Ahrefs only advertises the authorization code grant and does not list token endpoint authentication methods. [Plaid setup](https://plaid.com/docs/resources/mcp/) · [Ahrefs setup](https://docs.ahrefs.com/en/mcp/docs/introduction) |
+
+The [MCP Registry](https://registry.modelcontextprotocol.io/) lists the HTTPS endpoints for Canva, Webflow, PayPal and Wiley Scholar Gateway. Skydocked uses the v2 endpoint for Wiley. All four providers advertise public clients and refresh tokens. Tests simulated registration and generated authorization URLs without signing in.
 
 ## Verification still needed on a desktop
 
