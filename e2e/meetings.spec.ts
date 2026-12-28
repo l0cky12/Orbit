@@ -221,8 +221,9 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
 });
 
 async function openDesktop(page: Page, system: string) {
-  await page.addInitScript((userAgent) => {
+  await page.addInitScript(({ userAgent, call }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
+    let active: object | null = null;
     const callbacks = new Map<number, (value: unknown) => void>();
     let ready: Promise<void>;
     const hold = () => { ready = new Promise((resolve) => window.addEventListener("register-test-bots", () => resolve(), { once: true })); };
@@ -235,7 +236,11 @@ async function openDesktop(page: Page, system: string) {
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
       follow: ({ updates }: { updates: { id: number } }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
-      meeting: () => ({ available: true, canSignIn: true, active: null, history: [] }),
+      reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Orbit is offline"); },
+      meeting: ({ action }: { action: { kind: string } }) => {
+        if (action.kind === "join") active = call;
+        return { available: true, canSignIn: true, active, history: [] };
+      },
     };
     Object.assign(window, {
       isTauri: true,
@@ -247,12 +252,18 @@ async function openDesktop(page: Page, system: string) {
         invoke: async (command: keyof typeof commands, args: never) => commands[command]?.(args) ?? null,
       },
     });
-  }, `Mozilla/5.0 (${system})`);
+  }, { userAgent: `Mozilla/5.0 (${system})`, call });
   await page.goto("/");
   const header = page.locator(".chat-head");
   await expect(header.getByRole("button", { name: "Track goal" })).toBeVisible();
   return header;
 }
+
+/** Runs behind an open dialog, as it does when agentd answers late. */
+const startOver = (page: Page) => page.evaluate(async () => {
+  const actions = "/src/ui/actions.ts";
+  await (await import(actions) as { startOver(): Promise<void> }).startOver();
+});
 
 test("Orbit for Windows leaves out the meeting button", async ({ page }) => {
   const header = await openDesktop(page, "Windows NT 10.0; Win64; x64");
@@ -269,15 +280,26 @@ test("an open meeting dialog waits while its Bot starts over", async ({ page }) 
   const panel = page.getByRole("dialog", { name: "Google Meet" });
   await panel.getByLabel("Google Meet link").fill(link);
   await send("hold-test-bots");
-  await page.evaluate(async () => {
-    const actions = "/src/ui/actions.ts";
-    const { startOver } = await import(actions) as { startOver(): Promise<void> };
-    await startOver();
-  });
+  await startOver(page);
   await expect(panel.getByText(/getting this Bot ready/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
   await send("register-test-bots");
   await expect(panel.getByLabel("Google Meet link")).toHaveValue("");
+});
+
+test("the header follows a call that starts from an open dialog after Start over is refused", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await header.getByRole("button", { name: "Add meeting" }).click();
+  await page.evaluate(() => Object.assign(window, { refuseReset: true }));
+  await startOver(page);
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await panel.getByLabel("Google Meet link").fill(link);
+  await panel.getByRole("checkbox", { name: /I have permission/ }).check();
+  await panel.getByRole("button", { name: "Join meeting" }).click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
 });
 
 test("desktop meeting controls wait for registration and fit beside Track goal", async ({ page }) => {

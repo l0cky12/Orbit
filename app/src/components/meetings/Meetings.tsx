@@ -23,17 +23,17 @@ function useReady(botId: string) {
 }
 
 export function MeetingProvider({ botId, children }: { botId: string; children: ReactNode }) {
-  const ready = useReady(botId);
-  const tracker = useMemo(() => localMeetings && ready ? trackMeetings(botId) : null, [botId, ready]);
+  // The header and an open dialog share this state, so keep it through a refused Start over.
+  const tracker = useMemo(() => localMeetings ? trackMeetings(botId) : null, [botId]);
   return <Current value={tracker}>{children}</Current>;
 }
 
 export function useOpenMeetings(bot: Bot) {
   const tracker = useContext(Current);
+  const ready = useReady(bot.id);
   return () => {
-    if (!tracker) return toast(localMeetings
-      ? "Orbit is still connecting to this Bot. Try again in a moment."
-      : "Google Meet needs a local Bot in Orbit for Linux.");
+    if (!tracker) return toast("Google Meet needs a local Bot in Orbit for Linux.");
+    if (!ready) return toast("Orbit is still connecting to this Bot. Try again in a moment.");
     openDialog({
       className: "dialog-meetings", title: "Google Meet", icon: "calendar",
       body: <MeetingDialog bot={bot} tracker={tracker} />,
@@ -44,7 +44,7 @@ export function useOpenMeetings(bot: Bot) {
 export function MeetingButton({ bot }: { bot: Bot }) {
   const tracker = useContext(Current);
   const open = useOpenMeetings(bot);
-  return tracker && <HeaderButton tracker={tracker} open={open} />;
+  return useReady(bot.id) && tracker && <HeaderButton tracker={tracker} open={open} />;
 }
 
 function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void }) {
