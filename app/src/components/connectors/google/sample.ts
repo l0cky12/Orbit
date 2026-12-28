@@ -48,8 +48,10 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
       state = { ...state, login };
       setTimeout(() => {
         if (state.login !== login) return;
-        if (account) {
-          setAccounts(service, (accounts) => accounts.map((each) => each.id === account ? { ...each, problem: null } : each));
+        const known = state.services.flatMap(({ accounts }) => accounts).find(({ id }) => id === account);
+        if (known) {
+          const working = { ...known, problem: null };
+          setAccounts(service, (accounts) => accounts.some(({ id }) => id === account) ? accounts.map((each) => each.id === account ? working : each) : [...accounts, working]);
         } else {
           const next = nextAccount(state.services.filter(({ id }) => service === id));
           setAccounts(service, (accounts) => accounts.some(({ id }) => id === next.id) ? accounts : [...accounts, next]);

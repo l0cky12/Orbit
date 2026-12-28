@@ -70,6 +70,13 @@ export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "labe
 
 export const stopSharing = (recipient: string) => putSharing(recipient, false);
 
+/** The one account that works in Skydocked. Google skips its account picker for a named account and asks for the added permissions in one visit. */
+export function onlyAccount(): string | undefined {
+  const accounts = shown.get().overview?.services.flatMap((service) => service.accounts) ?? [];
+  const working = new Set(accounts.filter(({ problem }) => !problem).map(({ id }) => id));
+  return working.size === 1 ? [...working][0] : undefined;
+}
+
 export function signIn(service: GoogleServiceId, account?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;

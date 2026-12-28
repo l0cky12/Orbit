@@ -13,7 +13,7 @@ import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { connectGoogle } from "./Sharing";
-import { cancelSignIn, changeGoogle } from "./state";
+import { cancelSignIn, changeGoogle, onlyAccount } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -82,7 +82,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
     <div className="setting-card google-service" data-google-service={id}>
       <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
         {accounts.length === 0 && current?.state !== "pending" && (
-          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id)}>
+          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id, onlyAccount())}>
             Connect
           </button>
         )}
@@ -94,6 +94,11 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
       {current?.state === "pending" && !reconnecting && (
         <Row label="Finish signing in with Google in your browser">
           <Connecting login={current} />
+          {current.account && (
+            <button className="pill is-quiet" data-google-other={id} onClick={() => void cancelSignIn(current).then(() => connectGoogle(id))}>
+              Use another account
+            </button>
+          )}
         </Row>
       )}
       {accounts.length > 0 && (

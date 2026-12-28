@@ -142,6 +142,7 @@ interface Setup {
   readFails?: boolean;
   grantStays?: boolean;
   signedOut?: boolean;
+  others?: { id: string; email: string; problem: string | null }[];
 }
 
 /** A stand-in agentd that records every write, so a test can show what did not happen. */
@@ -151,7 +152,10 @@ async function daemon(page: Page, setup: Setup = {}) {
   let label = CLAUDE;
   let login: unknown = null;
   const account = { id: "1001", email: "ana@example.com", problem: setup.signedOut ? "Google ended this sign-in." : null };
-  const services = [{ id: "docs", label: "Google Docs", description: "Documents", accounts: [account] }];
+  const services = [
+    { id: "docs", label: "Google Docs", description: "Documents", accounts: [account, ...(setup.others ?? [])] },
+    { id: "tasks", label: "Google Tasks", description: "Tasks", accounts: [] },
+  ];
   const sharing = () => ({ recipients: [{ id: "claude", label, allowed }, { id: "codex", label: CODEX, allowed: false }], defaultId: "claude" });
   await page.route("**/v1/**", (route) => {
     const request = route.request();
@@ -219,6 +223,38 @@ test.describe("agentd", () => {
     await expect(consentFor(page)).toHaveCount(0);
     expect(writes.map(([method, path]) => `${method} ${path}`)).toEqual(["POST /v1/google/login"]);
   });
+
+  test("a second app goes straight to the connected account, and another account is one click away", async ({ page }, info) => {
+    const { writes } = await daemon(page, { allowed: true });
+    const tasks = apps(page).locator('[data-google-service="tasks"]');
+    await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    const other = tasks.getByRole("button", { name: "Use another account" });
+    await expect(other).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await tasks.scrollIntoViewIfNeeded();
+    expect(await apps(page).evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath("another-account-phone.png") });
+    await other.click();
+    await expect(other).toHaveCount(0);
+    await expect(tasks.getByText("Connecting...")).toBeVisible();
+    expect(writes).toEqual([
+      ["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String), account: "1001" }],
+      ["POST", "/v1/google/login/cancel", { attempt: expect.any(String) }],
+      ["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }],
+    ]);
+  });
+
+  for (const [name, setup] of [
+    ["two accounts work", { others: [{ id: "1002", email: "bo@example.com", problem: null }] }],
+    ["the only account is signed out", { signedOut: true }],
+  ] as const) {
+    test(`Google asks which account to use when ${name}`, async ({ page }) => {
+      const { writes } = await daemon(page, { allowed: true, ...setup, others: "others" in setup ? [...setup.others] : [] });
+      await apps(page).getByRole("button", { name: "Connect Google Tasks" }).click();
+      await expect(apps(page).getByText("Connecting...").first()).toBeVisible();
+      expect(writes).toEqual([["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]]);
+    });
+  }
 
   test("stopping writes allowed:false and leaves the sign-in alone", async ({ page }) => {
     const { writes } = await daemon(page, { allowed: true });
