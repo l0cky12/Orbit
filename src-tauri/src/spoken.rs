@@ -69,4 +69,25 @@ impl Client {
     pub async fn hosted_voices(&self) -> Result<Value, ApiError> {
         Ok(self.call(Method::GET, "/v1/voice/voices", None).await?["voices"].take())
     }
+
+    /// Gives whole 16-bit samples as they arrive. It ends early when nobody takes them any more.
+    pub async fn stream_speech(
+        &self,
+        provider: PlaybackProvider,
+        voice: &str,
+        text: &str,
+        mut part: impl FnMut(Vec<u8>) -> bool,
+    ) -> Result<(), ApiError> {
+        let asked = json!({ "provider": provider, "voice": voice, "text": text });
+        let mut answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech?stream=1", Some(asked)).await?;
+        let mut waiting = Vec::new();
+        while let Some(chunk) = answer.chunk().await? {
+            waiting.extend_from_slice(&chunk);
+            let rest = waiting.split_off(waiting.len() & !1);
+            if !waiting.is_empty() && !part(std::mem::replace(&mut waiting, rest)) {
+                return Ok(());
+            }
+        }
+        if waiting.is_empty() { Ok(()) } else { Err(ApiError::Refused("The voice sent an incomplete sound.".into())) }
+    }
 }

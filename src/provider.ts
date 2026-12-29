@@ -23,7 +23,7 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
-/** Only visible text deltas. The returned reply remains authoritative. */
+/** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
 export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
 
 export interface Provider {
@@ -123,15 +123,24 @@ const post = ({ body, ...request }: JsonPost, requestFetch?: typeof fetch) => se
 export type Reply = { type: string; bytes: Buffer };
 
 export async function postJson(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<Reply> {
+  const { type, chunks } = await postStream(request, maxBytes, requestFetch);
+  const parts: Buffer[] = [];
+  for await (const part of chunks) parts.push(part);
+  return { type, bytes: Buffer.concat(parts) };
+}
+
+/** Gives the reply while it arrives. */
+export async function postStream(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<{ type: string; chunks: AsyncIterable<Buffer> }> {
   const { body, headers } = await post(request, requestFetch);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of body ?? []) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
-    chunks.push(chunk);
-  }
-  return { type: headers.get('content-type') ?? '', bytes: Buffer.concat(chunks) };
+  const chunks = async function* () {
+    let size = 0;
+    for await (const chunk of body ?? []) {
+      size += chunk.length;
+      if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
+      yield Buffer.from(chunk);
+    }
+  };
+  return { type: headers.get('content-type') ?? '', chunks: chunks() };
 }
 
 export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {

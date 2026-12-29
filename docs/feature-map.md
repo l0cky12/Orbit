@@ -253,6 +253,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | Shared dictionary | `GET /v1/dictionary`, `POST /v1/dictionary`, `DELETE /v1/dictionary/:word` | `npm run verify:live -- voice` |
 | Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
+| Speak each sentence of a call while the model writes, and keep the words out of the chat | `POST /v1/sessions/:id/voice-calls`, `POST /v1/voice-calls/:call/turns` | `npx vitest run test/voice-calls.test.ts` |
+| Carry a call into later messages and calls, also after a crash or a failed report | `GET /v1/voice-calls/:call/report` | `npx vitest run test/voice-calls.test.ts -t "knows the chat"` |
+| Answer a question on a call while a tool runs or an approval card waits | `POST /v1/voice-calls/:call/turns` with `aside` | `npx vitest run test/voice-calls.test.ts -t "never lets a question on the side"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
 | Keep the sample of a hosted voice, so it is paid for once | `POST /v1/voice/sample` | `npx vitest run test/voice.test.ts -t "pays for the sample of a voice once"` |
@@ -527,7 +530,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
-| Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
+| Call a Bot, interrupt it and open the report | Voice button, then **Open** on the call | `node --test app/test/voice-call.test.mjs` |
+| Voice chat, simulated in the browser | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
 | Read a reply aloud with a hosted voice, in the desktop app | Play, on a Bot with a voice from xAI, Gemini, ElevenLabs or Deepgram | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
 | Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice, Advanced | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |

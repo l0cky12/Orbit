@@ -26,6 +26,7 @@ import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { useComments } from "../reminders/Reminders";
+import { CallLine } from "./CallLine";
 import { ReplyActions } from "./ReplyActions";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -112,6 +113,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
     case "note":
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
+      if (item.callId) return <CallLine item={item} callId={item.callId} className={cx("msg-event", entering)} {...frame} />;
       return (
         <div className={cx("msg-event", entering)} {...frame}>
           {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>

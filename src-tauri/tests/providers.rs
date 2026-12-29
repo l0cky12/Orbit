@@ -145,7 +145,6 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
         .await
         .unwrap();
     daemon.client.send_with_voice("pip", "Pip", &Message { turn_id: "call", ..hello }, Some(VoiceCall::Offline)).await.unwrap();
-    daemon.client.post_message("pip", "Pip", &hello, Some(VoiceCall::Standard), Some("owner")).await.unwrap();
     let messages: Vec<Value> = daemon.asked().into_iter().filter(|(line, _)| line.ends_with("/messages")).map(|(_, body)| body).collect();
     assert_eq!(
         messages,
@@ -157,11 +156,6 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
             json!({ "text": "again", "turnId": "turn-2", "persona": { "id": "pip", "instructions": "" } }),
             json!({
                 "text": "hello", "turnId": "call", "voiceCall": "offline", "persona": { "id": "pip", "instructions": "Answer in rhyme." },
-                "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" },
-            }),
-            json!({
-                "text": "hello", "turnId": "turn-1", "voiceCall": "standard", "voiceParent": "owner",
-                "persona": { "id": "pip", "instructions": "Answer in rhyme." },
                 "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" },
             }),
         ]

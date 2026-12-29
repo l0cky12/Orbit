@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ApiKeys, FoundKey, KeyOwner, KeyStatus } from './api-keys.js';
 import type { Providers } from './providers.js';
-import { speak, type HostedSpeech, type SpeechRequest } from './voice/speech.js';
+import { speak, speakInParts, type HostedSpeech, type SpeechRequest } from './voice/speech.js';
 import { LISTED, listVoices, SAMPLE_LINE, VoiceSamples, type HostedVoice, type VoiceSample } from './voice/voices.js';
 
 const MAX_SOUND_CHARS = 16_777_216;
@@ -130,6 +130,10 @@ export class SpeechProviders {
 
   speak(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<Buffer> {
     return speak(this.#accountOf(providers, asked.provider), asked, signal, this.#fetch);
+  }
+
+  speakInParts(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<AsyncIterable<Buffer>> {
+    return speakInParts(this.#accountOf(providers, asked.provider), asked, signal, this.#fetch);
   }
 
   /** The user can stop a sample early. The request goes on, so that the next Play has the sound and costs nothing. */

@@ -57,6 +57,22 @@ async function openCore({ saved, ...answers } = {}) {
   return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
 }
 
+test("a voice call leaves one line in the chat, and its actions leave no status behind", async () => {
+  const over = { seq: 9, at: at(4), kind: "call_ended", callId: "call-1", startedAt: at(0), endedAt: at(4) };
+  const wrote = [
+    ...asks(3, "w1"),
+    { seq: 5, at: at(1), kind: "approval_decided", callId: "w1", decision: "approve" },
+    { seq: 6, at: at(1), kind: "tool_started", callId: "w1" },
+    { seq: 7, at: at(1), kind: "tool_result", callId: "w1", status: "ok", output: "wrote it" },
+  ];
+  const during = addEvents(emptyChat, wrote.map((event) => ({ ...event, task: { call: true } })));
+  assert.deepEqual(during.items.map(({ kind }) => kind), ["approval", "tool"]);
+  assert.equal(during.status, null);
+  const after = addEvents(during, [over, { seq: 10, at: at(4), kind: "call_report", callId: "call-1", text: "" }]);
+  assert.deepEqual(after.items.at(-1), { id: "call9", kind: "event", icon: "voice", lead: "Call", detail: "4 min", callId: "call-1" });
+  assert.equal(after.items.length, 3);
+});
+
 test("a finished turn becomes a question and an answer", () => {
   const chat = addEvents(emptyChat, [started(2, "Hello"), said(3, "Hi there"), ended(4)]);
   assert.deepEqual(chat.items.map(({ kind, from, md }) => [kind, from, md]), [

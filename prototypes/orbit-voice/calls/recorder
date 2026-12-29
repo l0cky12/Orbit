@@ -1,0 +1,26 @@
+#!/usr/bin/python3
+"""Stands in for the microphone: plays the queued recording in real time, and silence between recordings."""
+import os, pathlib, sys, time
+
+home = pathlib.Path(os.environ["HOME"])
+FRAME = 640  # 20 ms at 16 kHz
+sound, at = b"", 0
+due = time.time()
+try:
+    while True:
+        queued = home / "next.pcm"
+        if not sound and queued.exists():
+            sound, at = queued.read_bytes(), 0
+            queued.unlink()
+            with (home / "input.log").open("a") as log:
+                print(due, file=log)
+        frame = sound[at : at + FRAME]
+        at += FRAME
+        if at >= len(sound):
+            sound = b""
+        sys.stdout.buffer.write(frame.ljust(FRAME, b"\0"))
+        sys.stdout.buffer.flush()
+        due += 0.02
+        time.sleep(max(0, due - time.time()))
+except BrokenPipeError:
+    os._exit(0)

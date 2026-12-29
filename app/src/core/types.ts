@@ -164,6 +164,8 @@ export interface EventItem extends ItemBase<"event"> {
   readonly icon: IconName;
   readonly lead: string;
   readonly detail?: string;
+  /** A voice call. Its report opens on request. */
+  readonly callId?: string;
 }
 
 export interface TextItem extends ItemBase<"text"> {
