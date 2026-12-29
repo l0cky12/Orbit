@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { openDatabase, SCHEMA, type Db } from '../src/db.js';
 import { secretIn } from '../src/facts.js';
@@ -169,6 +169,91 @@ describe('saved facts', () => {
     store.save({ text: 'ships in June', category: 'workstream', subject: 'Website' }, nextSource());
     expect(texts(store.search({ category: 'workstream' }, null))).toEqual(['ships in May', 'ships in June']);
     expect(texts(store.search({ query: 'ships', subject: 'orbit' }, null))).toEqual(['ships in May']);
+  });
+});
+
+describe('all-scopes UI search', () => {
+  it('reuses only the redacted UI rows across prefixes and keeps results independent', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { store } = makeStore(8_000, secrets);
+    const shared = store.save({ text: 'green tea' }, nextSource()).memory;
+    const privateFact = store.save({ text: 'grey heron', subject: 'Pond' }, { ...nextSource(), scope: 'pip' }).memory;
+    const reads = vi.spyOn(secrets, 'redactDeep');
+    const first = store.search({ query: 'gr' }, ALL_SCOPES);
+    first[0]!.text = 'edited';
+    const second = store.search({ query: 'grey', subject: 'pond' }, ALL_SCOPES);
+    expect(second).toEqual([privateFact]);
+    second[0]!.scope = null;
+    expect(store.search({}, ALL_SCOPES)).toEqual([shared, privateFact]);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    expect(store.search({}, null)).toEqual([shared]);
+    expect(store.search({}, 'other')).toEqual([shared]);
+    expect(store.searchFrom({}, 'pip', { isGoogle: () => true, withhold: true })).toEqual({ memories: [], google: false });
+    expect(store.section('other')).not.toContain('heron');
+    expect(reads).toHaveBeenCalledTimes(5);
+  });
+
+  it('observes changes to redaction rules, profile data and both database connections', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { store, db } = makeStore(8_000, secrets);
+    const other = closeLater(new Database(db.name));
+    const search = () => store.search({}, ALL_SCOPES);
+    const { id } = store.save({ text: 'grey-heron' }, nextSource()).memory;
+    expect(texts(search())).toEqual(['grey-heron']);
+    secrets.hide({ PET: 'grey-heron' });
+    expect(texts(search())).toEqual(['[redacted:PET]']);
+    expect(store.search({ query: 'heron' }, ALL_SCOPES)).toEqual([]);
+    const refresh = vi.spyOn(secrets, 'redactDeep');
+    db.exec('CREATE TABLE home_profile (revision INTEGER); INSERT INTO home_profile VALUES (1)');
+    expect(texts(search())).toEqual(['[redacted:PET]']);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    db.exec("UPDATE memories SET scope = 'pip'");
+    expect(search()[0]?.scope).toBe('pip');
+    other.exec("UPDATE memories SET text = 'changed'");
+    expect(texts(search())).toEqual(['changed']);
+    store.remove(id);
+    expect(search()).toEqual([]);
+    store.save({ text: 'new fact' }, nextSource());
+    expect(texts(search())).toEqual(['new fact']);
+    db.close();
+    expect(search).toThrow(/closed|not open/i);
+  });
+
+  it('never publishes a transaction that rolls back or shares data with another home', ({ expect }) => {
+    const { db, store } = makeStore();
+    const other = makeStore().store;
+    store.save({ text: 'first home' }, nextSource());
+    other.save({ text: 'second home' }, nextSource());
+    expect(texts(store.search({}, ALL_SCOPES))).toEqual(['first home']);
+    expect(texts(other.search({}, ALL_SCOPES))).toEqual(['second home']);
+    db.exec("BEGIN; UPDATE memories SET text = 'pending'");
+    expect(texts(store.search({}, ALL_SCOPES))).toEqual(['pending']);
+    db.exec('ROLLBACK');
+    expect(texts(store.search({}, ALL_SCOPES))).toEqual(['first home']);
+  });
+
+  it('expires even with repeated searches and skips oversized snapshots', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { db, store } = makeStore(8_000, secrets);
+    store.save({ text: 'tea' }, nextSource());
+    const reads = vi.spyOn(secrets, 'redactDeep');
+    vi.useFakeTimers();
+    try {
+      store.search({}, ALL_SCOPES);
+      vi.advanceTimersByTime(1_500);
+      store.search({}, ALL_SCOPES);
+      expect(reads).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(501);
+      store.search({}, ALL_SCOPES);
+      expect(reads).toHaveBeenCalledTimes(2);
+      db.prepare('UPDATE memories SET text = ?').run('茶'.repeat(2 * 1024 * 1024));
+      store.search({}, ALL_SCOPES);
+      store.search({}, ALL_SCOPES);
+      expect(reads).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

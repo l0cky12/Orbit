@@ -1,4 +1,4 @@
-// From a built checkout: node scripts/bench-memory-scopes.mjs timing <baseline-root> <candidate-root> <fresh-output-dir>
+// From a built checkout: node scripts/bench-memory-scopes.mjs <timing|warm|prefixes> <baseline-root> <candidate-root> <fresh-output-dir>
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -48,6 +48,13 @@ async function seed(output, loadBuild) {
       items.push({ id, text, category, subject, scope, createdAt: date, updatedAt: date });
     };
     db.transaction(() => {
+      if (mode === 'prefixes') {
+        for (let i = 0; i < (size === 'ordinary' ? 100 : 6000); i++) {
+          const label = (i % 10 ? 'index' : 'atlas') + String(i).padStart(4, '0');
+          add('Review the filing rules for ' + label + ' before the project handoff.', categories[i % 4], 'Archive', 'bot-' + (i % 60));
+        }
+        return;
+      }
       add(wantedFact, 'world', null, null);
       for (let i = 1; i < 56 + extra; i++) {
         const scope = i < 24 ? null : i < 40 ? focus : i < 56 ? 'synthetic-other' : 'bot-' + Math.floor((i - 56) / 100);
@@ -304,11 +311,23 @@ async function action(size, key, fixture, daemon, phase, sample, shouldLog = tru
   }
 }
 
+async function prefixes(daemon, { items, facts }, sample) {
+  assert.equal(facts.scopeCount, 60);
+  for (const query of ['', 'a', 'at', 'atl', 'atla', 'atlas', 'atlas0', 'atlas00', 'atlas000', 'atlas0000']) {
+    const result = await http(daemon, 'GET', '/v1/memories?query=' + query);
+    const expected = query ? items.filter(({ text }) => text.includes(query)).reverse() : items;
+    assert.deepEqual(parse(result, 200), { memories: expected });
+    assert.equal(result.reused, !!query);
+    console.log(JSON.stringify({ build: daemon.build, n: items.length, sample, query, ms: result.ms,
+      returned: expected.length, wireBytes: result.data.length, digest: hash(result.data) }));
+  }
+}
+
 if (mode === 'serve') await serve();
 else await compare();
 
 async function compare() {
-  assert.ok(mode === 'timing' || mode === 'warm', 'Expected timing or warm');
+  assert.ok(mode === 'timing' || mode === 'warm' || mode === 'prefixes', 'Expected timing, warm or prefixes');
   const builds = [['baseline', resolve(process.argv[3])], ['candidate', resolve(process.argv[4])]];
   const sides = (i) => i % 2 ? builds.toReversed() : builds;
   for (const [, path] of builds) {
@@ -328,6 +347,14 @@ async function compare() {
     ...await start(fixtures[build][size], path), build,
   });
   for (const size of sizes) {
+    if (mode === 'prefixes') {
+      for (let i = 0; i < 7; i++) for (const [build, path] of builds) {
+        const daemon = await startBuild(build, path, size);
+        try { await prefixes(daemon, fixtures[build][size], i); }
+        finally { await daemon.stop(); }
+      }
+      continue;
+    }
     if (mode === 'timing') {
       for (let i = 0; i < 5; i++) for (const key of cases) {
         for (const [build, path] of sides(i)) {
