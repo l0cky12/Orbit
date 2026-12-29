@@ -10,7 +10,7 @@ export function badgeOf(box: Box): string {
 
 export function noteOf({ status, platform = "docker" }: BoxHost): string {
   if (status.state === "error") return `Not available: ${status.message}`;
-  if (platform !== "docker") return status.hasImage ? status.engine : "The image was not found on this host.";
+  if (platform !== "docker") return status.hasImage ? "Each computer is a VM of its own." : "The image was not found on this host.";
   if (!status.hasImage) return `Docker ${status.engine}. It downloads the desktop image with your first computer.`;
   return `Docker ${status.engine}. ${status.phoneReady ? "Phones on your tailnet can connect." : "Only this PC can connect."}`;
 }
