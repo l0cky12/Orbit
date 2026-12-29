@@ -6,22 +6,22 @@ use std::{
     time::Duration,
 };
 
-use reqwest::Method;
+use base64::{Engine as _, prelude::BASE64_STANDARD};
+use reqwest::{Method, header::CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use tauri::{Emitter, PhysicalPosition, Window, async_runtime};
+use url::form_urlencoded;
 
 use crate::{
-    agentd::{ApiError, Client, understood},
+    agentd::{ApiError, Client, accepted, understood},
     windows::MAIN,
 };
 
-const SAVE_LIMIT: Duration = Duration::from_secs(30);
+const SAVE_LIMIT: Duration = Duration::from_secs(600);
 
-/// The page refuses more files and larger files (app/src/core/attachments/files.ts), and the first bytes tell it the type.
 const MAX_FILES: usize = 10;
-const MAX_SIZE: u64 = 10_000_000;
-const HEAD_BYTES: u64 = 4096;
+const MAX_SIZE: u64 = 100_000_000;
+const CHUNK_BYTES: usize = 1_000_000;
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
@@ -34,12 +34,17 @@ struct FileDrop {
 }
 
 #[derive(Clone, Serialize)]
+struct FileChunk {
+    id: u32,
+    data: String,
+}
+
+#[derive(Clone, Serialize)]
 struct DroppedFile {
     id: u32,
     name: String,
     size: u64,
-    /// One character for each byte, or nothing when the file was not read.
-    data: Option<String>,
+    ok: bool,
 }
 
 /// WebKitGTK does not let a page read dropped files, so the shell does. The page hears of the drop before the first
@@ -47,13 +52,14 @@ struct DroppedFile {
 pub fn send_drop(window: &Window, at: PhysicalPosition<f64>, paths: &[PathBuf]) {
     let files = numbered(paths);
     let ids = files.iter().map(|(id, _)| *id).collect();
-    let _ = window.emit_to(window.label(), "files-dropped", FileDrop { x: at.x, y: at.y, ids });
-    if window.label() != MAIN {
+    let drop = FileDrop { x: at.x, y: at.y, ids };
+    if window.emit_to(window.label(), "files-dropped", drop).is_err() || window.label() != MAIN {
         return;
     }
     let window = window.clone();
     async_runtime::spawn_blocking(move || {
-        for file in read_all(files) {
+        let send = |chunk| window.emit_to(window.label(), "file-chunk", chunk).map_err(io::Error::other);
+        for file in read_all(files, send) {
             let _ = window.emit_to(window.label(), "file-read", file);
         }
     });
@@ -65,22 +71,15 @@ fn numbered(paths: &[PathBuf]) -> Vec<(u32, PathBuf)> {
     files.map(|path| (NEXT_ID.fetch_add(1, Ordering::Relaxed), path.clone())).collect()
 }
 
-fn read_all(files: Vec<(u32, PathBuf)>) -> impl Iterator<Item = DroppedFile> {
-    files.into_iter().enumerate().map(|(index, (id, path))| {
+fn read_all(files: Vec<(u32, PathBuf)>, mut send: impl FnMut(FileChunk) -> io::Result<()>) -> impl Iterator<Item = DroppedFile> {
+    files.into_iter().enumerate().map(move |(index, (id, path))| {
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        let content = if index < MAX_FILES { read(&path).ok() } else { None };
-        let (size, data) = content.map_or((1, None), |(size, bytes)| (size, Some(text_of(&bytes))));
-        DroppedFile { id, name, size, data }
+        let size = if index < MAX_FILES { read(&path, id, &mut send).ok() } else { None };
+        DroppedFile { id, name, size: size.unwrap_or(1), ok: size.is_some_and(|n| n <= MAX_SIZE) }
     })
 }
 
-/// Each byte as the character 256 above it. JSON escapes none of those, while a zero byte as itself takes six bytes,
-/// and a page does not get an event of some hundred megabytes.
-fn text_of(bytes: &[u8]) -> String {
-    bytes.iter().filter_map(|byte| char::from_u32(0x100 + u32::from(*byte))).collect()
-}
-
-fn read(path: &Path) -> io::Result<(u64, Vec<u8>)> {
+fn read(path: &Path, id: u32, send: &mut impl FnMut(FileChunk) -> io::Result<()>) -> io::Result<u64> {
     // The window puts this character in place of bytes that are not UTF-8, so the path can name another file.
     if path.to_string_lossy().contains(char::REPLACEMENT_CHARACTER) {
         return Err(io::ErrorKind::InvalidFilename.into());
@@ -90,9 +89,19 @@ fn read(path: &Path) -> io::Result<(u64, Vec<u8>)> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let size = about.len();
-    let mut bytes = Vec::new();
-    File::open(path)?.take(if size > MAX_SIZE { HEAD_BYTES } else { size }).read_to_end(&mut bytes)?;
-    Ok((size, bytes))
+    if size > MAX_SIZE {
+        return Ok(size);
+    }
+    let mut file = File::open(path)?;
+    let mut left = size as usize;
+    let mut bytes = vec![0; left.min(CHUNK_BYTES)];
+    while left > 0 {
+        let chunk = &mut bytes[..left.min(CHUNK_BYTES)];
+        file.read_exact(chunk)?;
+        send(FileChunk { id, data: BASE64_STANDARD.encode(&*chunk) })?;
+        left -= chunk.len();
+    }
+    Ok(size)
 }
 
 #[derive(Deserialize)]
@@ -101,10 +110,18 @@ struct Saved {
 }
 
 impl Client {
-    /// Saves a file for a message in the workspace and returns its path there. The data is Base64.
-    pub async fn save_attachment(&self, name: &str, data: &str) -> Result<String, ApiError> {
-        let body = json!({ "name": name, "data": data });
-        let saved: Saved = understood(self.call_within(SAVE_LIMIT, Method::POST, "/v1/attachments", Some(body)).await?)?;
+    /// Saves a file for a message in the workspace and returns its path there.
+    pub async fn save_attachment(&self, name: &str, data: &[u8]) -> Result<String, ApiError> {
+        if data.len() as u64 > MAX_SIZE {
+            return Err(ApiError::Refused("Attachments can be up to 100 MB.".into()));
+        }
+        let query = form_urlencoded::Serializer::new(String::new()).append_pair("name", name).finish();
+        let request = self
+            .request(Method::PUT, &format!("/v1/attachments?{query}"))?
+            .timeout(SAVE_LIMIT)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(data.to_vec());
+        let saved: Saved = understood(accepted(request.send().await?).await?.json().await?)?;
         Ok(saved.path)
     }
 }
@@ -114,7 +131,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_drop_is_read_without_folders_links_and_the_rest_of_a_large_file() {
+    fn a_drop_skips_folders_links_and_oversized_files() {
         let folder = tempfile::tempdir().unwrap();
         let file = |name: &str, content: &[u8]| {
             let path = folder.path().join(name);
@@ -125,20 +142,52 @@ mod tests {
         File::options().write(true).open(&huge).unwrap().set_len(MAX_SIZE + 1).unwrap();
         let paths = [
             file("a b.bin", &[0, 127, 128, 255]),
+            file("empty.txt", &[]),
             huge,
             folder.path().to_path_buf(),
             folder.path().join("gone.txt"),
             file("caf\u{fffd}.txt", b"another file"),
             PathBuf::from("https://example.com/page"),
         ];
-        let read: Vec<_> = read_all(numbered(&paths)).collect();
-        let found: Vec<_> =
-            read.iter().map(|file| (file.name.as_str(), file.size, file.data.as_ref().map(|data| data.chars().count()))).collect();
+        let mut chunks = Vec::new();
+        let read: Vec<_> = read_all(numbered(&paths), |chunk| {
+            chunks.push((chunk.id, chunk.data));
+            Ok(())
+        })
+        .collect();
+        let found: Vec<_> = read.iter().map(|file| (file.name.as_str(), file.size, file.ok)).collect();
         let folder_name = folder.path().file_name().unwrap().to_str().unwrap();
-        let unread = [(folder_name, 1, None), ("gone.txt", 1, None), ("caf\u{fffd}.txt", 1, None)];
-        assert_eq!(found[..2], [("a b.bin", 4, Some(4)), ("huge.pdf", MAX_SIZE + 1, Some(4096))]);
-        assert_eq!(found[2..], unread);
-        assert_eq!(read[0].data.as_deref(), Some("\u{100}\u{17f}\u{180}\u{1ff}"));
+        let unread = [(folder_name, 1, false), ("gone.txt", 1, false), ("caf\u{fffd}.txt", 1, false)];
+        assert_eq!(found[..3], [("a b.bin", 4, true), ("empty.txt", 0, true), ("huge.pdf", MAX_SIZE + 1, false)]);
+        assert_eq!(found[3..], unread);
+        assert_eq!(chunks, [(read[0].id, "AH+A/w==".to_owned())]);
+    }
+
+    #[test]
+    fn a_100_mb_drop_arrives_in_bounded_chunks() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len(100_000_000).unwrap();
+        let mut received = 0;
+        let read = read_all(vec![(42, file.path().to_owned())], |chunk| {
+            assert_eq!(chunk.id, 42);
+            let bytes = BASE64_STANDARD.decode(chunk.data).unwrap();
+            assert!(bytes.len() <= CHUNK_BYTES);
+            received += bytes.len();
+            Ok(())
+        })
+        .next()
+        .unwrap();
+        assert!(read.ok);
+        assert_eq!(read.size, 100_000_000);
+        assert_eq!(received, 100_000_000);
+    }
+
+    #[test]
+    fn a_drop_that_fails_after_one_chunk_is_unreadable() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len(CHUNK_BYTES as u64 + 1).unwrap();
+        let read = read_all(vec![(42, file.path().to_owned())], |_| file.as_file().set_len(0)).next().unwrap();
+        assert!(!read.ok);
     }
 
     #[test]
@@ -146,7 +195,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let paths: Vec<_> = (0..12).map(|at| folder.path().join(format!("{at}.txt"))).collect();
         paths.iter().for_each(|path| fs::write(path, "x").unwrap());
-        let read: Vec<_> = read_all(numbered(&paths)).collect();
-        assert_eq!((read.len(), read.iter().filter(|file| file.data.is_some()).count()), (12, 10));
+        let mut count = 0;
+        let read: Vec<_> = read_all(numbered(&paths), |_| {
+            count += 1;
+            Ok(())
+        })
+        .collect();
+        assert_eq!((read.len(), read.iter().filter(|file| file.ok).count(), count), (12, 10, 10));
     }
 }

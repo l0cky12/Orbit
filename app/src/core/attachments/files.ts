@@ -1,24 +1,25 @@
 import { sizeText } from "../library/rows";
 
 const KINDS = {
-  "image/png": { noun: "Images", limit: 3_750_000, ending: /\.png$/i, extension: ".png" },
-  "image/jpeg": { noun: "Images", limit: 3_750_000, ending: /\.jpe?g$/i, extension: ".jpg" },
-  "image/gif": { noun: "Images", limit: 3_750_000, ending: /\.gif$/i, extension: ".gif" },
-  "image/webp": { noun: "Images", limit: 3_750_000, ending: /\.webp$/i, extension: ".webp" },
-  "application/pdf": { noun: "PDFs", limit: 10_000_000, ending: /\.pdf$/i, extension: ".pdf" },
-  "text/plain": { noun: "Text files", limit: 1_000_000, ending: /$/, extension: "" },
+  "image/png": { ending: /\.png$/i, extension: ".png" },
+  "image/jpeg": { ending: /\.jpe?g$/i, extension: ".jpg" },
+  "image/gif": { ending: /\.gif$/i, extension: ".gif" },
+  "image/webp": { ending: /\.webp$/i, extension: ".webp" },
+  "application/pdf": { ending: /\.pdf$/i, extension: ".pdf" },
+  "text/plain": { ending: /$/, extension: "" },
+  "application/octet-stream": { ending: /$/, extension: "" },
 } as const;
 
 export type AttachmentType = keyof typeof KINDS;
 
 export const MAX_FILES = 10;
+const MAX_FILE_BYTES = 100_000_000;
+export const MAX_IMAGE_BYTES = 3_750_000;
 
-/** A file that passed the checks and is not sent yet. `data` is Base64. */
 export interface CheckedFile {
   readonly name: string;
   readonly type: AttachmentType;
   readonly size: number;
-  readonly data: string;
 }
 
 /** A file from the page or from the shell, not checked yet. */
@@ -53,14 +54,14 @@ function isText(bytes: Uint8Array, cutShort: boolean) {
 }
 
 /** The first bytes decide, because a name or a type from the system can be wrong. */
-function typeOf(head: Uint8Array, cutShort: boolean): AttachmentType | null {
+function typeOf(head: Uint8Array, cutShort: boolean): AttachmentType {
   const start = String.fromCharCode(...head.subarray(0, 12));
   if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
   if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
   if (/^GIF8[79]a/.test(start)) return "image/gif";
   if (/^RIFF[^]{4}WEBP/.test(start)) return "image/webp";
   if (start.startsWith("%PDF-")) return "application/pdf";
-  return isText(head, cutShort) ? "text/plain" : null;
+  return isText(head, cutShort) ? "text/plain" : "application/octet-stream";
 }
 
 export function toBase64(bytes: Uint8Array & { toBase64?(): string }) {
@@ -74,18 +75,18 @@ export function toBase64(bytes: Uint8Array & { toBase64?(): string }) {
 const refused = (problem: string): Checked => ({ ok: false, problem });
 
 export async function checkFile(file: ChosenFile): Promise<Checked> {
-  const unsupported = () => refused(`${file.name} can't be attached. Use an image (PNG, JPEG, GIF or WebP), a PDF or a text file.`);
   try {
-    if (file.size === 0) return refused(`${file.name} is empty.`);
-    const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
-    const type = typeOf(head, file.size > HEAD_BYTES);
-    if (!type) return unsupported();
-    const { noun, limit, ending, extension } = KINDS[type];
-    if (file.size > limit) return refused(`${file.name} is too large (${sizeText(file.size)}). ${noun} can be up to ${limit / 1e6} MB.`);
-    const bytes = new Uint8Array(await file.slice(0).arrayBuffer());
-    if (type === "text/plain" && !isText(bytes, false)) return unsupported();
+    const { size } = file;
+    if (size === 0) return refused(`${file.name} is empty.`);
+    if (size > MAX_FILE_BYTES) return refused(`${file.name} is too large. Files can be up to ${MAX_FILE_BYTES / 1e6} MB.`);
+    const length = Math.min(size, HEAD_BYTES);
+    const head = new Uint8Array(await file.slice(0, length).arrayBuffer());
+    if (head.length !== length) return refused(`${file.name} could not be read.`);
+    const detected = typeOf(head, size > length);
+    const { ending, extension } = KINDS[detected];
+    const type = isImage(detected) && size > MAX_IMAGE_BYTES ? "application/octet-stream" : detected;
     const name = file.name.replace(/[\p{C}\p{Zl}\p{Zp}/\\]/gu, "_");
-    return { ok: true, file: { name: ending.test(name) ? name : name + extension, type, size: bytes.length, data: toBase64(bytes) } };
+    return { ok: true, file: { name: ending.test(name) ? name : name + extension, type, size } };
   } catch {
     return refused(`${file.name} could not be read.`);
   }
@@ -130,5 +131,6 @@ export function splitMessage(md: string): { readonly text: string; readonly file
 
 export function labelOf({ name, type, size }: Pick<SentFile, "name" | "type" | "size">) {
   const extension = /\.(\w{1,8})$/.exec(name)?.[1];
-  return `${type === "application/pdf" ? "PDF" : extension?.toUpperCase() ?? "Text"}, ${size}`;
+  const fallback = type === "text/plain" ? "Text" : "File";
+  return `${type === "application/pdf" ? "PDF" : extension?.toUpperCase() ?? fallback}, ${size}`;
 }

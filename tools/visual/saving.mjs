@@ -2080,10 +2080,11 @@ function standInShell() {
 function keepSaved() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.saved = [];
-  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (command !== "save_attachment") return invoke(command, args);
-    globalThis.saved.push(args);
-    return `attachments/0a1b2c3d/${args.name}`;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+    if (command !== "save_attachment") return invoke(command, args, options);
+    const name = decodeURIComponent(options.headers["x-attachment-name"]);
+    globalThis.saved.push({ name, data: args.toBase64() });
+    return `attachments/0a1b2c3d/${name}`;
   };
 }
 
@@ -5735,7 +5736,8 @@ await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
 await writeFile(fileAt("main.rs"), "fn main() {}\n");
 await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
 await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
-await truncate(fileAt("huge.pdf"), 10_000_001);
+await truncate(fileAt("huge.pdf"), 100_000_001);
+await writeFile(fileAt("table.csv"), 'name,notes\r\nAda,"two, three"\r\n'.repeat(50_000));
 
 const drawing = (width, height) => `(() => {
   const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
@@ -5777,7 +5779,7 @@ const savedFiles = `new Promise((resolve, reject) => {
   opening.onerror = () => reject(opening.error);
   opening.onsuccess = () => {
     const all = opening.result.transaction("files").objectStore("files").getAll();
-    all.onsuccess = () => { opening.result.close(); resolve(all.result.map(atob)); };
+    all.onsuccess = () => { opening.result.close(); resolve(Promise.all(all.result.map((blob) => blob.text()))); };
   };
 })`;
 
@@ -5789,8 +5791,8 @@ check("files dropped on the chat wait above the composer, and are in the sent me
   await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
   await waitsFor(t, 3);
   equal(await has(t, "[data-dropping]"), false, "the drop area");
-  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
   await imageShows(t, ".pending-files");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
   await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
   await t.send("Look at these");
   await waitsFor(t, 0);
@@ -5887,6 +5889,7 @@ check("a pasted screenshot can be sent without text, and pasted text stays text"
   await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
   await paste(t);
   await waitsFor(t, 1);
+  await imageShows(t, ".pending-files");
   equal(await waiting(t), ["image.png"], "the waiting files");
   await copy(t, `{ "text/plain": "plain words" }`);
   await paste(t);
@@ -5898,14 +5901,15 @@ check("a pasted screenshot can be sent without text, and pasted text stays text"
   await imageShows(t, ".sent-files");
   equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
 });
-check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
-  await drop(t, ["song.mp3", "report.pdf"]);
-  await seesToast(t, "song.mp3 can't be attached. Use an image");
-  await waitsFor(t, 1);
-  await drop(t, ["huge.pdf"]);
+check("binary files and whole CSVs attach alongside an oversized file", async (t) => {
+  await drop(t, ["song.mp3", "huge.pdf", "table.csv"]);
   await seesToast(t, "huge.pdf is too large");
-  await seesToast(t, "PDFs can be up to 10 MB");
-  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+  await seesToast(t, "100 MB");
+  await waitsFor(t, 2);
+  equal(await waiting(t), ["song.mp3, MP3, 6 bytes", "table.csv, CSV, 1.5 MB"], "the waiting files");
+  await t.send("Check these files");
+  await t.see(".sent-files", "table.csv");
+  await t.see(".sent-files", "song.mp3");
 });
 check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
   await drop(t, ["report.pdf", "main.rs"]);
@@ -5925,7 +5929,10 @@ check("a waiting file can be removed, stays with its Bot, and is not added outsi
   await t.wait(200);
   equal((await waiting(t)).length, 1, "the waiting files");
 });
-const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+async function readDrop(t, id, name, ...parts) {
+  for (const part of parts) await tell(t, "file-chunk", { id, data: Buffer.from(part).toString("base64") });
+  await tell(t, "file-read", { id, name, size: Buffer.byteLength(parts.join("")), ok: true });
+}
 
 const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
 const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
@@ -5941,14 +5948,14 @@ check("the desktop app takes the files that its shell read, and only over the ch
   equal(await isMarked(), false, "the drop area under a file over the sidebar");
   await tell(t, "tauri://drag-over", { position: chat });
   equal(await isMarked(), true, "the drop area under a file");
-  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
   await tell(t, "files-dropped", { ...sidebar, ids: [0] });
-  await tell(t, "file-read", { id: 0, ...file });
+  await readDrop(t, 0, "ignored.txt", "ignored");
   await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
-  await tell(t, "file-read", { id: 1, ...file });
-  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
-  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
-  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  await readDrop(t, 1, "main.rs", "// ", "é\r\n");
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, ok: false });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 125_000_000, ok: false });
+  await seesToast(t, "folder could not be read. huge.pdf is too large");
+  await seesToast(t, "100 MB");
   equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
   equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
 });
@@ -5961,7 +5968,7 @@ check("a file that the shell still reads goes to the Bot it was dropped on, and 
   await seesToast(t, "A file is still being added.");
   equal(await t.evaluate("sent"), [], "the sent messages");
   await choose(other);
-  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await readDrop(t, 7, "main.rs", "// ");
   await t.until("saved.length === 1");
   await t.wait(200);
   equal(await waiting(t), [], "the waiting files of the other Bot");
@@ -6007,7 +6014,7 @@ check("Enter picks a skill after a slash and keeps the waiting file, then sends 
 async function attachInDesktop(t) {
   await t.until(`shellEvents.has("files-dropped") && shellEvents.has("file-read")`);
   await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [1] });
-  await tell(t, "file-read", { id: 1, name: "main.rs", size: 3, data: fromShell("// ") });
+  await readDrop(t, 1, "main.rs", "// ");
   await waitsFor(t, 1);
 }
 check("a waiting file stays with its message until a provider is set up", async (t) => {

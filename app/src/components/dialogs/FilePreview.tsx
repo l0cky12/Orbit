@@ -31,7 +31,7 @@ export function FilePreview({ file, preview }: Previewed) {
     case "image":
       return <ImagePreview src={`data:${file.type};base64,${preview.data}`} alt={nameIn(file.path)} />;
     case "none":
-      if (isOffice(file.path)) return <p className="file-note">Save to Downloads, then choose Attach files in chat to review and select local Office text.</p>;
+      if (isOffice(file.path)) return <p className="file-note">Save to Downloads, then choose Select Office text in chat to share excerpts.</p>;
       return <NoPreview reason={preview.reason} />;
     default:
       return preview satisfies never;

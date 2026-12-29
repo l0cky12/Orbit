@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { previewOffice, checkedSelection } from "../src/core/attachments/office.ts";
@@ -15,8 +16,9 @@ const word = () => sample("docx", {
   "word/vbaProject.bin": "not loaded",
 });
 
-test("the composer saves nothing before Send and only delivers selected text", async (t) => {
+test("the composer attaches whole Office files by default and keeps excerpt selection local", async (t) => {
   const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)),
     configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true }, appType: "custom",
     plugins: [{
@@ -28,7 +30,7 @@ test("the composer saves nothing before Send and only delivers selected text", a
         if (id.endsWith("/ui/interview.ts")) return "export const isInterviewing = () => false";
         if (id.endsWith("/ui/overlay-state.ts")) return "export const toast = message => {throw Error(message)}";
         if (id.endsWith("/native/documents.ts")) return "export const isMainWindow = true";
-        if (id.endsWith("/native/bridge.ts")) return "export const isNative=true, shell={}, troubleOf=String, listenForFiles=()=>{}";
+        if (id.endsWith("/native/bridge.ts")) return "export const isNative=true, saved=[], shell={saveAttachment: (name, bytes) => {saved.push(bytes); return 'attachments/12345678/'+name}}, troubleOf=String, listenForFiles=()=>{}";
         if (id.endsWith("/chat/scrolling.ts")) return "export const scroller = () => null";
       },
     }],
@@ -39,7 +41,12 @@ test("the composer saves nothing before Send and only delivers selected text", a
   const { requests } = await server.ssrLoadModule("/src/ui/actions.ts");
   const file = await word();
   const before = await file.arrayBuffer();
-  await chat.attachFiles("a", [file]);
+  const { saved } = await server.ssrLoadModule("/src/native/bridge.ts");
+  await chat.attachFiles("b", [file]);
+  await chat.sendWithFiles("b", "Read");
+  assert.deepEqual(saved, [new Uint8Array(before)]);
+  assert.match(requests.shift(), /Attached file: attachments\/12345678\/demo.docx/);
+  await chat.attachFiles("a", [file], "excerpts");
   const item = pending.get().files.a[0];
   assert.deepEqual(item.office.rows, [{ location: "Paragraph 1", text: "Lighthouse 72" }, { location: "Table 1 row 1", text: "Harbor 46" }]);
   assert.match(item.office.skipped.join(), /Macros/);
@@ -51,6 +58,7 @@ test("the composer saves nothing before Send and only delivers selected text", a
   assert.deepEqual(JSON.parse(requests[0].split("\n\n")[1]).excerpts, [item.office.rows[1]]);
   assert.doesNotMatch(requests[0], /Lighthouse|Attached file/);
   assert.deepEqual(await file.arrayBuffer(), before);
+  assert.equal(saved.length, 1);
 });
 
 test("shared strings, merged ranges and skipped formulas", async () => {
