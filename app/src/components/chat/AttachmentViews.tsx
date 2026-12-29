@@ -30,7 +30,7 @@ function OfficePreview({ botId, saved }: { botId: string; saved: OfficeFile }) {
   return (
     <>
       <header className="file-head has-action">
-        <div><b>{saved.file.name}</b><small>Local preview · Revision {office.hash.slice(0, 16)}</small></div>
+        <div><b>{saved.file.name}</b><small>Local preview Â· Revision {office.hash.slice(0, 16)}</small></div>
         <button className="pill" onClick={() => { selectOffice(botId, saved, selected); closeDialog(); }}>
           Apply selection ({selected.length})
         </button>
@@ -69,7 +69,7 @@ export function PendingFiles({ botId, files }: { botId: string; files: readonly 
                   className: "dialog-file", label: saved.file.name, body: <OfficePreview botId={botId} saved={saved} />,
                 })}>
                   <span>{saved.file.name}</span>
-                  <small>Review text · {saved.office.selected.length} of {saved.office.rows.length} selected</small>
+                  <small>Review text Â· {saved.office.selected.length} of {saved.office.rows.length} selected</small>
                 </button>
               ) : <PendingFile file={saved.file} />}
               <button type="button" aria-label={`Remove ${saved.file.name}`} onClick={() => removeFile(botId, saved)}>

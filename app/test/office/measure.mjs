@@ -23,8 +23,11 @@ for (let i = 0; i <= 10; i++) {
 assert.deepEqual(hashes(), before);
 times.sort((a,b) => a-b);
 console.log("Median ms", (times[4] + times[5]) / 2, "Peak KiB", process.resourceUsage().maxRSS);
-const { rolldown } = await import("rolldown");
-const bundle = await rolldown({ input: "src/core/attachments/office.ts", platform: "browser" });
-const { output } = await bundle.generate({ minify: true });
+const { build } = await import("vite");
+const { output } = await build({
+  configFile: false, logLevel: "silent",
+  build: { write: false, minify: true, rolldownOptions: {
+    input: "src/core/attachments/office.ts", preserveEntrySignatures: "strict",
+  } },
+});
 console.log("Standalone JS bytes", Buffer.byteLength(output[0].code));
-await bundle.close();
