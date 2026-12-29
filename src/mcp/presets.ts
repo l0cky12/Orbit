@@ -21,7 +21,7 @@ export type Preset = {
 };
 
 export const GITHUB_URL = 'https://api.githubcopilot.com/mcp/';
-const VERCEL_URL = 'https://api.vercel.com';
+const VERCEL_API_URL = 'https://api.vercel.com';
 
 const googleServices = [
   { value: 'gmail', label: 'Gmail', host: 'gmailmcp', scopes: ['gmail.readonly', 'gmail.compose', 'gmail.modify'] },
@@ -283,12 +283,17 @@ export const presets: Preset[] = [
     id: 'vercel',
     category: 'Developer tools',
     label: 'Vercel',
-    description: 'Teams, projects, deployments and build logs. Skydocked can only read them.',
-    setup: 'Create an access token on Vercel. Its scope decides which teams Skydocked can reach.',
-    setupUrl: 'https://vercel.com/account/settings/tokens',
-    fields: [{ name: 'token', label: 'Access token', secret: true }],
-    build: ({ token = '' }) => ({ name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_URL, auth: { type: 'token', token } } }),
-    cli: { program: 'vercel', name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_URL, auth: { type: 'cli' } } },
+    description: 'Teams, projects, deployments and build logs.',
+    setup: 'Sign in on Vercel and choose which teams and projects Skydocked can access.',
+    setupUrl: 'https://vercel.com/docs/agent-resources/vercel-mcp',
+    fields: [],
+    build: ({ token }) => ({
+      name: 'vercel',
+      server: token === undefined
+        ? { type: 'http', url: 'https://mcp.vercel.com/', auth: oauth({}) }
+        : { type: 'service', service: 'vercel', url: VERCEL_API_URL, auth: { type: 'token', token } },
+    }),
+    cli: { program: 'vercel', name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_API_URL, auth: { type: 'cli' } } },
   },
   {
     id: 'tailscale',
@@ -304,6 +309,7 @@ export const presets: Preset[] = [
 ];
 
 export function presetView({ build: _, cli, ...preset }: Preset) {
+  if (preset.id === 'vercel') return { ...preset, cli: null };
   const app = preset.id === 'github' && githubApp();
   if (app) {
     return { ...preset, githubApp: true, setup: 'Choose an account and repositories on GitHub.', setupUrl: installUrl(app.slug), fields: [], cli: null };
@@ -315,7 +321,7 @@ export function presetView({ build: _, cli, ...preset }: Preset) {
 }
 
 export function valuesSchema({ id, fields }: Preset): z.ZodType<Record<string, string>> {
-  if (id === 'github') return z.union([z.strictObject({}), z.strictObject({ token: SecretText })]);
+  if (id === 'github' || id === 'vercel') return z.union([z.strictObject({}), z.strictObject({ token: SecretText })]);
   const text = z.string().regex(/^[\x21-\x7e]{1,500}$/, 'must be one line without spaces');
   return z.strictObject(
     Object.fromEntries(fields.map(({ name, secret, options }) => [name, options ? z.enum(options.map(({ value }) => value)) : secret ? SecretText : text])),

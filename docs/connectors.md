@@ -12,7 +12,7 @@ Skydocked shows **Connected** only after the service, or its program on this com
 | Google Drive, Sites, and Contacts | The browser in builds with Google sign-in | Find files and sites, inspect their details, and look up contacts |
 | Existing Google Workspace connections | Manage an existing sign-in under **Apps > Connected** | Access depends on the original grant |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
-| Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
+| Vercel | Browser sign-in | Work with the teams, projects, and deployments you authorize. Some tools can make changes. |
 | Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
 
 ## Block an app for one Bot
@@ -226,18 +226,14 @@ Skydocked posts a reply once, and does not try again if Slack refuses it. The Sl
 
 ## Vercel
 
-With the `vercel` program, which must have the `vercel api` command (version 69.10.0 has it):
+1. In **Apps**, select **Connect** next to **Vercel**.
+2. Sign in at `vercel.com`. If the browser stays closed, select **Open the sign-in page**.
+3. Review the permissions. Vercel can grant both read and write access. Choose at least one team and use **Configure** to limit project access.
+4. Select **Allow Access**. Return to Skydocked and check that **Connected** appears with the available tools.
 
-1. Run `vercel login` in a terminal.
-2. Select **Connect** next to Vercel, then **Use this sign-in**.
+If you deny or cancel the request, select **Sign in** to try again.
 
-With a token:
-
-1. Create an [access token](https://vercel.com/account/settings/tokens). Its scope decides which teams the bots can reach.
-2. Select **Connect** next to Vercel, and paste the token.
-
-Vercel also hosts an MCP server with a browser sign-in, at `https://mcp.vercel.com`. It accepts only clients that Vercel has reviewed, or whose client ID is an `https` address that serves a [client ID metadata document](https://vercel.com/docs/agent-resources/vercel-mcp#client-identification-with-cimd).
-Skydocked has neither, so there is no button for it. If you publish such a document, select **Add** next to **Your own server**, enter that server address, choose **OAuth**, and enter the address of the document as the client ID. This path has not been tested with Vercel.
+An existing Vercel CLI or token connection keeps its read-only tools. To switch, disconnect it first, then select **Connect**. Skydocked removes the saved connection when you disconnect.
 
 ## Tailscale
 

@@ -44,8 +44,8 @@ const capabilities = new Map<string, [string, string][]>([
     ["Pull requests", "Review proposed changes and follow review comments."],
   ]],
   ["vercel", [
-    ["Teams and projects", "Browse projects in the teams your account can access."],
-    ["Deployments", "Check deployment status and read build logs."],
+    ["Teams and projects", "Browse projects in the teams you authorize."],
+    ["Deployments", "Check deployment status and read build logs. Vercel tools can also deploy projects."],
   ]],
   ["tailscale", [
     ["Devices", "List devices on your tailnets and look up their names."],
