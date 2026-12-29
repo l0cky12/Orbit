@@ -11,6 +11,8 @@ export interface CloudBox {
   readonly createdAt: string;
   /** The box that Skydocked Home runs on. It is reserved, so Skydocked neither opens nor deletes it here. */
   readonly isHome?: true;
+  /** A failed creation is waiting for payment before it can be retried. */
+  readonly paymentDue?: true;
 }
 
 export interface CloudAccount {

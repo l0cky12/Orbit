@@ -1,11 +1,11 @@
 import { defaults } from '../src/permissions.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, type TestContext } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type AgentEvent, type EventBody } from '../src/events.js';
 import { Secrets } from '../src/secrets.js';
-import { appendLine, call, DaemonExit, makeHome, mcpArgs, mcpProcesses, onFileFinished, processesNaming, Session, shell, sleepTwice, spawnDaemon, uniqueNap, until, withLookup, type DaemonProcess, type Home } from './helpers.js';
+import { appendLine, call, DaemonExit, makeHome, mcpArgs, mcpProcesses, processesNaming, Session, shell, sleepTwice, spawnDaemon, uniqueNap, until, withLookup, type DaemonProcess, type Home } from './helpers.js';
 
 const APPENDS_IN_ONE_TURN = 22;
 const windows = process.platform === 'win32';
@@ -63,8 +63,13 @@ async function finishDespiteCrashes(home: Home, crash: Crash): Promise<{ lives: 
 
 const linesIn = (home: Home, file: string) => (home.read(file) ?? '').split('\n').filter(Boolean).length;
 
-function outcomes(events: AgentEvent[]): string[] {
-  return events.flatMap((event) => (event.kind === 'tool_result' ? [event.status] : []));
+function checkedResults(events: AgentEvent[], expect: TestContext['expect']) {
+  const calls = events.filter((event) => event.kind === 'tool_call').map(({ callId }) => callId);
+  const results = events.filter((event) => event.kind === 'tool_result');
+  expect(calls).toHaveLength(4);
+  expect(new Set(calls).size).toBe(4);
+  expect(results.map(({ callId }) => callId)).toEqual(calls);
+  return results;
 }
 
 describe.concurrent('a turn with four tool calls, killed at any event', () => {
@@ -81,12 +86,12 @@ describe.concurrent('a turn with four tool calls, killed at any event', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'turn_ended', status: 'completed' });
     const crashedAt = JSON.parse(readFileSync(join(home.path, 'crash.json'), 'utf8')) as EventBody[];
     const running = crashedAt.flatMap((body) => (body.kind === (crash.when === 'after' ? 'tool_started' : 'tool_result') ? [body.callId] : []));
-    const calls = events.flatMap((event) => (event.kind === 'tool_call' ? [event] : []));
+    const results = checkedResults(events, expect);
     const effects = [linesIn(home, 'effects.log'), null, memories, linesIn(home, 'second.log')];
-    for (const [index, status] of outcomes(events).entries()) {
+    for (const [index, { callId, status }] of results.entries()) {
       const effect = effects[index];
       if (effect === null) expect(status).toBe(linesIn(home, 'effects.log') > 0 ? 'ok' : 'error');
-      else if (running.includes(calls[index]?.callId ?? '')) {
+      else if (running.includes(callId)) {
         expect(status).toBe('interrupted');
         expect(effect).toBeLessThanOrEqual(1);
       } else expect([status, effect]).toEqual(['ok', 1]);
@@ -96,13 +101,14 @@ describe.concurrent('a turn with four tool calls, killed at any event', () => {
   it('has no more appends than the cases above cover', async ({ expect }) => {
     const { lives, events } = await finishDespiteCrashes(makeHome(), { at: APPENDS_IN_ONE_TURN + 1, when: 'before' });
     expect(lives).toBe(1);
-    expect(outcomes(events)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(checkedResults(events, expect).map(({ status }) => status)).toEqual(['ok', 'ok', 'ok', 'ok']);
   });
 
   it('still finishes when every daemon dies at its second append', async ({ expect }) => {
     const home = makeHome();
     const { lives, events } = await finishDespiteCrashes(home, { at: 2, when: 'after', everyLife: true });
     expect(lives).toBeGreaterThan(5);
+    checkedResults(events, expect);
     expect(events.at(-1)).toMatchObject({ kind: 'turn_ended', status: 'completed' });
     expect(linesIn(home, 'effects.log')).toBeLessThanOrEqual(1);
     expect(linesIn(home, 'second.log')).toBeLessThanOrEqual(1);
@@ -130,14 +136,20 @@ describe.concurrent('a daemon killed from outside', () => {
     expect(linesIn(home, 'effects.log')).toBe(1);
   });
 
-  it('leaves no stubborn MCP server running by the next startup', async ({ expect }) => {
+  it('leaves no stubborn MCP server running by the next startup', async ({ expect, onTestFinished }) => {
     const stubborn = { command: process.execPath, args: mcpArgs('-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)"), timeoutMs: 60_000 };
     const home = makeHome({ mcpServers: { stubborn } });
     const first = await spawnDaemon(home);
     await (await Session.create(first.api)).post('hello');
     const left = await until('the server to start', () => mcpProcesses(home)[0]);
-    if (windows) onFileFinished(async () => {
-      if (mcpProcesses(home).includes(left)) process.kill(left, 'SIGKILL');
+    onTestFinished(async () => {
+      if (!mcpProcesses(home).includes(left)) return;
+      try {
+        process.kill(left, 'SIGKILL');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+      await until('the leftover server to exit', () => !mcpProcesses(home).includes(left));
     });
     await first.kill();
     if (windows) await until('the server to exit with the daemon', () => !mcpProcesses(home).includes(left));

@@ -69,7 +69,7 @@ const cardOf = async (api: ApiClient, id: string) => (await api.call<{ card: Dra
 const isSending = (api: ApiClient, { id }: DraftCard) => until('the send to start', async () => (await cardOf(api, id)).state === 'sending');
 const sendCard = async (api: ApiClient, { id, revision }: DraftCard, draft: Draft) => (await api.call<{ card: DraftCard }>('POST', `/v1/draft-cards/${id}/send`, { draft, revision })).card;
 const reviewCard = async (api: ApiClient, { id, revision }: DraftCard, draft: Draft) => (await api.call<{ card: DraftCard }>('POST', `/v1/draft-cards/${id}/review`, { draft, revision })).card;
-const saveCard = async (api: ApiClient, { id }: DraftCard, changes: Record<string, string>) => (await api.call<{ card: DraftCard }>('PATCH', `/v1/draft-cards/${id}`, { changes })).card;
+const saveCard = async (api: ApiClient, { id, revision }: DraftCard, changes: Record<string, string>) => (await api.call<{ card: DraftCard }>('PATCH', `/v1/draft-cards/${id}`, { changes, revision })).card;
 const sentBy = (google: MockGoogle) => google.requests.filter(({ method }) => method === 'POST');
 const textOf = (request: { body: unknown } | undefined) => {
   const [head = '', body = ''] = Buffer.from((request?.body as { raw: string }).raw, 'base64url').toString().split('\r\n\r\n');
@@ -103,7 +103,7 @@ describe('the tool draft_external_message', () => {
   it('answers the same card when a crash makes the call run again', ({ expect }) => {
     const { cards } = open();
     const { id } = cards.create(slackDraft, source);
-    cards.save(id, { body: 'Edited' });
+    cards.save(id, { body: 'Edited' }, 0);
     expect(cards.create(slackDraft, source)).toMatchObject({ id, draft: { body: 'Edited' } });
   });
 
@@ -192,7 +192,7 @@ describe('sending a draft card', () => {
     expect(changed.slackDelivery).toBeUndefined();
     const resolved = await reviewCard(api, changed, changed.draft);
     expect(resolved.slackDelivery?.channel.id).toBe('C1SUPPORT');
-    await api.call('POST', `/v1/draft-cards/${resolved.id}/discard`, {});
+    await api.call('POST', `/v1/draft-cards/${resolved.id}/discard`, { revision: resolved.revision });
     expect(await sendCard(api, resolved, resolved.draft)).toMatchObject({ state: 'discarded' });
     const next = await draftIn(api, { slack: input });
     const ready = await reviewCard(api, next, next.draft);
@@ -289,8 +289,9 @@ describe('sending a draft card', () => {
   it('keeps the edits of two devices, and sends nothing that the user did not see', async ({ expect }) => {
     const { cards, gmail } = open();
     const { id, revision } = cards.create(gmailDraft, source);
-    cards.save(id, { to: 'lee@example.com' });
-    expect(cards.save(id, { body: 'See you at ten.' }).draft).toEqual({ ...gmailDraft, to: 'lee@example.com', body: 'See you at ten.' });
+    const first = cards.save(id, { to: 'lee@example.com' }, revision);
+    expect(() => cards.save(id, { body: 'See you at ten.' }, revision)).toThrow('changed on another device');
+    expect(cards.save(id, { body: 'See you at ten.' }, first.revision).draft).toEqual({ ...gmailDraft, to: 'lee@example.com', body: 'See you at ten.' });
     await expect(cards.send(id, gmailDraft, revision)).rejects.toThrow('changed on another device');
     expect(cards.get(id)).toMatchObject({ state: 'pending', draft: { to: 'lee@example.com' } });
     expect(gmail).not.toHaveBeenCalled();
@@ -313,8 +314,8 @@ describe('sending a draft card', () => {
   it('refuses to store a secret that Skydocked keeps, and a field of another service', async ({ expect }) => {
     const { cards } = open({}, undefined, new Secrets({ DOOR_CODE: 'orchid-9914-gate' }));
     const { id } = cards.create(slackDraft, source);
-    expect(() => cards.save(id, { body: 'It is orchid-9914-gate' })).toThrow('contains a secret');
-    expect(() => cards.save(id, { subject: 'Hi' })).toThrow('subject');
+    expect(() => cards.save(id, { body: 'It is orchid-9914-gate' }, 0)).toThrow('contains a secret');
+    expect(() => cards.save(id, { subject: 'Hi' }, 0)).toThrow('subject');
     await expect(cards.send(id, gmailDraft, 0)).rejects.toThrow('another service');
     expect(cards.get(id).draft).toEqual(slackDraft);
   });
@@ -412,7 +413,7 @@ describe('a send that fails', () => {
     const card = await cards.send(id, slackDraft, reviewed.revision);
     expect(card.unconfirmed).toBe(true);
     expect(card.error).toBe('The send was not confirmed (socket hang up). The message may have been sent. Open the conversation in Slack to check.');
-    expect(cards.discard(id)).toMatchObject({ state: 'discarded', error: null, unconfirmed: true });
+    expect(cards.discard(id, card.revision)).toMatchObject({ state: 'discarded', error: null, unconfirmed: true });
   });
 
   it('keeps that warning when a later try certainly fails, and drops it once a try succeeds', async ({ expect }) => {
@@ -438,8 +439,8 @@ describe('a send that fails', () => {
     void first.cards.send(id, edited, reviewed.revision);
     await until('Slack post to start', () => first.cards.get(id).state === 'sending');
     expect(first.cards.get(id).state).toBe('sending');
-    expect(first.cards.discard(id).state).toBe('sending');
-    expect(first.cards.save(id, { body: 'Too late' }).draft.body).toBe('Edited');
+    expect(first.cards.discard(id, reviewed.revision).state).toBe('sending');
+    expect(first.cards.save(id, { body: 'Too late' }, reviewed.revision).draft.body).toBe('Edited');
 
     const { cards, slack } = open({}, first.path);
     expect(cards.get(id)).toMatchObject({ state: 'failed', draft: { body: 'Edited' }, unconfirmed: true, error: expect.stringContaining('may have been sent') });
@@ -458,12 +459,28 @@ describe('a send that fails', () => {
 });
 
 describe('discarding a draft card', () => {
+  it('rejects stale saves and discards, then accepts the refreshed discard and its repeat', async ({ expect }) => {
+    const { api } = await start();
+    const original = await draftIn(api, { gmail: mail });
+    const path = `/v1/draft-cards/${original.id}`;
+    const discard = (revision: number) => api.call('POST', `${path}/discard`, { revision });
+    const latest = await saveCard(api, original, { body: 'New version' });
+    await expect(saveCard(api, original, { body: 'Stale version' })).rejects.toThrow('409:');
+    await expect(discard(original.revision)).rejects.toThrow('409:');
+    await expect(api.call('PATCH', path, { changes: { body: 'Missing revision' } })).rejects.toThrow('400:');
+    await expect(api.call('POST', `${path}/discard`, {})).rejects.toThrow('400:');
+    expect(await cardOf(api, original.id)).toEqual(latest);
+    const closed = await discard(latest.revision);
+    expect(closed).toMatchObject({ card: { state: 'discarded', draft: { body: 'New version' } } });
+    expect(await discard(latest.revision)).toEqual(closed);
+  });
+
   it('never sends it, also when a later click asks for that', async ({ expect }) => {
     const { cards, slack } = open();
     const { id } = cards.create(slackDraft, source);
-    expect(cards.discard(id)).toMatchObject({ state: 'discarded' });
+    expect(cards.discard(id, 0)).toMatchObject({ state: 'discarded' });
     expect(await cards.send(id, slackDraft, cards.get(id).revision)).toMatchObject({ state: 'discarded', sentAt: null });
-    expect(cards.save(id, { body: 'Again' }).draft.body).toBe(slackDraft.body);
+    expect(cards.save(id, { body: 'Again' }, 0).draft.body).toBe(slackDraft.body);
     expect(slack).not.toHaveBeenCalled();
   });
 
@@ -472,7 +489,7 @@ describe('discarding a draft card', () => {
     const { id } = cards.create(slackDraft, source);
     const reviewed = await cards.reviewSlack(id, slackDraft, 0);
     await cards.send(id, slackDraft, reviewed.revision);
-    expect(cards.discard(id)).toMatchObject({ state: 'discarded', error: null });
+    expect(cards.discard(id, cards.get(id).revision)).toMatchObject({ state: 'discarded', error: null });
   });
 
   it('answers 404 for a card that does not exist', async ({ expect }) => {

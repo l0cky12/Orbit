@@ -3,10 +3,15 @@ cd "$(dirname "$0")/../.." || exit 1
 
 names=("$@")
 if [ ${#names[@]} -eq 0 ]; then
-  mapfile -t names < <(node -e 'import("./tools/visual/scenes.mjs").then((m) => m.scenes.forEach((s) => console.log(s.name)))')
+  scenes=$(node --input-type=module -e 'import { scenes } from "./tools/visual/scenes.mjs"; for (const scene of scenes) console.log(scene.name)') || exit 1
+  if [[ -z $scenes ]]; then
+    echo "No visual scenes found." >&2
+    exit 1
+  fi
+  mapfile -t names <<< "$scenes"
 fi
 
-out=$(mktemp -d)
+out=$(mktemp -d) || exit 1
 workers=4
 failed=0
 pids=()

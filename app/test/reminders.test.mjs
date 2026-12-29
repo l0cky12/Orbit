@@ -51,4 +51,84 @@ test("a due reminder uses a private desktop preview and stays quiet in the activ
   t.mock.timers.tick(12000);
   await flush();
   assert.equal(notices.length, 1);
+
+  const { openRoom, closeRoom } = await load("/src/components/multi-agent/state.ts");
+  openRoom("room");
+  t.mock.timers.tick(12000);
+  await flush();
+  assert.equal(notices.length, 2);
+  assert.equal(currentBot().unread, true);
+  closeRoom();
+  core.updateBot({ botId: bot.id, patch: { unread: false } });
+  t.mock.timers.tick(12000);
+  await flush();
+  assert.equal(notices.length, 2);
+  assert.equal(!!currentBot().unread, false);
+});
+
+test("task wall time survives the spring gap for tomorrow and for an undated task", async (t) => {
+  const { taskMinute, taskTime } = await load("/src/core/reminders.ts");
+  const { openReminder } = await load("/src/components/reminders/Editor.tsx");
+  const { overlays } = await load("/src/ui/overlay-state.ts");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-03-08T12:00Z") });
+  const minute = taskMinute("02:30");
+  assert.equal(minute, 150);
+  assert.throws(() => taskMinute("24:00"), /valid time/);
+  for (const date of ["2026-03-09", null]) {
+    const plan = { source: { message: 14 }, label: "Check", kind: "task", owner: "Me", date, at: Date.now(), taskMinute: minute,
+      link: { service: "tasks", email: "a@example.test", container: "@default" } };
+    assert.equal(taskTime(plan), "02:30");
+    openReminder({ botId: "pip", ...plan, item: { id: "task", version: 1, plan } });
+    const html = renderToStaticMarkup(overlays.get().dialogs.at(-1).body);
+    assert.match(html, /name="time"[^>]*value="02:30"/);
+  }
+});
+
+test("a failed first list retries while visible, keeps the last good list and stops on an empty success", async (t) => {
+  const { watchReminders } = await load("/src/components/reminders/client.ts");
+  const events = new EventTarget();
+  const original = window.addEventListener;
+  window.addEventListener = events.addEventListener.bind(events);
+  window.removeEventListener = events.removeEventListener.bind(events);
+  t.after(() => {
+    window.addEventListener = original;
+    delete window.removeEventListener;
+    delete document.hidden;
+    delete answers.chat_reminders;
+  });
+  const seen = [];
+  const calls = [];
+  const items = [{ id: "one", plan: {} }];
+  answers.chat_reminders = ({ botId, action }) => {
+    calls.push({ botId, ...action });
+    if (calls.length === 3) return { items };
+    if (calls.length >= 5) return { items: [] };
+    throw new Error("offline");
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const stop = watchReminders("pip", state => seen.push(state));
+  await tick(0);
+  assert.deepEqual(seen.at(-1), { items: [], unavailable: true });
+  await tick(2000);
+  await tick(3999);
+  assert.equal(calls.length, 2);
+  await tick(1);
+  assert.deepEqual(seen.at(-1), { items, unavailable: false });
+  assert.deepEqual(calls[2], { kind: "list", botId: "pip", verify: true });
+  await tick(30000);
+  assert.deepEqual(seen.at(-1), { items, unavailable: true });
+  document.hidden = true;
+  await tick(30000);
+  assert.equal(calls.length, 4);
+  document.hidden = false;
+  events.dispatchEvent(new Event("visibilitychange"));
+  await tick(0);
+  assert.deepEqual(seen.at(-1), { items: [], unavailable: false });
+  await tick(60000);
+  assert.equal(calls.length, 5);
+  stop();
 });

@@ -5,12 +5,9 @@ from recognize import recognizer, read
 import subprocess, socket, re, urllib.request, contextlib, threading, os
 from concurrent.futures import ThreadPoolExecutor
 
-fixtures = [
-    "I have a dog named Pepper. What should I pack for a walk?",
-    "What was my dog's name?",
-    "What if it starts raining?",
-    "How do I dry her paws when we get back?",
-]
+from calls.phrases import QUESTIONS
+
+fixtures = list(QUESTIONS.values())
 
 
 @contextlib.contextmanager

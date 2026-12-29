@@ -444,7 +444,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the encrypted Vault and tells the turn only the names"` |
 | The values stay out of the database, the model, the API and the logs | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "keeps the values out of the database, the model, the API and the logs, also after a restart"` |
 | Cancel a form, and nothing is saved | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | `npx vitest run test/vault-form.test.ts -t "writes nothing when it is dismissed, and stays closed"` |
-| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves once when it is submitted twice, together or later, and never replaces the value"` |
+| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves only the winning submission"` |
 | A saved entry is replaced only when the form says so | `request_secret_form` | `npx vitest run test/vault-form.test.ts -t "replaces a saved entry only when the form says so"` |
 | A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the rollback write failed"` |
 | No turn runs while the keyring is locked | `agentd` | `npx vitest run test/vault-form.test.ts -t "runs no turn while the keyring is locked, and still starts at once"` |
@@ -512,7 +512,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
-| Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
+| Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
 | Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
 | Choose a reasoning level | Model picker | `node tools/visual/saving.mjs "the reasoning pane offers only the levels of the chosen model"` |
 | Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
@@ -638,6 +638,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
+| Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |

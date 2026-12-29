@@ -119,11 +119,33 @@ describe('Claude Code dictation', () => {
   it('returns the text without waiting for Claude Code to exit, and leaves no process or folder behind', async ({ expect }) => {
     const { home, daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [{ ...says('Meet on Tuesday.'), lingers: true }] } });
     expect(await clean(daemon.api)).toEqual({ text: 'Meet on Tuesday.' });
-    expect(stubs.running()).toHaveLength(1);
+    // Check the answering process immediately, before a slow Windows process listing can outlast its exit grace period.
+    expect(process.kill(stubs.recorded('claude')[0]!.pid, 0)).toBe(true);
     await prepare(daemon.api);
+    await until('the second editor to start', () => stubs.started('claude') === 2);
     await daemon.kill('SIGTERM');
     expect(stubs.running()).toEqual([]);
     expect(existsSync(join(home.path, 'cli'))).toBe(false);
+  });
+
+  it('closes a waiting CLI before removing its folder without relying on daemon cleanup', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home);
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const stop = new AbortController();
+    const options = { feed: () => {}, signal: stop.signal, timeoutMs: 60_000 };
+    const waiting = runner.run('claude', [], options);
+    try {
+      await until('the CLI to wait for input', () => stubs.started('claude') === 1);
+      await runner.close();
+      expect(stubs.running()).toEqual([]);
+      expect(existsSync(join(home.path, 'cli'))).toBe(false);
+      expect((await waiting).outcome.kind).toBe('killed');
+      await expect(runner.run('claude', [], options)).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      stop.abort();
+      await waiting;
+    }
   });
 
   it('takes the answer only from stdout, whatever stderr says around it', async ({ expect }) => {

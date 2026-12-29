@@ -200,12 +200,32 @@ describe('the quota of the Home box', () => {
     const id = ada(service);
     expect(await refusal(() => service.boxes.ensureHome(id))).toBe('402 no_plan');
     expect([service.confirms, service.store.boxes(id)]).toEqual([[id], []]);
+  });
 
-    const open = run(join(folder(), 'other.sqlite'));
-    const other = ada(open);
-    await open.boxes.ensureHome(other);
-    await open.boxes.ensureHome(other);
-    expect(open.confirms).toEqual([other]);
+  it('does not provision a reserved Home if the plan ends before the host is called', async () => {
+    const service = run(join(folder(), 'db.sqlite'), new FakeProvider(), async (accountId) => {
+      if (service.store.boxes(accountId).length) service.store.replaceSubscriptions(accountId, [subscription('pro', 'canceled')]);
+    });
+    const id = ada(service);
+    await service.boxes.ensureHome(id);
+    await service.boxes.idle();
+    expect(service.confirms).toEqual([id, id]);
+    expect(service.provider.calls).toEqual([]);
+    expect(await refusal(() => service.boxes.home(id))).toBe('402 box_suspended');
+  });
+
+  it('checks the plan at reservation and provisioning, then reuses the running Home without another check', async () => {
+    const service = run(join(folder(), 'db.sqlite'));
+    const id = ada(service);
+    await service.boxes.ensureHome(id);
+    await service.boxes.idle();
+    expect(service.confirms).toEqual([id, id]);
+    expect(service.provider.calls).toEqual(['create']);
+
+    await service.boxes.ensureHome(id);
+    await service.boxes.idle();
+    expect(service.confirms).toEqual([id, id]);
+    expect(service.provider.calls).toEqual(['create']);
   });
 
   it('refuses when Stripe cannot be asked, and leaves nothing behind', async () => {

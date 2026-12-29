@@ -1,5 +1,8 @@
 import { runEverything } from './helpers.js';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
+import * as commands from '../src/process.js';
+import { gate } from './cast.js';
+import { untilAborted } from '../src/abort.js';
 import type { ApiClient } from '../src/client.js';
 import type { PendingApproval } from '../src/engine.js';
 import type { AgentEvent } from '../src/events.js';
@@ -128,16 +131,41 @@ describe.concurrent('stopping a turn', () => {
   });
 
   it('runs a message posted while the stopped command is still ending', async ({ expect }) => {
-    const { api } = await startInProcess(makeHome());
+    const home = makeHome();
+    const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    const nap = await startNap(session);
-    const stopping = api.stopTurn(session.id);
-    await until('the post to be accepted', () => session.post('hello').catch(() => null));
-    await stopping;
-
-    expect(await session.settled()).toMatchObject({ lastTurn: { status: 'completed' } });
-    expect(endings(await session.events())).toEqual(['cancelled', 'completed']);
-    await commandGone(nap);
+    const teardown = gate();
+    const release = gate();
+    const run = commands.runCommand;
+    const spy = vi.spyOn(commands, 'runCommand').mockImplementation(async (command) => {
+      if (command.home !== home.path) return run(command);
+      try {
+        return await run(command);
+      } finally {
+        teardown.open();
+        await release.opened;
+      }
+    });
+    try {
+      const nap = await startNap(session);
+      const stopping = api.stopTurn(session.id);
+      try {
+        const deadline = AbortSignal.timeout(10_000);
+        await untilAborted(deadline, teardown.opened);
+        expect(endings(await session.events())).toEqual(['cancelled']);
+        expect(await untilAborted(deadline, session.post('hello'))).toEqual({ result: 'started' });
+        expect(endings(await session.events())).toEqual(['cancelled']);
+      } finally {
+        release.open();
+        await stopping;
+      }
+      expect(await session.settled()).toMatchObject({ lastTurn: { status: 'completed' } });
+      expect(endings(await session.events())).toEqual(['cancelled', 'completed']);
+      await commandGone(nap);
+    } finally {
+      release.open();
+      spy.mockRestore();
+    }
   });
 
   it('leaves the session alone when there is nothing to stop', async ({ expect }) => {

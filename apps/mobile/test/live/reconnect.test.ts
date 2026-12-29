@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { stopDaemon, teardown } from './teardown';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import type { DaemonClient } from '../../src/api/client';
 import { createConnection } from '../../src/state/connection';
@@ -17,7 +18,7 @@ const wait = { timeout: 20_000, interval: 25 };
 const connection = createConnection({ vault: memoryVault(), fetch: (url, init) => fetch(url, init), randomBytes, random: () => 0 });
 const reach = () => connection.store.get().reach;
 let relay = createRelay({ home });
-let daemon: ReturnType<typeof spawn>;
+let daemon: ReturnType<typeof spawn> | undefined;
 let client: DaemonClient;
 let port: number;
 
@@ -30,12 +31,6 @@ async function startRelay(at: number) {
   relay.listen(at, '127.0.0.1');
   await once(relay, 'listening');
   return (relay.address() as AddressInfo).port;
-}
-
-async function stop(child: ReturnType<typeof spawn>) {
-  if (child.exitCode !== null) return;
-  child.kill();
-  await once(child, 'exit');
 }
 
 beforeAll(async () => {
@@ -55,10 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   connection.pause();
-  relay.closeAllConnections();
-  relay.close();
-  await stop(daemon);
-  rmSync(home, { recursive: true, force: true });
+  await teardown(home, relay, daemon);
 });
 
 test('stopping the relay shows it offline, and it is online by itself once the relay runs again', async () => {
@@ -75,7 +67,7 @@ test('stopping the relay shows it offline, and it is online by itself once the r
 });
 
 test('stopping Skydocked behind the relay says that Skydocked is not running, and it is online by itself once Skydocked runs again', async () => {
-  await stop(daemon);
+  await stopDaemon(daemon);
   await expect(client.sessions()).rejects.toThrow('Skydocked is not running');
   expect(reach()).toMatchObject({ status: 'offline', cause: 'stopped' });
   startDaemon();

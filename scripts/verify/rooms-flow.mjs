@@ -36,6 +36,14 @@ async function enlist(agent, ...bots) {
   return sessions;
 }
 
+export function pipReply(room, previous) {
+  const request = room.messages.find(message => message.kind === 'user' && !previous.has(message.id) && message.text === '@Pip what do you think?');
+  if (!request || room.routing || room.members.some(member => member.status !== 'idle')) return;
+  const replies = room.messages.filter(message => message.kind === 'agent' && message.requestId === request.id);
+  assert.deepEqual(replies.map(message => message.authorId), ['pip']);
+  return replies[0].id;
+}
+
 async function useTab(tab, { agent, page, step, folder }) {
   const becomes = (expression) => until(expression, () => tab.evaluate(`Boolean(${expression})`));
   const shows = (selector) => becomes(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
@@ -137,10 +145,14 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('ArrowDown');
     await tab.key('Enter');
     assert.equal(await tab.evaluate('document.querySelector("#composer-input").value'), '@Pip ');
+    const { rooms: [room] } = await agent.http('GET', '/v1/rooms');
+    const path = `/v1/rooms/${room.id}`;
+    const previous = new Set((await agent.http('GET', path)).room.messages.map(message => message.id));
     await tab.type('what do you think?');
     await tab.key('Enter');
     await bubbles('what do you think?');
-    await becomes('[...document.querySelectorAll(".room-pane .byline")].some((line) => line.textContent.includes("Pip"))');
+    const reply = await until('Pip alone to answer the new mention', async () => pipReply((await agent.client.call('GET', path)).room, previous));
+    await says(`.room-pane .msg[data-id="${reply}"] .byline`, 'Pip');
   });
   await step('a worker shows as a pill that needs approval, and its popover allows the call', async () => {
     await spawn('Research', 'notes.md');

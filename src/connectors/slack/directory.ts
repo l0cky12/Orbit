@@ -10,7 +10,6 @@ export type KnownUser = { id: string; handle: string | null; isBot: boolean | nu
 
 const KEEP_MS = 10 * 60_000;
 const PAGE = 200;
-const MAX_PAGES = 25;
 
 const Conversation = z.object({
   id: z.string(),
@@ -26,15 +25,25 @@ const Cursor = z.object({ next_cursor: z.string().optional() }).optional();
 
 export const plainName = (name: string) => name.trim().replace(/^[#@]/, '').toLowerCase();
 
+async function* pages<T extends { response_metadata?: z.infer<typeof Cursor> }>(read: (cursor: string | undefined) => Promise<T>) {
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const answer = await read(cursor);
+    yield answer;
+    cursor = answer.response_metadata?.next_cursor;
+    if (!cursor) return;
+    if (seen.has(cursor)) throw new Error('Slack repeated a cursor before the directory was complete. Try looking up the ID instead.');
+    seen.add(cursor);
+  }
+}
+
+const channelPages = (ask: AskSlack) => pages((cursor) =>
+  ask('conversations.list', { types: 'public_channel,private_channel', exclude_archived: true, limit: PAGE, cursor }, z.object({ channels: z.array(Conversation), response_metadata: Cursor })));
+
 export async function everyChannel(ask: AskSlack): Promise<Conversation[]> {
   const found: Conversation[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const answer = await ask('conversations.list', { types: 'public_channel,private_channel', exclude_archived: true, limit: PAGE, cursor }, z.object({ channels: z.array(Conversation), response_metadata: Cursor }));
-    found.push(...answer.channels);
-    cursor = answer.response_metadata?.next_cursor;
-    if (!cursor) return found;
-  }
+  for await (const { channels } of channelPages(ask)) found.push(...channels);
   return found;
 }
 
@@ -44,9 +53,11 @@ export async function findChannel(ask: AskSlack, wanted: string): Promise<Channe
     return { id: channel.id, name: channel.name ?? channel.id };
   }
   const name = plainName(wanted);
-  const found = (await everyChannel(ask)).find((channel) => channel.name === name);
-  if (!found) throw new Error(`Slack shows no channel named #${name} to the app. Invite the app to it if it is private.`);
-  return { id: found.id, name };
+  for await (const { channels } of channelPages(ask)) {
+    const found = channels.find((channel) => channel.name === name);
+    if (found) return { id: found.id, name };
+  }
+  throw new Error(`Slack shows no channel named #${name} to the app. Invite the app to it if it is private.`);
 }
 
 const Person = z.object({ id: UserId, name: z.string(), deleted: z.boolean().optional() });
@@ -62,13 +73,10 @@ export async function findDraftChannel(ask: AskSlack, target: string): Promise<C
 }
 
 async function findPerson(ask: AskSlack, handle: string): Promise<z.infer<typeof Person>> {
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const { members, response_metadata } = await ask('users.list', { limit: PAGE, cursor }, z.object({ members: z.array(Person), response_metadata: Cursor }));
+  const users = pages((cursor) => ask('users.list', { limit: PAGE, cursor }, z.object({ members: z.array(Person), response_metadata: Cursor })));
+  for await (const { members } of users) {
     const person = members.find(({ name, deleted }) => name === handle && !deleted);
     if (person) return person;
-    cursor = response_metadata?.next_cursor;
-    if (!cursor) break;
   }
   throw new Error(`Slack shows no active user named @${handle} to the app.`);
 }

@@ -1,9 +1,9 @@
 import type { Connector } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row, Section } from "../dialogs/setting-rows";
-import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
+import { AppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
-import { openCustom, openPreset } from "./ConnectorForm";
+import { openPreset } from "./ConnectorForm";
 import { GoogleTile } from "./google/GoogleSection";
 import { UninstallApp } from "./UninstallApp";
 import { change, useOverview } from "./state";
@@ -27,16 +27,6 @@ export function Tile({ preset, name }: { preset: string | null; name?: string })
 
 export const OWN_SERVER = { label: "Your own server", note: "Any MCP server, on this computer or at a web address" };
 
-export const openServerDetail = (open: OpenAppDetail = openAppDetail) => open(OWN_SERVER.label,
-  <AppDetail {...OWN_SERVER} lead={<Tile preset={null} />}
-    action={<button className="pill is-solid" onClick={openCustom}>Add server</button>}>
-    <Section title="Connection types">
-      <Row label="Local command" note="Start an MCP server on this computer with a command and arguments.">{null}</Row>
-      <Row label="Web address" note="Connect to an MCP server over HTTP and choose how to sign in.">{null}</Row>
-    </Section>
-  </AppDetail>,
-);
-
 const capabilities = new Map<string, [string, string][]>([
   ["github", [
     ["Repositories", "Browse code and files in repositories your account can access."],
@@ -53,7 +43,7 @@ const capabilities = new Map<string, [string, string][]>([
   ]],
 ]);
 
-export function ConnectorDetail({ presetId, name }: { presetId: string | null; name?: string }) {
+export function ConnectorDetail({ presetId, name, openCustom }: { presetId: string | null; name?: string; openCustom: () => void }) {
   const overview = useOverview();
   const { presets = [], connectors = [], redirectUrl } = overview ?? {};
   const preset = presets.find(item => item.id === presetId);

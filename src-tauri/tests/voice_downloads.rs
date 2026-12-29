@@ -15,7 +15,8 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
+    task::JoinHandle,
     time::{sleep, timeout},
 };
 
@@ -115,15 +116,21 @@ impl Store {
     }
 }
 
+async fn request_path(stream: &mut TcpStream) -> Option<String> {
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        if stream.read_buf(&mut request).await.unwrap() == 0 {
+            return None;
+        }
+    }
+    Some(String::from_utf8(request).unwrap().split(' ').nth(1).unwrap().to_owned())
+}
+
 async fn serve(listener: TcpListener, files: Files, asked: Arc<Mutex<Vec<String>>>) {
     while let Ok((mut stream, _)) = listener.accept().await {
         let (files, asked) = (files.clone(), asked.clone());
         tokio::spawn(async move {
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                stream.read_buf(&mut request).await.unwrap();
-            }
-            let path = String::from_utf8(request).unwrap().split(' ').nth(1).unwrap().to_owned();
+            let Some(path) = request_path(&mut stream).await else { return };
             asked.lock().unwrap().push(path.clone());
             let file = files.lock().unwrap().get(&path).cloned();
             let Some(bytes) = file else {
@@ -186,17 +193,51 @@ async fn a_missing_file_is_named() {
     assert!(!trouble.contains("127.0.0.1"), "{trouble}");
 }
 
+async fn wait_for_second_request(store: &Store, running: &mut JoinHandle<Result<(), String>>) -> Result<(), String> {
+    tokio::select! {
+        biased;
+        result = running => Err(format!("download ended before cancellation: {result:?}")),
+        _ = sleep(Duration::from_secs(5)) => Err("no second download request within five seconds".into()),
+        () = async {
+            while store.asked.lock().unwrap().len() < 2 {
+                sleep(Duration::from_millis(10)).await;
+            }
+        } => Ok(()),
+    }
+}
+
+#[tokio::test]
+async fn closing_during_headers_ends_the_request() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let (mut server, _) = listener.accept().await.unwrap();
+    client.write_all(b"GET /partial HTTP/1.1\r\n").await.unwrap();
+    client.shutdown().await.unwrap();
+    assert_eq!(timeout(Duration::from_secs(1), request_path(&mut server)).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn cancellation_wait_reports_a_failed_first_request() {
+    let store = Store::open().await;
+    store.files.lock().unwrap().clear();
+    let mut running = tokio::spawn({
+        let downloads = store.downloads.clone();
+        async move { downloads.install("small", false, |_| {}).await }
+    });
+    let reason = timeout(Duration::from_secs(2), wait_for_second_request(&store, &mut running)).await.unwrap().unwrap_err();
+    assert!(reason.contains("model.ort") && reason.contains("404"), "{reason}");
+    assert_eq!(store.asked().len(), 1);
+}
+
 #[tokio::test]
 async fn cancel_ends_the_download_and_another_can_start() {
     let store = Store::open().await;
     store.put("/maker/small/resolve/c0/tokens.txt", b"the...");
-    let running = tokio::spawn({
+    let mut running = tokio::spawn({
         let downloads = store.downloads.clone();
         async move { downloads.install("small", false, |_| {}).await }
     });
-    while store.asked.lock().unwrap().len() < 2 {
-        sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_second_request(&store, &mut running).await.unwrap();
     assert_eq!(store.install().await.unwrap_err(), "Another model is still downloading");
     store.downloads.cancel();
     let ended = timeout(Duration::from_secs(5), running).await.expect("the download went on").unwrap();

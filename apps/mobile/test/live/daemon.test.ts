@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { teardown } from './teardown';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
 import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/skills';
@@ -30,7 +31,7 @@ const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
 /** The daemon must not open the keyring of the person who runs the test. */
 const NO_KEYRING = 'unix:path=/nonexistent/orbit-tests';
 const relay = createRelay({ home });
-let daemon: ReturnType<typeof spawn>;
+let daemon: ReturnType<typeof spawn> | undefined;
 let client: DaemonClient;
 
 const wait = { timeout: 15_000, interval: 25 };
@@ -51,13 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  relay.closeAllConnections();
-  relay.close();
-  if (daemon.exitCode === null) {
-    daemon.kill();
-    await once(daemon, 'exit');
-  }
-  rmSync(home, { recursive: true, force: true });
+  await teardown(home, relay, daemon);
 });
 
 test('a chat runs an approved call, and the reply arrives through the stream', async () => {
@@ -322,20 +317,34 @@ test('one phone chat accepts a third message with two unanswered approvals and r
   chat.resume();
   try {
     const transcript = () => chat.store.get().transcript;
-    const requests = ['phone-a', 'phone-b'].map(path => call('write_file', { path, content: 'test' }));
+    const request = (path: string) => call('write_file', { path, content: 'test' });
+    const first = request('phone-a');
+    const second = request('phone-b');
+    const requests = [first, second];
     await Promise.all(requests.map(text => chat.send(text)));
     await vi.waitFor(() => expect(callsOf(transcript()).filter(c => c.state === 'needs_approval')).toHaveLength(2), wait);
-    await chat.send('Quick question');
-    await vi.waitFor(() => expect(lines(chat)).toContain('ok'), wait);
+    const quick = 'Quick question';
+    await chat.send(quick);
+    const turnFor = (text: string) => {
+      const entry = transcript().entries.find(e => e.kind === 'user' && e.text === text);
+      if (entry?.kind !== 'user') throw new Error(`Missing request: ${text}`);
+      return entry.turnId;
+    };
+    await vi.waitFor(() => expect(transcript().outcomes.get(turnFor(quick))).toBe('completed'), wait);
+    expect(lines(chat)).toContain('ok');
     expect(transcript().active).toHaveLength(2);
-    const [first, second] = callsOf(transcript());
-    await chat.decide(second!.id, 'deny');
+    const callFor = (text: string) => callsOf(transcript()).find(c => c.turnId === turnFor(text))!;
+    await chat.decide(callFor(second).id, 'deny');
     await vi.waitFor(() => expect(transcript().active).toHaveLength(1), wait);
-    await chat.decide(first!.id, 'approve');
+    await chat.decide(callFor(first).id, 'approve');
     await vi.waitFor(() => expect(transcript().turnId).toBeNull(), wait);
-    expect(callsOf(transcript()).map(c => c.state)).toEqual(['ok', 'denied']);
+    expect(requests.map(text => callFor(text).state)).toEqual(['ok', 'denied']);
     const restored = await client.events(id, 0);
-    expect(restored.filter(e => e.kind === 'turn_started')).toHaveLength(3);
+    const started = restored.filter(e => e.kind === 'turn_started');
+    expect(started).toHaveLength(3);
+    const ids = new Map(started.map(e => [e.text, e.turnId]));
+    for (const text of [...requests, quick]) expect(ids.get(text)).toBe(turnFor(text));
+    expect(restored.filter(e => e.kind === 'turn_ended').map(e => e.turnId)).toEqual([ids.get(quick), ids.get(second), ids.get(first)]);
   } finally {
     chat.pause();
   }

@@ -63,9 +63,10 @@ function Comment({ botId, item, original }: { botId: string; item: Reminder; ori
 }
 
 export function useComments(botId: string, messages: readonly Item[]) {
-  const items = useReminders(botId);
+  const { items, unavailable } = useReminders(botId);
   const beside = new Map<string, React.ReactNode[]>();
   const due = [];
+  if (unavailable) due.push(<p key="unavailable" role="status">Couldn’t refresh private reminders. Retrying…</p>);
   for (const item of items) {
     const { source } = item.plan;
     const message = "message" in source ? messages.find((entry) => entry.kind === "text" && entry.id === "t" + source.message) : undefined;

@@ -47,7 +47,9 @@ test("a size never rounds up to a thousand of its unit", () => {
 test("files are listed newest first, and by name or oldest first on request", () => {
   assert.deepEqual(shown({})[""].slice(-3), ["charts/cost.png", "archive/plan.md", "notes/plan.md"]);
   assert.deepEqual(shown({ sort: { ...sort, order: "Ascending" } })[""].slice(0, 3), ["notes/plan.md", "archive/plan.md", "charts/cost.png"]);
-  assert.deepEqual(shown({ sort: { ...sort, by: "Name" } })[""].slice(0, 2), ["charts/cost.png", "data.csv"]);
+  const byName = (order) => shown({ sort: { ...sort, by: "Name", order } })[""];
+  assert.deepEqual(byName("Ascending"), ["charts/cost.png", "data.csv", "Makefile", "archive/plan.md", "notes/plan.md"]);
+  assert.deepEqual(byName("Descending"), ["archive/plan.md", "notes/plan.md", "Makefile", "data.csv", "charts/cost.png"]);
 });
 
 test("a search looks in the name and the folder, and works together with a filter", () => {

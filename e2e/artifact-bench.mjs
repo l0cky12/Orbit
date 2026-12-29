@@ -54,7 +54,8 @@ const browser = await launch();
 try {
   for (const file of files) {
     const page = await browser.page({ width: 1440, height: 900 });
-    await page.open(pathToFileURL(file).href + "?demo&frozen");
+    await page.open(pathToFileURL(file).href + "?demo&freeze");
+    if (!await page.evaluate('document.documentElement.hasAttribute("data-frozen")')) throw Error(`Expected frozen mode for ${file}`);
     await page.call("Emulation.setCPUThrottlingRate", { rate });
     const result = await page.evaluate(`(${measure})(${JSON.stringify(kind)}, ${Number(size)})`);
     if (page.errors.length) throw Error(page.errors.join("\n"));

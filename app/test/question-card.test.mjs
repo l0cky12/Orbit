@@ -97,3 +97,18 @@ test("a question is news, and its answer goes to agentd", async () => {
   await core.settleQuestionCard({ botId, callId: "call-1", settlement });
   assert.deepEqual(calls, [{ id: botId, isRun: false, callId: "call-1", settlement }]);
 });
+
+test("a failed question cannot hide the next tool start or result during replay", () => {
+  const events = [
+    started(1), asks(), result(3, "error"),
+    event(4, "tool_call", { callId: "file", tool: "read_file", input: { path: "plan" }, access: "safe" }),
+    event(5, "tool_started", { callId: "file" }),
+    event(6, "tool_result", { callId: "file", status: "ok", output: "ready" }),
+  ];
+  const running = addEvents(emptyChat, events.slice(0, -1));
+  assert.deepEqual(running.items.at(-1).steps, [{ label: "Running", active: true }]);
+  const replay = addEvents(emptyChat, events);
+  assert.deepEqual(replay, events.reduce((chat, next) => addEvents(chat, [next]), emptyChat));
+  assert.deepEqual(kinds(replay), ["text", "tool done"]);
+  assert.deepEqual(replay.items.at(-1).steps, [{ label: "ready", done: true }]);
+});

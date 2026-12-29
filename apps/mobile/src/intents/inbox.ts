@@ -14,13 +14,17 @@ export type Inbox = {
   remove(name: string): void;
 };
 type Client = Parameters<Chats['open']>[0]['client'] & Pick<DaemonClient, 'request'>;
-type Deps = { inbox: Inbox; client: Client; findBot: (id: string) => Promise<string>; chats: Chats; isUnsent: (chat: string) => boolean; selection: Selection | null; patienceMs?: number };
+type Deps = { deferred?: ReadonlySet<string>; inbox: Inbox; client: Client; findBot: (id: string) => Promise<string>; chats: Chats; isUnsent: (chat: string) => boolean; selection: Selection | null; patienceMs?: number };
 
 /** `waiting` names a chat that cannot take the message yet. The request stays in the inbox until it can. */
 export type Emptied = { sent: string | null; waiting: string | null };
 
-/** This request can never be sent, so it leaves the inbox. After any other error it stays for the next try. */
-export class InboxProblem extends Error {}
+/** A rejected upload stays available until the user explicitly discards it. */
+export class InboxProblem extends Error {
+  constructor(message: string, readonly file?: string) {
+    super(message);
+  }
+}
 
 const IMAGE_ONLY = 'I am sharing this image with you.';
 const UPLOAD_MS = 60_000;
@@ -46,7 +50,7 @@ async function upload(client: Client, inbox: Inbox, image: string): Promise<stri
   const { data, bytes } = await inbox.image(image);
   const { path } = await client
     .request('/v1/attachments', z.object({ path: z.string() }), { method: 'POST', body: { name: 'shared.jpg', data }, timeoutMs: UPLOAD_MS })
-    .catch(orProblem(({ problem, status }) => problem === 'rejected' && status !== 502, ({ message }) => `Skydocked refused the image. ${message}`));
+    .catch(orProblem(({ problem, status }) => problem === 'rejected' && status !== undefined && status >= 400 && status < 500 && ![408, 425, 429].includes(status), ({ message }) => `Skydocked refused the image. ${message}`));
   return `Attached file: ${path} (image/jpeg, ${kilobytes(bytes)})`;
 }
 
@@ -66,7 +70,7 @@ function loaded(chat: Chat, patienceMs: number): Promise<ChatState> {
 
 const canTake = ({ outgoing, transcript }: ChatState) => outgoing === null && transcript.turnId === null;
 
-export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, selection, patienceMs = PATIENCE_MS }: Deps): Promise<Emptied> {
+export async function emptyInbox({ deferred, inbox, client, findBot, chats, isUnsent, selection, patienceMs = PATIENCE_MS }: Deps): Promise<Emptied> {
   /** Null when the chat has a message that did not arrive. One that the computer accepted only waits to be seen in the stream, which nobody may be reading. */
   function openChat(sessionId: string | null): Chat | null {
     const chat = chats.open({ client, sessionId, selection });
@@ -78,6 +82,13 @@ export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, sele
 
   /** Returns the chat that got the message, or null when it cannot take one now. The chat has to load first, because its last turn decides the model. */
   async function send(name: string, { text, image }: Request, sessionId: string | null): Promise<string | null> {
+    const turnId = 'inbox-' + name.replace(/\.json$/, '');
+    // A crash after saving the outbox but before unlinking the file leaves two copies.
+    const accepted = await chats.accepted(turnId);
+    if (accepted !== undefined) {
+      inbox.remove(name);
+      return accepted;
+    }
     const chat = openChat(sessionId);
     if (!chat) return null;
     chat.resume();
@@ -87,10 +98,14 @@ export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, sele
       if (!canTake(chat.store.get())) return null;
       const line = image ? [await upload(client, inbox, image)] : [];
       if (!canTake(chat.store.get())) return null;
-      /* It leaves the inbox before it is sent. The chat keeps a message that did not arrive, and nothing may send a prompt twice. */
-      inbox.remove(name);
-      await chat.send([text.trim() || IMAGE_ONLY, ...line].join('\n\n'));
-      if (chat.store.get().outgoing?.problem === null) chat.discard();
+      let handedOff = false;
+      await chat.sendFromInbox([text.trim() || IMAGE_ONLY, ...line].join('\n\n'), turnId, () => {
+        inbox.remove(name);
+        handedOff = true;
+      });
+      if (!handedOff) return null;
+      const { outgoing } = chat.store.get();
+      if (outgoing?.turnId === turnId && outgoing.problem === null) chat.discard();
       return chat.store.get().sessionId ?? NEW_CHAT;
     } finally {
       chat.pause();
@@ -99,6 +114,7 @@ export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, sele
 
   const emptied: Emptied = { sent: null, waiting: null };
   for (const name of inbox.names()) {
+    if (deferred?.has(name)) continue;
     try {
       const request = parseRequest(await inbox.read(name));
       if (!request) {
@@ -107,11 +123,14 @@ export async function emptyInbox({ inbox, client, findBot, chats, isUnsent, sele
       }
       const { botId } = request;
       const sessionId = botId ? await findBot(botId).catch(orProblem(({ status }) => status === 404, () => 'Skydocked no longer has this Bot. Choose another one in the shortcut.')) : null;
-      const sentTo = await send(name, request, sessionId);
+      const sentTo = await send(name, request, sessionId).catch((error: unknown) => {
+        if (error instanceof InboxProblem) throw new InboxProblem(error.message, name);
+        throw error;
+      });
       if (sentTo === null) emptied.waiting = sessionId ?? NEW_CHAT;
       else emptied.sent = sentTo;
     } catch (error) {
-      if (error instanceof InboxProblem) inbox.remove(name);
+      if (error instanceof InboxProblem && !error.file) inbox.remove(name);
       throw error;
     }
   }

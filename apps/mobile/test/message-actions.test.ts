@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { AgentEvent } from '../src/api/schema';
-import { actionsOf, canSend, resendTextOf } from '../src/chat/message-actions';
+import { actionsOf, canSend, replyQuoteOf, resendTextOf } from '../src/chat/message-actions';
 import type { ChatState } from '../src/state/chat';
 import { addEvents, emptyTranscript, statusOf } from '../src/state/transcript';
 
@@ -44,7 +44,8 @@ test.each([
 });
 
 test('every user message can be sent again, and only the last reply can be asked for again', () => {
-  const state = shown([asked('one'), replied('first'), ended, asked('> one\n\ntwo'), replied('second'), ended]);
+  const state = shown([asked('one'), replied('first'), ended,
+    { ...asked('> one\n\ntwo'), turnId: 't2' }, { ...replied('second'), turnId: 't2' }, { ...ended, turnId: 't2' }]);
   expect(resend(state, 'one')).toMatchObject({ label: 'Send again', text: 'one' });
   expect(resend(state, '> one\n\ntwo')).toMatchObject({ label: 'Send again', text: '> one\n\ntwo' });
   expect(labels(state, 'first')).toEqual(['Copy', 'Copy as Markdown']);
@@ -80,8 +81,9 @@ test('the pick is checked against the chat as it is now, not as it was when the 
   const idle = shown([asked('go'), replied('Hi.'), ended]);
   const reply = idOf(idle, 'Hi.');
   expect(resendTextOf(idle, reply)).toBe('go');
-  expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more')]), reply)).toBeNull();
-  expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more'), replied('Yes.'), ended]), reply)).toBeNull();
+  const busy = [asked('go'), replied('Hi.'), ended, { ...asked('more'), turnId: 't2' }];
+  expect(resendTextOf(shown(busy), reply)).toBeNull();
+  expect(resendTextOf(shown([...busy, { ...replied('Yes.'), turnId: 't2' }, { ...ended, turnId: 't2' }]), reply)).toBeNull();
 });
 
 test('one status covers overlapping work and Stop belongs to the original message', () => {
@@ -95,4 +97,29 @@ test('one status covers overlapping work and Stop belongs to the original messag
   expect(labels(partial, 'Start T3')).not.toContain('Stop request');
   expect(labels(partial, 'Find PDFs')).toContain('Stop request');
   expect(statusOf(shown([...prompts, { ...ended, turnId: 't2' }, ended]).transcript)).toBeNull();
+});
+
+test('Ask again follows the originating turn across out-of-order replies and queued follow-ups', () => {
+  const state = shown([asked('A'), { ...asked('B'), turnId: 'b' }, { ...replied('answer B'), turnId: 'b' },
+    { ...ended, turnId: 'b' }, replied('answer A'), ended]);
+  expect(resendTextOf(state, idOf(state, 'answer A'))).toBe('A');
+  const followUp = shown([
+    { kind: 'chat_pending', text: 'Follow up' },
+    { ...asked('Different'), turnId: 'b' }, { ...ended, turnId: 'b' },
+    asked('Follow up'), replied('Done'), ended,
+  ]);
+  expect(resendTextOf(followUp, idOf(followUp, 'Done'))).toBe('Follow up');
+});
+
+test('Ask again refuses missing and ambiguous turn associations', () => {
+  expect(resend(shown([asked('A'), { ...replied('Done'), turnId: 'b' }, ended]), 'Done')).toBeUndefined();
+  expect(resend(shown([asked('A'), ended, asked('B'), replied('Done'), ended]), 'Done')).toBeUndefined();
+});
+
+test('neither side of a routing notice offers Reply or an inferred Ask again', () => {
+  const state = shown([asked('A'), replied('Done'), ended,
+    { kind: 'chat_pending', turnId: 'b', text: 'Follow up' },
+    { kind: 'chat_pending', turnId: 'c', text: 'Which?', notice: 'Which request?' }]);
+  expect(resend(state, 'Which request?')).toBeUndefined();
+  expect(state.transcript.entries.map(replyQuoteOf)).toEqual(['A', 'Done', 'Follow up', null, null]);
 });

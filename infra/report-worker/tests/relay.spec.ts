@@ -96,10 +96,16 @@ describe('deduplication', () => {
 
   it('treats the same id in another case as the same report', async () => {
     const github = fakeGitHub();
-    const id = freshId().replace(/[a-f]/g, 'a');
-    expect((await send(withId(id))).status).toBe(201);
-    expect((await send(withId(id.toUpperCase()))).status).toBe(200);
+    const id = freshId();
+    const upper = id.toUpperCase();
+    expect(upper).not.toBe(id);
+    const first = await send(withId(id));
+    const retry = await send(withId(upper));
+    expect([first.status, retry.status]).toEqual([201, 200]);
+    expect(await first.json()).toEqual({ number: 100 });
+    expect(await retry.json()).toEqual({ number: 100 });
     expect(issuePosts(github)).toHaveLength(1);
+    expect(github.issues).toHaveLength(1);
   });
 
   it.each<[string, object]>([

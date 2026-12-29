@@ -19,6 +19,7 @@ export const Plan = z.strictObject({
   owner: z.string().trim().min(1).max(100),
   timezone: Timezone,
   at: Timestamp,
+  taskMinute: z.int().min(0).max(1439).optional(),
   lead: z.int().min(0).max(10080).default(0),
   link: Link.optional(),
   date: z.string().max(64).nullable().optional(),
@@ -29,6 +30,7 @@ export const Plan = z.strictObject({
   const service = plan.kind === 'task' ? 'tasks' : plan.kind === 'prepare' ? 'calendar' : null;
   if ((!plan.label && plan.kind !== 'prepare') || (plan.kind === 'prepare' ? !plan.lead : plan.lead !== 0)
     || (!plan.link && plan.date !== undefined) || (plan.link && plan.link.service !== service) || (plan.kind === 'task' && !plan.link)
+    || (plan.taskMinute !== undefined && plan.kind !== 'task')
     || (plan.onlyChanges && !plan.link) || (plan.repeat && plan.kind !== 'remind')) {
     ctx.addIssue({ code: 'custom', message: 'Choose a compatible reminder and source.' });
   }
@@ -53,7 +55,8 @@ export const MINUTE = 60_000;
 // Google Tasks stores a calendar day, regardless of the offset in its timestamp.
 function onDay(date: string, plan: Plan) {
   const day = Date.parse(date) / 86400000;
-  const minute = localSlot(plan.at, plan.timezone).minute;
+  // Older task plans carried the time of day in an absolute timestamp.
+  const minute = plan.taskMinute ?? localSlot(plan.at, plan.timezone).minute;
   const start = midnight(day, plan.timezone);
   const at = start + minute * MINUTE;
   const actual = localSlot(at, plan.timezone);
@@ -62,7 +65,16 @@ function onDay(date: string, plan: Plan) {
   const corrected = at + (minute - actual.minute + (day - actual.day) * 1440) * MINUTE;
   const check = localSlot(corrected, plan.timezone);
   if (check.day === day && check.minute === minute) return corrected;
-  return Math.max(corrected, at);
+  // The two offsets straddle a missing wall time. Find the jump itself, including a gap at midnight.
+  let left = Math.max(start, Math.min(corrected, at)) / MINUTE;
+  let right = Math.max(corrected, at) / MINUTE;
+  while (left < right) {
+    const middle = Math.floor((left + right) / 2);
+    const slot = localSlot(middle * MINUTE, plan.timezone);
+    if (slot.day < day || (slot.day === day && slot.minute < minute)) left = middle + 1;
+    else right = middle;
+  }
+  return left * MINUTE;
 }
 
 export function dueTime(plan: Plan) {

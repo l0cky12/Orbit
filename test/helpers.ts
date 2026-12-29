@@ -42,7 +42,15 @@ function linksFiles(): boolean {
 const cleanups: Array<() => Promise<unknown>> = [];
 export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups.unshift(cleanup);
 afterAll(async () => {
-  for (const cleanup of cleanups) await cleanup();
+  const errors: unknown[] = [];
+  for (const cleanup of cleanups) {
+    try {
+      await cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, 'File cleanup failed');
 });
 
 const currentTest = new AsyncLocalStorage<TestContext>();
@@ -201,7 +209,7 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
   const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
     if (WINDOWS && signal === 'SIGTERM') child.stdin.end();
     else child.kill(signal);
-    await exited;
+    await outputRead;
   };
   stopWithTest(() => kill());
   await until('the daemon to start', async () => {
@@ -224,8 +232,8 @@ export async function runCli(home: Home, ...args: string[]): Promise<{ code: num
 export async function finished(child: ChildProcessWithoutNullStreams): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
-  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
   const [code] = (await once(child, 'close')) as [number];
   return { code, stdout, stderr };
 }

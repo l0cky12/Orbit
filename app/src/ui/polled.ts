@@ -2,6 +2,16 @@ import { useEffect } from "react";
 import { createStore, useStore } from "../lib/store";
 import { troubleOf } from "../native/bridge";
 
+/** Multiple views may poll one store. Explicit changes still refresh independently of any poll in flight. */
+export function coalescePoll(refresh: () => Promise<void>) {
+  let pending: Promise<void> | null = null;
+  return () => {
+    pending ??= refresh().finally(() => {
+      pending = null;
+    });
+  };
+}
+
 interface Shown<T> {
   readonly value: T | null;
   readonly trouble: string | null;
