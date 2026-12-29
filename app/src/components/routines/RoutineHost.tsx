@@ -8,7 +8,7 @@ const offline = () => home?.status.get().state === "offline";
 
 export function RoutineHost() {
   const reachable = useIsReachable();
-  const disconnected = useSyncExternalStore(home?.status.subscribe ?? noSync, offline);
+  const disconnected = useSyncExternalStore(home?.status.subscribe ?? noSync, offline, offline);
   const connected = reachable && !disconnected;
   const { overview, checkedAt, checking, trouble } = useProviders();
   const shared = mode.kind === "home" ? mode : null;
