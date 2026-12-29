@@ -21,19 +21,19 @@ function PhoneAccess({ address, token }: Phone) {
   );
 }
 
-function Connect({ host, box }: { host: string; box: string }) {
+function Connect({ load }: { load: () => Promise<BoxConnection> }) {
   const [connection, setConnection] = useState<BoxConnection | null>(null);
   const [trouble, setTrouble] = useState("");
   useEffect(() => {
     let watching = true;
-    client.connect(host, box).then(
+    load().then(
       (answer) => watching && setConnection(answer),
       (error: unknown) => watching && setTrouble(troubleOf(error)),
     );
     return () => {
       watching = false;
     };
-  }, [host, box]);
+  }, [load]);
   if (trouble) return <p className="boxes-trouble" role="alert">{trouble}</p>;
   if (!connection) return <p role="status">Reaching the box</p>;
   return (
@@ -48,4 +48,7 @@ function Connect({ host, box }: { host: string; box: string }) {
 }
 
 export const openConnect = (host: string, box: string) =>
-  openDialog({ className: "dialog-small dialog-boxes", title: `Connect to ${box}`, body: <Connect host={host} box={box} /> });
+  openDialog({ className: "dialog-small dialog-boxes", title: `Connect to ${box}`, body: <Connect load={() => client.connect(host, box)} /> });
+
+export const openScreen = (bot: { id: string; name: string }) =>
+  openDialog({ className: "dialog-small dialog-boxes", title: `${bot.name}’s screen`, body: <Connect load={() => client.screen(bot.id)} /> });

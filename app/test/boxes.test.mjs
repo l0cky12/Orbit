@@ -42,11 +42,11 @@ test("a refusal keeps the reason that agentd gave", async () => {
   await assert.rejects(client.create("homelab", "research"), { message: "there is already a box named research" });
 });
 
-test("a host says why it cannot be used, and lends no box until it has the image", () => {
+test("Docker can download a missing image, but an unreachable host cannot create computers", () => {
   assert.match(noteOf(host({ state: "error", kind: "host_unreachable", message: "No route to host" })), /No route to host/);
-  assert.match(noteOf(host({ ...ready, hasImage: false })), /proxmox-box-host\.sh/);
+  assert.match(noteOf(host({ ...ready, hasImage: false })), /download/);
   assert.match(noteOf(host({ ...ready, phoneReady: false })), /Only this computer/);
-  assert.deepEqual([host(ready), host({ ...ready, hasImage: false }), host({ state: "error", kind: "host_denied", message: "no" })].map(canCreate), [true, false, false]);
+  assert.deepEqual([host(ready), host({ ...ready, hasImage: false }), host({ state: "error", kind: "host_denied", message: "no" })].map(canCreate), [true, true, false]);
 });
 
 test("each state of a box has its own words", () => {

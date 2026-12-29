@@ -20,7 +20,7 @@ const GIB = 1024 ** 3;
 const PUBLISH_LABEL = /^orbit\.publish=(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})$/;
 
 const Info = z.object({ ServerVersion: z.string(), Labels: z.array(z.string()).nullish() });
-const Row = z.object({ Id: z.string(), State: z.string(), Status: z.string(), Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int() }) });
+const Row = z.object({ Id: z.string(), State: z.string(), Status: z.string(), Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int().min(FIRST_PORT).max(LAST_PORT), 'orbit.owner': z.string().min(1).optional() }) });
 type Row = z.infer<typeof Row>;
 const Created = z.object({ Id: z.string() });
 const Details = z.object({
@@ -48,18 +48,18 @@ function stateOf({ State, Status }: Row): BoxState {
   return Status.includes('(health: starting)') ? 'starting' : 'running';
 }
 
-const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row) });
+const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row), ...(row.Labels['orbit.owner'] && { privateBot: row.Labels['orbit.owner'] }) });
 const ownedBy = (name?: string) => encodeURIComponent(JSON.stringify({ label: [name === undefined ? 'orbit.box' : `orbit.box=${name}`] }));
 const containerName = (name: string) => `orbit-box-${name}`;
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 
-function containerFor(name: string, port: number, token: string, publishOn: string[], defaultMasks: string[]) {
+function containerFor(name: string, port: number, token: string, publishOn: string[], defaultMasks: string[], privateBot?: string) {
   return {
     Image: IMAGE,
     Hostname: name,
     Env: [`ORBIT_BOX_TOKEN=${token}`, `ORBIT_BOX_PORT=${port}`],
-    Labels: { 'orbit.box': name, 'orbit.port': String(port) },
+    Labels: { 'orbit.box': name, 'orbit.port': String(port), ...(privateBot && { 'orbit.owner': privateBot }) },
     ExposedPorts: { [`${port}/tcp`]: {} },
     HostConfig: {
       NetworkMode: NETWORK,
@@ -99,7 +99,17 @@ export class DockerHostProvider implements BoxProvider {
     return (await this.#rows()).map(boxOf).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async createBox({ name }: BoxSpec): Promise<Box> {
+  async ensureImage(image: string): Promise<void> {
+    if ((await this.#inspectHost()).hasImage) return;
+    const source = encodeURIComponent(image);
+    const pulled = await this.#host.request('POST', `/images/create?fromImage=${source}`, undefined, 240_000);
+    // A streamed pull can report failure after a 200. Check the named image before tagging it.
+    if (pulled.status >= 400 || (await this.#host.request('GET', `/images/${image}/json`)).status !== 200)
+      throw new BoxError('image_missing', `Cannot pull ${image}. Check the registry or build ${IMAGE} on this host.`);
+    if (!(await this.#inspectHost()).hasImage) await this.#call('POST', `/images/${image}/tag?repo=orbit-box&tag=debian13`);
+  }
+
+  async createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
     const [rows, { hasImage, publishAddress }] = await Promise.all([this.#rows(), this.#inspectHost(), this.#ensureNetwork()]);
     if (rows.some((row) => row.Labels['orbit.box'] === name)) throw new BoxError('exists', `there is already a box named ${name}`);
     if (!hasImage) throw imageMissing();
@@ -110,7 +120,7 @@ export class DockerHostProvider implements BoxProvider {
     const used = new Set(rows.map((row) => row.Labels['orbit.port']));
     for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
       if (used.has(port)) continue;
-      const refusal = await this.#run(name, containerFor(name, port, token, publishOn, defaultMasks));
+      const refusal = await this.#run(name, containerFor(name, port, token, publishOn, defaultMasks, privateBot));
       if (refusal === null) return this.status(name);
       if (!isPortTaken(refusal)) throw engineFailed(refusal);
     }
@@ -142,20 +152,31 @@ export class DockerHostProvider implements BoxProvider {
     return boxOf(await this.#row(name));
   }
 
-  async connectUrl(name: string): Promise<BoxConnection> {
+  async runtime(name: string, bot: string) {
+    const { url, port, token } = await this.#access(name, bot);
+    return { url, port, token };
+  }
+
+  async connectUrl(name: string, bot?: string): Promise<BoxConnection> {
+    const { url, port, token, publishAddress } = await this.#access(name, bot);
+    return {
+      desktopUrl: desktopLink(url, token, bot),
+      phone: bot || publishAddress === undefined ? null : { address: `http://${publishAddress}:${port}`, token },
+    };
+  }
+
+  async #access(name: string, bot?: string) {
     const row = await this.#row(name);
     const state = stateOf(row);
-    if (state === 'stopped' || state === 'starting') throw new BoxError('not_running', `${name} is ${state}. Wait until it is running, then connect.`);
+    if (bot && row.Labels['orbit.owner'] && row.Labels['orbit.owner'] !== bot) throw new BoxError('host_denied', 'This computer belongs to another Bot.');
+    if (state === 'stopped' || state === 'starting' || (bot && state !== 'running')) throw new BoxError('not_running', `${name} is ${state}. Wait until it is running, then connect.`);
     const port = row.Labels['orbit.port'];
     const { Config, HostConfig } = parsed(Details, await this.#call('GET', `/containers/${row.Id}/json`));
     const token = Config.Env.find((entry) => entry.startsWith('ORBIT_BOX_TOKEN='))?.slice('ORBIT_BOX_TOKEN='.length);
     if (!token) throw new BoxError('engine_failed', `the container of ${name} has no token. Delete the box and create it again.`);
     const publishAddress = Object.values(HostConfig.PortBindings).flat().find(({ HostIp }) => HostIp !== '127.0.0.1')?.HostIp;
     const localPort = this.#host.isRemote ? await this.#tunnelTo(port) : port;
-    return {
-      desktopUrl: desktopLink(`http://127.0.0.1:${localPort}`, token),
-      phone: publishAddress === undefined ? null : { address: `http://${publishAddress}:${port}`, token },
-    };
+    return { url: `http://127.0.0.1:${localPort}`, token, port, publishAddress };
   }
 
   close(): void {

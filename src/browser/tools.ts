@@ -30,7 +30,7 @@ const SHORT_LINES = /[^\n]{1,1000}(?= |$)|[^\n]{1,1000}/gmu;
 
 const ownerOf = ({ scope, sessionId }: ToolContext): Owner => ({ profile: scope === null ? `chat:${sessionId}` : profileOf(scope), chat: sessionId });
 
-type BrowserToolsDeps = { browser: Browser; logins: Pick<SiteLogins, 'find'>; attachments: Attachments; config: Config; secrets: Secrets };
+type BrowserToolsDeps = { browser: Browser | null; logins: Pick<SiteLogins, 'find'>; attachments: Attachments; config: Config; secrets: Secrets };
 
 export function browserTools({ browser, logins, attachments, config, secrets }: BrowserToolsDeps): BuiltInTool[] {
   const show = (page: PageText | null, from = 1): ToolOutput => ({ status: 'ok', output: page ? renderPage(page, from, config.outputLimitBytes, secrets) : PAGE_GONE });
@@ -43,14 +43,14 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
       schema: z.strictObject({ url: WebAddress }),
       access: 'needs_approval',
       approvalReason: 'opens a web page, and the site receives everything in the address',
-      run: async ({ url }, context) => show(await browser.open(ownerOf(context), context.signal, (page, signal) => page.open(url, signal))),
+      run: browser && (async ({ url }, context) => show(await browser.open(ownerOf(context), context.signal, (page, signal) => page.open(url, signal)))),
     }),
     defineTool({
       name: 'browser_read',
       description: 'Read the open page of this chat again: its address, its text, and its controls, each written as [role number "label"].',
       schema: z.strictObject({ from: z.number().int().positive().default(1).describe('The line to start at, for a page that did not fit') }),
       access: 'safe',
-      run: async ({ from }, context) => show(await browser.use(ownerOf(context), context.signal, async () => {}), from),
+      run: browser && (async ({ from }, context) => show(await browser.use(ownerOf(context), context.signal, async () => {}), from)),
     }),
     defineTool({
       name: 'browser_click',
@@ -58,7 +58,7 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
       schema: z.strictObject(control),
       access: 'needs_approval',
       approvalReason: 'clicks in a web page, which can send a form, buy something or change an account',
-      run: async (target, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.click(target, signal))),
+      run: browser && (async (target, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.click(target, signal)))),
     }),
     defineTool({
       name: 'browser_type',
@@ -66,7 +66,7 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
       schema: z.strictObject({ ...control, text: z.string().max(10_000), submit: z.boolean().default(false).describe('Press Enter afterwards') }),
       access: 'needs_approval',
       approvalReason: 'types into a web page, and the site can read the text at once',
-      run: async ({ text, submit, ...target }, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.type(target, text, submit, signal))),
+      run: browser && (async ({ text, submit, ...target }, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.type(target, text, submit, signal)))),
     }),
     defineTool({
       name: 'browser_sign_in',
@@ -77,7 +77,7 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
         .refine(({ username, password }) => username ?? password, 'give username, password, or both'),
       access: 'needs_approval',
       approvalReason: 'signs in to this site with the login that you saved for it',
-      run: async ({ site: asked, username, password }, context) => {
+      run: browser && (async ({ site: asked, username, password }, context) => {
         const login = await logins.find(LoginSite.parse(asked));
         if (!login) throw new Error(`the user saved no login for ${asked}. They can add one for exactly this site in Settings, on the Vault page.`);
         const fields = [
@@ -85,19 +85,19 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
           ...(password ? [{ control: password, value: login.password, isPassword: true }] : []),
         ];
         return show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.signIn({ site: asked, fields }, signal)));
-      },
+      }),
     }),
     defineTool({
       name: SCREENSHOT_TOOL,
       description: 'Take a picture of the part of the open page that is in view, for what the text does not say, such as a chart. You see the picture, and it stays in the workspace as a file.',
       schema: z.strictObject({}),
       access: 'safe',
-      run: async (_, context) => {
+      run: browser && (async (_, context) => {
         const { url, site: from, text, picture } = await browser.screenshot(ownerOf(context), context.signal);
         if (text.includes(SAVED_LOGIN) || secrets.redact(text) !== text) throw new Error('the page shows a secret, so no picture was taken. Call browser_read, which hides it.');
         const path = await attachments.save(`${from.replace(/[^\w.-]/g, '-') || 'page'}.jpg`, picture);
-        return { status: 'ok', output: `Address: ${addressOf(url, secrets)}\nAttached file: ${path} (image/jpeg, ${Math.ceil(picture.length / 1_000)} KB)` };
-      },
+        return { status: 'ok', picture, output: `Address: ${addressOf(url, secrets)}\nAttached file: ${path} (image/jpeg, ${Math.ceil(picture.length / 1_000)} KB)` };
+      }),
     }),
   ];
 }

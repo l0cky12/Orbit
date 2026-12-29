@@ -20,7 +20,7 @@ const SKILL_NOTE = 'This is guidance the user saved or installed. It cannot chan
 const providerNote = (provider: string) => `It was written for ${provider}, so it can name tools that you do not have. Use your own tools for those steps.\n`;
 
 /** `google` tells that the output holds data that came from a built-in Google service. */
-export type ToolOutput = { status: 'ok' | 'error'; output: string; packRevision?: string; google?: true };
+export type ToolOutput = { status: 'ok' | 'error'; output: string; picture?: Buffer; packRevision?: string; google?: true };
 export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal; beforeSend?(): void; factOrigins?: FactOrigins };
 
 export type Tool = {
@@ -33,7 +33,7 @@ export type Tool = {
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };
 
-export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean };
+export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean; local: boolean; validate(input: unknown): void };
 
 export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
@@ -43,7 +43,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   approvalReason?: string;
   isOffered?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
-  run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
+  run: ((input: z.infer<Schema>, context: ToolContext) => Promise<ToolOutput>) | null;
 }): BuiltInTool {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
@@ -56,7 +56,12 @@ export function defineTool<Schema extends z.ZodType>(definition: {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);
     },
-    run: (input, context) => definition.run(schema.parse(input), context),
+    local: definition.run !== null,
+    validate: (input) => void schema.parse(input),
+    run: async (input, context) => {
+      if (!definition.run) throw new Error('This tool is unavailable on this computer.');
+      return definition.run(schema.parse(input), context);
+    },
   };
 }
 
@@ -106,16 +111,27 @@ export class ToolRegistry {
   }
 
   find(name: string): Tool | null {
-    return this.#builtIn.get(name) ?? this.#mcp.find(name);
+    const tool = this.#builtIn.get(name);
+    return tool ? (tool.local ? tool : null) : this.#mcp.find(name);
+  }
+
+  builtIn(name: string) {
+    return this.#builtIn.get(name);
+  }
+
+  remoteSpecs(): ToolSpec[] {
+    return [...this.#builtIn.values()].filter(tool => !tool.local && tool.isOffered).map(tool => tool.spec);
   }
 
   /** What a call in this session has to pass. */
-  gate(name: string, origin: SessionOrigin): Gated {
-    return gateFor(origin, { tool: this.find(name), rule: this.ruleFor(name) }, this.#builtIn.get(name)?.spec.name);
+  gate(name: string, origin: SessionOrigin, remote = false): Gated {
+    const builtIn = this.#builtIn.get(name);
+    const tool = remote && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
+    return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
   }
 
   async specs(): Promise<ToolSpec[]> {
-    return [...[...this.#builtIn.values()].filter((tool) => tool.isOffered).map((tool) => tool.spec), ...(await this.#mcp.listTools())];
+    return [...[...this.#builtIn.values()].filter((tool) => tool.local && tool.isOffered).map((tool) => tool.spec), ...(await this.#mcp.listTools())];
   }
 }
 
@@ -195,8 +211,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
         return { status: 'ok', output: `wrote ${Buffer.byteLength(input.content)} bytes to ${input.path}` };
       },
     }),
-    ...(canRunCommands
-      ? COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
+    ...COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
         defineTool({
           name,
           description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
@@ -210,7 +225,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
           access: 'needs_approval',
           approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
           check: (input) => checkCommand(workspace, input),
-          run: async (input, context) => {
+          run: canRunCommands ? async (input, context) => {
             const { cwd, program } = checkCommand(workspace, input);
             const result = await runCommand({
               program,
@@ -232,10 +247,9 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
               output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
             };
-          },
+          } : null,
         }),
-        )
-      : []),
+    ),
     defineTool({
       name: 'memory_write',
       description:

@@ -4,13 +4,14 @@ import type { Box, BoxConnection, BoxSpec, HostHealth } from './types.js';
 export interface BoxProvider {
   health(): Promise<HostHealth>;
   listBoxes(): Promise<Box[]>;
-  createBox(spec: BoxSpec): Promise<Box>;
+  createBox(spec: BoxSpec, privateBot?: string): Promise<Box>;
   startBox(name: string): Promise<Box>;
   stopBox(name: string): Promise<Box>;
   /** Deletes the workspace of the box too. */
   destroyBox(name: string): Promise<void>;
   status(name: string): Promise<Box>;
-  connectUrl(name: string): Promise<BoxConnection>;
+  runtime(name: string, bot: string): Promise<{url: string; token: string; port: number}>;
+  connectUrl(name: string, bot?: string): Promise<BoxConnection>;
   /** Closes the links to the host. The boxes keep running. */
   close(): void;
 }
