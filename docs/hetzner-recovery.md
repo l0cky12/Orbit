@@ -82,3 +82,49 @@ volumes. Restore the saved unit and previous helper state, confirm the old
 image reference still resolves to the recorded ID, reload systemd and start
 the service. Verify the original data and settings. The old sandbox error can
 return. Keep affected routines paused and investigate before retrying.
+
+## Verify a new server separately
+
+For [#187](https://github.com/l0cky12/Skydocked/issues/187), use a dedicated
+test account and a disposable server created by the current provider. Obtain
+cost approval first. Record the initial server, firewall, IP, storage and
+tailnet inventory. Use a single-use key. Leave the generated service intact.
+
+Record the provider commit, host OS, kernel, Docker server version, installed
+app version and image ID. Record the registry digest separately if available.
+Run these checks before and after restarting the test service.
+
+```sh
+cat /etc/os-release
+uname -r
+docker version --format '{{.Server.Version}}'
+docker image inspect "$(docker inspect --format '{{.Image}}' orbit-box)" --format '{{.Id}} {{json .RepoDigests}}'
+curl -fsS http://127.0.0.1:7720/healthz
+docker exec orbit-box agentctl status
+docker exec orbit-box node -e '
+  const authorization = "Bearer " + require("node:fs").readFileSync("/home/orbit/.agentd/token", "utf8").trim();
+  fetch("http://127.0.0.1:7717/v1/tools", { headers: { authorization } })
+    .then(response => response.json())
+    .then(({ tools }) => {
+      const available = tools.some(tool => tool.name === "run_command" && tool.available === true);
+      console.log({ available });
+      if (!available) process.exitCode = 1;
+    });'
+docker exec orbit-box grep -E 'CapBnd|NoNewPrivs' /proc/self/status
+docker inspect --format '{{json .HostConfig.MaskedPaths}} {{json .HostConfig.ReadonlyPaths}}' orbit-box
+```
+
+Expect both health flags true, a running daemon, command availability,
+an all-zero capability bound and `NoNewPrivs` set to 1. Compare the path
+lists with the same engine's defaults as in `test/boxes-live.test.ts`.
+Every default outside `/proc/` must remain. Check that the box user cannot
+write `/proc/sys/kernel/core_pattern` or `/proc/sysrq-trigger`. Through a Bot
+in the test workspace, write and read a unique marker and verify that host
+configuration is hidden. Read the same marker after restart. A successful
+`docker exec` alone does not exercise the Bot sandbox.
+
+Even on failure, destroy the disposable server and reconcile the inventories.
+Check for a remaining test IP, volume, Tailscale node or unused key. Skydocked
+leaves the shared firewall in place. Remove it only if the test created it
+and no other server uses it. Record any residual resources and costs.
+Redact keys, addresses and account identifiers from the report.
