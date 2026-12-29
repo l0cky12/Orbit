@@ -279,7 +279,7 @@ export class VoiceCalls {
     await Promise.all(this.#writing.values());
   }
 
-  #sentences = () => new Sentences((text) => this.#deps.secrets.redact(text));
+  #sentences = () => new Sentences((text) => this.#deps.secrets.redactCut(text).clean);
 
   #line = (sessionId: string): Line => ({ sessionId, turnId: null, sentences: this.#sentences(), seen: 0, waiting: new Set(), acting: new Set() });
 

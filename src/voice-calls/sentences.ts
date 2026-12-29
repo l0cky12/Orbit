@@ -17,17 +17,19 @@ export class Sentences {
 
   add(delta: string): string[] {
     this.#text += delta;
-    // A secret can still be incomplete. Once one is visible, the rest waits for the committed reply, which is redacted.
-    if (this.#redact(this.#text) !== this.#text) return [];
     const found: string[] = [];
+    const offset = this.#given;
+    let safe: string | undefined;
     for (const { 0: { length }, index } of this.#text.slice(this.#given).matchAll(PAUSE)) {
-      const start = this.#given + found.reduce((sum, part) => sum + part.length, 0);
-      const end = this.#given + index + length;
-      const part = this.#text.slice(start, end);
+      const end = offset + index + length;
+      const part = this.#text.slice(this.#given, end);
       if (NOT_AN_END.test(part) || isInCode(this.#text.slice(0, end))) continue;
+      // A possible secret in the next sentence need not hold up a safe sentence.
+      safe ??= this.#redact(this.#text);
+      if (!safe.startsWith(part, this.#given)) break;
       found.push(part);
+      this.#given = end;
     }
-    this.#given += found.reduce((sum, part) => sum + part.length, 0);
     return found;
   }
 

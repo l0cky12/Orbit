@@ -24,7 +24,7 @@ export function offlineOllama({ baseURL, model, effort }: { baseURL: string; mod
   // Ollama checks the source on the chat request itself, even if the model changes after /api/show.
   const provider = new OpenAICompatibleProvider({ kind: 'ollama', baseURL: url.href, model: `${name}:local`, effort, direct: true }, key);
   return {
-    async complete(request, signal) {
+    async complete(request, signal, listener) {
       const deadline = AbortSignal.timeout(MODEL_INFO_MS);
       const { bytes } = await postJson({
         url: `${url.origin}/api/show`,
@@ -42,7 +42,7 @@ export function offlineOllama({ baseURL, model, effort }: { baseURL: string; mod
       const info = ModelInfo.safeParse(parseJson(bytes.toString('utf8'))).data;
       if (info?.remote_host || info?.remote_model) throw new OfflineRouteRefused('This Ollama model runs in the cloud. Choose an installed local chat model.');
       if (!info?.capabilities.includes('completion')) throw new OfflineRouteRefused('Ollama could not confirm that this is an installed chat model. Check the model and update Ollama.');
-      return provider.complete({ ...request, tools: [], allowTools: false }, signal);
+      return provider.complete({ ...request, tools: [], allowTools: false }, signal, listener);
     },
   };
 }
