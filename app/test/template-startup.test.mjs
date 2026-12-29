@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answers, emit, openWindow } from "./shell.mjs";
 import { load } from "./vite.mjs";
-import eggbot from "../src/core/templates/dr-eggbot.json" with { type: "json" };
+import templates from "../src/core/templates.json" with { type: "json" };
+
+const eggbot = templates.find(({ id }) => id === "dr-eggbot");
 
 test("a saved return survives a restart, expires and stays in its original profile", async () => {
   openWindow("");
