@@ -17,6 +17,7 @@ import {
   type ToolSpec,
   type UserBlock,
 } from './provider.js';
+import { QWEN_EDIT, QWEN_EXAMPLES } from './voice/qwen-cleanup.js';
 
 type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined; direct?: true };
 
@@ -167,8 +168,15 @@ export class OpenAICompatibleProvider implements Provider {
     };
   }
 
-  #body({ system, tools, messages, allowTools, outputSchema }: ModelRequest) {
+  #body({ system, tools, messages, allowTools, outputSchema, dictation }: ModelRequest) {
     const { kind, model, effort } = this.#options;
+    // Qwen3 can spend the full dictation deadline thinking before its first word.
+    // Keep custom instructions, explicit effort choices and other models unchanged.
+    const quickEdit = kind === 'ollama' && /^qwen3(?::|$)/i.test(model) && dictation === 'built-in' && effort === undefined;
+    if (quickEdit) {
+      system = QWEN_EDIT;
+      messages = [...QWEN_EXAMPLES, ...messages];
+    }
     const offered = kind === 'ollama' && !allowTools ? [] : tools;
     return {
       model,
@@ -178,6 +186,7 @@ export class OpenAICompatibleProvider implements Provider {
         response_format: { type: 'json_schema', json_schema: { name: 'action', schema: outputSchema } },
       }),
       stream_options: { include_usage: true },
+      ...(quickEdit && { temperature: 0, reasoning_effort: 'none' }),
       ...(effort !== undefined && { reasoning_effort: effort }),
       ...(offered.length > 0 && { tools: offered.map(toolToWire), ...(!allowTools && { tool_choice: 'none' }) }),
       messages: [{ role: 'system', content: system }, ...messages.flatMap((message) => messageToWire(message, kind === 'openrouter'))],

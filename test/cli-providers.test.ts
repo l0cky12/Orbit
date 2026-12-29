@@ -96,7 +96,7 @@ describe('Claude Code dictation', () => {
     const runner = new CliRunner(home.path, [stubs.directory]);
     const tool = { ...claudeCli, models: vi.fn(claudeCli.models) };
     const edit = (account: string) => new CliProvider({ ...tool, account }, runner, selection)
-      .complete({ ...request, purpose: 'dictation', allowTools: false }, AbortSignal.timeout(5_000));
+      .complete({ ...request, dictation: 'built-in', allowTools: false }, AbortSignal.timeout(5_000));
     await edit('one');
     await edit('one');
     expect(tool.models).toHaveBeenCalledTimes(1);

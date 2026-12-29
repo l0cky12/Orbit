@@ -1,5 +1,5 @@
-// Node 24 and Claude Code. Default is local replay. --live uses your subscription.
-// node scripts/bench-voice-cleanup.mjs BEFORE_DIST AFTER_DIST [--live] [--effort low] [--model ID] [--rounds 3]
+// Node 24. Default is Claude Code replay. --live uses your subscription. --ollama runs an installed model.
+// node scripts/bench-voice-cleanup.mjs BEFORE_DIST AFTER_DIST [--live | --ollama] [--short] [--effort low] [--model ID] [--rounds 3]
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,12 +12,23 @@ import { parseArgs } from 'node:util';
 
 const { positionals: [before, after], values } = parseArgs({
   allowPositionals: true,
-  options: { live: { type: 'boolean' }, effort: { type: 'string' }, model: { type: 'string' }, rounds: { type: 'string' } },
+  options: {
+    ollama: { type: 'boolean' }, live: { type: 'boolean' }, short: { type: 'boolean' },
+    effort: { type: 'string' }, model: { type: 'string' }, rounds: { type: 'string' },
+  },
 });
-const { model = 'claude-opus-5-6', effort, live } = values;
+const { effort, live, ollama } = values;
+assert(!(live && ollama), 'Choose one of --live or --ollama');
+const model = values.model ?? (ollama ? 'qwen3:1.7b' : 'claude-opus-5-6');
+const provider = ollama ? 'ollama' : 'claude-cli';
 const rounds = Number(values.rounds ?? 1);
 assert(before && after && resolve(before) !== resolve(after) && Number.isSafeInteger(rounds) && rounds > 0);
-const cases = [
+const cases = values.short ? [
+  ['thank you', 'Thank you.'],
+  ['good morning', 'Good morning.'],
+  ['how are you', 'How are you?'],
+  ['hello everyone', 'Hello everyone.'],
+] : [
   ['meet on monday scratch that tuesday', 'Meet on Tuesday.'],
   ['um can you send the file to Ada', 'Can you send the file to Ada?'],
   ['please send three copies of the report', 'Please send 3 copies of the report.'],
@@ -47,7 +58,7 @@ function replay(answer) {
 const home = mkdtempSync(join(tmpdir(), 'bench-voice-'));
 const daemons = [];
 let expected;
-const server = live ? null : replay(() => expected);
+const server = live || ollama ? null : replay(() => expected);
 
 async function setup(dist, name) {
   const load = (file) => import(pathToFileURL(resolve(dist, file)).href);
@@ -61,14 +72,14 @@ async function setup(dist, name) {
   }
   const { startDaemon } = await load('daemon.js');
   const { ApiClient } = await load('client.js');
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, providers: [{ kind: 'claude-cli', model }], googleKeepAliveDays: 0 }));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, providers: [{ kind: provider, model }], googleKeepAliveDays: 0 }));
   const daemon = await startDaemon(dir, { presets: [], keychain: 'encrypted-file' });
   daemons.push(daemon);
   return new ApiClient(daemon.url, daemon.token);
 }
 
 async function measure(client, transcript) {
-  const body = JSON.stringify({ transcript, words: transcript.includes('Ada') ? ['Ada'] : [], draft: '', cue: 'scratch that', selection: { provider: 'claude-cli', model, effort } });
+  const body = JSON.stringify({ transcript, words: transcript.includes('Ada') ? ['Ada'] : [], draft: '', cue: 'scratch that', selection: { provider, model, effort }, ...(ollama && { voiceCall: 'offline' }) });
   const signal = AbortSignal.timeout(60_000);
   const start = performance.now();
   try {
@@ -85,31 +96,41 @@ async function measure(client, transcript) {
 
 async function compare(clients) {
   const times = { before: [], after: [] };
+  const exact = { before: 0, after: 0 };
+  let incomplete = 0;
   for (let i = 0; i < rounds * cases.length; i++) {
     const [transcript, target] = cases[i % cases.length];
     expected = target;
     const pair = {};
-    for (const name of i % 2 ? ['after', 'before'] : ['before', 'after']) {
+    for (const name of (i + Math.floor(i / cases.length)) % 2 ? ['after', 'before'] : ['before', 'after']) {
       pair[name] = await measure(clients[name], transcript);
-      console.log(JSON.stringify({ i, name, transcript, ...pair[name] }));
+      console.log(JSON.stringify({ i, name, transcript, target, ...pair[name] }));
+      if (pair[name].exact) exact[name]++;
     }
     if (pair.before.failure || pair.after.failure) {
-      console.error('Incomplete pair. Stopping without reporting a cleanup speedup.');
       process.exitCode = 1;
-      return;
+      if (!ollama) {
+        console.error('Incomplete pair. Stopping without reporting a cleanup speedup.');
+        return;
+      }
+      incomplete++;
+      continue;
     }
     for (const name of ['before', 'after']) times[name].push(pair[name].ms);
     if (!pair.before.exact || !pair.after.exact) process.exitCode = 1;
   }
+  console.log('Exact matches across all attempts', { exact, attempts: rounds * cases.length, incomplete });
+  if (!times.before.length) return;
+  console.log('Latency for pairs with two complete replies', times.before.length);
   for (const [name, samples] of Object.entries(times)) {
     const sorted = samples.toSorted((a, b) => a - b);
-    const mid = sorted.length / 2;
-    console.log(name, { median: (sorted[mid - 1] + sorted[mid]) / 2, p95: sorted[Math.ceil(sorted.length * 0.95) - 1] });
+    const mid = (sorted.length - 1) / 2;
+    console.log(name, { median: (sorted[Math.floor(mid)] + sorted[Math.ceil(mid)]) / 2, p95: sorted[Math.ceil(sorted.length * 0.95) - 1] });
   }
 }
 
 try {
-  console.log(live ? 'LIVE' : 'LOCAL REPLAY — no model inference', model, effort ?? 'default effort');
+  console.log(ollama ? 'LOCAL OLLAMA' : live ? 'LIVE' : 'LOCAL REPLAY — no model inference', model, effort ?? 'default effort');
   if (server) {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');

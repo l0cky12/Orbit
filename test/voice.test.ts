@@ -3,7 +3,7 @@ import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest, Provider } from '../src/provider.js';
 import { makeHome, startInProcess } from './helpers.js';
 import { gate } from './cast.js';
-import { failing, startServer, type Responder } from './model-server.js';
+import { delta, failing, sse, startServer, type Responder } from './model-server.js';
 
 const says = (text: string): Provider & { requests: ModelRequest[] } => {
   const requests: ModelRequest[] = [];
@@ -58,6 +58,28 @@ describe('the personal dictionary of the app', () => {
 
 describe('transcript cleanup', () => {
   const spoken = { transcript: 'meet on monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };
+
+  it('uses examples and skips thinking only for default Qwen3 cleanup on Ollama', async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'Meet on Tuesday.' }, 'stop'), '[DONE]'));
+    const { api } = await startInProcess(makeHome({ providers: [{ kind: 'ollama', baseURL: server.url }] }));
+    const selection = { provider: 'ollama', model: 'qwen3:1.7b' };
+    const edit = (more: object) => api.call('POST', '/v1/voice/cleanup', { ...spoken, selection, ...more });
+    expect(await edit({})).toEqual({ text: 'Meet on Tuesday.' });
+    await edit({ instructions: 'Write in French.' });
+    await edit({ selection: { ...selection, effort: 'high' } });
+    await edit({ selection: { ...selection, model: 'qwen2.5:0.5b' } });
+    const [quick, custom, explicit, other] = server.received.map(({ body }) => body);
+    expect(quick).toMatchObject({ temperature: 0, reasoning_effort: 'none' });
+    const messages = quick?.messages as { role: string; content: string }[];
+    expect(messages.some(({ role }) => role === 'assistant')).toBe(true);
+    expect(JSON.parse(messages.at(-1)!.content)).toEqual(spoken);
+    expect(JSON.stringify(messages.slice(0, -1))).not.toContain('Ada');
+    expect(custom?.messages).toHaveLength(2);
+    expect(JSON.stringify(custom?.messages)).toContain('Write in French.');
+    expect(explicit?.reasoning_effort).toBe('high');
+    for (const body of [custom, other]) expect(body).not.toHaveProperty('reasoning_effort');
+    for (const body of [custom, explicit, other]) expect(body).not.toHaveProperty('temperature');
+  });
 
   it('does not retry Anthropic rate limits during cleanup', async ({ expect }) => {
     const server = await startServer(failing(429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }));

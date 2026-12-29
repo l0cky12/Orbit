@@ -175,7 +175,7 @@ export class CliProvider implements Provider {
     // Claude Code normally needs a StructuredOutput tool call. A dictation is one text edit.
     const [message] = request.messages;
     const block = message?.content[0];
-    const plainText = tool.kind === 'claude-cli' && request.purpose === 'dictation' && !request.allowTools &&
+    const plainText = tool.kind === 'claude-cli' && request.dictation !== undefined && !request.allowTools &&
       request.messages.length === 1 && message?.role === 'user' && message.content.length === 1 && block?.type === 'text';
     const instructions = plainText ? request.system : renderInstructions(request);
     const transcript = plainText ? block.text : request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
