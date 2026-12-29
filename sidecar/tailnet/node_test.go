@@ -52,20 +52,31 @@ func TestFailedAnswerStopsServingWithInputOpen(t *testing.T) {
 	defer requests.Close()
 	output, out := io.Pipe()
 	defer output.Close()
-	go io.Copy(io.Discard, output)
+	inputClosed := make(chan error, 1)
+	go func() {
+		io.Copy(io.Discard, output)
+		_, err := requests.Write(nil)
+		inputClosed <- err
+	}()
 	done := make(chan error, 1)
 	go func() { done <- serve(t.Context(), server, in, brokenAnswers{out}) }()
 	go fmt.Fprintln(requests, `{"id":1,"method":"unknown"}`)
+	// serve closes both pipes before tsnet.Close, which has its own five-second shutdown deadline.
+	select {
+	case err := <-inputClosed:
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("request pipe still open: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sidecar kept waiting for input after a failed answer")
+	}
 	select {
 	case err := <-done:
 		if !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("expected the answer write error, got %v", err)
 		}
-		if _, err := requests.Write(nil); !errors.Is(err, io.ErrClosedPipe) {
-			t.Fatalf("request pipe still open: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the sidecar kept waiting for input after a failed answer")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the Tailscale server did not shut down after the pipes closed")
 	}
 }
 
