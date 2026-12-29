@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { untilAborted } from '../abort.js';
 import type { Db } from '../db.js';
 import type { Engine, PendingApproval, SessionView } from '../engine.js';
 import type { EventLog } from '../events.js';
+import type { Logger } from '../logger.js';
 import { cut } from '../output.js';
 import type { PendingCard, PendingCards } from '../pending-cards.js';
 import type { Secrets } from '../secrets.js';
@@ -9,6 +11,7 @@ import { Gathers, type Report } from './gathers.js';
 import { HOP_BUDGET, WAITING, type Inbox, type InboxItem } from './inbox.js';
 import { Lanes } from './lanes.js';
 import { mentioned } from './mentions.js';
+import { chooseSeats } from './room-routing.js';
 import type { Agent, Roster } from './roster.js';
 import { Refused } from './schema.js';
 import { speakerCommand } from './speaker-command.js';
@@ -24,22 +27,40 @@ type Message = { seq: number; id: string; kind: 'user' | 'agent' | 'note'; autho
 type ShownMessage = Omit<Message, 'chainId'> & { requestId?: string };
 type Member = Agent & { seats: string[] };
 type SummaryMember = Pick<Member, 'id' | 'name' | 'seats'>;
-type RoomRow = { id: string; title: string; createdAt: string; speakerId: string | null };
+type ReplyMode = 'auto' | 'everyone' | 'speaker';
+type RoomRow = { id: string; title: string; createdAt: string; replyMode: ReplyMode; speakerId: string | null };
 /** A turn of a Bot in the room, and the message of the user that it works on. */
 type Run = { sessionId: string; turnId: string; requestId: string; status: Exclude<SessionView['status'], 'idle'> };
 /** `sessionId`, `turnId` and `status` are those of the run that needs the user first. Older apps know no `runs`. */
 type MemberView = { id: string; name: string; sessionId: string; turnId?: string; status: SessionView['status']; asks?: true; runs: Run[] };
 type GatherView = { requestId: string; speakerId: string; waitingFor: string[]; reports: ShownMessage[] };
-export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: ShownMessage | null };
+export type RoomSummary = RoomRow & { routing?: true; members: MemberView[]; lastMessage: ShownMessage | null };
 export type RoomView = RoomSummary & { messages: ShownMessage[]; gathers: GatherView[]; approvals: (PendingApproval & { agentId: string })[]; cards: (PendingCard & { agentId: string })[]; subagents: SubagentView[] };
 
-const ROOM = 'id, title, created_at AS createdAt, (SELECT agent_id FROM room_speakers WHERE room_id = id) AS speakerId';
+const ROOM = `SELECT id, title, created_at AS createdAt, agent_id AS speakerId,
+  CASE WHEN room_id IS NULL THEN 'auto' WHEN agent_id IS NULL THEN 'everyone' ELSE 'speaker' END AS replyMode
+  FROM rooms LEFT JOIN room_speakers ON room_id = id`;
 const MESSAGE = 'seq, id, kind, author_id AS authorId, author_name AS authorName, text, chain_id AS chainId, created_at AS at';
 
-type Deps = { cards: PendingCards; turns: Turns; db: Db; log: EventLog; engine: Engine; secrets: Secrets; inbox: Inbox; roster: Roster; subagents: Subagents; dropSession(sessionId: string): void; settleTurns(): void };
+type Deps = {
+  cards: PendingCards;
+  turns: Turns;
+  db: Db;
+  log: EventLog;
+  logger: Logger;
+  engine: Engine;
+  secrets: Secrets;
+  inbox: Inbox;
+  roster: Roster;
+  subagents: Subagents;
+  dropSession(sessionId: string): void;
+  settleTurns(): void;
+  schedule(): void;
+};
 
 export class Rooms {
   readonly #deps: Deps;
+  readonly #routing = new Map<string, AbortController>();
   readonly #lanes: Lanes;
   readonly #gathers: Gathers;
 
@@ -59,14 +80,18 @@ export class Rooms {
     return this.view(id);
   }
 
-  update(id: string, change: { title?: string | undefined; members?: string[] | undefined; speaker?: string | null | undefined }): RoomView {
+  update(id: string, change: { title?: string | undefined; members?: string[] | undefined; replyMode?: ReplyMode | undefined; speaker?: string | null | undefined }): RoomView {
     const { db, log, secrets } = this.#deps;
     log.transaction(() => {
       const room = this.#room(id);
       const title = change.title ?? room.title;
       db.prepare('UPDATE rooms SET title = ? WHERE id = ?').run(secrets.redact(title), id);
       if (change.members) this.#seat(id, title, change.members);
-      if (change.speaker !== undefined) this.#setSpeaker(id, change.speaker);
+      if (change.replyMode === 'auto') {
+        if (db.prepare('DELETE FROM room_speakers WHERE room_id = ?').run(id).changes) this.#tell(id, 'Auto is on. The Bots decide who should respond.');
+      } else if (change.replyMode === 'everyone' || change.speaker !== undefined) {
+        this.#setSpeaker(id, change.speaker ?? null);
+      }
     });
     return this.view(id);
   }
@@ -77,9 +102,10 @@ export class Rooms {
       this.#room(id);
       for (const seat of this.#seatsIn(id)) this.#deps.dropSession(seat);
       for (const { requestId } of this.#gathers.inRoom(id)) this.#gathers.forget(requestId);
-      for (const table of ['room_members', 'room_lanes', 'room_speakers', 'room_messages']) db.prepare(`DELETE FROM ${table} WHERE room_id = ?`).run(id);
+      for (const table of ['room_members', 'room_lanes', 'room_speakers', 'room_messages', 'room_routes']) db.prepare(`DELETE FROM ${table} WHERE room_id = ?`).run(id);
       db.prepare('DELETE FROM rooms WHERE id = ?').run(id);
     });
+    this.#abortRoute(id);
   }
 
   isSeat(sessionId: string): boolean {
@@ -94,7 +120,7 @@ export class Rooms {
 
   list(): RoomSummary[] {
     const { db, secrets } = this.#deps;
-    const rooms = db.prepare<[], RoomRow>(`SELECT ${ROOM} FROM rooms ORDER BY created_at, rowid`).all();
+    const rooms = db.prepare<[], RoomRow>(`${ROOM} ORDER BY created_at, rooms.rowid`).all();
     const seats = db.prepare<[], { roomId: string; id: string; name: string; seat: string }>(`
       SELECT m.room_id AS roomId, a.id, a.name, s.session_id AS seat
       FROM room_members m JOIN agents a ON a.id = m.agent_id JOIN room_seats s ON s.room_id = m.room_id AND s.agent_id = m.agent_id
@@ -149,13 +175,76 @@ export class Rooms {
     });
   }
 
-  /** A mention goes straight to its Bots. Any other message goes to every Bot, and to the speaker last when there is one. */
   #send(roomId: string, messageId: string, text: string, named: readonly Member[], members: readonly Member[]): void {
-    const { speakerId } = this.#room(roomId);
-    const others = members.filter(({ id }) => id !== speakerId);
-    const gathers = speakerId !== null && named.length === 0 && others.length > 0;
-    if (gathers) this.#gathers.start(roomId, messageId, speakerId);
-    for (const member of named.length > 0 ? named : gathers ? others : members) this.#deliver(roomId, member.id, messageId, text, messageId);
+    if (named.length || members.length === 1) {
+      for (const member of named.length ? named : members) this.#deliver(roomId, member.id, messageId, text, messageId);
+      return;
+    }
+    const { replyMode, speakerId } = this.#room(roomId);
+    if (replyMode === 'auto') {
+      // Reserve a place for each candidate until the selector commits its choice.
+      this.#deps.db.prepare('INSERT INTO room_routes (message_id, room_id) VALUES (?, ?)').run(messageId, roomId);
+      for (const member of members) this.#deliver(roomId, member.id, messageId, '', messageId);
+      return;
+    }
+    if (speakerId !== null) this.#gathers.start(roomId, messageId, speakerId);
+    for (const member of members) if (member.id !== speakerId) this.#deliver(roomId, member.id, messageId, text, messageId);
+  }
+
+  /** Reconciliation resumes the oldest undecided message in each room, including after restart. */
+  routePending(): void {
+    const { db, logger, schedule } = this.#deps;
+    const next = db.prepare<[], { roomId: string; messageId: string }>(`
+      SELECT room_id AS roomId, message_id AS messageId FROM room_routes
+      WHERE rowid IN (SELECT MIN(rowid) FROM room_routes GROUP BY room_id)`);
+    for (const { roomId, messageId } of next.all()) {
+      if (this.#routing.has(roomId)) continue;
+      const controller = new AbortController();
+      this.#routing.set(roomId, controller);
+      void this.#route(roomId, messageId, controller.signal).finally(() => {
+        if (this.#routing.get(roomId) === controller) this.#routing.delete(roomId);
+      }).then(schedule, () => {
+        logger.error('could not settle a room routing decision, will retry');
+      });
+    }
+  }
+
+  /** Leave the reservations in SQLite when the daemon pauses or shuts down. */
+  pauseRouting(): void {
+    for (const id of this.#routing.keys()) this.#abortRoute(id);
+  }
+
+  #abortRoute(roomId: string): void {
+    this.#routing.get(roomId)?.abort();
+    this.#routing.delete(roomId);
+  }
+
+  async #route(roomId: string, messageId: string, stop: AbortSignal): Promise<void> {
+    const { db, log, inbox, engine, secrets } = this.#deps;
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(15_000)]);
+    const ready = await untilAborted(signal, secrets.ready()).then(() => true, () => false);
+    if (stop.aborted) return;
+    const message = db.prepare<[string, string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? AND id = ?`).get(roomId, messageId);
+    if (!message) return;
+    const reserved = inbox.reservedSeats(messageId);
+    const candidates = this.#members(roomId).flatMap((member) => {
+      const seat = member.seats.find((id) => reserved.has(id));
+      return seat ? [{ ...member, seat }] : [];
+    });
+    const recent = db.prepare<[string, number], { from: string; text: string }>(`
+      SELECT author_name AS "from", text FROM room_messages
+      WHERE room_id = ? AND seq < ? AND kind != 'note' ORDER BY seq DESC LIMIT 8`).all(roomId, message.seq).reverse();
+    const chosen = ready
+      ? await chooseSeats(engine, candidates, secrets.redactDeep(recent), secrets.redact(message.text), signal).catch(() => new Set<string>())
+      : new Set<string>();
+    if (stop.aborted) return;
+    log.transaction(() => {
+      if (!db.prepare('DELETE FROM room_routes WHERE message_id = ? AND room_id = ?').run(messageId, roomId).changes) return;
+      if (inbox.resolveRoom(messageId, message.text, chosen) === 0) {
+        this.#insert({ id: randomUUID(), roomId, kind: 'note', authorId: null, authorName: 'Skydocked', chainId: messageId,
+          text: 'Couldn’t choose a Bot. Send your message again with @ and a Bot’s name.' });
+      }
+    });
   }
 
   async stop(id: string): Promise<void> {
@@ -163,6 +252,7 @@ export class Rooms {
     this.#room(id);
     settleTurns();
     const stopping = log.transaction(() => {
+      this.#deps.db.prepare('DELETE FROM room_routes WHERE room_id = ?').run(id);
       for (const { requestId, state } of this.#gathers.inRoom(id)) if (state !== 'closed') this.#gathers.move(requestId, 'closed');
       return this.#seatsIn(id).map((seat) => {
         inbox.hush(seat);
@@ -170,6 +260,7 @@ export class Rooms {
         return engine.stopTurn(seat);
       });
     });
+    this.#abortRoute(id);
     subagents.settle();
     await Promise.all(stopping);
   }
@@ -334,23 +425,19 @@ export class Rooms {
       for (const { id, kind, authorId, authorName, text } of this.#gathers.reports(requestId)) this.#insert({ id, roomId, kind, authorId, authorName, text, chainId: requestId });
       this.#gathers.forget(requestId);
     }
-    if (db.prepare('DELETE FROM room_speakers WHERE room_id = ? AND agent_id = ?').run(roomId, agentId).changes === 0) return;
+    if (db.prepare('UPDATE room_speakers SET agent_id = NULL WHERE room_id = ? AND agent_id = ?').run(roomId, agentId).changes === 0) return;
     this.#tell(roomId, `${name} left the room, so every Bot replies now.`);
   }
 
   /** Returns whether the room changed. A message that is already on its way keeps the speaker it had. */
   #setSpeaker(roomId: string, agentId: string | null): boolean {
     const { db } = this.#deps;
-    if (this.#room(roomId).speakerId === agentId) return false;
-    if (agentId === null) {
-      db.prepare('DELETE FROM room_speakers WHERE room_id = ?').run(roomId);
-      this.#tell(roomId, 'Every Bot replies now.');
-      return true;
-    }
-    const speaker = this.#members(roomId).find(({ id }) => id === agentId);
-    if (!speaker) throw new Refused('invalid', 'this Bot is not in the room');
+    const room = this.#room(roomId);
+    if (room.replyMode !== 'auto' && room.speakerId === agentId) return false;
+    const speaker = agentId === null ? null : this.#members(roomId).find(({ id }) => id === agentId);
+    if (speaker === undefined) throw new Refused('invalid', 'this Bot is not in the room');
     db.prepare('INSERT INTO room_speakers (room_id, agent_id) VALUES (?, ?) ON CONFLICT (room_id) DO UPDATE SET agent_id = excluded.agent_id').run(roomId, agentId);
-    this.#tell(roomId, `Only ${speaker.name} replies now.`);
+    this.#tell(roomId, speaker ? `Only ${speaker.name} replies now.` : 'Every Bot replies now.');
     return true;
   }
 
@@ -376,7 +463,7 @@ export class Rooms {
   }
 
   #room(id: string): RoomRow {
-    const room = this.#deps.db.prepare<[string], RoomRow>(`SELECT ${ROOM} FROM rooms WHERE id = ?`).get(id);
+    const room = this.#deps.db.prepare<[string], RoomRow>(`${ROOM} WHERE id = ?`).get(id);
     if (!room) throw new Refused('missing', 'there is no such room');
     return room;
   }
@@ -420,7 +507,8 @@ export class Rooms {
   #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id), asking = this.#deps.cards().sessions): RoomSummary {
     const { db, secrets } = this.#deps;
     const last = db.prepare<[string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1`).get(room.id);
-    return { ...room, title: secrets.redact(room.title), members: seats.map((member) => this.#memberView(member, asking)), lastMessage: last ? this.#shown(last) : null };
+    const routing = !!db.prepare('SELECT 1 FROM room_routes WHERE room_id = ? LIMIT 1').get(room.id);
+    return { ...room, ...(routing && { routing: true as const }), title: secrets.redact(room.title), members: seats.map((member) => this.#memberView(member, asking)), lastMessage: last ? this.#shown(last) : null };
   }
 
   #memberView({ id, name, seats }: SummaryMember, asking: ReadonlySet<string>): MemberView {

@@ -20,7 +20,7 @@ function Picks({ chosen, onChange }: { chosen: readonly string[]; onChange: (nex
   return (
     <fieldset className="room-picks">
       <legend>Bots in the room</legend>
-      <p className="fine">Every Bot answers each message. Use @ to ask only some of them.</p>
+      <p className="fine">In Auto, the Bots decide who should respond. Use @ to ask one or more Bots directly.</p>
       <Field
         label="Find a Bot" value={query} onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -95,17 +95,22 @@ export const askDeleteRoom = (room: RoomSummary) =>
     onSubmit: () => void removeRoom(room.id).catch(tell),
   });
 
-/** A Bot that nobody listens to while another one replies is easy to forget, so the menu says who replies. */
 export function whoRepliesEntry(room: RoomSummary): MenuEntry[] {
-  const { id, members, speakerId } = room;
+  const { id, members, speakerId, replyMode } = room;
   if (speakerId === undefined) return [];
-  const choose = (speaker: string | null) => () => void setSpeaker(id, speaker).catch(tell);
+  const speaker = members.find((member) => member.id === speakerId);
   return [{
     label: "Who replies",
     icon: "reply",
     sub: [
-      { label: "Every Bot", checked: speakerId === null, run: choose(null) },
-      ...members.map((member) => ({ label: `Only ${member.name}`, checked: speakerId === member.id, run: choose(member.id) })),
+      ...(replyMode ? [{ label: "Auto", checked: replyMode === "auto", run: () => void changeRoom(id, { replyMode: "auto" }).catch(tell) }] : []),
+      { label: "Everyone", checked: speakerId === null && replyMode !== "auto", run: () => void setSpeaker(id, null).catch(tell) },
+      {
+        label: "Speaker",
+        ...(speaker && { value: speaker.name }),
+        disabled: !members.length,
+        sub: members.map((member) => ({ label: member.name, checked: speakerId === member.id, run: () => void setSpeaker(id, member.id).catch(tell) })),
+      },
     ],
   }];
 }

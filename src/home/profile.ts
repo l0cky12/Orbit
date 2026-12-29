@@ -99,10 +99,10 @@ export class HomeProfile {
         if (Object.values(current.botByRoutine).includes(old.id)) throw new HttpError(409, 'Remove the routines for this Bot first.');
         if (engine.view(old.sessionId)?.status !== 'idle') throw new HttpError(409, 'Stop this Bot’s current work before removing it.');
       }
-      const roster: Agent[] = withSessions.map(({ id, name, instructions, selection, sessionId }) => {
+      const roster: Agent[] = withSessions.map(({ id, name, profile, instructions, selection, sessionId }) => {
         if (current.byBot[id] && current.byBot[id] !== sessionId) throw new HttpError(409, 'This Bot already has a different chat.');
         if (sessionId && !current.byBot[id] && engine.view(sessionId)?.origin.kind !== 'chat') throw new HttpError(400, 'No such chat session.');
-        return { id, name, instructions, selection, sessionId: sessionId ?? engine.createSession(name) };
+        return { id, name, about: profile?.about, instructions, selection, sessionId: sessionId ?? engine.createSession(name) };
       });
       try {
         team.syncRoster(roster);

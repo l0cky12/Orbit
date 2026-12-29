@@ -222,8 +222,14 @@ The model reads in the context of the turn that a teammate or a worker wrote it,
 
 A room has one timeline, and each Bot in it has sessions of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
 
-- A message that names Bots with `@Name` goes to each of them.
-- A message that names nobody goes to every Bot. No Bot waits for another, and each reply shows when it is ready.
+Choose **Who replies** on desktop or mobile. New rooms and existing rooms without a saved speaker start in **Auto**. Existing speakers stay selected. Changing the mode affects future messages. In any mode, a message that names Bots with `@Name` or `@id` goes directly to those Bots for that message alone.
+
+- **Auto** [chooses responders](#choosing-responders) based on the request, recent messages and the Bots’ roles. A room with one remaining Bot goes straight to that Bot.
+- **Everyone** sends the request to every Bot. Each reply shows as soon as it is ready.
+- **Speaker** asks one Bot to [combine the other Bots’ replies](#one-bot-replies-for-the-room).
+
+The same rules apply across modes.
+
 - Send the next message without waiting. A Bot that is still busy takes it in another session for the same room, up to three at once. A fourth message waits. Each session keeps its own place in the timeline, so it catches up before it answers, and it is told which messages the Bot answers elsewhere.
 - Rooms have no limit on model calls at the same time, unlike a private chat. In a test with 5 Bots, 3 overlapping messages and a model that takes 400 ms, a shared limit of 3 calls made the last answer four times as slow.
 - The desktop room quotes the original request above each reply. Stop beside a Bot cancels its current turn. Stop all also clears queued work and stops the room’s workers.
@@ -244,6 +250,16 @@ A room can have a speaker, the only Bot that replies to the user. A message that
 A Bot that fails, is stopped or has nothing to add counts as missing, and the speaker says so. The reports do not count as Bots that wake each other. An `@` reaches another Bot directly, for that message only. When the speaker leaves the room, its open reports go to the timeline and every Bot replies again.
 
 The user picks the speaker in the menu of the room, or types it, like "only Pip respond to me" and "everyone respond". `speaker-command.ts` takes a sentence for a command only when every word in it belongs to such a command. It misses unusual wording rather than silence Bots by mistake. A small model read our test phrases as well, but added about two seconds to each message.
+
+#### Choosing responders
+
+For an unaddressed request in **Auto**, one tool-free call uses a room member’s model. It usually picks one Bot and can choose several for independent tasks. A member using the daemon default takes precedence, with ties settled by stable Bot ID. The order of the member list only affects display. The call includes the current request, up to eight earlier room messages and the members’ names and descriptions. When a description is missing, a short excerpt of instructions can fill in only if the Bot and selector have the same provider and account settings. A Bot following the provider default shares excerpts only with a selector that also follows that default. The selector has no access to private chats, memories or tools. The usual secret redaction and Google sharing checks apply.
+
+The daemon reserves a place in each eligible Bot’s inbox before asking the model. It decides one message at a time per room, outside the database transaction. Later messages for that Bot queue behind an undecided request. Only validated selections keep their places. Removing and re-adding a Bot gives it a new seat, so an old selection cannot wake it. Stop all clears outstanding decisions. A restart retries an unfinished decision and preserves delivery order.
+
+If the provider fails, the 15-second deadline expires or the model gives an invalid choice, the room asks you to resend with an @mention. The deadline includes time spent waiting for model capacity. The provider may charge for selection even though it runs outside Bot turns and does not appear in turn usage. You can use @ to skip that call.
+
+Run `npm run verify:room-routing` with a signed-in Codex CLI to check responder choices in a temporary room. It makes ten live selection calls and two direct requests with scripted replies. In a local run, the ordinary requests took 3.3 to 5.5 seconds each including selection. Actual times depend on the provider.
 
 ### Limits
 
