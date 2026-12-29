@@ -610,7 +610,7 @@ export class Engine {
           const last = events.findLast(event => event.kind === 'tool_call' && (event.tool === 'read_file' || event.tool === 'write_file')
             && (event.input as {path?:unknown} | null)?.path === path);
           const revision = block.name === 'write_file' && last?.kind === 'tool_call' && last.tool === 'read_file'
-            ? last.revision : fileVersion(this.#workspace, block.input);
+            ? last.revision : fileVersion(this.#workspace, block.input, 'prepare');
           if (revision) call.revision = revision;
         }
         if (call?.kind === 'tool_call' && turn.origin.kind === 'task' && exclusiveKey(call) === 'memory') {
@@ -740,7 +740,7 @@ export class Engine {
       signal.throwIfAborted();
       beforeSend();
       if (call.tool === 'write_file' && this.#workspace && ((origin.kind === 'task' && !call.revision) ||
-          (call.revision && fileVersion(this.#workspace, input) !== call.revision))) {
+          (call.revision && fileVersion(this.#workspace, input, 'execute') !== call.revision))) {
         return finishCall(turnId, call, 'error', 'The file changed since this edit was prepared. Read it again and reconcile the changes before proposing another edit.');
       }
       if (call.revision && exclusiveKey(call) === 'memory' && call.revision !== this.#memoryVersion(scope)) {
