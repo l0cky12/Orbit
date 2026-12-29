@@ -39,3 +39,4 @@ If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains
 - Bots run commands in a sandbox that is part of Windows. It needs no setup. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
 - Browser automation needs a compatible Chromium installation.
 - Linux speech tools and signed AppImage updates are unavailable. This build does not configure a Windows update service.
+

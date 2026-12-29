@@ -141,3 +141,4 @@ fn tray_actions_preserve_bot_ids() {
     assert_eq!(action("open:quit"), Some(Action::Main(Some("quit".into()))));
     assert_eq!(action("other"), None);
 }
+
