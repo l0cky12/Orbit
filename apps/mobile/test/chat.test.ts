@@ -1,8 +1,9 @@
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DaemonError } from '../src/api/client';
 import { AgentEvent, type Session } from '../src/api/schema';
 import { createChat, createChats, selectionOf, titleFrom } from '../src/state/chat';
 import { createUnsent } from '../src/state/connection';
+import { addEvents, emptyTranscript } from '../src/state/transcript';
 import { memoryVault } from './helpers';
 import { createCall, type Input } from '../src/voice/call';
 
@@ -62,6 +63,137 @@ function later<T>() {
   const promise = new Promise<T>((resolve) => (settle = resolve));
   return { promise, settle };
 }
+
+const message = (seq: number): AgentEvent => ({
+  kind: 'assistant_message', seq, at, turnId: 't1', model: 'm', content: [{ type: 'text', text: String(seq) }],
+});
+
+/** Feed one network read at a time. A stalled read can still finish after pause. */
+async function replay(lastSeq: number, status: Session['status'] = 'idle') {
+  const daemon = fakeDaemon();
+  const cursors: number[] = [];
+  let read = later<AgentEvent[] | 'end' | 'error'>();
+  daemon.client.session.mockResolvedValue({ id: 's1', title: 'T', origin: { kind: 'chat' }, status, lastSeq });
+  daemon.client.stream = async function* (_, after, signal) {
+    cursors.push(after);
+    while (!signal.aborted) {
+      const batch = await read.promise;
+      if (batch === 'end') return;
+      if (batch === 'error') throw offline();
+      yield batch;
+    }
+  };
+  const opened = open('s1', daemon);
+  await vi.advanceTimersByTimeAsync(0);
+  return {
+    ...opened, cursors,
+    async feed(batch: AgentEvent[] | 'end' | 'error') {
+      read.settle(batch);
+      read = later<AgentEvent[] | 'end' | 'error'>();
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
+}
+
+describe('history replay', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  test('history publishes the first nonempty read, then at 512 events, the stall deadline or the saved cursor', async () => {
+    const { chat, state, feed } = await replay(600);
+    await feed([]);
+    await feed([message(1)]);
+    expect(state().transcript.lastSeq).toBe(1);
+    await feed([message(3)]);
+    await vi.advanceTimersByTimeAsync(7);
+    await feed([message(3), message(5)]);
+    expect(state().transcript.lastSeq).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(texts(state())).toEqual(['1', '3', '5']);
+    const bulk = Array.from({ length: 513 }, (_, i) => message(i + 6));
+    await feed(bulk);
+    expect(state().transcript.lastSeq).toBe(517);
+    expect(state().phase).toBe('loading');
+    await feed([message(600)]);
+    expect(state().phase).toBe('ready');
+    expect(state().transcript).toStrictEqual(addEvents(emptyTranscript, [message(1), message(3), message(5), ...bulk, message(600)]));
+    expect(vi.getTimerCount()).toBe(0);
+    chat.pause();
+  });
+
+  test('continuous reads flush when the deadline passes before the timer can run', async () => {
+    const { chat, state, feed } = await replay(10);
+    await feed([message(1)]);
+    await feed([message(2)]);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(9);
+    await feed([message(3)]);
+    clock.mockRestore();
+    expect(state().transcript.lastSeq).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+    chat.pause();
+  });
+
+  test.each(['running', 'waiting_approval'] as const)('an approval during %s catch-up publishes immediately', async (status) => {
+    const { chat, state, feed } = await replay(10, status);
+    await feed([message(1)]);
+    await feed([message(2)]);
+    await feed([{ kind: 'tool_call', seq: 4, at, turnId: 't1', callId: 'c', tool: 'write_file', input: {}, access: 'needs_approval' }]);
+    expect(state().transcript.entries.at(-1)).toMatchObject({ approval: 'waiting' });
+    await feed([{ kind: 'waiting_approval', seq: 5, at, turnId: 't1', callId: 'c', reason: 'Write' }]);
+    expect(state().transcript.entries.at(-1)).toMatchObject({ reason: 'Write' });
+    expect(vi.getTimerCount()).toBe(0);
+    chat.pause();
+  });
+
+  test('a read crossing the cursor and subsequent live messages and approvals publish without a timer', async () => {
+    const { chat, state, feed } = await replay(10);
+    await feed([message(1)]);
+    await feed([message(2)]);
+    await feed([message(9), message(11)]);
+    expect(state().phase).toBe('ready');
+    expect(texts(state())).toEqual(['1', '2', '9', '11']);
+    await feed([message(12)]);
+    expect(state().transcript.lastSeq).toBe(12);
+    await feed([{ kind: 'tool_call', seq: 13, at, turnId: 't1', callId: 'c', tool: 'write_file', input: {}, access: 'needs_approval' }]);
+    expect(state().transcript.entries.at(-1)).toMatchObject({ approval: 'waiting' });
+    expect(vi.getTimerCount()).toBe(0);
+    chat.pause();
+  });
+
+  test.each(['error', 'end'] as const)('a stream %s flushes history before reconnecting and overlapping reads do not repeat entries', async (end) => {
+    const { chat, state, feed, cursors } = await replay(9);
+    await feed([message(2)]);
+    await feed([message(4)]);
+    await feed(end);
+    expect(cursors).toEqual([0, 4]);
+    expect(vi.getTimerCount()).toBe(0);
+    await feed([message(4), message(6)]);
+    expect(texts(state())).toEqual(['2', '4', '6']);
+    await feed([message(9)]);
+    expect(state()).toMatchObject({ phase: 'ready', link: 'live', problem: null });
+    chat.pause();
+  });
+
+  test('background flushes synchronously and a late read cannot update either account', async () => {
+    const first = await replay(7);
+    await first.feed([message(1)]);
+    await first.feed([message(4)]);
+    first.chat.pause();
+    expect(first.state().transcript.lastSeq).toBe(4);
+    expect(vi.getTimerCount()).toBe(0);
+    const second = await replay(7);
+    await first.feed([message(7)]);
+    await second.feed([message(7)]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(texts(first.state())).toEqual(['1', '4']);
+    expect(texts(second.state())).toEqual(['7']);
+    first.chat.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.cursors).toEqual([0, 4]);
+    first.chat.pause();
+    second.chat.pause();
+  });
+});
 
 test('the first message makes the conversation, and the reply arrives on its own', async () => {
   const { chat, client, say, state } = open(null);

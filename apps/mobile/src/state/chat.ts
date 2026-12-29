@@ -1,5 +1,5 @@
 import { DaemonError, problemText, type DaemonClient } from '../api/client';
-import type { Selection, Settlement } from '../api/schema';
+import type { AgentEvent, Selection, Session, Settlement } from '../api/schema';
 import { NEW_CHAT, retryDelay, type Drafts, type Unsent } from './connection';
 import { createStore, type Store } from './store';
 import { addEvents, emptyTranscript, type Transcript } from './transcript';
@@ -8,6 +8,8 @@ import { addEvents, emptyTranscript, type Transcript } from './transcript';
 const UNCONFIRMED = 'It may not have reached Skydocked.';
 const EARLIER_ARRIVED = 'Your earlier message had already reached Skydocked, so the edited one was not sent. Look at the chat, then send it again if you still want to.';
 const CANNOT_CHECK = 'The earlier version of this message may have reached Skydocked, and the app cannot check that now, so the edited one was not sent. Try again when Skydocked answers.';
+const REPLAY_LIMIT = 512;
+const REPLAY_MS = 8;
 
 type Delivery = { turnId: string; text: string; problem: string | null; replyTo?: string | undefined; selection?: Selection | undefined };
 export type Outgoing = Delivery & { more?: Delivery[] | undefined };
@@ -75,6 +77,9 @@ export const titleFrom = (text: string): string => {
 
 const randomId = () => `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+const isApproval = (event: AgentEvent) => event.kind === 'waiting_approval' || event.kind === 'approval_decided' ||
+  (event.kind === 'tool_call' && event.access === 'needs_approval');
+
 const pauseFor = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -120,7 +125,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     unsent.keep(savedAs(), saved ? { ...saved, ...(others.length && { more: others }) } : null);
   }
 
-  function apply(events: Parameters<typeof addEvents>[1], readyAt: number) {
+  function apply(events: readonly AgentEvent[], readyAt: number) {
     const state = store.get();
     const transcript = addEvents(state.transcript, events);
     const before = pending.size;
@@ -139,17 +144,69 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     if (pending.size !== before) savePending();
   }
 
+  /** Each connection has its own saved cursor. Beyond it, publish every live read immediately. */
+  function replay({ lastSeq, status }: Session, signal: AbortSignal) {
+    let first = true;
+    let batch: AgentEvent[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let deadline = 0;
+
+    function flush() {
+      if (!batch.length) return;
+      first = false;
+      clearTimeout(timer);
+      timer = undefined;
+      const events = batch;
+      batch = [];
+      apply(events, lastSeq);
+    }
+
+    function push(events: AgentEvent[]) {
+      const published = store.get().transcript.lastSeq;
+      if (!batch.length && published >= lastSeq) return apply(events, lastSeq);
+      // Sequence numbers are shared by all chats. Reads can overlap or skip numbers.
+      let cursor = Math.max(published, batch.at(-1)?.seq ?? 0);
+      let immediate = first;
+      for (const event of events) {
+        if (event.seq <= cursor) continue;
+        cursor = event.seq;
+        batch.push(event);
+        // A running chat can already have an unanswered approval in its saved history.
+        if (status !== 'idle' && isApproval(event)) immediate = true;
+        if (batch.length === REPLAY_LIMIT && cursor < lastSeq) {
+          flush();
+          if (signal.aborted) return;
+        }
+      }
+      if (!batch.length) return;
+      // A backlog of resolved reads can keep the timer from running. Check the clock too.
+      if (immediate || cursor >= lastSeq || (timer !== undefined && performance.now() >= deadline)) return flush();
+      if (timer === undefined) {
+        deadline = performance.now() + REPLAY_MS;
+        timer = setTimeout(flush, REPLAY_MS);
+      }
+    }
+    return { push, flush };
+  }
+
   async function follow(id: string, signal: AbortSignal) {
     let attempt = 0;
     while (!signal.aborted) {
       try {
-        const { lastSeq } = await client.session(id);
+        const session = await client.session(id);
         if (signal.aborted) return;
-        apply([], lastSeq);
-        for await (const events of client.stream(id, store.get().transcript.lastSeq, signal)) {
-          if (signal.aborted) return;
-          attempt = 0;
-          apply(events, lastSeq);
+        apply([], session.lastSeq);
+        const history = replay(session, signal);
+        signal.addEventListener('abort', history.flush);
+        try {
+          for await (const events of client.stream(id, store.get().transcript.lastSeq, signal)) {
+            if (signal.aborted) return;
+            attempt = 0;
+            history.push(events);
+          }
+        } finally {
+          signal.removeEventListener('abort', history.flush);
+          history.flush();
         }
       } catch (error) {
         if (signal.aborted) return;
@@ -157,6 +214,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
         if (isFinal) return store.set({ phase: 'failed', problem: problemText(error) });
         if (store.get().phase === 'loading') store.set({ problem: problemText(error) });
       }
+      if (signal.aborted) return;
       store.set({ link: 'reconnecting' });
       await wait(retryDelay(attempt, random), signal);
       attempt += 1;
