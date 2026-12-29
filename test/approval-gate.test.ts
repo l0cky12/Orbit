@@ -7,7 +7,7 @@ import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { FakeProvider } from '../src/fake.js';
 import type { Provider } from '../src/provider.js';
 import { workersOf } from './cast.js';
-import { appendLine, call, everythingServer, makeHome, scripted, Session, shell, spawnDaemon, startInProcess, touch, until, writeLine } from './helpers.js';
+import { runEverything, appendLine, call, everythingServer, makeHome, scripted, Session, shell, spawnDaemon, startInProcess, touch, until, writeLine } from './helpers.js';
 
 function approvingProvider(): Provider {
   const fake = new FakeProvider();
@@ -296,4 +296,19 @@ describe('HTTP access', () => {
     );
     expect(status).toBe(401);
   });
+});
+
+it('Run everything still confines commands to the workspace', async ({ expect }) => {
+  const home = makeHome();
+  writeFileSync(join(home.path, 'outside.txt'), 'private');
+  const { api } = await startInProcess(home);
+  await runEverything(api);
+  const session = await Session.create(api);
+  await session.send([shell(writeLine('inside.txt', 'ok')), shell({
+    sh: 'cat ../outside.txt', js: "process.stdout.write(fs.readFileSync('../outside.txt'));",
+  })].join('\n'));
+  expect(home.read('inside.txt')).toBe('ok\n');
+  expect((await session.results()).map(result => result.status)).toEqual(['ok', 'error']);
+  expect((await session.results())[1]?.output).not.toContain('private');
+  expect((await session.events()).some(event => event.kind === 'waiting_approval')).toBe(false);
 });
