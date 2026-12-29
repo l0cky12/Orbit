@@ -228,6 +228,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await spawn('Summarise the long road of battery recycling rules in forty countries', 'summary.md');
     await shows('.worker-pill[data-status="running"]');
     await tab.open(`${page.url}/?agentd&demo&theme=light`);
+    await shows('.room-row');
     await tab.click('.room-row');
     await shows('.worker-pill[data-status="running"]');
     await shoot('4-room-light');
