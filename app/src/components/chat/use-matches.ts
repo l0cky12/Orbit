@@ -4,11 +4,11 @@ import { params } from "../../ui/params";
 import { useView } from "../../ui/session";
 import type { View } from "../../ui/state";
 import { highlight, rangeIn, textNodes } from "./highlight";
-import { scroller } from "./scrolling";
+import { jumpBy, scroller } from "./scrolling";
 
 const SEARCHED_CLASSES = ["bubble", "card-title", "option-label"];
 const SEARCHED = SEARCHED_CLASSES.map((name) => `.${name}`).join(", ");
-const COVERED = { top: 120, bottom: 130 };
+const MAX_SMOOTH_SCREENS = 3;
 
 /* "İ" is the only letter that an ignore-case search does not match with its small letter. */
 const plainI = (text: string) => text.replaceAll("İ", "i");
@@ -37,8 +37,21 @@ function changesSearch({ type, target, oldValue, addedNodes, removedNodes }: Mut
 
 function reveal(range: Range, el: Element) {
   const box = range.getBoundingClientRect();
-  if (box.top >= COVERED.top && box.bottom <= el.clientHeight - COVERED.bottom) return;
-  el.scrollBy({ top: box.top - el.clientHeight / 2, behavior: params.frozen ? "instant" : "smooth" });
+  const view = el.getBoundingClientRect();
+  const head = document.querySelector(".chat-head")?.getBoundingClientRect();
+  const find = document.getElementById("find")?.getBoundingClientRect();
+  const dock = document.getElementById("dock")?.getBoundingClientRect();
+  const status = document.getElementById("status")?.getBoundingClientRect();
+  const overlapsFind = find && box.right > find.left && box.left < find.right;
+  const start = Math.max(view.top, head?.bottom ?? view.top, overlapsFind ? find.bottom : view.top);
+  const end = Math.min(view.bottom, dock?.top ?? view.bottom, status?.height ? status.top : view.bottom);
+  if (box.top >= start && box.bottom <= end) return;
+
+  const top = box.top + box.height / 2 - (start + end) / 2;
+  const instant = params.frozen || Math.abs(top) > MAX_SMOOTH_SCREENS * (end - start)
+    || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (instant) jumpBy(el, top);
+  else el.scrollBy({ top, behavior: "smooth" });
 }
 
 export interface Matches {
