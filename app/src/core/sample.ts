@@ -229,13 +229,6 @@ const library: Readonly<Record<string, readonly LibraryItem[]>> = {
   ],
 };
 
-export const voices = [
-  { name: "Alder", note: "Even and calm" },
-  { name: "Wren", note: "Bright and quick" },
-  { name: "Flint", note: "Low and dry" },
-  { name: "Marisol", note: "Warm, with a slight lilt" },
-] as const;
-export const languages = ["Auto-detect", "English", "Español", "Français", "Deutsch", "日本語", "Português"];
 export const apps: readonly App[] = [
   { name: "Mail", icon: "mail", note: "Read, draft and send", on: true },
   { name: "Calendar", icon: "calendar", note: "See and move events", on: true },

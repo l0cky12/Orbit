@@ -1,5 +1,5 @@
 import { forgetFiles } from "./attachments/store";
-import { sampleWithRuns, voices } from "./sample";
+import { sampleWithRuns } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
@@ -65,10 +65,10 @@ export interface SavedCopy {
   write(world: SavedWorld): void;
 }
 
-export const freshBot = (id: string, { name, shape, color, instructions, templateId, about = "", suggestions }: BotDraft): Bot => ({
+export const freshBot = (id: string, { name, shape, color, instructions, templateId, about = "", suggestions, voice = { name: "", speed: 1 } }: BotDraft): Bot => ({
   id, name, shape, color, ...(instructions && { instructions }), ...(templateId && { templateId }), preview: "", about, routines: [], tasks: [],
   suggestions: suggestions ?? [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
-  voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
+  voice, language: "Auto-detect",
 });
 
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);

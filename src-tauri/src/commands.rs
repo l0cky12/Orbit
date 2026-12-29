@@ -147,6 +147,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_restart,
         home_revision,
         home_status,
+        hosted_voices,
         import_to_vault,
         install_kokoro,
         install_status,
@@ -259,6 +260,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_code,
         vault_overview,
         voice_preflight,
+        voice_sample,
         voice_status,
         weekly_usage,
     ]
@@ -437,8 +439,13 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, text: String) -> Answer<Response> {
-    shell.client.speech(provider, &text).await.map(Response::new)
+async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, voice: String, text: String) -> Answer<Response> {
+    shell.client.speech(provider, &voice, &text).await.map(Response::new)
+}
+
+#[tauri::command]
+async fn voice_sample(shell: State<'_, Shell>, provider: PlaybackProvider, voice: String) -> Answer<Response> {
+    shell.client.voice_sample(provider, &voice).await.map(Response::new)
 }
 
 client_commands! {
@@ -951,6 +958,7 @@ async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
 }
 
 client_commands! {
+    hosted_voices() -> Answer<serde_json::Value> => hosted_voices();
     speech_providers() -> Answer<Vec<SpeechProvider>> => speech_providers();
     save_speech_key(provider: String, value: String) -> Answer<SpeechProvider> => save_speech_key(&provider, &value);
     delete_speech_key(provider: String) -> Answer<SpeechProvider> => delete_speech_key(&provider);

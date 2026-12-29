@@ -49,7 +49,6 @@ add("details sort menu", ".menu", [set({ selected: "pip", tab: "library" }), act
 add("details sort submenu", ".menu", [set({ selected: "pip", tab: "library" }), act("sort-menu"), pick("Sort by")]);
 add("details library item menu", ".menu", [set({ selected: "pip", tab: "library" }), act("library-item-menu")]);
 add("details voice menu", ".menu", [act("voice-menu")]);
-add("details language menu", ".menu", [act("language-menu")]);
 
 for (const bot of BOTS) add(`chat ${bot}`, "#chat", [set({ selected: bot })]);
 for (const size of widths.slice(1)) add("chat", "#chat", [], size);

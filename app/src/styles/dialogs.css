@@ -139,10 +139,6 @@
 .setting-row .meter { flex: 0 0 100%; order: 1; margin: 0; }
 .setting-row .voice-trouble, p.voice-trouble { color: var(--danger); overflow-wrap: anywhere; }
 p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); }
-.voice-adopt { display: flex; gap: 8px; margin: 0 14px; padding: 0 0 12px; }
-.voice-adopt input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--field); color: var(--text); font-size: var(--ui-size); }
-.voice-adopt .pill { height: 32px; }
-.voice-adopt + .setting-row { border-top: 1px solid var(--hairline); }
 .voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
 .setting-card > .key-steps { margin: 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--hairline); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
@@ -313,9 +309,6 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .home-link { margin-top: 16px; }
 .row-draft { color: var(--accent); font-weight: 600; }
 
-.dialog-local-voices { width: min(580px, 94vw); }
-.voice-library { padding: 0 18px 18px; }
-.voice-library p { margin: 0 0 14px; color: var(--text-soft); }
 
 .permissions .setting-card + .setting-card { margin-top: 12px; }
 .permission-mark {

@@ -7,6 +7,7 @@ import type { Color } from "../core/types";
 import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
 import { SPEECH_PROVIDERS, type SpeechProvider } from "../core/voice/read-aloud";
+import { VOICE_SOURCES, type VoiceSource } from "../core/voice/voices";
 import type { DictationPhase } from "../native/dictation";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -70,6 +71,9 @@ export interface Prefs {
   readonly speaker?: Speaker;
   readonly kittenSpeaker?: KittenSpeaker;
   readonly speech?: SpeechProvider;
+  readonly voiceModel?: VoiceSource;
+  /** Whether replies have a Play button. */
+  readonly readAloud?: boolean;
   readonly offlineCalls?: boolean;
   /** The keys of the models that the picker leaves out. */
   readonly disabledModels?: readonly string[];
@@ -110,6 +114,7 @@ export interface View extends SavedView {
   readonly voiceChat: boolean;
   readonly callStatus: string;
   readonly voiceMuted: boolean;
+  readonly choosingVoice: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
 
@@ -144,6 +149,7 @@ export const freshChat = {
   voiceChat: false,
   callStatus: "",
   voiceMuted: false,
+  choosingVoice: false,
   reading: null,
 } satisfies Partial<View>;
 
@@ -180,6 +186,8 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     speaker: oneOf(SPEAKERS),
     kittenSpeaker: oneOf(KITTEN_SPEAKERS),
     speech: oneOf(SPEECH_PROVIDERS),
+    voiceModel: oneOf(VOICE_SOURCES),
+    readAloud: flag,
     offlineCalls: flag,
     disabledModels: list(text),
     selector: oneOf(SELECTORS),

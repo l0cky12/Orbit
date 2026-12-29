@@ -1,3 +1,4 @@
+import type { VoiceSource } from "./voice/voices";
 import type { IconName } from "../lib/icon-paths";
 import type { VaultForm } from "./cards/vault-form";
 import type { PageCall } from "./pages";
@@ -75,6 +76,9 @@ export type Computer = { readonly state: "asleep" } | { readonly state: "awake";
 export interface Voice {
   readonly name: string;
   readonly speed: number;
+  /** Where the voice comes from and its id there. A Bot from before it had its own voice has neither. */
+  readonly source?: VoiceSource;
+  readonly id?: string;
 }
 
 export interface Look {
@@ -113,7 +117,7 @@ export interface Bot extends Look {
   readonly hidden?: boolean;
 }
 
-export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions">>;
+export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions" | "voice">>;
 
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">

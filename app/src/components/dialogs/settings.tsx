@@ -52,8 +52,6 @@ const SEND_CHOICES: readonly Choice<boolean>[] = [
   { value: false, label: "Enter" },
   { value: true, label: "Ctrl Enter" },
 ];
-const MICROPHONE = "System default";
-const MICROPHONE_CHOICES = named([MICROPHONE]);
 
 const LaterSections = () => (
   <>
@@ -104,7 +102,6 @@ function General() {
         <Row label="Exit computer viewer" note="Press twice to give control back">
           <Caps keys={["Alt", "Alt"]} />
         </Row>
-        <PickRow label="Microphone" name="mic" choices={MICROPHONE_CHOICES} value={MICROPHONE} onPick={() => {}} />
       </Section>
       <Section title="Conversations">
         <Row label="Backup and import" note="Save conversations as files, or read a file back in">
@@ -176,7 +173,7 @@ const OrbitCloud = ({ go }: PageProps) =>
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<PageProps> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
-  { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
+  { id: "voice", label: "Voice", icon: "mic", Content: Voice },
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
   { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },
   ...(build.desktopSettings ? [{ id: "home", label: "Skydocked Home", title: "Skydocked Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),

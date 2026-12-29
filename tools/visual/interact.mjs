@@ -176,7 +176,7 @@ for (const [action, title] of [["share", "Share"], ["manage", "Manage"], ["open-
     await t.gone("dialog[open]");
   });
 }
-for (const action of ["account-menu", "voice-menu", "language-menu"]) {
+for (const action of ["account-menu", "voice-menu"]) {
   check(`${action} opens and closes`, async (t) => {
     await t.act(action);
     await t.see(".menu", "");

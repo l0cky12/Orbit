@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { ApiKeys, FoundKey, KeyOwner, KeyStatus } from './api-keys.js';
 import type { Providers } from './providers.js';
-import { speak, type SpeechRequest } from './voice/speech.js';
+import { speak, type HostedSpeech, type SpeechRequest } from './voice/speech.js';
+import { LISTED, listVoices, SAMPLE_LINE, VoiceSamples, type HostedVoice, type VoiceSample } from './voice/voices.js';
 
 const MAX_SOUND_CHARS = 16_777_216;
 export const MAX_TRANSCRIPTION_BYTES = MAX_SOUND_CHARS + 1_024;
@@ -104,9 +105,11 @@ function refusalOf(name: string, status: number, answer: string, key: string): E
 export class SpeechProviders {
   readonly #keys: ApiKeys;
   readonly #fetch: typeof fetch;
+  readonly #samples: VoiceSamples;
 
-  constructor(keys: ApiKeys, request: typeof fetch = fetch) {
+  constructor(keys: ApiKeys, home: string, request: typeof fetch = fetch) {
     this.#keys = keys;
+    this.#samples = new VoiceSamples(home);
     this.#fetch = request;
   }
 
@@ -126,15 +129,34 @@ export class SpeechProviders {
   }
 
   speak(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<Buffer> {
-    const { provider } = asked;
-    const account =
-      provider === 'xai' || provider === 'gemini' ? providers.account(provider) : { baseURL: new URL(SERVICES[provider].url).origin, key: this.#keyFor(provider) };
-    return speak(account, asked, signal, this.#fetch);
+    return speak(this.#accountOf(providers, asked.provider), asked, signal, this.#fetch);
+  }
+
+  /** The user can stop a sample early. The request goes on, so that the next Play has the sound and costs nothing. */
+  sample(providers: Providers, { provider, voice }: VoiceSample): Promise<Buffer> {
+    return this.#samples.get({ provider, voice }, async () => this.speak(providers, { provider, voice, text: SAMPLE_LINE }, new AbortController().signal));
+  }
+
+  /** The voices of each account that has a key. A provider that does not answer is left out. */
+  async voices(providers: Providers): Promise<Partial<Record<HostedSpeech, HostedVoice[]>>> {
+    const lists = await Promise.all(LISTED.map(async (provider) => {
+      try {
+        return [[provider, await listVoices(provider, this.#accountOf(providers, provider), this.#fetch)]] as const;
+      } catch {
+        return [];
+      }
+    }));
+    return Object.fromEntries(lists.flat());
+  }
+
+  #accountOf(providers: Providers, provider: HostedSpeech) {
+    if (provider === 'xai' || provider === 'gemini') return providers.account(provider);
+    return { baseURL: new URL(SERVICES[provider].url).origin, key: this.#keyFor(provider) };
   }
 
   #keyFor(id: SpeechProviderId): FoundKey {
     const key = this.#keys.find(ownerOf(id));
-    if (!key) throw new Error(`${SERVICES[id].name} has no API key. Add one under Settings, Voice-to-Text.`);
+    if (!key) throw new Error(`${SERVICES[id].name} has no API key. Add one under Settings, Voice.`);
     return key;
   }
 

@@ -4,6 +4,7 @@ import { vaultForm } from "./cards/vault-form";
 import { pageCall } from "./pages";
 import { EFFORTS, type Selection } from "./providers/types";
 import { eventSchedule } from "./triggers/parse";
+import { VOICE_SOURCES } from "./voice/voices";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type QuestionItem, type Routine,
@@ -36,6 +37,13 @@ const computer: Parse<Computer> = (input, path) => {
   return state === "awake" ? { state, label: label ?? "" } : { state };
 };
 
+const parseVoice = object<Voice>({ name: text, speed: number }, { source: (input) => VOICE_SOURCES.find((source) => source === input)!, id: text });
+/** A source that this Skydocked does not know, from a newer one, must not make the Bots unreadable. */
+const savedVoice: Parse<Voice> = (input, path) => {
+  const { source, id, ...voice } = parseVoice(input, path);
+  return source && id ? { ...voice, source, id } : voice;
+};
+
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
@@ -44,7 +52,7 @@ const savedBot = object<Bot>(
     })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
     suggestions,
-    voice: object<Voice>({ name: text, speed: number }, {}),
+    voice: savedVoice,
   },
   {
     apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,

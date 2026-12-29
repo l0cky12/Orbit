@@ -1,4 +1,4 @@
-import { openLocalVoices } from "../dialogs/local-voices";
+import { openVoiceMenu } from "../details/VoicePicker";
 import { isNative } from "../../native/bridge";
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
@@ -191,7 +191,6 @@ const DictationControls = () => {
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
   const status = useView((v) => v.callStatus);
-  const local = useView((v) => (v.prefs.speech ?? "kokoro") === "kokoro");
   const offline = useView((v) => v.prefs.offlineCalls);
   return (
     <>
@@ -200,7 +199,7 @@ const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
       </span>
       <Wave />
       <small className="composer-note" role="status">{offline && isNative && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
-      {isNative && local && <button type="button" className="composer-button" aria-label="Offline voices" title="Offline voices" onClick={() => openLocalVoices()}>
+      {isNative && <button type="button" className="composer-button" data-action="call-voice" aria-label="Change voice" title="Change voice" aria-haspopup="dialog" onClick={({ currentTarget }) => openVoiceMenu(currentTarget, bot, "grid")}>
         <Icon name="gear" size={17} />
       </button>}
       <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
