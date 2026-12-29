@@ -63,7 +63,7 @@ kinds = [event["kind"] for event in events()]
 tell("chat events about calls", [kind for kind in kinds if kind.startswith("call_")])
 tell("saved messages with words", [event for event in events() if event.get("text") and event["kind"] == "turn_started"])
 tell("files with the phrase after the report", files_with(PHRASE))
-click((795, 92))
+click((813, 93))
 time.sleep(1.5)
 shot("report")
 subprocess.run(["xdotool", "key", "Escape"], check=True)

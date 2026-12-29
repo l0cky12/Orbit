@@ -81,10 +81,37 @@ def model(since):
     return [entry for entry in entries if entry["at"] >= since]
 
 
+def until(what, check, limit=90):
+    """A busy computer needs longer, so nothing here counts on a fixed wait."""
+    end = time.time() + limit
+    while time.time() < end:
+        if check():
+            return
+        time.sleep(0.25)
+    shot("gave-up")
+    raise TimeoutError(what)
+
+
+def pixel(point):
+    x, y = point
+    out = subprocess.run(["import", "-window", "root", "-crop", f"1x1+{x}+{y}", "-depth", "8", "rgb:-"], check=True, capture_output=True).stdout
+    return tuple(out[:3])
+
+
+def is_blue(point):
+    red, _, blue = pixel(point)
+    return blue > 120 and blue > red + 60
+
+
+BUTTON = (1131, 781)  # Beside the icon of the call button: blue before a call, and the red end button during one.
+
+
 def begin(ready=3):
-    time.sleep(7)
-    click(CALL)
+    until("the chat to open", lambda: is_blue(BUTTON))
     time.sleep(1)
+    click(CALL)
+    until("the question before the call", lambda: min(pixel((660, 494))) > 200)
     click(START)
+    until("the call to start", lambda: pixel(BUTTON)[0] > 150)
     time.sleep(ready)
     shot("call")
