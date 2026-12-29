@@ -4,9 +4,11 @@ Keep the OAuth project in Testing. The owner has verified the domain and saved t
 
 ## What Google asks Skydocked to demonstrate
 
-The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Skydocked names the default provider beside Connect when signing in will also enable sharing. The daemon saves this permission only after successful sign-in. Verify with Google that the inline disclosure and combined action meet its requirements before public release.
+The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Users also need to choose whether a model provider may receive the results.
 
 The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-skydocked-with-google-sign-in).
+
+**Public release review required.** This build enables sharing with listed AI providers by default, including for existing connections. It preserves explicit opt-outs. The default does not establish affirmative consent. Resolve this gap before distributing the built-in Google client publicly.
 
 ## What to put in Data Access
 
@@ -34,7 +36,7 @@ Compare each scope to the shipping client. A single app requests only its own pe
 | Chat | A tool can return mail, file content, contacts, calendar events or tasks. The provider can also see account details in tool descriptions. | Inspect the full request at a recording provider. Include schemas and system text. Repeat after switching providers. |
 | Chat history | Replay and summarization can include earlier Google results, even after disconnection. | Open an old chat after withdrawing permission. Force a summary and verify the recipient receives no Google content. |
 | Gmail routines | A new message can supply addresses, subject, preview and labels while the user is away. | Deliver a fictional message. Inspect the routine input and the model request with sharing off and on. |
-| Calendar and Tasks routines | A saved read can run against the daemon's default model. | Change the default recipient after saving a routine. Verify that the original permission cannot authorize a new recipient. |
+| Calendar and Tasks routines | A saved read can run against the daemon's default model. | Stop sharing with the default provider after saving a routine. Check that the run stops before reading Google. |
 | Hosted speech | Read Aloud requests permission for the selected reply. Calls identify the playback provider before starting. | Cancel playback and verify the voice provider received no text. Compare with a locally installed voice. |
 | Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Skydocked Home](orbit-home.md) migration and remote storage in the assessment. |
 
@@ -44,14 +46,15 @@ The [sharing tests](../test/google-sharing.test.ts) use a simulated Google accou
 
 | Scenario | Expected result |
 | --- | --- |
-| Cancel or fail sign-in, stop sharing, or fail to save a new grant | No new sharing permission. A successful sign-in can still connect the account if saving permission fails. |
-| Approve a recipient and replay a fictional Gmail result | The approved recorder sees the result. A second recipient receives no copy until separately approved. |
+| Connect Calendar and Gmail, then choose another provider | The recorder sees both tools and receives a fictional event without a separate grant. |
+| Stop sharing during sign-in or fail to save a new grant | Signing in leaves sharing off. A failed grant cannot enable sharing in the running daemon. |
+| Approve a recipient and replay a fictional Gmail result | The recorder sees the result. A recipient with sharing turned off receives no copy. |
 | Stop sharing, restart, change the server or switch OpenCode services | Skydocked blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
-| Read saved facts, past summaries, transcripts or room messages | The unapproved recipient gets no Google text, including after a sender leaves the room or roster. |
+| Read saved facts, past summaries, transcripts or room messages | A provider with sharing off gets no Google text, including after a sender leaves the room or roster. |
 | Move history to a running Skydocked Home | Protected chats and messages from removed Bots stay protected. Skydocked checks that the destination supports these protections before sending the workspace. |
 | Run a Gmail trigger or a scheduled Google read without permission | The model receives no request containing the result. A scheduled read stops before it contacts Google. |
 
-The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Skydocked also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat without granting access.
+The daemon treats a chat as protected if the model saw Google tools with account details, even if the model never used a tool. On upgrade, Skydocked also protects older chats that might have received Google data through memory or a transcript. These checks can block a harmless continuation. Users can start a clean chat with sharing off.
 
 The tests cover Skydocked’s built-in Google connectors. They cannot establish what a provider does after receipt or identify every copy a user or Bot makes in files, pages, skills, screenshots or notifications. Review these paths before public release.
 
@@ -67,7 +70,7 @@ The tests cover Skydocked’s built-in Google connectors. They cannot establish 
 
 Use a disposable account and fictional data. Record the shipping build in English. Sign in privately before recording. Exclude passwords, authorization codes, tokens and callback URLs.
 
-1. Show the provider named by Connect, cancel sign-in and show that sharing is unchanged. Sign in successfully and check that only the named provider gained access. Stop sharing, then connect another app and verify sharing stays off. Choose Allow for the intended provider and connect the remaining apps one at a time. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
+1. Show the default sharing settings. Stop sharing with one provider, connect a Google app and verify that the provider stays blocked. Then connect the other eight apps one at a time. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
 2. Search for and read a fictional email. Save a draft and approve a send to the same test account. Show which details reach the model and which go to the mailbox.
 3. Choose a calendar and create, edit and remove a guest-free event. Create and complete a task. Look up a fictional contact.
 4. Find a file and a Site by metadata. Create and edit a document, spreadsheet and presentation. Read each change back.

@@ -15,20 +15,20 @@ async function openApps(page: Page) {
 }
 
 test.describe("simulated app", () => {
-  test("Connect names the recipient inline and cancellation grants nothing", async ({ page }) => {
+  test("Connect explains sharing and cancellation leaves provider choices unchanged", async ({ page }) => {
     await openApps(page);
     const gmail = apps(page).locator('[data-google-service="gmail"]');
-    await expect(apps(page).getByText(`Connecting a Google app lets ${CLAUDE}`)).toBeVisible();
+    await expect(apps(page).getByText(/Only providers with sharing on can receive Google data/)).toBeVisible();
     await expect(card(page).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", PRIVACY);
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await expect(consentFor(page)).toHaveCount(0);
     await expect(gmail.getByText("Connecting...")).toBeVisible();
     await gmail.getByRole("button", { name: "Cancel" }).click();
     await expect(gmail.getByRole("button", { name: "Connect Gmail" })).toBeEnabled();
-    await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
+    await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
   });
 
-  test("successful sign-in enables only the default provider across apps and accounts", async ({ page }, info) => {
+  test("the default and alternate provider can use connected apps and accounts", async ({ page }, info) => {
     await openApps(page);
     const gmail = apps(page).locator('[data-google-service="gmail"]');
     const calendar = apps(page).locator('[data-google-service="calendar"]');
@@ -36,7 +36,7 @@ test.describe("simulated app", () => {
     await expect(gmail.getByText("ana@example.com · Default")).toBeVisible();
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(row(page, CLAUDE).locator("[data-sharing-chosen]")).toBeVisible();
-    await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Not sharing");
+    await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
     const search = apps(page).getByRole("combobox");
     await search.fill("Google Calendar");
     await calendar.getByRole("button", { name: "Connect Google Calendar" }).click();
@@ -70,6 +70,8 @@ test.describe("simulated app", () => {
     await confirm.getByRole("button", { name: "Stop sharing", exact: true }).click();
     await expect(confirm).toHaveCount(0);
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
+    await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
+    await expect(apps(page).getByText(/Only providers with sharing on can receive Google data/)).toBeVisible();
     await expect(docs.getByText("ana@example.com · Default")).toBeVisible();
     await docs.getByRole("button", { name: "Add another account to Google Docs" }).click();
     await expect(docs.getByText("Connected", { exact: true })).toHaveCount(2);
@@ -78,10 +80,15 @@ test.describe("simulated app", () => {
 
   test("Allow enables only the named provider without a second dialog or sign-in", async ({ page }) => {
     await openApps(page);
+    await card(page).getByRole("button", { name: `Stop sharing Google data with ${CODEX}` }).click();
+    const confirm = page.getByRole("dialog", { name: `Stop sharing Google data with ${CODEX}?` });
+    await confirm.getByRole("button", { name: "Stop sharing", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Not sharing");
     await card(page).getByRole("button", { name: `Allow sharing Google data with ${CODEX}` }).click();
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(consentFor(page, CODEX)).toHaveCount(0);
-    await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
+    await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(apps(page).getByText("Connecting...")).toHaveCount(0);
   });
 });
@@ -148,7 +155,7 @@ async function daemon(page: Page, setup: Setup = {}) {
 }
 
 test.describe("agentd", () => {
-  test("reconnect sends the displayed recipient with the sign-in, without an upfront grant", async ({ page }) => {
+  test("reconnect supports an older daemon that requests a named provider", async ({ page }) => {
     const { writes } = await daemon(page, { signedOut: true });
     await apps(page).getByRole("button", { name: "Reconnect ana@example.com to Google Docs" }).click();
     await expect(apps(page).getByText("Connecting...").first()).toBeVisible();

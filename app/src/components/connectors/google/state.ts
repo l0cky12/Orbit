@@ -45,7 +45,11 @@ export function sharingOnConnect({ sharing, sharingTrouble }: Shown) {
   return {
     waiting: !sharing && !sharingTrouble,
     shareWith: recipient?.id,
-    note: recipient && `Connecting a Google app lets ${recipient.label} use data from all your Google accounts, including past results, for chats and routines. Stop sharing anytime in Apps.`,
+    note: recipient
+      ? `Connecting a Google app lets ${recipient.label} use data from all your Google accounts, including past results, for chats and routines. Stop sharing anytime in Apps.`
+      : sharing?.recipients.some(r => r.allowed)
+        ? "Only providers with sharing on can receive Google data for chats and routines. Manage access under Google data and AI."
+        : undefined,
   };
 }
 
