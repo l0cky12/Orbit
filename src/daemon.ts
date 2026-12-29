@@ -36,13 +36,16 @@ import { startHomeGateway } from './home/gateway.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
-import { createApi, listen } from './http.js';
+import { createApi, HttpError, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
 import { Calls } from './live-call/calls.js';
 import { loopback } from './live-call/loopback.js';
 import { addCallRoutes } from './live-call/routes.js';
+import { VoiceCalls } from './voice-calls/calls.js';
+import { addVoiceCallRoutes } from './voice-calls/routes.js';
+import { CallWords } from './voice-calls/words.js';
 import { createLogger, errorMessage } from './logger.js';
 import { loadApns } from './notifications/apns.js';
 import { Notifications } from './notifications/notifications.js';
@@ -114,6 +117,7 @@ export type Override = {
   presets?: Preset[];
   cliFolders?: string[];
   speechFetch?: typeof fetch;
+  calls?: { leaseMs?: number; retryMs?: readonly number[] };
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; desktopClientFile?: URL };
@@ -162,7 +166,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
   const accountId = override.managedAccountId ?? owner?.account.id;
-  const log = new EventLog(db, secrets);
+  const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
+  const log = new EventLog(db, secrets, words);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
@@ -297,6 +302,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const voiceCalls = new VoiceCalls({ db, log, words, engine, sharing, secrets, logger, ...override.calls });
   const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
@@ -311,6 +317,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addNotificationRoutes(server, notifications);
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
+  addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
@@ -339,6 +346,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   } else {
     moves.addRoutes(server, storage, {
       settle: () => {
+        if (voiceCalls.isBusy) throw new HttpError(409, 'Hang up and wait for the report of your last call before moving.');
         meetings?.beforeMove();
         return Promise.all([reminders.settled(), pollers.settled(), draftCards.followUps.settled()]).then(() => {});
       },
@@ -348,7 +356,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
-  if (!moves.frozen) resume();
+  if (!moves.frozen) {
+    voiceCalls.recover();
+    resume();
+  }
   const tick = () => {
     if (moves.frozen) return;
     team.reconcile();
@@ -375,6 +386,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       await moves.close();
       team.stop();
       calls.close();
+      await voiceCalls.close();
       server.close();
       server.closeAllConnections();
       await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);

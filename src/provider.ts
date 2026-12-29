@@ -15,7 +15,11 @@ export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistan
 export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; outputSchema?: Record<string, unknown> };
+export type ModelRequest = {
+  system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; outputSchema?: Record<string, unknown>;
+  /** Hears the visible text of the reply while the model writes it, never its reasoning. A command-line provider gives none. */
+  onText?: (text: string) => void;
+};
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
@@ -120,15 +124,24 @@ const post = ({ body, ...request }: JsonPost, requestFetch?: typeof fetch) => se
 export type Reply = { type: string; bytes: Buffer };
 
 export async function postJson(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<Reply> {
+  const { type, chunks } = await postStream(request, maxBytes, requestFetch);
+  const parts: Buffer[] = [];
+  for await (const part of chunks) parts.push(part);
+  return { type, bytes: Buffer.concat(parts) };
+}
+
+/** Gives the reply while it arrives. */
+export async function postStream(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<{ type: string; chunks: AsyncIterable<Buffer> }> {
   const { body, headers } = await post(request, requestFetch);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of body ?? []) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
-    chunks.push(chunk);
-  }
-  return { type: headers.get('content-type') ?? '', bytes: Buffer.concat(chunks) };
+  const chunks = async function* () {
+    let size = 0;
+    for await (const chunk of body ?? []) {
+      size += chunk.length;
+      if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
+      yield Buffer.from(chunk);
+    }
+  };
+  return { type: headers.get('content-type') ?? '', chunks: chunks() };
 }
 
 export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {

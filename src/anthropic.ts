@@ -97,6 +97,7 @@ export class AnthropicProvider implements Provider {
       },
       { signal },
     );
+    if (request.onText) stream.on('text', request.onText);
     const message = await stream.finalMessage().catch((error: unknown) => {
       throw failureFrom(error, this.#keyName);
     });

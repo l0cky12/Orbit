@@ -8,10 +8,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
-    ipc::{Channel, Invoke, Response},
+    ipc::{Channel, Invoke, InvokeResponseBody, Response},
 };
 
 use crate::{
+    voice_calls::{NewCall, Turn},
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
@@ -260,6 +261,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         vault_overview,
         voice_preflight,
         voice_status,
+        open_voice_call,
+        take_call_turn,
+        end_voice_call,
+        call_report,
+        follow_voice_call,
+        stream_speech,
         weekly_usage,
     ]
 }
@@ -1001,6 +1008,28 @@ async fn start_voice_call(
     events: Channel<CallEvent>,
 ) -> Answer<bool> {
     shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
+}
+
+client_commands! {
+    open_voice_call(call: NewCall) -> Answer<String> => open_voice_call(&call);
+    take_call_turn(call_id: String, turn: Turn) -> Answer => take_call_turn(&call_id, &turn);
+    end_voice_call(call_id: String) -> Answer => end_voice_call(&call_id);
+    call_report(call_id: String) -> Answer<Value> => call_report(&call_id);
+}
+
+#[tauri::command]
+async fn follow_voice_call(window: WebviewWindow, shell: State<'_, Shell>, call_id: String, updates: Channel<Value>) -> Answer {
+    let client = shell.client.clone();
+    begin(&window, &shell, Followed::Call, async move {
+        client.follow_voice_call(&call_id, |update| updates.send(update).is_ok()).await;
+    });
+    Ok(())
+}
+
+/// Hosted speech in parts, so that a call can play the first one while the voice still speaks the rest.
+#[tauri::command]
+async fn stream_speech(shell: State<'_, Shell>, provider: PlaybackProvider, text: String, parts: Channel<InvokeResponseBody>) -> Answer {
+    shell.client.stream_speech(provider, &text, |part| parts.send(InvokeResponseBody::Raw(part)).is_ok()).await
 }
 
 #[tauri::command]

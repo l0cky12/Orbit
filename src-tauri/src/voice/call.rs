@@ -24,7 +24,12 @@ mod tests;
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum CallEvent {
     Speech,
-    Transcript { text: String },
+    /// `goes_on` says that the text begins with the last one, which had only paused.
+    #[serde(rename_all = "camelCase")]
+    Transcript {
+        text: String,
+        goes_on: bool,
+    },
     Error { message: String },
     Silence,
 }
@@ -84,7 +89,7 @@ impl Voice {
         mut send: impl FnMut(CallEvent) -> bool + Send + 'static,
     ) -> Answer<bool> {
         let (control, mut capture) = watch::channel(Capture { mode: Mode::Listening, revision: 0 });
-        let recognizer;
+        let mut recognizer;
         {
             let mut session = self.lock();
             if session.is_some() {
@@ -100,6 +105,7 @@ impl Voice {
         tokio::spawn(async move {
             let open = async {
                 recognizer.ready().await?;
+                recognizer.stay_loaded().await;
                 open_input(&search, &microphones, true).await
             };
             let input = tokio::select! {
@@ -153,6 +159,15 @@ impl Voice {
 }
 
 const WAITING_UTTERANCES: usize = 2;
+
+/// A sentence on its way to text. It is final once the pause after it was long enough.
+struct Sentence {
+    sound: Option<Vec<u8>>,
+    text: Option<String>,
+    is_final: bool,
+    goes_on: bool,
+}
+
 type Transcribing<'a> = Pin<Box<dyn Future<Output = Answer<String>> + Send + 'a>>;
 
 async fn listen(
@@ -162,7 +177,7 @@ async fn listen(
     send: &mut (impl FnMut(CallEvent) -> bool + Send),
 ) -> Answer {
     let mut detector = Detector::default();
-    let mut queue = VecDeque::<Option<Vec<u8>>>::new();
+    let mut queue = VecDeque::<Sentence>::new();
     let mut transcribing: Option<Transcribing<'_>> = None;
     let mut frame = [0; FRAME_BYTES];
     let mut filled = 0;
@@ -172,11 +187,21 @@ async fn listen(
         if current.mode == Mode::Stopped {
             return Ok(());
         }
-        if transcribing.is_none()
-            && let Some(utterance) = queue.pop_front()
+        if queue.front().is_some_and(|sentence| sentence.is_final && sentence.text.is_some())
+            && let Some(Sentence { text: Some(text), goes_on, .. }) = queue.pop_front()
         {
+            let event = if text.is_empty() { CallEvent::Silence } else { CallEvent::Transcript { text, goes_on } };
+            if capture.borrow().revision == current.revision && !send(event) {
+                return Ok(());
+            }
+            continue;
+        }
+        if transcribing.is_none()
+            && let Some(sentence) = queue.front_mut().filter(|sentence| sentence.text.is_none())
+        {
+            let sound = sentence.sound.take();
             transcribing = Some(Box::pin(async move {
-                match utterance {
+                match sound {
                     Some(sound) => recognizer.transcribe(&sound).await,
                     None => Ok(String::new()),
                 }
@@ -204,10 +229,10 @@ async fn listen(
                 if capture.borrow().revision != current.revision {
                     continue;
                 }
-                match text? {
-                    text if text.is_empty() => Some(CallEvent::Silence),
-                    text => Some(CallEvent::Transcript { text }),
+                if let Some(sentence) = queue.front_mut() {
+                    sentence.text = Some(text?);
                 }
+                None
             }
             read = input.read(&mut frame[filled..]) => {
                 filled += read?;
@@ -220,11 +245,30 @@ async fn listen(
                 }
                 match detector.frame(&frame) {
                     Some(Detection::Started) => Some(CallEvent::Speech),
-                    Some(Detection::Ended(utterance)) => {
-                        if queue.len() == WAITING_UTTERANCES {
+                    Some(Detection::Paused(sound)) => {
+                        if recognizer.starts_early() {
+                            queue.push_back(Sentence { sound: Some(sound), text: None, is_final: false, goes_on: false });
+                        }
+                        None
+                    }
+                    Some(Detection::Resumed) => {
+                        if queue.back().is_some_and(|sentence| !sentence.is_final) {
+                            queue.pop_back();
+                            if queue.is_empty() {
+                                transcribing = None;
+                            }
+                        }
+                        None
+                    }
+                    Some(Detection::Ended { sound, goes_on }) => {
+                        // An early start has the same sound, because the silence after it is cut off.
+                        match queue.back_mut().filter(|sentence| !sentence.is_final) {
+                            Some(early) => (early.is_final, early.goes_on) = (true, goes_on),
+                            None => queue.push_back(Sentence { sound, text: None, is_final: true, goes_on }),
+                        }
+                        if queue.len() > WAITING_UTTERANCES + 1 {
                             return Err("Speech recognition could not keep up with the call".into());
                         }
-                        queue.push_back(utterance);
                         None
                     }
                     None => None,
@@ -254,13 +298,13 @@ mod event_tests {
     fn ipc_event_names_and_fields_match_the_call_contract() {
         let events = [
             CallEvent::Speech,
-            CallEvent::Transcript { text: "two words".into() },
+            CallEvent::Transcript { text: "two words".into(), goes_on: true },
             CallEvent::Error { message: "device lost".into() },
             CallEvent::Silence,
         ];
         assert_eq!(
             serde_json::to_value(events).unwrap(),
-            json!([{"kind":"speech"},{"kind":"transcript","text":"two words"},{"kind":"error","message":"device lost"},{"kind":"silence"}])
+            json!([{"kind":"speech"},{"kind":"transcript","text":"two words","goesOn":true},{"kind":"error","message":"device lost"},{"kind":"silence"}])
         );
     }
 }

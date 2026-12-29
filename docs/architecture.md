@@ -424,7 +424,25 @@ In a browser without the `agentd` option there are no rooms, because the simulat
 
 ## Voice calls
 
-Parts 2 to 4 of voice calls are not built: see issues #152, #153 and #154. What exists is the channel that carries the sound.
+A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals, rules and the limits for Google data work as in the chat.
+
+| Place | Contents |
+| --- | --- |
+| `src/voice-calls/calls.ts` | The running calls, what a client hears, the end of a call, its report, and recovery after a crash |
+| `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
+| `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
+| `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
+| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during a call |
+| `app/src/core/voice/call.ts` | What to send, to join and to cut |
+| `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
+
+**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
+
+**Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
+
+**The report.** `call_ended` in the chat marks the end, and `call_report` holds the report. One transaction saves the report and deletes the words, with `secure_delete` on. The words leave the file, but a disk can keep old blocks that no file uses. While the report is missing, `contextOf` gives the Bot the words instead. A failed report is tried again, also after a restart. A call ends by itself when no client has listened for 20 seconds.
+
+The older channel below carries raw sound for a client that has no recognizer. No voice engine answers it yet: see issues #153 and #154.
 
 | Place | Contents |
 | --- | --- |

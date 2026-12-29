@@ -17,7 +17,7 @@ export class Turns {
   }
 
   exists(sessionId: string): boolean {
-    return this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind='session_created' AND json_extract(body,'$.origin.kind') IS NOT 'task' LIMIT 1`).get(sessionId) !== undefined;
+    return this.#db.prepare(`SELECT 1 FROM events WHERE session_id = ? AND kind='session_created' AND COALESCE(json_extract(body,'$.origin.kind'),'chat') NOT IN ('task','call') LIMIT 1`).get(sessionId) !== undefined;
   }
 
   /** The Bot that the turns of a session belong to, or null when no turn has named one. */

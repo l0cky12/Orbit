@@ -1,4 +1,4 @@
-import { callPhrases, localSpeech, packs } from "../core/voice/local-speech";
+import { localSpeech, packs } from "../core/voice/local-speech";
 import { openLocalVoices } from "../components/dialogs/local-voices";
 import { stopReading } from "../components/chat/reading";
 import { ask } from "../components/dialogs/form";
@@ -10,7 +10,8 @@ import { firstSpeech, speechNames } from "../core/voice/read-aloud";
 import { shell, troubleOf } from "../native/bridge";
 import { instructionsOf } from "../native/core";
 import { holdMicrophone, newRecordingId } from "../native/dictation";
-import { hasSystemVoice, speak, NO_VOICES } from "../native/speaking";
+import { liveVoice } from "../native/live-speaking";
+import { hasSystemVoice, NO_VOICES } from "../native/speaking";
 import { currentChoice, providers } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, native, view } from "./session";
@@ -56,6 +57,7 @@ export function offerCall(bot: Bot) {
     let opening = false;
     let ready = false;
     let changing = false;
+    let callId: string | null = null;
     const stop = () => shell.stopVoiceCall(id).catch((error: unknown) => toast(troubleOf(error)));
     const fail = (error: unknown, missingPack = false) => {
       if (closed) return;
@@ -67,23 +69,18 @@ export function offerCall(bot: Bot) {
     const status = (callStatus: string) => {
       if (!closed) view.set({ callStatus });
     };
+    const voiceNow = () => localSpeech(view.get().prefs);
+    // The sound output opens with the click that starts the call, and stays open until it ends.
+    const speaker = liveVoice(speech, bot.voice.speed, voiceNow, { onChange: () => call.spoke(), onTrouble: fail });
     const call = conversation({
-      send: (turnId, text) => {
-        // An interruption or a new choice of voice leaves no model loaded. Load it while the Bot thinks.
-        if (speech === "kokoro") void shell.prepareKokoro(localSpeech(view.get().prefs).pack).catch(() => {});
-        return shell.sendMessage({
-          botId: bot.id, botName: bot.name, turnId, text, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }),
-        });
-      },
-      stop: (turnId) => shell.stopTurn({ botId: bot.id, turnId }),
-      play: (sentences, onEnd) => {
-        const local = localSpeech(view.get().prefs);
-        const phrases = speech === "kokoro" && local.pack !== "piper" ? callPhrases(sentences) : sentences;
-        return speak(speech, phrases, bot.voice.speed, { onPassage() {}, onEnd, onTrouble: fail }, local);
+      voice: speaker,
+      send: async (turn) => {
+        // An interruption or a new choice of voice can leave no model loaded. Load it while the Bot thinks.
+        if (speech === "kokoro") void shell.prepareKokoro(voiceNow().pack).catch(() => {});
+        if (callId) await shell.takeCallTurn(callId, turn);
       },
       status, fail,
     });
-    const leave = native.onEvents(bot.id, call.event);
     const check = () => {
       const current = currentBot();
       if (!current || !view.get().voiceChat || JSON.stringify(route(current)) !== JSON.stringify(fixed)) cancel();
@@ -92,13 +89,19 @@ export function offerCall(bot: Bot) {
       if (closed) return;
       closed = true;
       active = null;
-      leave();
       leaveView();
       leaveCore();
       window.removeEventListener("pagehide", cancel);
       call.close();
+      speaker.close();
       if (opening) void stop();
+      endCall();
       view.set({ voiceChat: false, voiceMuted: false, callStatus: "" });
+    }
+    function endCall() {
+      const ended = callId;
+      callId = null;
+      if (ended) shell.endVoiceCall(ended).catch((error: unknown) => toast(troubleOf(error)));
     }
     function mute(value: boolean) {
       if (closed || !ready || changing) return;
@@ -135,6 +138,10 @@ export function offerCall(bot: Bot) {
       if (closed) return;
       await Promise.all([shell.voicePreflight(mode, selection), speech === "kokoro" && shell.prepareKokoro(pack)]);
       if (closed) return;
+      callId = await shell.openVoiceCall({ botId: bot.id, botName: bot.name, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }) });
+      if (closed) return endCall();
+      await shell.followVoiceCall(callId, call.update);
+      if (closed) return;
       opening = true;
       const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
       if (closed) return stop();
@@ -159,7 +166,7 @@ export function offerCall(bot: Bot) {
   ask({
     title: "Call " + bot.name + "?",
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
-      + ". History includes prior offline calls. " + (speech === "kokoro" ? packs[localSpeech(view.get().prefs).pack].name : speechNames[speech]) + " reads the replies."
+      + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. " + (speech === "kokoro" ? packs[localSpeech(view.get().prefs).pack].name : speechNames[speech]) + " reads the replies."
       + (speech === "kokoro" || speech === "system" ? "" : " This sends reply text, including any Google data, to " + speechNames[speech] + " for this call.")
       + " Providers may charge for use. Use headphones to avoid echo.",
     confirm: "Start call", onSubmit: start,

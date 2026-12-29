@@ -1,5 +1,26 @@
 import type { Db } from './db.js';
 
+/** A call belongs to a chat as a task does. The column keeps it out of what looks for requests. */
+export function addCallsToChats(db: Db) {
+  db.exec(`
+    ALTER TABLE chat_tasks ADD COLUMN call INTEGER NOT NULL DEFAULT 0;
+    DROP TRIGGER IF EXISTS call_created;
+    CREATE TRIGGER call_created AFTER INSERT ON events
+      WHEN NEW.kind='session_created' AND json_extract(NEW.body,'$.origin.kind')='call'
+      BEGIN
+        INSERT INTO chat_tasks (session_id,parent,bot,original,created_at,call) VALUES (NEW.session_id,json_extract(NEW.body,'$.origin.parentSessionId'),
+          json_extract(NEW.body,'$.origin.botId'),NEW.session_id,NEW.created_at,1);
+      END;
+    DROP TRIGGER IF EXISTS chat_task_created;
+    CREATE TRIGGER chat_task_created AFTER INSERT ON events
+      WHEN NEW.kind='session_created' AND json_extract(NEW.body,'$.origin.kind')='task'
+      BEGIN
+        INSERT INTO chat_tasks (session_id,parent,bot,original,created_at) VALUES (NEW.session_id,json_extract(NEW.body,'$.origin.parentSessionId'),
+          json_extract(NEW.body,'$.origin.botId'),json_extract(NEW.body,'$.origin.original'),NEW.created_at);
+      END;
+  `);
+}
+
 /** Derived from the append-only log so a Home import rebuilds the same ownership and queue. */
 export function addChatTasks(db: Db) {
   db.exec(`

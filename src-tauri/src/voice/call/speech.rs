@@ -6,7 +6,13 @@ const FRAME_MS: usize = 24;
 pub(super) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
 const ONSET_FRAMES: usize = 2;
 const PREROLL_FRAMES: usize = 6;
-const PAUSE_FRAMES: usize = 576 / FRAME_MS;
+/// Recognition starts here, so that its text is ready when the sentence turns out to be over.
+pub(super) const EARLY_FRAMES: usize = 120 / FRAME_MS;
+/// The text goes to the Bot after this pause. Many callers pause as long inside a sentence, so the sentence stays open.
+pub(super) const PAUSE_FRAMES: usize = 240 / FRAME_MS;
+/// Speech that goes on within this time belongs to the same sentence. All of it is recognized again, because a model
+/// mishears a sentence that is cut in two.
+pub(super) const CLOSE_FRAMES: usize = 1_008 / FRAME_MS;
 const TAIL_FRAMES: usize = 5;
 const MIN_VOICED_FRAMES: usize = 5;
 const MAX_UTTERANCE_BYTES: usize = 24 * BYTES_PER_SECOND as usize;
@@ -15,7 +21,14 @@ type Frame = [u8; FRAME_BYTES];
 
 pub(super) enum Detection {
     Started,
-    Ended(Option<Vec<u8>>),
+    /// A pause that may be the end. Then `Resumed` or `Ended` follows.
+    Paused(Vec<u8>),
+    Resumed,
+    /// `goes_on` says that the sound begins with the sentence that ended before.
+    Ended {
+        sound: Option<Vec<u8>>,
+        goes_on: bool,
+    },
 }
 
 #[derive(Default)]
@@ -26,8 +39,18 @@ struct Waiting {
 
 struct Speaking {
     pcm: Vec<u8>,
+    /// Voiced frames since the last text.
     voiced: usize,
     quiet: usize,
+    /// Set while the text is out and the sentence can still go on: the voiced frames in a row since then.
+    open: Option<usize>,
+    goes_on: bool,
+}
+
+impl Speaking {
+    fn sound(&self) -> Vec<u8> {
+        self.pcm[..self.pcm.len() - FRAME_BYTES * self.quiet.saturating_sub(TAIL_FRAMES)].to_vec()
+    }
 }
 
 enum Phase {
@@ -64,27 +87,54 @@ impl Detector {
                 waiting.voiced += 1;
                 if waiting.voiced == ONSET_FRAMES {
                     self.phase =
-                        Phase::Speaking(Speaking { pcm: waiting.preroll.drain(..).flatten().collect(), voiced: waiting.voiced, quiet: 0 });
+                        Phase::Speaking(Speaking {
+                        pcm: waiting.preroll.drain(..).flatten().collect(),
+                        voiced: waiting.voiced,
+                        quiet: 0,
+                        open: None,
+                        goes_on: false,
+                    });
                     return Some(Detection::Started);
                 }
                 None
             }
             Phase::Speaking(speaking) => {
                 speaking.pcm.extend_from_slice(frame);
+                if let Some(onset) = &mut speaking.open {
+                    *onset = if voiced { *onset + 1 } else { 0 };
+                    speaking.quiet += 1;
+                    if *onset == ONSET_FRAMES {
+                        (speaking.voiced, speaking.quiet, speaking.open, speaking.goes_on) = (ONSET_FRAMES, 0, None, true);
+                        return Some(Detection::Started);
+                    }
+                    if speaking.quiet >= CLOSE_FRAMES {
+                        self.phase = Phase::Waiting(Waiting::default());
+                    }
+                    return None;
+                }
+                let is_full = speaking.pcm.len() >= MAX_UTTERANCE_BYTES;
                 if voiced {
+                    let resumed = speaking.quiet >= EARLY_FRAMES && speaking.voiced >= MIN_VOICED_FRAMES;
                     speaking.voiced += 1;
                     speaking.quiet = 0;
+                    if resumed && !is_full {
+                        return Some(Detection::Resumed);
+                    }
                 } else {
                     speaking.quiet += 1;
                 }
-                if speaking.quiet == PAUSE_FRAMES || speaking.pcm.len() >= MAX_UTTERANCE_BYTES {
-                    let end = speaking.pcm.len() - FRAME_BYTES * speaking.quiet.saturating_sub(TAIL_FRAMES);
-                    speaking.pcm.truncate(end);
-                    let utterance = (speaking.voiced >= MIN_VOICED_FRAMES).then(|| std::mem::take(&mut speaking.pcm));
-                    self.phase = Phase::Waiting(Waiting::default());
-                    return Some(Detection::Ended(utterance));
+                let is_speech = speaking.voiced >= MIN_VOICED_FRAMES;
+                if speaking.quiet == PAUSE_FRAMES || is_full {
+                    let ended = Detection::Ended { sound: is_speech.then(|| speaking.sound()), goes_on: speaking.goes_on };
+                    // A noise after a sentence leaves the sentence open. A noise alone is over.
+                    if is_full || !(is_speech || speaking.goes_on) {
+                        self.phase = Phase::Waiting(Waiting::default());
+                    } else {
+                        speaking.open = Some(0);
+                    }
+                    return Some(ended);
                 }
-                None
+                (speaking.quiet == EARLY_FRAMES && is_speech).then(|| Detection::Paused(speaking.sound()))
             }
         }
     }

@@ -199,6 +199,12 @@ const COMMANDS: &[&str] = &[
     "vault_code",
     "vault_overview",
     "voice_preflight",
+    "stream_speech",
+    "follow_voice_call",
+    "call_report",
+    "end_voice_call",
+    "take_call_turn",
+    "open_voice_call",
     "voice_status",
     "weekly_usage",
 ];

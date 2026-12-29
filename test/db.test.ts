@@ -10,7 +10,7 @@ import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinis
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 12;
+const CURRENT = 13;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -99,6 +99,7 @@ describe('an upgrade', () => {
     const path = makePath();
     const old = openDatabase(path);
     old.exec(`
+      DROP TRIGGER call_created;
       DROP TRIGGER chat_task_created;
       DROP TRIGGER chat_waiting;
       DROP TRIGGER chat_consumed;
@@ -170,6 +171,7 @@ describe('an upgrade', () => {
       DROP TABLE routine_alerts; ALTER TABLE routine_runs DROP COLUMN alert_generation;
       DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
       INSERT INTO dictionary_words VALUES ('orbit', 'Orbit');
+      DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
       PRAGMA user_version = 5;
     `);
     old.close();
@@ -192,6 +194,7 @@ describe('an upgrade', () => {
         ('c', 'one-copy', 'Codex', 'approved', '2026-01-01'), ('d', 'one-copy', 'Grok', 'rejected', '2026-01-02'),
         ('e', 'rejected-update', 'Codex', 'approved', '2026-01-01'), ('f', 'rejected-update', 'Codex', 'rejected', '2026-01-02'),
         ('g', 'spam', 'Codex', 'rejected', '2026-01-01'), ('h', 'spam', 'Grok', 'rejected', '2026-01-02');
+      DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
       PRAGMA user_version = 4;
     `);
     old.close();

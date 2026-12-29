@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
@@ -491,5 +491,27 @@ describe.concurrent('daemon with a new provider', () => {
     else daemon.child.kill('SIGTERM');
     await until('the daemon to exit', () => daemon.child.exitCode !== null, 5_000);
     expect(daemon.child.exitCode).toBe(0);
+  });
+});
+
+describe('text of a reply that is still written', () => {
+  it.each([
+    {
+      name: 'OpenAI-compatible',
+      create: openai,
+      stream: [delta({ content: 'Yes, ' }), delta({ reasoning_details: [{ type: 'reasoning.text', text: 'internal' }] }), delta({ content: 'I can.' }), callPart(0, 'one', 'read_file', '{}'), delta({}, 'tool_calls'), '[DONE]'],
+    },
+    {
+      name: 'Gemini',
+      create: gemini,
+      stream: [candidate([{ text: 'internal', thought: true }]), candidate([{ text: 'Yes, ' }]), candidate([{ text: 'I can.' }, { functionCall: { name: 'read_file', args: {} } }], 'STOP')],
+    },
+  ])('$name gives what the user may see, without reasoning or tool arguments', async ({ create, stream }) => {
+    const server = await startServer(sse(...stream));
+    const heard: string[] = [];
+    const reply = await create(server.url).complete(ask(undefined, { onText: (text) => heard.push(text) }), never);
+    expect(heard).toEqual(['Yes, ', 'I can.']);
+    expect(reply.content.find((block) => block.type === 'text')).toEqual({ type: 'text', text: 'Yes, I can.' });
+    expect(JSON.stringify(server.received[0]?.body)).not.toContain('onText');
   });
 });

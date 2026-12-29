@@ -59,6 +59,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - **Offline voices** for Play and calls, with a recommendation for your computer. Download, preview, switch and remove Piper, KittenTTS and Kokoro in the **Voice** settings or during a call. A computer without a system voice opens this list instead of an error
+- Calls answer with the first sentence while the Bot writes the rest, and stay out of the chat. A finished call leaves one line with its length and a report, which the Bot also uses for later messages and calls
 - Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play share the voice under Settings > Voice > Read aloud
 - **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])

@@ -136,7 +136,9 @@ export class OpenAICompatibleProvider implements Provider {
     let answeredBy = model;
     for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal, ...(direct && { direct }) }, Chunk)) {
       const choice = chunk.choices?.[0];
-      text += choice?.delta?.content ?? '';
+      const added = choice?.delta?.content ?? '';
+      text += added;
+      if (added !== '') request.onText?.(added);
       refusal += choice?.delta?.refusal ?? '';
       for (const part of choice?.delta?.tool_calls ?? []) addCallPart(calls, part);
       for (const part of choice?.delta?.reasoning_details ?? []) addReasoning(reasoning, part);

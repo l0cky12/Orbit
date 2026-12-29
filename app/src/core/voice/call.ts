@@ -1,11 +1,11 @@
-import type { AgentEvent } from "../agent-event";
 import type { SpeechEngine } from "./config";
 import { passagesOf, speechText, type SpeechProvider } from "./read-aloud";
 
 export type CallMode = "offline" | "standard";
 export type CallInput =
   | { kind: "speech" | "silence" }
-  | { kind: "transcript"; text: string }
+  /** `goesOn` says that the text begins with the last one, because the caller had only paused. */
+  | { kind: "transcript"; text: string; goesOn?: boolean }
   | { kind: "error"; message: string };
 
 export function checkRoute(mode: CallMode, engine: SpeechEngine, speech: SpeechProvider) {
@@ -29,176 +29,140 @@ export function spokenSentences(markdown: string) {
   return sentences.flatMap((line) => passagesOf(line).map(({ start, end }) => line.slice(start, end).trim()));
 }
 
+/** What the Bot says and does during a call. agentd gives each finished sentence while the model still writes the next one. */
+export type CallUpdate =
+  | { readonly kind: "say"; readonly turnId: string; readonly text: string }
+  | { readonly kind: "waiting" | "resumed"; readonly turnId: string }
+  | { readonly kind: "ended"; readonly turnId: string; readonly status: "completed" | "failed" | "cancelled" }
+  | { readonly kind: "over" };
+export interface CallTurn {
+  readonly turnId: string;
+  readonly text: string;
+  /** What the caller heard of an answer that these words cut off. */
+  readonly heard?: string;
+  /** The caller only went on with the same sentence, and `text` holds all of it. */
+  readonly joins?: boolean;
+}
+export type CallReport = { readonly state: "ready"; readonly text: string } | { readonly state: "writing" } | { readonly state: "failed"; readonly reason: string };
+
+export interface CallVoice {
+  say(sentences: readonly string[]): void;
+  pause(): void;
+  resume(): void;
+  /** Drops everything that is not heard yet, and gives what was. `null` means that nothing was left to drop. */
+  cut(): string | null;
+  /** Whether any of the current answer was heard. */
+  readonly wasHeard: boolean;
+  readonly isBusy: boolean;
+  /** Forgets the last answer, so that the next one starts fresh. */
+  next(): void;
+}
+
 interface CallIO {
-  send(turnId: string, text: string): Promise<void>;
-  stop(turnId: string): Promise<void>;
-  play(sentences: readonly string[], ended: () => void): { stop(): void; pause(): void; resume(): void };
+  readonly voice: CallVoice;
+  send(turn: CallTurn): Promise<void>;
   status(label: string): void;
   fail(error: unknown): void;
 }
 
-interface Turn {
-  id: string;
-  started: boolean;
-  accepted: boolean;
-  interrupted: boolean;
-  stopping: boolean;
-  waiting: Set<string>;
-}
+const ANSWERS_WITHIN_MS = 90_000;
 
-/** Only a turn started by this call can speak or be stopped by the microphone. */
-export function conversation(io: CallIO) {
-  let turn: Turn | null = null;
-  let pending = "";
+const textOf = ({ before, sentence }: { readonly before: string; readonly sentence: string }) => (before ? `${before} ${sentence}` : sentence);
+
+/** Turns what the microphone and agentd report into messages and speech. Only an answer to this call is spoken. */
+export function conversation({ voice, send, status, fail: report }: CallIO) {
+  /** `before` is what the turn already held when its last sentence, `sentence`, began. */
+  let turn: { readonly id: string; readonly before: string; readonly sentence: string; waiting: boolean; ended: boolean } | null = null;
   let closed = false;
   let muted = false;
-  let lastSeq = -1;
-  let audio: { stop(): void; pause(): void; resume(): void } | null = null;
-  let generation = 0;
   let hearing = 0;
-  const queue: string[][] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const fail = (error: unknown) => {
-    if (!closed) io.fail(error);
+    if (!closed) report(error);
   };
-  function watchdog() {
+  function watch() {
     clearTimeout(timer);
-    if (turn && !turn.waiting.size && !turn.started) {
-      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), 90_000);
+    if (turn && !turn.waiting && !turn.ended) {
+      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), ANSWERS_WITHIN_MS);
     }
   }
+  const label = () => (hearing ? "Hearing you" : turn?.waiting ? "Review in chat" : voice.isBusy ? "Speaking" : turn && !turn.ended ? "Thinking" : "Listening");
+  const show = () => {
+    if (!closed) status(label());
+  };
 
-  function playNext() {
-    if (hearing) return;
-    const sentences = queue.shift();
-    if (!sentences) {
-      if (!turn) io.status("Listening");
-      return;
-    }
-    const current = ++generation;
-    io.status("Speaking");
-    audio = io.play(sentences, () => {
-      if (closed || generation !== current) return;
-      audio = null;
-      playNext();
+  function hear(said: string, goesOn: boolean) {
+    const last = turn;
+    // A noise after the sentence, and not another word.
+    if (goesOn && said === last?.sentence) return;
+    // Someone who pauses has not been answered yet, so their words belong together.
+    const joins = last !== null && !voice.wasHeard && (!last.ended || voice.isBusy);
+    const heard = voice.cut();
+    voice.next();
+    const held = joins ? (goesOn ? last.before : textOf(last)) : "";
+    // Once the answer was heard, only the new words count.
+    const sentence = goesOn && !joins && last && said.startsWith(last.sentence) ? said.slice(last.sentence.length).trim() : said;
+    turn = { id: crypto.randomUUID(), before: held, sentence, waiting: false, ended: false };
+    const mine = turn;
+    send({ turnId: mine.id, text: textOf(mine), ...(joins ? { joins } : heard !== null && { heard }) }).catch((error: unknown) => {
+      if (turn === mine) fail(error);
     });
-  }
-
-  function silence() {
-    generation++;
-    queue.length = 0;
-    audio?.stop();
-    audio = null;
-  }
-
-  // Capture can win the race with both the POST response and the event stream.
-  function stopWhenAccepted(active: Turn) {
-    if (!active.interrupted || active.stopping || !(active.started || active.accepted)) return;
-    active.stopping = true;
-    void io.stop(active.id).catch((error: unknown) => {
-      if (turn === active) fail(error);
-    });
-  }
-
-  function interrupt() {
-    silence();
-    if (!turn || turn.waiting.size) return;
-    turn.interrupted = true;
-    stopWhenAccepted(turn);
-  }
-
-  function dispatch() {
-    if (closed || muted || turn || !pending) return;
-    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: new Set() };
-    turn = active;
-    const text = pending;
-    pending = "";
-    io.status("Thinking");
-    watchdog();
-    io.send(active.id, text).then(() => {
-      if (turn !== active) return;
-      active.accepted = true;
-      stopWhenAccepted(active);
-    }, (error: unknown) => {
-      if (turn === active && !active.started) fail(error);
-    });
-  }
-
-  function event(value: AgentEvent) {
-    if (closed || !turn || value.seq <= lastSeq) return;
-    lastSeq = value.seq;
-    if (value.kind === "turn_started") {
-      if (turn.started && value.turnId !== turn.id) return fail(new Error("The conversation changed. Start a new call."));
-      if (value.turnId !== turn.id) return;
-      turn.started = true;
-      stopWhenAccepted(turn);
-    }
-    if (!turn.started) return;
-    if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval" && value.policyReason === undefined)) {
-      turn.waiting.add(value.callId);
-      pending = "";
-      io.status("Review in chat");
-    } else if (value.kind === "approval_decided" || value.kind === "tool_result") {
-      turn.waiting.delete(value.callId);
-      if (!turn.waiting.size && !audio) io.status("Thinking");
-    } else if (!turn.interrupted && value.kind === "assistant_message") {
-      const sentences = value.content.flatMap((part) => part.type === "text" && part.text ? spokenSentences(part.text) : []);
-      if (sentences.length) queue.push(sentences);
-      if (!audio && queue.length) playNext();
-    } else if (value.kind === "turn_ended") {
-      const interrupted = turn.interrupted;
-      turn = null;
-      clearTimeout(timer);
-      if (value.status !== "completed") silence();
-      if (value.status === "failed" && !interrupted) return fail(new Error("The bot could not reply. Check the conversation."));
-      if (!audio && !hearing) io.status("Listening");
-      dispatch();
-    }
-    watchdog();
-  }
-
-  function resume() {
-    if (hearing || closed) return;
-    if (audio) {
-      audio.resume();
-      io.status("Speaking");
-    } else if (queue.length) playNext();
-    else io.status(turn?.waiting.size ? "Review in chat" : turn ? "Thinking" : "Listening");
   }
 
   return {
-    event,
+    /** The voice started, or has nothing left to say. */
+    spoke: show,
+    update(update: CallUpdate) {
+      if (closed) return;
+      if (update.kind === "over") return fail(new Error("The call ended. Start a new one to go on."));
+      if (update.turnId !== turn?.id) return;
+      switch (update.kind) {
+        case "say": {
+          const sentences = spokenSentences(update.text);
+          if (sentences.length > 0) voice.say(sentences);
+          break;
+        }
+        case "waiting":
+        case "resumed":
+          turn.waiting = update.kind === "waiting";
+          break;
+        case "ended":
+          turn.ended = true;
+          turn.waiting = false;
+          if (update.status === "failed") return fail(new Error("The bot could not reply. Check its model in Settings, then call again."));
+          break;
+      }
+      watch();
+      show();
+    },
     input(input: CallInput) {
       if (closed) return;
       if (input.kind === "error") return fail(new Error(input.message));
       if (muted) return;
-      // A brief noise can trigger detection. Only words can cancel a bot turn.
+      // A brief noise can trigger detection. It only holds the voice, and words replace the answer.
       if (input.kind === "speech") {
-        if (++hearing === 1) audio?.pause();
-        if (!turn?.waiting.size) io.status("Hearing you");
-        return;
+        if (++hearing === 1) voice.pause();
+        return show();
       }
       hearing = Math.max(0, hearing - 1);
-      if (turn?.waiting.size || input.kind !== "transcript" || !input.text.trim()) return resume();
-      interrupt();
-      pending = [pending, input.text.trim()].filter(Boolean).join(" ");
-      dispatch();
+      const text = input.kind === "transcript" ? input.text.trim() : "";
+      // Speech never answers an approval card.
+      if (text && !turn?.waiting) hear(text, input.kind === "transcript" && input.goesOn === true);
+      if (!hearing) voice.resume();
+      watch();
+      show();
     },
     mute(value: boolean) {
       muted = value;
-      if (muted) {
-        pending = "";
-        if (hearing) {
-          hearing = 0;
-          resume();
-        }
-      }
+      if (!muted || !hearing) return;
+      hearing = 0;
+      voice.resume();
+      show();
     },
     close() {
       closed = true;
       clearTimeout(timer);
-      pending = "";
-      interrupt();
+      voice.cut();
     },
   };
 }

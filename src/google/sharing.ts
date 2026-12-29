@@ -61,7 +61,7 @@ const GOOGLE_SOURCE = `
   OR (kind = 'tool_call' AND json_extract(body, '$.access') != 'rejected' AND (${GOOGLE_CALL}))`;
 
 const GOOGLE_EVENT = `${GOOGLE_SOURCE}
-  OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result') AND json_extract(body, '$.google') = 1)`;
+  OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result', 'call_ended', 'call_report') AND json_extract(body, '$.google') = 1)`;
 
 export function hasGoogleHistory(db: Db): boolean {
   return !!db.prepare(`SELECT 1 FROM google_legacy_sessions UNION ALL SELECT 1 FROM events WHERE ${GOOGLE_EVENT} LIMIT 1`).get();

@@ -62,7 +62,7 @@ const teammateMessage = object<TeammateMessage>({ to: text, priority: flag }, {}
 export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
-  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text }),
+  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text }),
   text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
   question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },

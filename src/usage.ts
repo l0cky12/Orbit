@@ -36,7 +36,7 @@ const UNKNOWN: Cause = { source: 'unknown', routineId: null };
 const UNPLACED: Attribution = { ...UNKNOWN, botId: null, provider: null, isCopy: false };
 const PROMPT_LENGTH = 60;
 const IS_CALL = `seq > 0 AND (kind = 'assistant_message' OR (kind = 'segment_started' AND json_extract(body, '$.summary') IS NOT NULL)
-  OR (kind = 'turn_ended' AND json_extract(body, '$.failedCall') IS NOT NULL))`;
+  OR kind = 'call_closed' OR (kind = 'turn_ended' AND json_extract(body, '$.failedCall') IS NOT NULL))`;
 const replyAt = (path: string) => `json_object('usage', json_extract(body, '${path}.usage'), 'model', json_extract(body, '${path}.model'), 'provider', json_extract(body, '${path}.provider'))`;
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
@@ -49,7 +49,8 @@ export class UsageHistory {
     this.#db = db;
     this.#secrets = secrets;
     db.exec(`
-      CREATE INDEX IF NOT EXISTS model_calls_by_time ON events (created_at) WHERE ${IS_CALL};
+      DROP INDEX IF EXISTS model_calls_by_time;
+      CREATE INDEX IF NOT EXISTS model_calls_at ON events (created_at) WHERE ${IS_CALL};
       CREATE INDEX IF NOT EXISTS turns_by_id ON events (json_extract(body, '$.turnId')) WHERE kind = 'turn_started';
     `);
   }
@@ -57,7 +58,7 @@ export class UsageHistory {
   calls({ start, end }: z.infer<typeof UsageWindow>): UsageCall[] {
     const rows = this.#db
       .prepare<[string, string], CallRow>(
-        `SELECT seq, session_id AS sessionId, created_at AS at, kind, CASE kind WHEN 'assistant_message' THEN ${replyAt('$')} WHEN 'turn_ended' THEN ${replyAt('$.failedCall')} ELSE ${replyAt('$.summaryCall')} END AS reply
+        `SELECT seq, session_id AS sessionId, created_at AS at, kind, CASE kind WHEN 'assistant_message' THEN ${replyAt('$')} WHEN 'call_closed' THEN ${replyAt('$')} WHEN 'turn_ended' THEN ${replyAt('$.failedCall')} ELSE ${replyAt('$.summaryCall')} END AS reply
          FROM events WHERE ${IS_CALL} AND created_at >= ? AND created_at < ? ORDER BY created_at, seq`,
       )
       .all(start, end);
@@ -127,6 +128,7 @@ export class UsageHistory {
     const origin = this.#originOf(sessionId)?.origin;
     switch (origin?.kind) {
       case 'chat':
+      case 'call':
         return YOU;
       case 'cron':
       case 'trigger':

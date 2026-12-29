@@ -48,10 +48,3 @@ export function localSpeech({ voicePack = "kokoro", speaker = "af_heart", kitten
   }
 }
 export type LocalSpeech = ReturnType<typeof localSpeech>;
-
-// A short opening like “Sure!” can end well before Kokoro finishes the next sentence.
-export function callPhrases(sentences: readonly string[]): readonly string[] {
-  const [first, next] = sentences;
-  if (!first || !next || first.length > 16 || first.length + next.length > 64) return sentences;
-  return [first + " " + next, ...sentences.slice(2)];
-}

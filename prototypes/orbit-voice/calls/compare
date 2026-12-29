@@ -1,0 +1,11 @@
+#!/bin/bash
+# Usage: compare <recognizer> <voice pack> <turns per block> <blocks>. Alternates the builds saved in $LAB/baseline and $LAB/after, so that both see the same load.
+here=$(cd "$(dirname "$0")" && pwd)
+lab=${LAB:-$HOME/.cache/orbit-call-lab}
+export VOICE_PACK=$2
+for block in $(seq "$4"); do
+  echo "load $(cut -d' ' -f1 /proc/loadavg)"
+  ORBIT_BIN=$lab/baseline/orbit ORBIT_AGENTD=$lab/baseline/dist/main.js "$here/run" "before-$1-$block" "$1" turns.py "$3" 6 >/dev/null 2>&1
+  ORBIT_BIN=$lab/after/orbit ORBIT_AGENTD=$lab/after/dist/main.js "$here/run" "after-$1-$block" "$1" turns.py "$3" 6 >/dev/null 2>&1
+done
+python3 "$here/summary.py" "$1" "$4"

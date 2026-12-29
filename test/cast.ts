@@ -6,7 +6,7 @@ import type { SubagentView } from '../src/multi-agent/subagents.js';
 import { Session, until } from './helpers.js';
 
 type Line = string | { tool: string; input: unknown };
-export type Scene = { who: string; heard: string; results: string[]; request: ModelRequest; signal: AbortSignal };
+export type Scene = { who: string; heard: string; results: string[]; request: ModelRequest; signal: AbortSignal; write: (text: string) => void };
 
 const textIn = (message: Message | undefined) => (message?.content ?? []).flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('\n');
 const resultsIn = (message: Message | undefined) => (message?.content ?? []).flatMap((block) => (block.type === 'tool_result' ? [String(block.content)] : []));
@@ -24,8 +24,9 @@ export class Cast implements Provider {
   heardBy = (who: string) => this.scenes.filter((scene) => scene.who === who).map(({ heard }) => heard);
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    const { onText, ...sent } = request;
     const last = request.messages.at(-1);
-    const scene = { who: /You are (\w+)\./.exec(request.system)?.[1] ?? '', heard: textIn(last), results: resultsIn(last), request: structuredClone(request), signal };
+    const scene = { who: /You are (\w+)\./.exec(request.system)?.[1] ?? '', heard: textIn(last), results: resultsIn(last), request: structuredClone(sent), signal, write: (text: string) => onText?.(text) };
     this.scenes.push(scene);
     const line = await this.#play(scene);
     const usage = { contextTokens: 10, outputTokens: 10 };

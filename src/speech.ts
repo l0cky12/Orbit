@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ApiKeys, FoundKey, KeyOwner, KeyStatus } from './api-keys.js';
 import type { Providers } from './providers.js';
-import { speak, type SpeechRequest } from './voice/speech.js';
+import { speak, speakInParts, type SpeechRequest } from './voice/speech.js';
 
 const MAX_SOUND_CHARS = 16_777_216;
 export const MAX_TRANSCRIPTION_BYTES = MAX_SOUND_CHARS + 1_024;
@@ -126,10 +126,15 @@ export class SpeechProviders {
   }
 
   speak(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<Buffer> {
-    const { provider } = asked;
-    const account =
-      provider === 'xai' || provider === 'gemini' ? providers.account(provider) : { baseURL: new URL(SERVICES[provider].url).origin, key: this.#keyFor(provider) };
-    return speak(account, asked, signal, this.#fetch);
+    return speak(this.#account(providers, asked), asked, signal, this.#fetch);
+  }
+
+  speakInParts(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<AsyncIterable<Buffer>> {
+    return speakInParts(this.#account(providers, asked), asked, signal, this.#fetch);
+  }
+
+  #account(providers: Providers, { provider }: z.infer<typeof SpeechRequest>) {
+    return provider === 'xai' || provider === 'gemini' ? providers.account(provider) : { baseURL: new URL(SERVICES[provider].url).origin, key: this.#keyFor(provider) };
   }
 
   #keyFor(id: SpeechProviderId): FoundKey {

@@ -185,6 +185,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
 
   for (const event of events) {
     const at = Date.parse(event.at);
+    const before = status;
     switch (event.kind) {
       case "chat_pending":
         items.push(userMessage(event.seq, event.text));
@@ -287,6 +288,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = THINKING;
         break;
       }
+      case "call_ended": {
+        const minutes = Math.max(1, Math.round((Date.parse(event.endedAt) - Date.parse(event.startedAt)) / 60_000));
+        items.push({ id: `call${event.seq}`, kind: "event", icon: "voice", lead: "Call", detail: `${minutes} min`, callId: event.callId });
+        break;
+      }
       case "turn_ended":
         if (event.status !== "completed") {
           const label = event.status === "cancelled" ? "Stopped" : `This turn failed. ${event.reason}`;
@@ -298,6 +304,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
     }
     placeQuestionCard(items, event);
+    // The bar of a voice call shows its own status, and no event here would end one.
+    if (event.task?.call) status = before;
     lastAt = at;
   }
 

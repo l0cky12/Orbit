@@ -19,6 +19,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
+| `call-words.sqlite` | What was said in voice calls that have no saved report yet. A backup leaves it out. |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -513,7 +514,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
 | `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
-| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. With `?stream=1` the sound arrives while the service makes it, except from Gemini. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
@@ -776,6 +777,20 @@ The daemon tries these channels in order, and takes the next one when a channel 
 | `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Calls
+
+A client that recognizes and speaks by itself uses these requests. The daemon never sees sound.
+
+| Request | Body | Reply |
+|---|---|---|
+| `POST /v1/sessions/:id/voice-calls` | `{voiceCall, selection?, persona?}`. `voiceCall` is `standard` or `offline`. | 201 and `{callId}`. Ends an earlier call in the same chat. |
+| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. | 202. Stops an answer that still runs. 409 while an approval card waits. |
+| `GET /v1/voice-calls/:call/stream?after=` | | Server-sent events, each with a number `n`: `say` with a finished sentence, `waiting`, `resumed` and `ended`. A call ends when nobody has listened for 20 seconds. |
+| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}` |
+| `GET /v1/voice-calls/:call/report` | | `{state: "ready", text}`, `{state: "writing"}` or `{state: "failed", reason}`. A failed report is tried again. |
+
+A finished call adds `call_ended` and then `call_report` to the events of the chat. The text of the report is only in the last request.
+
+The channel below carries raw sound instead.
 
 `GET /v1/sessions/:id/call` opens a WebSocket, with the same token in the `Authorization` header.
 Both sides send sound in binary messages of up to 64 KiB: 24 kHz mono samples of 16 bits, little-endian.

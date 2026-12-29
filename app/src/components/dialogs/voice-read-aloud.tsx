@@ -71,8 +71,8 @@ export function ReadAloudSettings() {
         <Switch large label="Offline calls only" on={offline} onToggle={() => setPref("offlineCalls", !offline)} />
       </Row>}
       {isNative && <Row label="Call privacy" note={offline
-        ? "Transcripts stay in this chat. If you switch to a hosted bot later, it can receive this history. Use headphones to avoid echo."
-        : "Calls use the engine above and save transcripts in this chat. Review tool approvals here. Use headphones to avoid echo."}>{null}</Row>}
+        ? "What you say stays out of the chat. Your local model writes a report, and the words are then deleted. If you switch to a hosted bot later, it can receive the report. Use headphones to avoid echo."
+        : "Calls use the engine above. What you say stays out of the chat. The bot writes a report, and the words are then deleted. Approve tools in the chat. Use headphones to avoid echo."}>{null}</Row>}
     </Section>
   );
 }

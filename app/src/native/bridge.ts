@@ -28,7 +28,7 @@ import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFiel
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
-import type { CallInput, CallMode } from "../core/voice/call";
+import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
 import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
@@ -432,6 +432,13 @@ export const shell = {
     invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
   stopVoiceCall: (id: number) => invoke<void>("stop_voice_call", { id }),
   muteVoiceCall: (id: number, muted: boolean) => invoke<void>("mute_voice_call", { id, muted }),
+  openVoiceCall: (call: { botId: string; botName: string; instructions: string; voiceCall: CallMode; selection?: Selection }) => invoke<string>("open_voice_call", { call }),
+  takeCallTurn: (callId: string, turn: CallTurn) => invoke<void>("take_call_turn", { callId, turn }),
+  endVoiceCall: (callId: string) => invoke<void>("end_voice_call", { callId }),
+  followVoiceCall: (callId: string, onUpdate: (update: CallUpdate) => void) => invoke<void>("follow_voice_call", { callId, updates: channelTo(onUpdate) }),
+  callReport: (callId: string) => invoke<CallReport>("call_report", { callId }),
+  streamSpeech: (provider: HostedSpeech, text: string, onPart: (pcm: ArrayBuffer) => void) =>
+    invoke<void>("stream_speech", { provider, text, parts: channelTo((raw: ArrayBuffer | number[]) => onPart(bytesOf(raw))) }),
   synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),

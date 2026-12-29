@@ -300,3 +300,81 @@ test("truncated or invalid local audio never starts playback", async () => {
   }
   assert.equal(sources.length, 0);
 });
+
+const { liveVoice } = await load("/src/native/live-speaking.ts");
+
+/** One second of sound for each clip, after a tenth of a second of silence. */
+function openLive(provider = "xai") {
+  let now = 0;
+  const parts = [];
+  globalThis.AudioContext = class extends globalThis.AudioContext {
+    get currentTime() {
+      return now;
+    }
+    createBuffer = (_, length, sampleRate) => {
+      let samples = new Float32Array(length);
+      return { length, sampleRate, duration: length / sampleRate, copyToChannel: (given) => (samples = given), getChannelData: () => samples };
+    };
+  };
+  const placed = [];
+  globalThis.AudioBufferSourceNode = class {
+    connect() {}
+    start(from, skipped) {
+      placed.push({ from: Number(from.toFixed(2)), skipped: Number(skipped.toFixed(2)), node: this });
+    }
+    stop() {
+      this.isStopped = true;
+    }
+  };
+  const second = () => Int16Array.from({ length: 24_000 }, (_, index) => (index < 2_400 ? 0 : 5_000)).buffer;
+  globalThis.window.__TAURI_INTERNALS__ = {
+    transformCallback: (run) => {
+      parts.push(run);
+      return parts.length;
+    },
+    unregisterCallback() {},
+    invoke: async (command, input) => {
+      asked.push([command, input]);
+      return command === "stream_speech" ? new Promise((resolve) => Object.assign(asked.at(-1), { finish: resolve })) : undefined;
+    },
+  };
+  const changes = [];
+  const voice = liveVoice(provider, 1, () => ({ pack: "kokoro", voice: "af_heart" }), { onChange: () => changes.push(1), onTrouble: (trouble) => heard.push({ trouble }) });
+  let index = 0;
+  const deliver = () => parts.at(-1)({ message: second(), index: index++ });
+  return { voice, placed, deliver, move: (time) => (now = time), nextClip: () => { index = 0; asked.at(-1).finish(); } };
+}
+
+test("a call plays each part as it arrives, skips the silence before an answer, and keeps the pauses inside it", async () => {
+  const { voice, placed, deliver, nextClip } = openLive();
+  voice.say(["Yes, I can hear you.", "What do you need?"]);
+  await settled();
+  assert.deepEqual(asked.map(([, { text }]) => text), ["Yes, I can hear you."]);
+  deliver();
+  deliver();
+  assert.deepEqual(placed.map(({ from, skipped }) => [from, skipped]), [[0.02, 0.07], [0.95, 0]]);
+  nextClip();
+  await settled();
+  assert.equal(asked.at(-1)[1].text, "What do you need?");
+  assert.ok(voice.isBusy);
+  voice.close();
+});
+
+test("cutting a call's voice stops the sound and tells how much was heard", async () => {
+  const { voice, placed, deliver, move, nextClip } = openLive();
+  assert.equal(voice.cut(), null);
+  voice.say(["One two three four."]);
+  await settled();
+  deliver();
+  assert.equal(voice.wasHeard, false);
+  nextClip();
+  await settled();
+  move(0.5);
+  assert.ok(voice.wasHeard);
+  assert.equal(voice.cut(), "One two");
+  assert.ok(placed[0].node.isStopped);
+  assert.equal(voice.isBusy, false);
+  voice.next();
+  assert.equal(voice.wasHeard, false);
+  voice.close();
+});

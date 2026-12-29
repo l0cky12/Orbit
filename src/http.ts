@@ -108,7 +108,7 @@ const MemoryId = z.coerce.number().int().positive();
 const AddWords = z.strictObject({ words: Words });
 const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
-const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
+export const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
 export class HttpError extends Error {
   readonly status: number;
@@ -162,7 +162,9 @@ export type ApiDeps = {
   logger: Logger;
   cardRoutes?: Route[];
 };
-type Reply = { status: number; body: unknown } | { content: FileContent };
+/** A length is missing while the rest is still being made. */
+type Content = Omit<FileContent, 'size'> & { size?: number };
+type Reply = { status: number; body: unknown } | { content: Content };
 type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; origin: string; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
@@ -819,6 +821,10 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       '/v1/voice/speech',
       async (request) => {
         const { provider, text } = await request.body(SpeechRequest);
+        if (request.url.searchParams.get('stream') === '1') {
+          const parts = await orBadGateway(() => speech.speakInParts(providers, { provider, text: secrets.redact(text) }, request.signal));
+          return { content: { stream: Readable.from(parts) } };
+        }
         const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
         return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
@@ -1094,6 +1100,10 @@ export function createApi(deps: ApiDeps): Server {
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
       return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
     }
+    for (const [path, follow] of incoming.method === 'GET' ? (streams.get(server) ?? []) : []) {
+      const params = matchPath(path, url.pathname);
+      if (params) return sendStream(response, (closed) => follow({ params, url }, closed));
+    }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
     for (const [method, path, run] of table) {
@@ -1130,22 +1140,27 @@ const tables = new WeakMap<Server, Route[]>();
 /** For a feature that keeps its routes in its own folder. */
 export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
+type Stream = [path: string, follow: (request: Pick<Request, 'params' | 'url'>, closed: AbortSignal) => AsyncIterable<string | Buffer>];
+const streams = new WeakMap<Server, Stream[]>();
+/** Adds server-sent events for modules that own them. The token check runs first. */
+export const addStreams = (server: Server, more: Stream[]) => void streams.set(server, [...(streams.get(server) ?? []), ...more]);
+
 /** Answers a request that needs no token, or returns false to leave it to the routes that do. */
 export type OpenHandler = (incoming: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 const openHandlers = new WeakMap<Server, OpenHandler[]>();
 export const addOpenHandler = (server: Server, answer: OpenHandler) => void openHandlers.set(server, [...(openHandlers.get(server) ?? []), answer]);
 
-async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
-  response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+async function sendFile(response: ServerResponse, { size, stream }: Content): Promise<void> {
+  response.writeHead(200, { ...(size !== undefined && { 'content-length': size }), 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   await pipeline(
     stream,
     async function* (chunks: AsyncIterable<Buffer>) {
-      let missing = size;
+      let sent = 0;
       for await (const chunk of chunks) {
-        missing -= chunk.length;
+        sent += chunk.length;
         yield chunk;
       }
-      if (missing) throw new Error('the file was cut short while it was sent');
+      if (size !== undefined && sent !== size) throw new Error('the file was cut short while it was sent');
     },
     response,
   );
