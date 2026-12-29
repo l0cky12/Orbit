@@ -31,7 +31,7 @@ use tokio::{
 use windows::serves_port;
 
 use crate::{
-    providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -704,6 +704,11 @@ impl Client {
 
     pub async fn providers(&self) -> Result<Overview, ApiError> {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
+    }
+
+    pub async fn provider_account(&self, provider: &str, action: Value) -> Result<AccountAnswer, ApiError> {
+        let path = path_of(&["providers", provider, "accounts"]);
+        understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
     }
 
     pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {

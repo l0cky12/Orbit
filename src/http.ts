@@ -41,6 +41,7 @@ import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
+import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
@@ -498,6 +499,14 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    [
+      'POST', '/v1/providers/:provider/accounts',
+      async (request) => {
+        const provider = param(request, 'provider');
+        if (home && findCliTool(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
+        return ok(await orRefuse(providers.changeAccount(provider, await request.body(AccountAction))));
+      },
+    ],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
     ['GET', '/v1/providers/:provider/login', (request) => ok({ login: logins.view(cliTool(request)) })],

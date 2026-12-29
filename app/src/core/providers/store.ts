@@ -1,6 +1,6 @@
 import { createStore } from "../../lib/store";
 import { isUsable } from "./catalog";
-import type { ApiProvider, Cli, CliStatus, Install, Login, LoginMethod, Overview, ProviderService } from "./types";
+import type { AccountAction, ApiProvider, Cli, CliStatus, Install, Login, LoginMethod, Overview, ProviderService } from "./types";
 
 interface Providers {
   readonly overview: Overview | null;
@@ -14,7 +14,9 @@ const waiting = (overview: Overview | null, runOf: (cli: CliStatus) => Login | I
 const waitingLogins = (overview: Overview | null) => waiting(overview, ({ login }) => login);
 const waitingInstalls = (overview: Overview | null) => waiting(overview, ({ install }) => install?.run ?? null);
 
-export const isWaiting = (overview: Overview | null) => waitingLogins(overview).length + waitingInstalls(overview).length > 0;
+const waitingAccounts = (overview: Overview | null) => overview?.accounts?.filter(({ login }) => login?.state === "pending") ?? [];
+
+export const isWaiting = (overview: Overview | null) => waitingAccounts(overview).length + waitingLogins(overview).length + waitingInstalls(overview).length > 0;
 
 const withCli = (overview: Overview, provider: Cli, change: (cli: CliStatus) => CliStatus): Overview => ({
   ...overview,
@@ -25,6 +27,9 @@ const cliOf = (overview: Overview | null, provider: Cli) => overview?.cli.find((
 
 const withKey = (overview: Overview, changed: ApiProvider): Overview => ({
   ...overview,
+  ...(overview.accounts && {
+    accounts: overview.accounts.map((account) => account.provider === changed.provider && account.id === "primary" && account.isDefault ? { ...account, key: changed.key } : account),
+  }),
   api: (overview.api ?? []).map((each) => (each.provider === changed.provider ? changed : each)),
 });
 
@@ -35,7 +40,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
   let changes: ((overview: Overview) => Overview)[] = [];
 
   const keep = (change: (overview: Overview) => Overview) => {
-    changes.push(change);
+    if (loading) changes.push(change);
     const { overview } = store.get();
     if (overview) show(change(overview));
   };
@@ -94,7 +99,36 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     }
   }
 
-  const settleKey = (changed: ApiProvider) => keep((overview) => withKey(overview, changed));
+  const settleKey = (changed: ApiProvider) => {
+    keep((overview) => withKey(overview, changed));
+    if (store.get().overview?.accounts?.some((each) => each.provider === changed.provider && each.id === "primary" && !each.isDefault)) void reload();
+  };
+
+  async function account(provider: string, action: AccountAction) {
+    const before = store.get().overview?.accounts?.find((each) => each.provider === provider && "id" in action && each.id === action.id);
+    const { id, login } = await service.providerAccount(provider, action);
+    if (action.action === "status" && before?.login !== store.get().overview?.accounts?.find((each) => each.id === id)?.login) return id;
+    if (action.action === "add") {
+      // Show the sign-in immediately, without waiting for a fresh probe of every CLI.
+      const added = { id, provider, label: action.label, login, key: null, isDefault: false };
+      keep((overview) => overview.accounts && !overview.accounts.some((each) => each.id === id)
+        ? { ...overview, accounts: [...overview.accounts, added] }
+        : overview);
+    } else if (action.action === "remove") {
+      keep((overview) => overview.accounts ? { ...overview, accounts: overview.accounts.filter((each) => each.id !== id) } : overview);
+    } else if (action.action === "rename") {
+      const { label } = action;
+      keep((overview) => overview.accounts ? {
+        ...overview, accounts: overview.accounts.map((each) => each.provider === provider && each.id === id ? { ...each, label } : each),
+      } : overview);
+    } else if (login && action.action !== "default") {
+      keep((overview) => overview.accounts ? {
+        ...overview, accounts: overview.accounts.map((each) => each.provider === provider && each.id === id ? { ...each, login } : each),
+      } : overview);
+      if (login.state === "completed" && before?.isDefault) void reload();
+    } else await reload();
+    return id;
+  }
 
   const loginOf = (provider: Cli) => cliOf(store.get().overview, provider)?.login;
   const installOf = (provider: Cli) => cliOf(store.get().overview, provider)?.install?.run;
@@ -115,6 +149,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
   return {
     ...store,
     load,
+    account,
     start: async (provider: Cli, method: LoginMethod) => settle(provider, await service.startLogin(provider, method)),
     submit: async (provider: Cli, code: string) => settle(provider, await service.submitLoginCode(provider, code)),
     cancel: async (provider: Cli) => settle(provider, await service.cancelLogin(provider)),
@@ -125,7 +160,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     async poll() {
       try {
         const { overview } = store.get();
-        await Promise.all([...waitingLogins(overview).map(checkLogin), ...waitingInstalls(overview).map(checkInstall)]);
+        await Promise.all([...waitingLogins(overview).map(checkLogin), ...waitingInstalls(overview).map(checkInstall), ...waitingAccounts(overview).map(({ id, provider }) => account(provider, { action: "status", id }))]);
         store.set({ trouble: null });
       } catch (error) {
         store.set({ trouble: troubleOf(error) });

@@ -4,7 +4,6 @@ import { errorMessage } from './logger.js';
 import type { CliTool, LoginMethod } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import type { CliKind } from './selection.js';
 
 export type LoginRefusal = 'unsupported' | 'waiting' | 'stopping';
 export type LoginView = {
@@ -37,7 +36,7 @@ function ending({ outcome }: CommandResult, cancelled: boolean): Pick<LoginView,
 export class CliLogins {
   readonly #runner: CliRunner;
   readonly #timeoutMs: number;
-  readonly #logins = new Map<CliKind, Login>();
+  readonly #logins = new Map<string, Login>();
   #closed = false;
 
   constructor(runner: CliRunner, timeoutMs = LOGIN_TIMEOUT_MS) {
@@ -46,7 +45,11 @@ export class CliLogins {
   }
 
   view(tool: CliTool): LoginView | null {
-    return this.#logins.get(tool.kind)?.view ?? null;
+    return this.#logins.get(tool.account ?? tool.kind)?.view ?? null;
+  }
+
+  forgetAccount(id: string): void {
+    this.#logins.delete(id);
   }
 
   start(tool: CliTool, method: LoginMethod): LoginView | LoginRefusal {
@@ -61,7 +64,7 @@ export class CliLogins {
       controller: new AbortController(),
       done: Promise.resolve(),
     };
-    this.#logins.set(tool.kind, login);
+    this.#logins.set(tool.account ?? tool.kind, login);
     login.done = this.#follow(tool, login, args);
     return login.view;
   }
@@ -89,7 +92,7 @@ export class CliLogins {
   }
 
   #pending(tool: CliTool): Login | undefined {
-    const login = this.#logins.get(tool.kind);
+    const login = this.#logins.get(tool.account ?? tool.kind);
     return login?.view.state === 'pending' ? login : undefined;
   }
 
@@ -105,11 +108,12 @@ export class CliLogins {
     const feed = (input: Writable) => {
       login.input = input;
     };
-    const end = await this.#runner.run(tool.program, args, { feed, onOutput, timeoutMs: this.#timeoutMs, signal }).then(
+    const end = await this.#runner.run(tool.program, args, { env: tool.loginEnv ?? {}, feed, onOutput, timeoutMs: this.#timeoutMs, signal }).then(
       (result) => ending(result, signal.aborted),
       (error: unknown) => ({ state: 'failed' as const, error: errorMessage(error) }),
     );
     login.view = { ...login.view, ...end, url: null, code: null, acceptsCode: false };
     login.output = '';
+    login.input = null;
   }
 }

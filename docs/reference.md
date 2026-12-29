@@ -489,7 +489,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
-| `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `GET /v1/providers` | | `{configured, cli, api, accounts}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `POST /v1/providers/:provider/accounts` | A [provider account action](#provider-accounts) | `{id, login}`. The reply never contains an API key. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
 | `GET /v1/providers/:provider/login` | | `{login}` |
@@ -601,6 +602,17 @@ An `action` has one of these forms. A place is in the pixels of the page.
 
 The daemon answers 409 if the action does not work, for example because another page is open now.
 
+### Provider accounts
+
+`GET /v1/providers` lists each account's `provider`, `id`, `label`, `isDefault`, `key` status and `login` state. The original sign-in or API key has the ID `primary`. Additional accounts have UUIDs. Set `selection.account` to an ID to pin that account. Omit it to follow the provider's default, which also supplies the model list.
+
+Send one of these actions to `POST /v1/providers/:provider/accounts`.
+
+- Add an API key with `{action: "add", label, value}` or start a CLI sign-in with `{action: "add", label, method}`. Use a method listed by the CLI, either `browser` or `device`.
+- Rename an account with `{action: "rename", id, label}` or set the default with `{action: "default", id}`.
+- For an additional account, replace its key with `{action: "replace", id, value}` or reconnect its CLI with `{action: "login", id, method}`. Use `{action: "status", id}`, `{action: "submit", id, code}` or `{action: "cancel", id}` to manage that sign-in.
+- Remove an additional account with `{action: "remove", id}`. First choose another default if needed and cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
+
 ### Installations and sessions
 
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
@@ -663,7 +675,7 @@ Reviewing a Slack draft addressed to a person requires the bot's `im:write` scop
 ### Point & Chat
 
 `image` is `{"mediaType": "image/jpeg", "data": "<base64>"}`. The daemon passes the image to the model provider and does not store it, the question, or the answer.
-The provider must accept images. `grok-cli` does not, because the Grok program takes an image only as an argument, which other programs on the computer can read. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
+The provider must accept images. `grok-cli` does not, because the Grok program takes an image only as an argument, which other programs on the computer can read. `selection` is `{provider, model?, effort?, account?}`, and the daemon uses its configured provider without it.
 
 `annotations` has up to 12 drawings. The daemon checks each one, leaves out those that are not valid, and counts them in `dropped`.
 Positions are fractions of the image, from 0 to 1, so they fit at every display scale.

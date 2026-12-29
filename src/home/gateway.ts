@@ -57,7 +57,8 @@ async function credentials(request: IncomingMessage): Promise<unknown> {
 export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
-  if (!key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  const accounts = managed && method === 'POST' && /^\/v1\/providers\/(openai|anthropic|xai|openrouter|gemini|openai-compatible)\/accounts$/.test(target);
+  if (!accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json' };

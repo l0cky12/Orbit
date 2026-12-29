@@ -265,3 +265,31 @@ async fn a_speech_key_goes_to_agentd_and_does_not_come_back() {
     let path = "/v1/speech-providers/deepgram/key";
     assert_eq!(daemon.asked(), [(format!("PUT {path}"), json!({ "value": "the-key" })), (format!("DELETE {path}"), Value::Null)]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn named_accounts_only_return_public_fields_and_carry_through_selection() {
+    let id = "a86b5ba4-8709-4fec-98a5-e65eea2b5351";
+    let daemon = Daemon::answering(move |line| {
+        if line == "GET /v1/providers" {
+            return (
+                200,
+                json!({
+                    "configured": { "provider": "openai" }, "cli": [],
+                    "accounts": [{ "provider": "openai", "id": id, "label": "Work", "isDefault": true, "value": TOKEN }]
+                }),
+            );
+        }
+        (200, json!({ "id": id, "value": TOKEN, "login": login("http://invalid.test") }))
+    })
+    .await;
+    let action = json!({ "action": "default", "id": id });
+    let answer = json!(daemon.client.provider_account("openai", action.clone()).await.unwrap());
+    assert_eq!(daemon.asked(), [("POST /v1/providers/openai/accounts".to_owned(), action)]);
+    assert_eq!(answer["login"]["url"], Value::Null);
+    assert!(!answer.to_string().contains(TOKEN));
+    let overview = json!(daemon.client.providers().await.unwrap());
+    assert_eq!(overview["accounts"][0]["label"], "Work");
+    assert!(!overview.to_string().contains(TOKEN));
+    let selection = json!({ "provider": "openai", "model": "model", "account": id });
+    assert_eq!(json!(serde_json::from_value::<Selection>(selection.clone()).unwrap()), selection);
+}

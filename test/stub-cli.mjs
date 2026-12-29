@@ -48,6 +48,10 @@ function finishTurn(reply, prompt, instructionsFile) {
 }
 
 function signIn() {
+  const variable = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', grok: 'GROK_AUTH_PATH', opencode: 'XDG_DATA_HOME' }[program];
+  if (process.env.HOME?.startsWith(join(directory, '..', 'provider-accounts'))) {
+    appendFileSync(join(directory, 'login-paths.jsonl'), JSON.stringify(process.env[variable]) + '\n');
+  }
   const finish = (code) => process.exit(code);
   if (program === 'claude') {
     print("Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?state=stub\nPaste code here if prompted > ");
