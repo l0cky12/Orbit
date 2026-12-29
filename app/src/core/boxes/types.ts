@@ -10,7 +10,7 @@ export interface Box {
 
 export type Platform = "docker" | "hv" | "pve" | "nas" | "vs" | "vb";
 
-export type Setting = "image" | "storage" | "template" | "user" | "network" | "node" | "bridge";
+export type Setting = "image" | "storage" | "template" | "user" | "network" | "node" | "bridge" | "certificate";
 
 interface HostPlace {
   readonly name: string;

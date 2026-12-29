@@ -641,8 +641,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(NewHost)) }, 201)],
     ['POST', '/v1/boxes/hosts/check', async (request) => {
-      await boxHosts.check(await request.body(NewHost));
-      return ok({});
+      return ok({ certificate: await boxHosts.check(await request.body(NewHost)) });
     }],
     ['GET', '/v1/boxes/discovery', async () => ok({ detected: await discover(boxHosts.home) })],
     ['GET', '/v1/boxes/placement', () => ok({ placement: boxHosts.placement() })],

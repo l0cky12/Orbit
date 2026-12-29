@@ -1,5 +1,7 @@
 import { isIPv4 } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fetch } from 'undici';
+import type { Server } from './server-vm-tls.js';
 import { BoxError, type BoxState } from './types.js';
 
 export type Machine = {
@@ -52,13 +54,15 @@ export function guestIPv4(address: string): boolean {
   return isIPv4(address) && !/^(?:0\.|127\.|169\.254\.)/.test(address) && Number(address.split('.')[0]) < 224;
 }
 
-export async function request(url: string, method: string, headers: Record<string, string>, body?: FormData | object): Promise<unknown> {
-  const multipart = body instanceof FormData;
-  const response = await fetch(url, {
+export async function request({ origin, dispatcher }: Server, path: string, method: string, headers: Record<string, string>, body?: FormData | object): Promise<unknown> {
+  /* The form of undici is another class than the one of Node, so Node writes the form. */
+  const form = body instanceof FormData ? new Response(body) : null;
+  const response = await fetch(`${origin}${path}`, {
     method, redirect: 'error', signal: AbortSignal.timeout(300_000),
-    headers: { ...headers, ...(body && !multipart && { 'content-type': 'application/json' }) },
-    ...(body && { body: multipart ? body : JSON.stringify(body) }),
-  }).catch(() => { throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check the address and TLS certificate.'); });
+    headers: { ...headers, ...(body && { 'content-type': form?.headers.get('content-type') ?? 'application/json' }) },
+    ...(body && { body: form ? await form.arrayBuffer() : JSON.stringify(body) }),
+    ...(dispatcher && { dispatcher }),
+  }).catch(() => { throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check that it is on, and check the address.'); });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const denied = response.status === 401 || response.status === 403;

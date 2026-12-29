@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
+import { WebSocket } from 'undici';
 import { z } from 'zod';
 import { conflict, DISK_BYTES, guestIPv4, markerOf, MEMORY_MIB, pending, request, setting, unfinished, VCPUS, waitForJob, type Management } from './server-vm-api.js';
+import type { Server } from './server-vm-tls.js';
 import { BoxError, type BoxState } from './types.js';
 import { seedIso } from './vm-seed.js';
 
@@ -36,10 +38,10 @@ const Jobs = z.array(z.object({ id: z.number(), state: z.string() }));
 const STATES: Record<string, BoxState> = { RUNNING: 'running', STOPPED: 'stopped' };
 
 /** JSON-RPC 2.0 over one WebSocket. The errors of TrueNAS name paths and arguments, so only their number is read. */
-async function connect(origin: string) {
-  const socket = new WebSocket(`${origin.replace('https:', 'wss:')}${API}`);
+async function connect({ origin, dispatcher }: Server) {
+  const socket = new WebSocket(`${origin.replace('https:', 'wss:')}${API}`, { ...(dispatcher && { dispatcher }) });
   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: BoxError) => void }>();
-  const lost = () => new BoxError('host_unreachable', 'Cannot reach the TrueNAS API over HTTPS. Check the address, the TLS certificate and that TrueNAS is 25.10 or later.');
+  const lost = () => new BoxError('host_unreachable', 'Cannot reach the TrueNAS API over HTTPS. Check the address, and that TrueNAS is 25.10 or later.');
   let last = 0;
 
   const dropAll = () => {
@@ -84,10 +86,10 @@ async function connect(origin: string) {
 }
 
 /** TrueNAS 25.10, through https://api.truenas.com/v25.10/ */
-export async function truenas(origin: string, settings: Record<string, string>, token: string): Promise<Management> {
+export async function truenas(server: Server, settings: Record<string, string>, token: string): Promise<Management> {
   const parent = setting(settings, 'storage', DATASET, 'It is a dataset such as tank/boxes.');
   const image = setting(settings, 'image', IMAGE, 'It is the path of a qcow2, raw, vdi, vhdx or vmdk file below /mnt on the NAS.');
-  const { call, close } = await connect(origin);
+  const { call, close } = await connect(server);
 
   async function finish(job: unknown): Promise<void> {
     const id = z.number().int().parse(job);
@@ -159,7 +161,7 @@ export async function truenas(origin: string, settings: Record<string, string>, 
       const form = new FormData();
       form.set('data', JSON.stringify({ method: 'filesystem.put', params: [seed, { mode: 0o644 }] }));
       form.set('file', new Blob([Uint8Array.from(seedIso(id, userData))]), 'seed.iso');
-      const upload = await request(`${origin}/_upload/`, 'POST', { authorization: `Bearer ${token}` }, form);
+      const upload = await request(server, '/_upload/', 'POST', { authorization: `Bearer ${token}` }, form);
       await finish(z.object({ job_id: z.number() }).parse(upload).job_id);
 
       /* TrueNAS reports no guest address. The network of QEMU itself gives the VM internet, and SSH a fixed port on the NAS. */

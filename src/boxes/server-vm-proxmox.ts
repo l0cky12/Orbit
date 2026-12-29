@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { conflict, DISK_BYTES, guestIPv4, markerOf, MEMORY_MIB, pending, request, setting, VCPUS, waitForJob, unfinished, type Machine, type Management } from './server-vm-api.js';
+import type { Server } from './server-vm-tls.js';
 import { BoxError, type BoxState } from './types.js';
 import { seedIso } from './vm-seed.js';
 
@@ -39,7 +40,7 @@ function stateOf({ status, qmpstatus, lock }: z.infer<typeof Current>): BoxState
 }
 
 /** Proxmox VE 8.4 and later, through https://pve.proxmox.com/pve-docs/api-viewer/ */
-export function proxmox(origin: string, settings: Record<string, string>, token: string): Management {
+export function proxmox(server: Server, settings: Record<string, string>, token: string): Management {
   if (!TOKEN.test(token)) throw new BoxError('host_denied', 'Enter the Proxmox API token as user@realm!name=secret.');
   const node = setting(settings, 'node', NODE, 'It is the name of the Proxmox node.');
   const storage = setting(settings, 'storage', STORAGE, 'It is the name of the Proxmox storage for VM disks.');
@@ -49,7 +50,7 @@ export function proxmox(origin: string, settings: Record<string, string>, token:
   const here = `/nodes/${node}`;
 
   async function call(method: string, path: string, body?: FormData | object): Promise<unknown> {
-    const answer = await request(`${origin}/api2/json${path}`, method, { authorization: `PVEAPIToken=${token}` }, body);
+    const answer = await request(server, `/api2/json${path}`, method, { authorization: `PVEAPIToken=${token}` }, body);
     return z.object({ data: z.unknown() }).parse(answer).data;
   }
 

@@ -12,8 +12,8 @@ export interface BoxesClient {
   /** Without a target, the Bot follows the default. */
   assign(bot: string, target: Target | null): Promise<void>;
   screen(bot: string): Promise<BoxConnection>;
-  /** Reaches the host and saves nothing. */
-  check(host: NewHost): Promise<void>;
+  /** Reaches the host and saves nothing. Resolves to the fingerprint of a certificate that the user has to trust first. */
+  check(host: NewHost): Promise<string | null>;
   attach(host: NewHost): Promise<void>;
   detach(host: string): Promise<void>;
   /** Resolves when setup begins. The overview then shows how it goes. */

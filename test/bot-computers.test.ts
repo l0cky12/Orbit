@@ -1,10 +1,12 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HostView } from '../src/boxes/hosts.js';
+import { BoxHosts, type HostView } from '../src/boxes/hosts.js';
 import type { Box, Placement } from '../src/boxes/types.js';
+import type { VmDriver } from '../src/boxes/vm-provider.js';
 import { ApiClient } from '../src/client.js';
+import { openKeychain } from '../src/keychain.js';
 import { enlist, type Bots } from './cast.js';
 import { DockerEngine } from './docker-engine.js';
 import { call, makeHome, onFileFinished, runEverything, Session, startInProcess, until, type Home } from './helpers.js';
@@ -230,6 +232,32 @@ describe('setting up a computer in Docker', () => {
     await until('the end of the download', () => engine.asked.some((line) => line.endsWith('/tag')));
     expect(await boxesOf(api)).toEqual([]);
     expect(engine.containers.size).toBe(0);
+  });
+});
+
+describe('a server with a token', () => {
+  it('keeps the token in the keychain only, and takes a new one when the same host is added again', async () => {
+    const seen: string[] = [];
+    const home = makeHome();
+    const boxes = new BoxHosts({
+      home: home.path, source: { image: '', repository: '' }, secrets: { hide: () => {} }, hasBot: () => true,
+      openKeychain: () => openKeychain({ home: home.path, backend: 'encrypted-file' }),
+      driverOf: async (_, token) => {
+        seen.push(await token());
+        return { check: async () => {} } as VmDriver;
+      },
+    });
+    onFileFinished(async () => boxes.close());
+    const settings = { certificate: 'AA' };
+    const host = { name: 'lab', address: 'https://pve.invalid:8006/', platform: 'pve', settings } as const;
+    expect(JSON.stringify(await boxes.attach({ ...host, token: 'first-secret' }))).not.toContain('first-secret');
+    expect(readFileSync(join(home.path, 'box-hosts.json'), 'utf8')).not.toContain('first-secret');
+    await boxes.attach({ ...host, token: 'second-secret' });
+    expect(seen.at(-1)).toBe('second-secret');
+    expect(await boxes.overview()).toHaveLength(1);
+    await expect(boxes.attach({ ...host, address: 'https://other.invalid/', token: 'x' })).rejects.toMatchObject({ kind: 'exists' });
+    await boxes.detach('lab');
+    await expect((await openKeychain({ home: home.path, backend: 'encrypted-file' })).get('box-host:lab')).resolves.toBeNull();
   });
 });
 

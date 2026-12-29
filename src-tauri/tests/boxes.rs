@@ -97,12 +97,13 @@ async fn each_action_asks_its_own_route() {
     let sent = connection.clone();
     let daemon = Daemon::answering(move |line| match line {
         "POST /v1/boxes/hosts/homelab/boxes/research/connect" => (200, json!({ "connection": sent })),
+        "POST /v1/boxes/hosts/check" => (200, json!({ "certificate": "AA:BB" })),
         _ => (200, json!({ "box": research(), "host": {}, "removed": true })),
     })
     .await;
     let client = &daemon.client;
     client.attach_box_host(json!({ "name": "homelab", "address": "ssh://orbit@box" })).await.unwrap();
-    client.check_box_host(json!({ "name": "homelab", "address": "ssh://orbit@box" })).await.unwrap();
+    assert_eq!(client.check_box_host(json!({ "name": "homelab", "address": "ssh://orbit@box" })).await.unwrap().as_deref(), Some("AA:BB"));
     client.provision_box("homelab", "research", None, false).await.unwrap();
     client.provision_box("homelab", "ledger", Some("ada"), true).await.unwrap();
     client.start_box("homelab", "research").await.unwrap();

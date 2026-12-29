@@ -19,7 +19,7 @@ export type Placement = z.infer<typeof Placement>;
 
 export const Platform = z.enum(['docker', 'hv', 'vb', 'pve', 'nas', 'vs']);
 export type Platform = z.infer<typeof Platform>;
-const Settings = z.partialRecord(z.enum(['image', 'storage', 'template', 'user', 'network', 'node', 'bridge']), z.string().max(1024).regex(/^[^\x00-\x1f]*$/));
+const Settings = z.partialRecord(z.enum(['image', 'storage', 'template', 'user', 'network', 'node', 'bridge', 'certificate']), z.string().max(1024).regex(/^[^\x00-\x1f]*$/));
 const hostFields = {
   name: BoxName,
   address: z.string().min(1).max(500),

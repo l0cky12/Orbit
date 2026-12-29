@@ -4,10 +4,11 @@ import { same } from "./placement";
 import { hasFailed } from "./words";
 
 const SETUP_MS = 1600;
+const SAMPLE_CERTIFICATE = Array.from({ length: 32 }, (_, index) => ((index * 37 + 91) % 256).toString(16).toUpperCase().padStart(2, "0")).join(":");
 
 /**
  * Simulated like the rest of the browser build: no computer is reached and no box runs.
- * An address with "offline" in it does not answer, and an image with "missing" in it makes setup fail.
+ * An address with "offline" in it does not answer, one with "self-signed" in it has an unknown certificate, and an image with "missing" in it makes setup fail.
  */
 export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
   const hosts = new Map<string, BoxHost>();
@@ -74,7 +75,10 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       if (boxNamed(target.host, target.box).state !== "running") throw new Error("this computer is not running");
       return { desktopUrl: "about:blank", phone: null };
     },
-    check: async (host) => reach(host),
+    async check(host) {
+      reach(host);
+      return host.address.includes("self-signed") && !host.settings?.certificate ? SAMPLE_CERTIFICATE : null;
+    },
     async attach({ token: _, ...host }) {
       reach(host);
       const engine = host.platform && host.platform !== "docker" ? "Ready to create virtual machines." : "29.0.0";

@@ -12,6 +12,7 @@ import { DockerHostProvider, type ImageSource } from './docker-provider.js';
 import { isSameTarget, PlacementFile } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { serverVm } from './server-vm.js';
+import { unknownCertificate } from './server-vm-tls.js';
 import { BoxError, BoxHost, type Box, type BoxConnection, type BoxProblem, type BoxRuntime, type HostHealth, type NewHost, type Placement, type Provision, type Target } from './types.js';
 import { MachineFile, VmHostProvider, type VmDriver } from './vm-provider.js';
 
@@ -76,27 +77,35 @@ export class BoxHosts {
     return Promise.all(this.#attached.map(viewOf));
   }
 
-  /** Tries the connection and saves nothing. */
-  async check({ token, ...host }: NewHost): Promise<void> {
-    this.#refuseTaken(host.name);
+  /** Tries the connection and saves nothing. Returns the fingerprint of a certificate that the user has to trust first, and then the token was not sent. */
+  async check({ token, ...host }: NewHost): Promise<string | null> {
+    this.#refuseTaken(host);
+    if (needsToken(host) && host.settings?.certificate === undefined) {
+      const certificate = await unknownCertificate(host.address);
+      if (certificate !== null) return certificate;
+    }
     const provider = this.#connect(host, this.#given(token));
     try {
       await provider.health();
+      return null;
     } finally {
       provider.close();
     }
   }
 
+  /** The same name and address again replaces the token, the certificate and the settings of that host. */
   async attach({ token, ...host }: NewHost): Promise<HostView> {
-    await this.check({ token, ...host });
-    this.#refuseTaken(host.name);
+    if ((await this.check({ token, ...host })) !== null) throw new BoxError('host_denied', 'Compare the fingerprint of the certificate and trust it first.');
+    this.#refuseTaken(host);
     if (token !== undefined && needsToken(host)) {
       await this.#keychain((keychain) => keychain.set(tokenEntry(host.name), token));
       this.#tokens.set(host.name, token);
-      this.#refuseTaken(host.name);
+      this.#refuseTaken(host);
     }
+    const old = this.#attached.find((each) => each.host.name === host.name);
+    old?.provider.close();
     const attached = { host, provider: this.#connect(host) };
-    this.#save([...this.#attached, attached]);
+    this.#save(old ? this.#attached.map((each) => (each === old ? attached : each)) : [...this.#attached, attached]);
     return viewOf(attached);
   }
 
@@ -180,8 +189,11 @@ export class BoxHosts {
     return (await this.provider(target.host).status(target.box)).privateBot;
   }
 
-  #refuseTaken(name: string): void {
-    if (this.#attached.some(({ host }) => host.name === name)) throw new BoxError('exists', `there is already a host named ${name}`);
+  #refuseTaken({ name, address, platform }: Omit<NewHost, 'token'>): void {
+    const taken = this.#attached.find(({ host }) => host.name === name)?.host;
+    if (!taken) return;
+    if (!needsToken(taken) || taken.platform !== platform || taken.address !== address) throw new BoxError('exists', `there is already a host named ${name}`);
+    if (this.#machines.on(name).some(({ step }) => step === 'creating' || step === 'installing')) throw new BoxError('in_use', `Skydocked is setting up a computer on ${name}. Wait until it is done.`);
   }
 
   #refuseUnknown(bot: string): void {
@@ -225,7 +237,15 @@ export class BoxHosts {
     const { home, source, driverOf = realDriver } = this.#options;
     const { name, address, platform = 'docker' } = host;
     if (platform !== 'docker') {
-      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, repository: source.repository, driver: () => driverOf(host, token, home) });
+      let made: Promise<VmDriver> | undefined;
+      const driver = () => {
+        made ??= driverOf(host, token, home).catch((error: unknown) => {
+          made = undefined;
+          throw error;
+        });
+        return made;
+      };
+      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, repository: source.repository, driver });
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);

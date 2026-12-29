@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { conflict, guestIPv4, markerOf, MEMORY_MIB, pending, request, setting, unfinished, VCPUS, waitForJob, type Management } from './server-vm-api.js';
+import type { Server } from './server-vm-tls.js';
 import { BoxError, type BoxState } from './types.js';
 
 const ID = /^[A-Za-z0-9:_-]+$/;
@@ -26,13 +27,13 @@ const STATES: Record<string, BoxState> = { POWERED_ON: 'running', POWERED_OFF: '
 const folderOf = (file: string | undefined) => file?.slice(0, file.lastIndexOf('/'));
 
 /** vCenter 7.0 Update 3 and later, through https://developer.broadcom.com/xapis/vsphere-automation-api/ */
-export async function vsphere(origin: string, settings: Record<string, string>, token: string): Promise<Management> {
+export async function vsphere(server: Server, settings: Record<string, string>, token: string): Promise<Management> {
   const user = setting(settings, 'user', /^[^\x00-\x1f:]+$/, 'It is a vCenter user such as user@vsphere.local.');
   const template = setting(settings, 'template', ID, 'It is the id of a powered-off VM, such as vm-123.');
   const basic = Buffer.from(`${user}:${token}`).toString('base64');
-  const session = z.string().min(1).parse(await request(`${origin}/api/session`, 'POST', { authorization: `Basic ${basic}` }));
+  const session = z.string().min(1).parse(await request(server, '/api/session', 'POST', { authorization: `Basic ${basic}` }));
 
-  const call = (method: string, path: string, body?: object) => request(`${origin}/api${path}`, method, { 'vmware-api-session-id': session }, body);
+  const call = (method: string, path: string, body?: object) => request(server, `/api${path}`, method, { 'vmware-api-session-id': session }, body);
   const machineOf = (vm: string) => `/vcenter/vm/${vm}`;
   const read = async (vm: string) => Vm.parse(await call('GET', machineOf(vm)));
   const encoded = encodeURIComponent;

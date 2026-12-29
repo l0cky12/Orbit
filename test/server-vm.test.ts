@@ -8,6 +8,7 @@ import { buffer } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { serverVm } from '../src/boxes/server-vm.js';
+import { unknownCertificate } from '../src/boxes/server-vm-tls.js';
 import { BoxError } from '../src/boxes/types.js';
 import { initializeTrustedCAs, setTrustedCAs } from '../src/trusted-ca.js';
 import { makeHome } from './helpers.js';
@@ -23,6 +24,7 @@ type Call = { method: string; path: string; query: URLSearchParams; headers: Inc
 
 const home = makeHome();
 const servers: Server[] = [];
+let requests = 0;
 let tls: { key: string; cert: string };
 let ca: string;
 
@@ -50,6 +52,7 @@ afterAll(() => setTrustedCAs(home.path, []));
 
 async function listen(answer: (call: Call) => Answer): Promise<{ server: Server; address: string }> {
   const server = createServer(tls, async (request, response) => {
+    requests++;
     const url = new URL(request.url!, 'https://fake');
     const bytes = await buffer(request);
     const type = request.headers['content-type'] ?? '';
@@ -61,6 +64,7 @@ async function listen(answer: (call: Call) => Answer): Promise<{ server: Server;
     const { status = 200, body: out } = answer({ method: request.method!, path: url.pathname, query: url.searchParams, headers: request.headers, body });
     response.writeHead(status, { 'content-type': 'application/json' }).end(out === undefined ? '' : JSON.stringify(out));
   });
+  server.on('upgrade', () => void requests++);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, address: `https://127.0.0.1:${(server.address() as AddressInfo).port}` };
@@ -428,14 +432,27 @@ describe.each(['pve', 'nas', 'vs'] as const)('a VM on %s', (platform) => {
     expect((await refusal(connect(platform, { ...fake, token: '' }).check(), fake)).kind).toBe('host_denied');
   });
 
-  it('refuses a certificate that this computer does not trust', async () => {
+  it('sends no secret to a server with an unknown certificate, and accepts exactly the one that the user trusted', async () => {
     const fake = await fakes[platform]();
     setTrustedCAs(home.path, []);
     try {
-      expect((await refusal(connect(platform, fake).check(), fake)).kind).toBe('host_unreachable');
+      const fingerprint = await unknownCertificate(fake.address);
+      expect(fingerprint).toMatch(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+      const seen = requests;
+      expect((await refusal(connect(platform, fake).check(), fake)).kind).toBe('host_denied');
+      const other = 'AA:'.repeat(31) + 'AA';
+      expect(await refusal(connect(platform, { ...fake, settings: { ...fake.settings, certificate: other } }).check(), fake)).toMatchObject({ kind: 'host_denied', message: expect.stringContaining('another certificate') as string });
+      expect(requests).toBe(seen);
+      /* The certificate names another address than this one, as it does on many home servers. */
+      const settings = { ...fake.settings, certificate: fingerprint ?? '' };
+      const vm = connect(platform, { ...fake, address: fake.address.replace('127.0.0.1', 'localhost'), settings });
+      await vm.check();
+      await vm.create(ID, USER_DATA);
+      expect(await vm.status(ID)).toBe('running');
     } finally {
       setTrustedCAs(home.path, [ca]);
     }
+    expect(await unknownCertificate(fake.address)).toBeNull();
   });
 
   it('refuses unsafe addresses, ids and settings before it sends anything', async () => {

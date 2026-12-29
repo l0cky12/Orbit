@@ -14,7 +14,7 @@ export function agentdClient(send?: typeof fetch): BoxesClient {
     setDefault: (target) => call("PUT", "/placement/default", { target }),
     assign: (bot, target) => call("PUT", botAt(bot), { target }),
     screen: async (bot) => (await call<{ connection: BoxConnection }>("POST", `${botAt(bot)}/screen`, {})).connection,
-    check: (host) => call("POST", "/hosts/check", host),
+    check: async (host) => (await call<{ certificate?: string | null }>("POST", "/hosts/check", host)).certificate ?? null,
     attach: (host) => call("POST", "/hosts", host),
     detach: (host) => call("DELETE", hostAt(host)),
     provision: (host, name, bot, isPrivate) => call("POST", `${hostAt(host)}/provision`, { name, bot, isPrivate }),

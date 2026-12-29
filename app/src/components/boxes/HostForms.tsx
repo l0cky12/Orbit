@@ -1,7 +1,6 @@
 import { useId, useState, type ComponentProps } from "react";
 import type { Detection, NewHost, Platform, Setting } from "../../core/boxes/types";
-import { openDialog } from "../../ui/overlay-state";
-import { SubmitForm, textIn } from "../dialogs/form";
+import { textIn } from "../dialogs/form";
 import { client } from "./client";
 import { Machine } from "./Machine";
 import { freeName, isLocal, platforms } from "./placement";
@@ -52,16 +51,19 @@ const desktopHost = (placeholder: string, product: string) => ({
   help: `Skydocked connects with your SSH key. Enter local to use ${product} on this PC.`,
 });
 
+const OWN_IMAGE = "Leave this empty and Skydocked downloads Debian 13.";
+
 const forms: Readonly<Record<Platform, HostForm>> = {
   pve: {
     address: https("https://pve.home.arpa:8006"),
     token: { label: "API token", placeholder: "user@realm!id=secret" },
-    fields: [
-      { name: "node", label: "Node", placeholder: "pve-01" },
-      { name: "image", label: "Image", placeholder: "local:import/debian.qcow2", help: "An import volume on this node, not a path on this PC." },
-      { name: "storage", label: "Disk storage", placeholder: "local-lvm" },
+    fields: [],
+    advanced: [
+      { name: "node", label: "Node", placeholder: "pve-01", help: "Needed when the cluster has more than one." },
+      { name: "storage", label: "Disk storage", placeholder: "local-lvm", help: "Leave this empty and Skydocked picks one." },
+      { name: "image", label: "Image", placeholder: "local:import/debian.qcow2", help: OWN_IMAGE },
+      { name: "bridge", label: "Network bridge", placeholder: "vmbr0", help: "Leave this empty to use vmbr0." },
     ],
-    advanced: [{ name: "bridge", label: "Network bridge", placeholder: "vmbr0", help: "Leave this empty to use vmbr0." }],
   },
   nas: {
     address: { ...https("https://nas.home.arpa"), help: "Needs TrueNAS 25.10 or later." },
@@ -74,18 +76,19 @@ const forms: Readonly<Record<Platform, HostForm>> = {
   },
   hv: {
     address: desktopHost("ssh://user@hv01.home.arpa", "Hyper-V"),
-    fields: [{ name: "image", label: "Image", placeholder: "C:\\Images\\debian-gen2.vhdx", help: "The full path of a Generation 2 cloud image (.vhdx) on the computer that runs Hyper-V." }],
+    fields: [],
     advanced: [
       { name: "storage", label: "VM folder", placeholder: "D:\\VMs", help: "A folder on the computer that runs Hyper-V." },
       { name: "network", label: "Virtual switch", placeholder: "Default Switch" },
+      { name: "image", label: "Image", placeholder: "C:\\Images\\debian-gen2.vhdx", help: OWN_IMAGE },
     ],
   },
   vb: {
     address: desktopHost("ssh://user@lab.home.arpa", "VirtualBox"),
-    fields: [{ name: "image", label: "Image", placeholder: "/home/user/images/debian.vdi", help: "The full path of a cloud image (.vdi, .vhd or .vmdk) on the computer that runs VirtualBox." }],
+    fields: [],
     advanced: [
       { name: "storage", label: "VM folder", placeholder: "/home/user/vms", help: "A folder on the computer that runs VirtualBox." },
-      { name: "network", label: "Network adapter", placeholder: "eth0" },
+      { name: "image", label: "Image", placeholder: "/home/user/images/debian.vdi", help: OWN_IMAGE },
     ],
   },
   vs: {
@@ -135,26 +138,38 @@ function readHost(form: FormData, platform: Platform): NewHost {
 
 export type Done = (name: string, platform: Platform) => void;
 
-/** Docker needs nothing else. A hypervisor also needs an image, so it asks for that first. */
 export function attachDetected({ platform, address }: Detection, taken: readonly string[], done: Done): Promise<void> {
   const name = freeName(platform === "docker" ? "this-pc" : `this-pc-${platform}`, taken);
-  if (platform === "docker") return change((boxes) => boxes.attach({ name, address })).then(() => done(name, platform));
-  openDialog({
-    className: "dialog-small dialog-boxes",
-    title: `Use ${platforms[platform]} on this PC`,
-    body: (
-      <SubmitForm troubleClass="boxes-trouble" confirm="Attach" busyLabel="Checking" submit={async (form) => {
-        const host = { ...readHost(form, platform), address };
-        await change((boxes) => boxes.attach(host));
-        done(host.name, platform);
-      }}>
-        <p>This PC must stay awake while bots use its computers.</p>
-        <NameField label="Host name" defaultValue={name} />
-        <SettingFields platform={platform} />
-      </SubmitForm>
-    ),
-  });
-  return Promise.resolve();
+  return change((boxes) => boxes.attach({ name, address, platform })).then(() => done(name, platform));
+}
+
+const WHERE: Partial<Record<Platform, string>> = {
+  pve: "In Proxmox, select the node, then System, then Certificates. Compare it with the fingerprint of pveproxy-ssl.pem, or of pve-ssl.pem if there is no such row.",
+  nas: "In your browser, open the TrueNAS page, select the lock next to the address, and look at the SHA-256 fingerprint of the certificate.",
+  vs: "In your browser, open the vCenter page, select the lock next to the address, and look at the SHA-256 fingerprint of the certificate.",
+};
+
+interface Unknown {
+  readonly host: NewHost;
+  readonly certificate: string;
+}
+
+function TrustServer({ flow, unknown: { host, certificate }, back, trusted }: { flow: Flow; unknown: Unknown; back: () => void; trusted: (host: NewHost) => void }) {
+  const trust = async () => {
+    const known = { ...host, settings: { ...host.settings, certificate } };
+    await client.check(known);
+    trusted(known);
+  };
+  return (
+    <Step flow={{ ...flow, back }} backLabel="Back" confirm="Trust this server" busyLabel="Checking the connection" submit={trust}>
+      <Heading title="Is this your server?" note="It uses a certificate that it made itself. That is normal at home, but Skydocked cannot tell whose server it is." />
+      <div className="box-panel">
+        <Fact label="Address">{host.address}</Fact>
+        <div className="box-fingerprint"><span>SHA-256 fingerprint</span><code>{certificate}</code></div>
+      </div>
+      <Tip callout>{host.platform && WHERE[host.platform]} Skydocked has not sent your {host.platform === "vs" ? "password" : "token"} yet.</Tip>
+    </Step>
+  );
 }
 
 function HostReady({ flow, host, back }: { flow: Flow; host: NewHost; back: () => void }) {
@@ -179,16 +194,20 @@ function HostReady({ flow, host, back }: { flow: Flow; host: NewHost; back: () =
 export function AddHost({ flow }: { flow: Flow }) {
   const [platform, setPlatform] = useState<Platform>("pve");
   const [checked, setChecked] = useState<NewHost | null>(null);
+  const [unknown, setUnknown] = useState<Unknown | null>(null);
   const { address, login, token } = forms[platform];
   const check = async (form: FormData) => {
     const host = readHost(form, platform);
-    if (flow.data.hosts.some(({ name }) => name === host.name)) throw new Error("You already have a host with that name.");
-    await client.check(host);
-    setChecked(host);
+    // Adding a server again gives it a new token or certificate.
+    const isTaken = flow.data.hosts.some((each) => each.name === host.name && (!token || each.platform !== platform || each.address !== host.address));
+    if (isTaken) throw new Error("You already have a host with that name.");
+    const certificate = await client.check(host);
+    if (certificate) setUnknown({ host, certificate });
+    else setChecked(host);
   };
   return (
     <>
-      <div hidden={!!checked}>
+      <div hidden={!!checked || !!unknown}>
         <Step flow={flow} submit={check} confirm="Check connection" busyLabel="Checking the connection">
           <Heading title="Add host" note="Connect to a computer on your network or a remote server." />
           <div className="box-panel">
@@ -211,7 +230,8 @@ export function AddHost({ flow }: { flow: Flow }) {
           </Tip>
         </Step>
       </div>
-      {checked && <HostReady flow={flow} host={checked} back={() => setChecked(null)} />}
+      {unknown && !checked && <TrustServer flow={flow} unknown={unknown} back={() => setUnknown(null)} trusted={setChecked} />}
+      {checked && <HostReady flow={flow} host={checked} back={() => { setChecked(null); setUnknown(null); }} />}
     </>
   );
 }

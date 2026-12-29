@@ -52,6 +52,8 @@ struct HostSettings {
     node: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bridge: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    certificate: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -139,6 +141,11 @@ struct Overview {
 }
 
 #[derive(Deserialize)]
+struct Checked {
+    certificate: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Connected {
     connection: BoxConnection,
 }
@@ -173,8 +180,9 @@ impl Client {
         Ok(BoxConnection { phone: None, ..connection })
     }
 
-    pub async fn check_box_host(&self, host: Value) -> Result<(), ApiError> {
-        self.call_within(CHECK_WITHIN, Method::POST, "/v1/boxes/hosts/check", Some(host)).await.map(drop)
+    /// The fingerprint of a certificate that the user has to trust first, if there is one.
+    pub async fn check_box_host(&self, host: Value) -> Result<Option<String>, ApiError> {
+        Ok(understood::<Checked>(self.call_within(CHECK_WITHIN, Method::POST, "/v1/boxes/hosts/check", Some(host)).await?)?.certificate)
     }
 
     pub async fn attach_box_host(&self, host: Value) -> Result<(), ApiError> {

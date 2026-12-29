@@ -123,6 +123,9 @@
 .box-fact + .box-fact { border-top: 1px solid var(--panel-border); }
 .box-fact span { color: var(--text-soft); min-width: 96px; }
 .box-fact b { text-align: right; }
+.box-fingerprint { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--panel-border); font-size: var(--label-size); }
+.box-fingerprint span { color: var(--text-soft); }
+.box-fingerprint code { font-size: var(--small-size); line-height: 1.6; overflow-wrap: anywhere; user-select: all; }
 .box-panel > .box-machine { padding-bottom: 10px; }
 .box-actions { justify-content: space-between; margin-top: 18px; }
 .box-actions .box-text { color: var(--text-soft); }

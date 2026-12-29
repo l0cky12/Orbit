@@ -57,6 +57,17 @@ test("each action calls its agentd route and sends no token of its own", async (
   ]);
 });
 
+test("the check hands on the fingerprint of an unknown certificate, and nothing when all is well", async () => {
+  const host = { name: "lab", address: "https://self-signed.home.arpa", platform: "pve", token: "t" };
+  const answers = [{ certificate: "AA:BB" }, { certificate: null }, {}];
+  const client = agentdClient(async () => Response.json(answers.shift()));
+  assert.deepEqual([await client.check(host), await client.check(host), await client.check(host)], ["AA:BB", null, null]);
+  const sample = sampleClient();
+  const certificate = await sample.check(host);
+  assert.match(certificate, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  assert.equal(await sample.check({ ...host, settings: { certificate } }), null);
+});
+
 test("a refusal keeps the reason that agentd gave", async () => {
   const client = agentdClient(async () => Response.json({ error: "there is already a box named research" }, { status: 409 }));
   await assert.rejects(client.provision("homelab", "research", null, false), { message: "there is already a box named research" });
