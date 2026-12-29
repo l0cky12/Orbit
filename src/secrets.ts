@@ -255,16 +255,17 @@ export class Secrets {
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
+  /** Only for freshly parsed events. Unchanged branches belong to this read. */
   redactStoredEvents<T>(value: T): T {
     const seen = new Map<string, string>();
-    return mapStrings(value, (text) => {
+    return redactStored(value, (text) => {
       if (text.length > 2048) return this.redact(text);
       const clean = seen.get(text);
       if (clean !== undefined) return clean;
       const redacted = this.redact(text);
       if (seen.size < 256) seen.set(text, redacted);
       return redacted;
-    });
+    }) as T;
   }
 
   redactCut(text: string): { clean: string; unfinished: string } {
@@ -376,6 +377,34 @@ export class SecretStore {
     const kept = inFile.filter(([name, value]) => !isObsolete(name, value));
     if (kept.length < inFile.length) saveSecrets(this.#home, Object.fromEntries(kept));
   }
+}
+
+function redactStored(node: unknown, redact: (text: string) => string): unknown {
+  if (typeof node === 'string') return redact(node);
+  if (node === null || typeof node !== 'object') return node;
+  if (Array.isArray(node)) {
+    let copy: unknown[] | undefined;
+    for (let i = 0; i < node.length; i++) {
+      const clean = redactStored(node[i], redact);
+      if (clean !== node[i]) (copy ??= node.slice())[i] = clean;
+    }
+    return copy ?? node;
+  }
+
+  const record = node as Record<string, unknown>;
+  const keys = Object.keys(record);
+  let entries: [string, unknown][] | undefined;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const name = redact(key);
+    const clean = redactStored(record[key], redact);
+    if (name !== key || clean !== record[key]) {
+      entries ??= Object.entries(record);
+      entries[i] = [name, clean];
+    }
+  }
+  // Rebuild in source order so later keys win collisions and __proto__ stays a data property.
+  return entries ? Object.fromEntries(entries) : node;
 }
 
 function mapStrings<T>(value: T, map: (text: string) => string): T {
