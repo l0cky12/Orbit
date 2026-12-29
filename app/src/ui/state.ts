@@ -130,7 +130,7 @@ export const firstView: SavedView = {
   hiddenSuggestions: [],
   prefs: {
     accent: "Bot color", density: "cozy", language: "Follow system", spelling: true,
-    wordWrap: false, modifierSend: false, chatShortcut: true, login: true,
+    wordWrap: true, modifierSend: false, chatShortcut: true, login: true,
     voiceOnPoint: false, tray: true, notify: true, sound: false, autoUpdate: true, reads: true, writes: false,
   },
 };
