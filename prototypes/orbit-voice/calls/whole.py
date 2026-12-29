@@ -70,6 +70,8 @@ subprocess.run(["xdotool", "key", "Escape"], check=True)
 time.sleep(0.5)
 subprocess.run(["xdotool", "mousemove", "700", "782", "click", "1", "type", "--delay", "5", "When is the party?"], check=True)
 subprocess.run(["xdotool", "key", "Return"], check=True)
+until("the typed message to show", lambda: is_blue((1020, 141)), 40)
+tell("the typed message shows in the chat", True)
 time.sleep(3)
 shot("typed")
 request = model(0)[-1]
