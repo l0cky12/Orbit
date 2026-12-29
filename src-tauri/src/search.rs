@@ -88,7 +88,9 @@ mod tests {
         let (quit, quitting) = watch::channel(false);
         let client = Client::new(linked.clone(), Sessions::open(home.path().join("sessions.json")).unwrap());
         let supervisor = tokio::spawn(supervise(agentd, Some(Launch::at(main)), home.path().join("agentd.log"), link, quitting));
-        timeout(Duration::from_secs(20), linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+        // Starting agentd takes several times longer on a busy Windows computer.
+        let soon = Duration::from_secs(if cfg!(windows) { 60 } else { 20 });
+        timeout(soon, linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
 
         let bots = ["pip".to_owned(), "fern".to_owned(), "new".to_owned()];
         assert_eq!(client.search_messages("tide", &bots).await.unwrap(), Found::default());

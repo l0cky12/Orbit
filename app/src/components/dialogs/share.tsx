@@ -12,11 +12,11 @@ const initialsOf = (who: string) =>
     .join("")
     .toUpperCase();
 
-const Person = ({ initials, name, role }: { initials: string; name: string; role: string }) => (
+const Person = ({ name, owner }: { name: string; owner?: boolean }) => (
   <li>
-    <span className="initials">{initials}</span>
+    {owner ? <span className="skydocked-mark" aria-hidden="true" /> : <span className="initials">{initialsOf(name)}</span>}
     <b>{name}</b>
-    <small>{role}</small>
+    <small>{owner ? "Owner" : "Can chat"}</small>
   </li>
 );
 
@@ -44,9 +44,9 @@ function Share({ botName }: { botName: string }) {
         <button className="pill is-solid">Add</button>
       </form>
       <ul className="people">
-        <Person initials={account.initials} name={account.name} role="Owner" />
+        <Person name={account.name} owner />
         {added.map((name, index) => (
-          <Person key={index} initials={initialsOf(name)} name={name} role="Can chat" />
+          <Person key={index} name={name} />
         ))}
       </ul>
       <p className="fine">Sharing is simulated. No invitation is sent.</p>

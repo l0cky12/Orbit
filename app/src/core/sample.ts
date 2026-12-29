@@ -236,7 +236,7 @@ export const apps: readonly App[] = [
   { name: "Notes", icon: "page", note: "Search and write pages", on: false },
   { name: "Browser", icon: "globe", note: "Open and read pages", on: false },
 ];
-export const account = { name: "Sam Okafor", initials: "SO", plan: "Local profile" } as const;
+export const account = { name: "Sam Okafor", plan: "Local profile" } as const;
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const EVERY_DAY = [0, ...WEEKDAYS, 6];

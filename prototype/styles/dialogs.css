@@ -157,8 +157,6 @@
 .apps-none { padding: 40px 23px; color: var(--text-soft); text-align: center; }
 
 .dialog-about { width: 320px; padding: 34px 22px 24px; background: var(--menu); text-align: center; }
-.dialog-about .avatar { margin: 0 auto 14px; }
-.dialog-about h2 { font-size: var(--title-size); font-weight: var(--weight-medium); letter-spacing: var(--title-track); }
 .dialog-about p { color: var(--text-soft); }
 .dialog-about .pill { margin: 16px 0; height: 32px; }
 

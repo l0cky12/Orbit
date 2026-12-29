@@ -15,7 +15,7 @@
       <div class="sidebar-foot">
         <button class="rail-button only-compact" data-action="create-bot" aria-label="Create Bot">${icon("plus", 20)}</button>
         <button class="rail-button only-compact" data-action="open-apps" aria-label="Connect apps">${icon("apps", 18)}</button>
-        <button class="account" data-action="account-menu" aria-label="Account menu, ${escape(account.name)}" aria-haspopup="menu"><span>${escape(account.initials)}</span></button>
+        <button class="account skydocked-mark" data-action="account-menu" aria-label="Account menu, ${escape(account.name)}" aria-haspopup="menu"></button>
         <button class="pill connect only-full" data-action="open-apps">Connect apps</button>
         <button class="round update only-full" data-action="open-update" aria-label="Update ready" data-tip="Update ready">${icon("update", 18)}</button>
       </div>`;
