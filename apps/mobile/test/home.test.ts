@@ -185,6 +185,22 @@ test.each([401, 200])('does not open cached chats when a saved session is revoke
   expect(JSON.stringify(vault.saved)).not.toContain(session.token);
 });
 
+test('a Home outage marks cached runs offline until the box answers again', async () => {
+  let down = true;
+  const { fetch } = fakeFetch(({ method }) => {
+    if (method === 'POST') return json(session);
+    return down ? json({ error: 'home_starting' }, 503) : json({ runs: [] });
+  });
+  const connection = createConnection({ vault: memoryVault(), fetch, randomBytes });
+  await connection.signIn(server, account.email, 'pw');
+  const client = connected(connection);
+  await expect(client.runs('brief')).rejects.toMatchObject({ status: 503 });
+  expect(connection.store.get().reach).toMatchObject({ status: 'offline', cause: 'home' });
+  down = false;
+  expect(await client.runs('brief')).toEqual([]);
+  expect(connection.store.get().reach.status).toBe('online');
+});
+
 test('an offline restart keeps the saved session and drafts', async () => {
   const vault = memoryVault();
   const { fetch } = fakeFetch(({ method }) => method === 'POST' ? json(session) : json({ error: 'down' }, 503));
