@@ -113,14 +113,23 @@ describe('a Slack trigger', () => {
     const db = new Database(join(home.path, 'slack.sqlite'));
     db.prepare('UPDATE inbox SET at = ? WHERE id = (SELECT MIN(id) FROM inbox)').run(new Date(Date.now() - 2 * 60 * 60_000).toISOString());
     db.close();
+    const release = slack.hold('users.info');
     const again = await boot(home, slack);
-    const problem = await until('the reason', async () => (await overview(again.api)).workspaces[0]?.problem);
+    const readProblem = async () => (await overview(again.api)).workspaces[0]?.problem;
+    try {
+      expect(await until('the expired event warning', readProblem)).toContain('were dropped (1).');
+    } finally {
+      release();
+    }
+    const problem = await until('the failed Slack lookup', async () => {
+      const warning = await readProblem();
+      return warning?.includes('Events wait until Slack answers again.') && warning;
+    });
     expect(problem).toMatch(/were dropped \(1\)\. Events wait until Slack answers again\./);
   });
 
   it('waits while the last run needs approval, and never approves a call by itself', async ({ expect }) => {
     const { api, slack, home, routine } = await withTrigger(call('write_file', { path: 'note.txt', content: 'x' }));
-    await api.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
     await slack.emit(message('one'));
     const [run] = await finished(api, routine.id, 1);
     expect(run?.outcome).toBe('waiting_approval');

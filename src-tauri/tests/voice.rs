@@ -107,7 +107,9 @@ impl Computer {
 
     fn is_running(&self, name: &str) -> bool {
         let Ok(id) = fs::read_to_string(self.at(name)) else { return false };
-        fs::read_to_string(format!("/proc/{}/stat", id.trim())).is_ok_and(|stat| !stat.contains(") Z "))
+        // The shell truncates the file before writing the PID. An empty ID would read /proc/stat.
+        let Ok(pid) = id.trim().parse::<u32>() else { return false };
+        fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
     }
 
     async fn wait_until_running(&self, name: &str, running: bool) {
@@ -468,6 +470,13 @@ async fn cancel_ends_what_a_launcher_script_started() {
     voice.cancel(1);
     assert!(writing.await.unwrap().is_err());
     computer.wait_until_running("real", false).await;
+}
+
+#[test]
+fn an_empty_pid_file_does_not_signal_a_running_recorder() {
+    let computer = Computer::new();
+    fs::write(computer.at("real"), "").unwrap();
+    assert!(!computer.is_running("real"));
 }
 
 #[tokio::test]

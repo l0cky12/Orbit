@@ -1,4 +1,4 @@
-import type { HistoryFormat, PermissionChoice, PermissionSettings, ToolRule, ToolRuleChoice } from "../../native/bridge";
+import type { HistoryFormat, PermissionSettings, ToolRule, ToolRuleChoice } from "../../native/bridge";
 
 export interface RulesClient {
   getPermissions(): Promise<PermissionSettings>;
@@ -6,21 +6,6 @@ export interface RulesClient {
   list(): Promise<readonly ToolRule[]>;
   set(name: string, rule: ToolRuleChoice | null): Promise<void>;
   exportHistory(format: HistoryFormat): Promise<string>;
-}
-
-export const RULE_CHOICES: readonly (readonly [ToolRuleChoice, string])[] = [
-  ["allow", "Allow"],
-  ["ask", "Ask"],
-  ["deny", "Deny"],
-];
-
-const labelOf = (rule: ToolRuleChoice) => RULE_CHOICES.find(([value]) => value === rule)?.[1] ?? rule;
-
-export const ruleAfterPick = (picked: PermissionChoice): ToolRuleChoice | null => picked === "auto" ? null : picked;
-
-export function noteOf(tool: ToolRule): string {
-  const why = tool.allowRefused ?? tool.reason;
-  return [tool.available ? "" : "Not connected now", `Default: ${labelOf(tool.default)}`, why].filter(Boolean).join(" · ");
 }
 
 /** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
@@ -54,7 +39,7 @@ const SAMPLE_HISTORY = [
 
 export function sampleRules(): RulesClient {
   const defaults: PermissionSettings = {
-    mode: "auto", askFirst: [], neverAsk: [], computer: "auto", groups: {},
+    mode: "auto", askFirst: [], neverAsk: [], neverAllow: [], computer: "auto", groups: {},
     routeThroughComputer: false, certs: [], routeActive: false, cloud: true,
   };
   const demoStorage = typeof window === "undefined" ? undefined : window.sessionStorage;
@@ -73,9 +58,9 @@ export function sampleRules(): RulesClient {
     tool("list_files", "allow"),
     tool("write_file", "ask", "writes a file"),
     tool("run_command", "ask", "runs a program"),
-    tool("run_command_with_network", "allow", "runs a program with network access", "Network commands can send workspace files. Auto-review asks before a command uses a saved secret."),
+    tool("run_command_with_network", "ask", "runs a program with network access", "Network commands can send workspace files. Auto-review asks before a command uses a saved secret."),
     tool("memory_write", "ask", "adds to long-term memory, which every later session reads"),
-    { ...tool("mcp__calendar__list_events", "allow"), readOnly: true },
+    { ...tool("mcp__calendar__list_events", "ask"), readOnly: true },
     tool("mcp__calendar__create_event", "ask", "calls create_event on the MCP server calendar"),
   ].map((entry) => ({ ...entry, rule: overrides[entry.name] ?? null }));
   return {

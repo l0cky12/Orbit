@@ -19,7 +19,7 @@ const CANARY = 'ORBIT-MAIL-81043';
 const SHARING = '/v1/google/sharing';
 const RECORDER = { provider: 'openai-compatible', model: 'recorder' };
 const SEARCH = 'mcp__orbit-gmail__search_messages';
-const GUIDANCE = /Google data and AI in Connect apps/;
+const GUIDANCE = /Google data and AI in Apps/;
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
 const asks = (name: string, input: unknown) => sse(callPart(0, 'call_recorded', name, JSON.stringify(input)), delta({}, 'tool_calls'), '[DONE]');
 
@@ -202,6 +202,21 @@ describe('Google data and a recipient without a grant', () => {
     await sharing.api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: RECORDER, text: 'Summarize my previous request.' });
     expect((await new Session(sharing.api, chat.id).settled()).lastTurn?.reason).toMatch(GUIDANCE);
     expect(moved.received).toEqual([]);
+  });
+
+  it('keeps saved Gmail results protected after uninstall and restart', async ({ expect }) => {
+    const sharing = await rig();
+    await sharing.connect();
+    const chat = await sharing.session();
+    await sharing.readGmail(chat);
+    await sharing.api.call('DELETE', '/v1/google/gmail');
+    await sharing.restart();
+
+    const saved = await new Session(sharing.api, chat.id).results();
+    expect(JSON.stringify(saved)).toContain(CANARY);
+    const replay = await sharing.ask(chat, 'Summarize my previous request.');
+    expect(replay.received).toEqual([]);
+    expect(replay.view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(GUIDANCE) });
   });
 
   it('does not let a compaction summary carry Gmail results to a recipient without a grant', async ({ expect }) => {

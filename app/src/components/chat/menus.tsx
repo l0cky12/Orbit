@@ -1,11 +1,13 @@
-import type { ApprovalItem, Item } from "../../core/types";
+import type { Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
-import { core, itemsOf, native, useItems, view } from "../../ui/session";
+import { core, itemsOf, native, routineSuggestions, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
+import { enabled as remindersEnabled } from "../reminders/client";
+import { openReminder } from "../reminders/Editor";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
 import { canReadAloud, readAloud } from "./reading";
@@ -98,29 +100,36 @@ function repeat(botId: string, itemId: string) {
   if (again) sendAgain(botId, again.text);
 }
 
+export function countReadText(locale: string) {
+  switch (locale.split("-")[0]) {
+    case "es": return { label: "Contar para rutinas", ok: "Consulta incluida en las sugerencias de rutinas.", failed: "No se pudo incluir esta consulta." };
+    case "fr": return { label: "Compter pour les routines", ok: "Consultation incluse dans les suggestions de routines.", failed: "Impossible d’inclure cette consultation." };
+    case "de": return { label: "Für Routinen mitzählen", ok: "Diese Abfrage zählt für Routinenvorschläge.", failed: "Diese Abfrage konnte nicht gezählt werden." };
+    default: return { label: "Count for routines", ok: "This check counts toward routine suggestions.", failed: "Couldn’t count this check." };
+  }
+}
+
 export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
+  const message = item.kind === "text" && /^t\d+$/.test(item.id) ? Number(item.id.slice(1)) : 0;
   const markdown = markdownOf(item);
   const again = resendOf(itemsOf(botId), item.id);
   const stop = native?.stopForMessage(botId, item.id);
+  const count = routineSuggestions?.countAction(botId, item.id);
+  const words = countReadText(navigator.language);
   openMenu(anchor, [
     { body: <Reactions anchor={anchor} botId={botId} itemId={item.id} /> },
     "-",
     { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
+    ...(remindersEnabled && message && core.snapshot().bots.some((bot) => bot.id === botId && !bot.shared)
+      ? [{ label: "Remind me", icon: "clock" as const, run: () => openReminder({ botId, source: { message }, label: plainText(item) }) }] : []),
+    ...(count ? [{ label: words.label, icon: "again" as const, run: () => void count().then((ok) => toast(ok ? words.ok : words.failed)) }] : []),
     ...(stop ? [{ label: "Stop request", icon: "stop" as const, run: stop }] : []),
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
     { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
     ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     ...(canReadAloud() ? [{ label: "Read aloud", icon: "speaker" as const, disabled: item.kind !== "text", run: () => readAloud(item.id) }] : []),
-  ], { width: 212 });
-}
-
-export function openApprovalMenu(anchor: HTMLElement, botId: string, item: ApprovalItem) {
-  const choose = (always: boolean) => () => core.setAlways({ botId, itemId: item.id, always });
-  openMenu(anchor, [
-    { label: "Allow once", checked: !item.always, run: choose(false) },
-    { label: "Always allow", checked: Boolean(item.always), run: choose(true) },
-  ], { side: "end", width: 170 });
+  ], { width: count ? 252 : 212 });
 }
 
 export function openComposerMenu(anchor: HTMLElement, botId: string) {

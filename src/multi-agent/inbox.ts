@@ -66,6 +66,11 @@ export class Inbox {
     return this.nextWake(sessionId) !== null;
   }
 
+  /** How many turns a session still has to run, with the one that runs now. */
+  load(sessionId: string): number {
+    return this.#db.prepare<[string], number>(`SELECT COUNT(*) FROM agent_inbox WHERE state != 'done' AND (state = 'running' OR wakes = 1) AND session_id = ?`).pluck().get(sessionId) ?? 0;
+  }
+
   running(): InboxItem[] {
     return this.#db.prepare<[], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state != 'done' AND state = 'running' ORDER BY seq`).all().map(toItem);
   }

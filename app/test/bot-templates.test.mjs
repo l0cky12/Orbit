@@ -6,7 +6,11 @@ import templates from "../src/core/templates.json" with { type: "json" };
 
 const eggbot = templates.find(({ id }) => id === "dr-eggbot");
 const link = `orbit-bot://install/dr-eggbot/${eggbot.version}`;
-const { botTemplate } = await load("/src/core/templates.ts");
+const { templateLink, bundledTemplate } = await load("/src/core/templates.ts");
+function botTemplate(address) {
+  const ref = templateLink(address);
+  return ref && bundledTemplate(ref);
+}
 const { ABOUT_LIMIT, BOT_NAME_LIMIT } = await load("/src/core/types.ts");
 const { instructionsOf } = await load("/src/native/core.ts");
 

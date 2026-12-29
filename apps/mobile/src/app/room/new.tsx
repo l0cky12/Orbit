@@ -11,7 +11,7 @@ import { Field } from '../../ui/Field';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
-import { Chip, Row } from '../../ui/Row';
+import { Row } from '../../ui/Row';
 import { Notice, Screen, Trouble } from '../../ui/Screen';
 
 export default function NewRoom() {
@@ -45,21 +45,11 @@ export default function NewRoom() {
       {agents && agents.length >= 2 && (
         <>
           <Field testID="room-title" label="Title" placeholder="Plan the trip" value={title} onChangeText={setTitle} editable={!isCreating} maxLength={200} />
-          <Label color="textSoft">Pick at least two Bots. The first one you pick is the lead. It gets the messages that name nobody.</Label>
+          <Label color="textSoft">Pick at least two Bots. Every Bot answers each message.</Label>
           <Card>
-            {agents.map(({ id, name }) => {
-              const place = picked.indexOf(id);
-              return (
-                <Row
-                  key={id}
-                  icon="person"
-                  title={name}
-                  isPicked={place >= 0}
-                  end={place === 0 ? <Chip text="Lead" tone="accent" /> : undefined}
-                  onPress={() => setPicked(toggled(picked, id))}
-                />
-              );
-            })}
+            {agents.map(({ id, name }) => (
+              <Row key={id} icon="person" title={name} isPicked={picked.includes(id)} onPress={() => setPicked(toggled(picked, id))} />
+            ))}
           </Card>
           {problem && (
             <Label variant="small" color="danger" accessibilityRole="alert">

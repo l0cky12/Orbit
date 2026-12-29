@@ -36,7 +36,7 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
-    routine_suggestions::{Offer as RoutineOffer, ReadAccess, Settings as SuggestionSettings, SuggestionDraft},
+    routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
@@ -76,6 +76,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         bug_report_status,
         bug_reporting_enabled,
         byo_clouds,
+        calendar_review,
         cancel_connector_login,
         cancel_dictation,
         cancel_download,
@@ -121,7 +122,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         detach_box_host,
         detect_hardware,
         discard_draft_card,
+        follow_up_draft_card,
         dismiss_point_and_chat,
+        download_bot_template,
         download_model,
         draft_card,
         export_approvals,
@@ -185,6 +188,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        uninstall_google_app,
         remove_kokoro,
         remove_slack_trigger,
         remove_slack_workspace,
@@ -199,6 +203,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_document,
         save_draft_card,
         review_draft_card,
+        review_skipped,
         save_home_profile,
         save_library_file,
         save_provider_key,
@@ -209,7 +214,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_draft_card,
         send_message,
         chat_follow_ups,
+        chat_reminders,
+        claim_reminders,
         set_routine_suggestion_settings,
+        rename_google_account,
         set_google_default,
         set_google_sharing,
         set_obsidian_skills,
@@ -313,6 +321,11 @@ async fn save_home_profile(connection: State<'_, Arc<Connection>>, revision: u64
 }
 
 #[tauri::command]
+async fn download_bot_template(id: String) -> Result<Value, String> {
+    crate::bot_templates::download(&id).await
+}
+
+#[tauri::command]
 async fn load_documents(connection: State<'_, Arc<Connection>>) -> Answer<BTreeMap<String, String>> {
     Ok(connection.documents.load()?)
 }
@@ -401,8 +414,8 @@ client_commands! {
     routine_suggestion_settings() -> Answer<Option<SuggestionSettings>> => routine_suggestion_settings();
     set_routine_suggestion_settings(enabled: bool, reset_dismissals: Option<bool>) -> Answer<SuggestionSettings> =>
         set_routine_suggestion_settings(enabled, reset_dismissals.unwrap_or(false));
-    suggest_routine(bot_id: String, session_id: String, turn_id: String, timezone: String) -> Answer<Option<RoutineOffer>> =>
-        suggest_routine(&bot_id, &session_id, &turn_id, &timezone);
+    suggest_routine(bot_id: String, session_id: String, turn_id: String, timezone: String, count: Option<bool>) -> Answer<Option<Suggested>> =>
+        suggest_routine(&bot_id, &session_id, &turn_id, &timezone, count.unwrap_or(false));
     dismiss_routine_suggestion(bot_id: String, session_id: String, offer_id: String) -> Answer =>
         dismiss_routine_suggestion(&bot_id, &session_id, &offer_id);
     create_suggested_routine(bot_id: String, session_id: String, offer_id: String, draft: SuggestionDraft) -> Answer<String> =>
@@ -411,6 +424,7 @@ client_commands! {
     delete_routine(routine_id: String, base_updated_at: Option<String>) -> Answer =>
         delete_routine(&routine_id, base_updated_at.as_deref());
     run_routine(routine_id: String) -> Answer<Run> => run_routine(&routine_id);
+    review_skipped(routine_id: String, through: u64) -> Answer => review_skipped(&routine_id, through);
     trigger_events(routine_id: String) -> Answer<EventLog> => trigger_events(&routine_id);
     rotate_hook_secret(routine_id: String) -> Answer<String> => rotate_hook_secret(&routine_id);
     test_trigger(schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> =>
@@ -446,6 +460,7 @@ client_commands! {
 
 client_commands! {
     draft_card(id: String) -> Answer<DraftCard> => draft_card(&id);
+    follow_up_draft_card(id: String, action: Value) -> Answer<DraftCard> => follow_up_draft_card(&id, action);
     save_draft_card(id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> => save_draft_card(&id, &changes);
     review_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => review_draft_card(&id, &draft, revision);
     send_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => send_draft_card(&id, &draft, revision);
@@ -502,6 +517,23 @@ async fn send_message(
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.post_message(&bot_id, &bot_name, &message, None, Some(reply_to.as_deref().unwrap_or_default())).await,
     }
+}
+
+#[tauri::command]
+async fn chat_reminders(shell: State<'_, Shell>, bot_id: String, action: Value) -> Answer<Value> {
+    let session = shell.client.session_of(&bot_id)?;
+    let path = agentd::path_of(&["sessions", &session, "reminders"]);
+    let body = json!({ "bot": bot_id, "action": action });
+    let result = shell.client.call(reqwest::Method::POST, &path, Some(body)).await?;
+    if shell.client.session_of(&bot_id)? != session {
+        return Err(ApiError::Refused("This conversation changed. Open it again.".into()));
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+async fn claim_reminders(shell: State<'_, Shell>) -> Answer<Value> {
+    shell.client.call(reqwest::Method::POST, "/v1/reminders/claim", Some(json!({}))).await
 }
 
 #[tauri::command]
@@ -569,7 +601,7 @@ async fn start_connector_login(
     account: Option<String>,
 ) -> Answer<Connector> {
     let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
-    if let Some(page) = started.github_sign_in_url() {
+    if let Some(page) = started.browser_sign_in_url() {
         windows::open_sign_in(page);
     }
     Ok(started)
@@ -605,14 +637,18 @@ client_commands! {
 async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
     let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
-        windows::open_sign_in(page);
+        windows::open_google_sign_in(page)
+            .await
+            .map_err(|_| ApiError::Refused("Could not open your browser. Select Open the page to try again, or cancel sign-in.".into()))?;
     }
     Ok(started)
 }
 
 client_commands! {
     cancel_google_login(attempt: Option<String>) -> Answer<GoogleOverview> => cancel_google_login(attempt.as_deref());
+    rename_google_account(account: String, nickname: String) -> Answer<GoogleOverview> => rename_google_account(&account, &nickname);
     set_google_default(service: String, account: String) -> Answer<GoogleOverview> => set_google_default(&service, &account);
+    uninstall_google_app(service: String) -> Answer<GoogleOverview> => uninstall_google_app(&service);
     remove_google_account(service: String, account: String) -> Answer => remove_google_account(&service, &account);
     slack_overview() -> Answer<SlackOverview> => slack();
     connect_slack(workspace: Value) -> Answer => connect_slack(workspace);
@@ -645,6 +681,13 @@ client_commands! {
         settle_question_card(&id, is_run, &call_id, settlement);
     forget_bot(bot_id: String) -> Answer => forget(&bot_id);
     reset_conversations(bot_ids: Vec<String>) -> Answer => forget_all(bot_ids);
+}
+
+#[tauri::command]
+async fn calendar_review(shell: State<'_, Shell>, conversation: String, is_run: bool, call_id: String, action: Value) -> Answer<Value> {
+    let session = if is_run { conversation } else { shell.client.session_of(&conversation)? };
+    let path = agentd::path_of(&["sessions", &session, "calendar", &call_id]);
+    shell.client.call_within(std::time::Duration::from_secs(70), reqwest::Method::POST, &path, Some(action)).await
 }
 
 #[tauri::command]

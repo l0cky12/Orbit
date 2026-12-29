@@ -51,19 +51,25 @@ async function useTab(tab, { agent, step, folder, remote }) {
       select.value = ${JSON.stringify(value)};
       select.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+  const openCustom = async () => {
+    await tab.click('.dialog-apps .apps-custom button');
+    await tab.click('.apps-detail-page .app-detail > .setting-row button');
+  };
   const connect = () => tab.click('.dialog-connector [type="submit"]');
 
   await step('Connect apps lists the built-in connectors and the Google services', async () => {
     await tab.key('M', { ctrl: true, shift: true });
-    for (const preset of ['github', 'google-workspace', 'vercel', 'tailscale', 'custom']) await shows(`.dialog-apps [data-preset="${preset}"]`);
+    for (const preset of ['github', 'vercel', 'tailscale']) await shows(`.dialog-apps [data-preset="${preset}"]`);
     for (const service of ['gmail', 'calendar', 'sheets', 'docs', 'sites', 'drive', 'tasks', 'slides', 'contacts']) await shows(`.dialog-apps [data-google-service="${service}"]`);
+    await hides('.dialog-apps [data-preset="google-workspace"]');
+    await shows('.dialog-apps .apps-custom button');
     await shoot('1-presets');
   });
   await step('a server of your own can be called tailscale, and keeps its own sign-in', async () => {
     await agent.http('POST', '/v1/connectors', { name: 'tailscale', server: { type: 'http', url: `${remote.url}/mcp`, auth: { type: 'oauth' } } });
     await shows('[data-connector="tailscale"]');
     await tab.click('[data-preset="tailscale"]');
-    await says('body', 'You already have your own connector named tailscale. Disconnect it first.');
+    await says('body', 'You already have a custom app named tailscale. Disconnect it first.');
     await hides('.connector-page');
     await tab.click('[data-connector="tailscale"]');
     await shows('.connector-page [data-action="sign-in"]');
@@ -97,7 +103,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await hides('.connector-page');
   });
   await step('a program on this computer connects and shows its tools', async () => {
-    await tab.click('[data-preset="custom"]');
+    await openCustom();
     await fill('name', 'local');
     await fill('command', process.execPath);
     await fill('args', everything);
@@ -107,6 +113,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await shoot('3-program-connected');
     await tab.key('Escape');
     await hides('.connector-page');
+    await tab.click('[aria-label="Back to apps"]');
   });
   await step('the search finds one connector among those that are connected', async () => {
     await tab.click('.dialog-apps [aria-label="Search apps"]');
@@ -118,7 +125,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await shows('[data-connector="vercel"]');
   });
   await step('a server at a web address connects with a token that no answer repeats', async () => {
-    await tab.click('[data-preset="custom"]');
+    await openCustom();
     await fill('name', 'tickets');
     await pick('kind', 'http');
     await fill('url', `${remote.url}/mcp`);
@@ -143,16 +150,16 @@ async function useTab(tab, { agent, step, folder, remote }) {
   });
   const session = await agent.cli('new', 'tickets');
   const [read, close] = ['read_ticket', 'close_ticket'].map((tool) => call(`mcp__tickets__${tool}`, {}));
-  await step('a tool that only reads asks first, until its switch says otherwise', async () => {
-    await agent.cli('send', session, read);
-    assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] the ticket is open/);
-    await tab.click('[data-tool="read_ticket"]');
-    await shows('[data-tool="read_ticket"][aria-checked="true"]');
+  await step('Auto-review checks a connector read even with a saved safe flag', async () => {
+    await says('.connector-page', 'Read only');
+    await hides('[data-tool="read_ticket"]');
     await shoot('5-server-connected');
-    assert.match(await agent.cli('send', session, read), /\[ok\] the ticket is open/);
+    await agent.http('PATCH', '/v1/connectors/tickets', { safe: { read_ticket: true } });
+    assert.match(await agent.cli('send', session, read), /\[needs approval\]/);
+    assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] the ticket is open/);
   });
-  await step('a tool that writes has no such switch, and waits for approval', async () => {
-    await hides('[data-tool="close_ticket"]');
+  await step('a connector write waits when the reviewer cannot decide', async () => {
+    await says('.connector-page', 'Can make changes');
     await agent.cli('send', session, close);
     await agent.cli('deny', ...(await agent.nextApproval()));
     assert.equal((await agent.results(session)).at(-1).status, 'denied');

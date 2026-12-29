@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HttpError, type Route } from '../../http.js';
 import type { DraftCard, DraftCards } from './cards.js';
 import { Draft, DraftCardProblem } from './draft.js';
+import { FollowUpAction } from './follow-ups.js';
 
 const SaveBody = z.strictObject({ changes: z.record(z.string(), z.string()) });
 const SendBody = z.strictObject({ draft: Draft, revision: z.number().int().nonnegative() });
@@ -18,6 +19,18 @@ async function answer(work: () => DraftCard | Promise<DraftCard>) {
 
 export const draftCardRoutes = (cards: DraftCards): Route[] => [
   ['GET', '/v1/draft-cards/:id', ({ params: { id = '' } }) => answer(() => cards.get(id))],
+  [
+    'POST',
+    '/v1/draft-cards/:id/follow-up',
+    async ({ params: { id = '' }, body, canStoreText }) => {
+      await canStoreText();
+      const action = await body(FollowUpAction);
+      return answer(async () => {
+        await cards.followUps.act(id, action);
+        return cards.get(id);
+      });
+    },
+  ],
   [
     'PATCH',
     '/v1/draft-cards/:id',

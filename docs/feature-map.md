@@ -62,6 +62,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
+| Check for conflicts and confirm a Google Calendar event or time change | `POST /v1/sessions/:id/calendar/:callId` | `npx vitest run test/google.test.ts -t "can keep an overlap once"` |
+| Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
 | An approval survives a restart | `agentd` | `npx vitest run test/crash-recovery.test.ts -t "keeps waiting for an approval it was waiting for, and runs the call once"` |
@@ -86,13 +88,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Read and save permission settings | `GET /v1/permissions`, `PUT /v1/permissions`, Settings, Permissions | `npx vitest run test/permissions.test.ts -t "saves rules, enforces them in the daemon"` |
-| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
-| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
-| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| List tools with their default and rule | `GET /v1/tools` | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Review a tool without showing a card | `PUT /v1/permissions` | `npx vitest run test/permissions.test.ts -t "uses a separate tool-free review"` |
+| Ask before a safe tool | `PUT /v1/permissions` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
 | Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
-| Network commands run by default in chat | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts -t "runs a command with network access without asking"` |
+| Review network commands in app chats | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts` |
 | Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
-| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps only denials when the daemon restarts"` |
 | Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
 
 ### Tools
@@ -107,7 +109,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
 | A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
-| Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
+| Review an address before opening it, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
 | A click must match what was approved | `browser_click` | `npx vitest run test/browser.test.ts -t "refuses a click when the label, the site or the page is not what the user approved"` |
 | Typed text goes only into the approved field | `browser_type` | `npx vitest run test/browser.test.ts -t "types and presses Enter only in the approved field"` |
@@ -116,7 +118,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
-| MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
+| Review connected reads even when marked safe | `safeTools` | `npx vitest run test/connectors.test.ts -t "reviews a connected read even if the user marked it safe"` |
 
 ### Boxes in your own cloud
 
@@ -155,10 +157,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Cancel a sign-in | `POST /v1/connectors/:name/login/cancel` | `npx vitest run test/connectors.test.ts -t "refuses a callback after the sign-in is cancelled or the connector is removed"` |
 | A sign-in renews itself, or asks again | `agentd` | `npx vitest run test/connectors.test.ts -t "renews an access token before it expires"`, `npx vitest run test/connectors.test.ts -t "asks for a new sign-in when the server refuses to renew the old one"` |
 | Turn a connector off and on | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and takes its tools away when the user turns it off, and brings them back"` |
-| Let a tool that only reads run without asking | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
+| Review connector reads even with a legacy safe flag | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Connect several Google accounts to each service, and remove them | `GET /v1/google`, `POST /v1/google/login`, `DELETE /v1/google/:service/accounts/:account`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
 | Connect one or all Google apps with Skydocked’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
+| Rename a Google account across apps | `PUT /v1/google/accounts/:account/nickname` | `npx vitest run test/google.test.ts -t "persists identity nicknames"` |
+| Uninstall one Google app for every local account | `DELETE /v1/google/:service` | `npx vitest run test/google.test.ts -t "uninstalls every Gmail account"` |
 | Choose a default account for each Google app and keep it across restarts | `PUT /v1/google/:service/default` | `npx vitest run test/google.test.ts` |
 | One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "goes on to a sign-in for every service when Google does not merge the scopes"` |
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
@@ -312,8 +316,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Start a routine on GitHub activity or new mail, without a public address | `POST /v1/routines` | `npx vitest run test/trigger-pollers.test.ts` |
 | Filter events, drop repeats, and cap the runs | `POST /v1/routines` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts` |
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
+| See routine failures and acknowledge skipped matches without running them | `GET /v1/routines/:id`, `POST /v1/routines/:id/review-skipped` | `npx vitest run test/trigger-hooks.test.ts -t "reviews skipped matches"`, `npx vitest run test/trigger-pollers.test.ts -t "offers immediate repair"` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
-| A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
+| Auto-review asks before commands started by outside events. Run everything allows them. | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "commands started by outside events"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
@@ -342,12 +347,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
 | Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
 | List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
-| Filter room members without losing the lead, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
+| Filter room members, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
 | Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
-| A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
+| A room message goes to the Bots it names | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
+| A room message that names nobody goes to every Bot, and none waits for another | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-replies.test.ts -t "sends a message without a mention to every Bot"` |
+| Send the next room message while the Bots still work on the first | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-replies.test.ts -t "starts on a second message"` |
+| One Bot replies for the room and combines the answers of the others | "only Pip respond to me", **Who replies** in the room's menu, `PATCH /v1/rooms/:id` | `npx vitest run test/room-replies.test.ts -t "collects the answers of the others"` |
+| Every Bot replies again | "everyone respond", the X on **Only Pip replies** | `npm run verify:live -- rooms` |
 | Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
 | Stop every Bot in a room | `POST /v1/rooms/:id/stop` | `npx vitest run test/rooms.test.ts -t "shows an approval, stops on request"` |
-| Rooms and worker pills in the app | Sidebar, New room, and the pills above the composer | `npm run verify:live -- rooms` |
+| Rooms and worker pills in the app | Sidebar, **Create room** in its right-click menu, and the pills above the composer | `npm run verify:live -- rooms` |
 | Answer a question of a Bot in its room, and read the reply there | Room, question card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a question, and posts what the Bot says after the answer"` |
 | Review a message draft in a room | Room, draft card, `GET /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "shows a message draft until somebody discards it"` |
 | Fill in a Vault form that a Bot in a room or a worker asks for | Room, worker pill, `POST /v1/sessions/:id/vault-forms/:callId` | `npm run verify:live -- rooms` |
@@ -392,6 +401,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
 | Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| Check a sent Gmail thread for replies and review a follow-up before sending | `POST /v1/draft-cards/:id/follow-up` | `npx vitest run test/draft-send.test.ts -t "withdraws a reviewed offer"`, `npx vitest run test/draft-send.test.ts -t "requires the reviewed account"` |
 | Review the Slack destination and keep a receipt for the edited message | `POST /v1/draft-cards/:id/review`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "posts the reviewed edit once to the selected workspace and keeps the receipt"` |
 | A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
 | Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |
@@ -544,12 +554,14 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Pin, archive or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
-| Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
+| Group Bots and rooms in sections, and create, rename, move, fold and delete a section | Right-click in the sidebar, Bot menu, room menu, Ctrl K | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
+| Drag a Bot on a Bot or a room, and drag cards into sections or a new order | Sidebar | `npm --prefix e2e test -- sidebar-drag.spec.ts` |
+| Keep the order of Bots and rooms | Sidebar | `node --test app/test/arrangement.test.mjs` |
 | Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
 | See how many Bots have unread replies | Count on the sidebar button | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` for the mark, and app/test/notifications.test.mjs for the count |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
-| Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Connect apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
+| Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 
 ### Details pane
 
@@ -614,22 +626,22 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |
-| Search for a pack, select skills and Bots, and approve a download | Connect apps, Skills | `node --test app/test/skill-packs.test.mjs` |
+| Search for a pack, select skills and Bots, and approve a download | Apps, Skills | `node --test app/test/skill-packs.test.mjs` |
 | Browse an index and preview one skill | `GET /v1/skill-packs`, `POST /v1/skill-packs/refresh`, `POST /v1/skill-packs/preview` | `npx vitest run test/skill-packs.test.ts -t "browses metadata only"` |
-| Keep a downloaded pack offline and review an update before using it | Connect apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |
+| Keep a downloaded pack offline and review an update before using it | Apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |
 | Limit a pack to selected Bots in chats and routines | `skill_list`, `skill_load` | `npx vitest run test/skill-packs.test.ts -t "checks the acting bot"`, `npx vitest run test/skill-packs.test.ts -t "uses the routine owner"` |
-| Add a bundled Bot template from the website | Connect apps, Bot templates, `orbit-bot://install/<id>/<version>` | `node --test app/test/bot-templates.test.mjs` |
-| Edit a Bot template before creating a Bot | Connect apps, Bot templates | `node --test app/test/native.test.mjs` |
-| Create, edit and delete skills | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
+| Add a bundled or newly published Bot template from the website | Apps, Bot templates, `orbit-bot://install/<id>/<version>` | `node --test app/test/live-templates.test.mjs` |
+| Edit a Bot template before creating a Bot | Apps, Bot templates | `node --test app/test/native.test.mjs` |
+| Create, edit and delete skills | Apps, Skills | `node tools/visual/saving.mjs "Apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | Turn a category or a provider skill on or off, pick its Bots, read it and move it | Settings, Skills | `node tools/visual/saving.mjs "provider skills are on in Settings" "the Skills page"` |
-| Connect Obsidian, and turn its skills on or off | Connect apps, Obsidian | `npm --prefix e2e test -- marketplace.spec.ts` |
-| See where a skill comes from, and why the list is empty | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps shows where a skill comes from" "Connect apps says when skills load, cannot be read or are missing"` |
-| Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
-| Connect Slack, set up its triggers and delivery channels, and see its health | Connect apps, Slack | `npm run verify:live -- slack` |
-| Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
+| Connect Obsidian, and turn its skills on or off | Apps, Obsidian | `npm --prefix e2e test -- marketplace.spec.ts` |
+| See where a skill comes from, and why the list is empty | Apps, Skills | `node tools/visual/saving.mjs "Apps shows where a skill comes from, and Escape goes back to it" "Apps says when skills load, cannot be read or are missing"` |
+| Connect, manage and disconnect MCP servers | Apps | `npm run verify:live -- connectors` |
+| Connect Slack, set up its triggers and delivery channels, and see its health | Apps, Slack | `npm run verify:live -- slack` |
+| Health badges, Check now, Reconnect and recent tool errors | Apps | `npx vitest run test/connector-health.test.ts` |
 | Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
-| Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings has the installed skills" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
+| Find a connector or a Google service, and sign in to Google | Apps, Ctrl Shift M | `node tools/visual/saving.mjs "Apps lists Google and the connectors, and Settings has the installed skills" "the search in Apps filters Google and the connectors" "a Google account signs in and is removed in Apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
 | Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |

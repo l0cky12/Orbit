@@ -1,18 +1,8 @@
-.rooms { padding-bottom: 12px; }
-.rooms-head { display: flex; align-items: center; justify-content: space-between; height: 32px; margin: 4px var(--row-inset) 0; padding: 0 4px 0 var(--row-padding); }
-.rooms-head h3 { color: var(--text-faint); font-size: var(--small-size); font-weight: var(--weight-regular); line-height: var(--small-line); letter-spacing: var(--small-track); }
-.rooms-new { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 8px; color: var(--text-soft); font-size: var(--small-size); white-space: nowrap; transition: background var(--time-hover), color var(--time-hover); }
-.rooms-new:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
-.rooms-new:disabled { opacity: 0.45; }
-.rooms-list { padding-bottom: 0; }
 .room-face { position: relative; display: block; --room-avatar: calc(var(--row-avatar) * 0.7); }
 .room-face > .avatar { position: absolute; }
 .room-face > .avatar:first-child { top: 0; left: 0; }
 .room-face > .avatar:not(:first-child) { right: 0; bottom: 0; }
 .room-face > .icon { position: absolute; inset: 0; margin: auto; color: var(--text-soft); }
-.is-compact .rooms-head { justify-content: center; margin-inline: 0; padding: 0; }
-.is-compact .rooms-head h3, .is-compact .rooms-new span { display: none; }
-.is-compact .rooms-new { width: 36px; height: 30px; justify-content: center; padding: 0; }
 .app:has(> .room-pane) .row[aria-current]:not(.room-row, :hover) { background: none; }
 
 .app:has(> .room-pane) .details { display: none; }
@@ -68,7 +58,6 @@
 .room-picks li input { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
 .room-picks .avatar { flex: none; }
 .room-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.room-pick-order { flex: none; min-width: 28px; color: var(--text-soft); font-size: var(--small-size); text-align: right; }
 
 .room-activity, .room-outbox { display: flex; gap: 6px; margin: 0 8px 8px; overflow: auto; scrollbar-width: thin; }
 .room-activity { align-items: center; }
@@ -78,3 +67,18 @@
 .room-outbox { flex-direction: column; max-height: 110px; }
 .room-outbox > div { flex: none; }
 .room-outbox span { flex: 1; }
+
+.room-existing { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 10px; color: var(--text-soft); font-size: var(--label-size); overflow-wrap: anywhere; }
+.room-speaker { position: absolute; top: calc(var(--header-inset) + 44px); left: 50%; z-index: 1; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 32px); height: 28px; padding: 0 4px 0 12px; border: 1px solid var(--control-border); border-radius: 14px; background: var(--control); color: var(--text); font-size: var(--label-size); transform: translateX(-50%); }
+.room-pane:has(.room-speaker) .chat-column { padding-top: 113px; }
+.room-speaker > button { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--text-soft); }
+.room-speaker > button:hover { background: var(--control-hover); color: var(--text); }
+.room-gather { align-self: stretch; margin: 6px 0; color: var(--text-soft); font-size: var(--label-size); }
+.room-gather > summary { display: flex; align-items: center; justify-content: center; gap: 5px; width: fit-content; max-width: 100%; margin: 0 auto; padding: 3px 8px; border-radius: 8px; list-style: none; cursor: pointer; }
+.room-gather > summary:hover { background: var(--row-hover); color: var(--text); }
+.room-gather > summary .icon { flex: none; transition: transform var(--time-hover); }
+.room-gather[open] > summary .icon { transform: rotate(90deg); }
+.room-reports { margin: 6px 0 4px; padding: 4px 14px; border: 1px solid var(--control-border); border-radius: 12px; }
+.room-report { padding: 8px 0; overflow-wrap: anywhere; }
+.room-report + .room-report { border-top: 1px solid var(--menu-separator); }
+.room-report b { display: block; color: var(--text); font-weight: var(--weight-medium); }

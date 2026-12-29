@@ -17,7 +17,16 @@ export type Color = (typeof COLORS)[number];
 
 export type Scene = "coast" | "berth" | "dawn" | "chart" | "plan";
 
+export interface RoutineHealth {
+  readonly incident: "failing" | "reconnect" | "recovering" | null;
+  readonly checkedAt: string | null;
+  readonly blockedBy: string | null;
+  readonly skipped: number;
+  readonly through: number;
+}
+
 export interface Routine {
+  readonly health?: RoutineHealth;
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
@@ -181,6 +190,7 @@ export interface TeammateMessage {
 
 export interface ToolItem extends ItemBase<"tool"> {
   readonly policyReason?: string;
+  readonly blocked?: boolean;
   readonly title: string;
   readonly app: IconName;
   readonly state: "running" | "done";
@@ -202,6 +212,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly body?: string;
   readonly detail?: string;
   readonly rule: string;
+  readonly calendar?: { account: string; target: string; start: string; end: string; edit: boolean };
   readonly vaultForm?: VaultForm;
   readonly always?: boolean;
   readonly expanded?: boolean;
@@ -332,7 +343,8 @@ export interface Core {
 
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
-  moveBot(move: { botId: string; section: string }): void;
+  /** Gives these Bots their sections and this order. The other Bots stay where they are, and a pinned Bot stays pinned. */
+  arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;
   saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
   deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;

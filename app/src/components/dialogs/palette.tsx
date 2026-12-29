@@ -10,6 +10,7 @@ import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { core, useCurrentBot, useWorld, view } from "../../ui/session";
 import { skills as skillStore, useBotSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
+import { askNewSection } from "../sidebar/section-dialogs";
 import { Icon } from "../Icon";
 import { openObsidian } from "../connectors/ObsidianDetail";
 import { openRoutines } from "../routines/Routines";
@@ -40,7 +41,8 @@ const command = (label: string, face: IconName, run: () => void, hint = ""): Res
 
 const COMMANDS: readonly Result[] = [
   command("Create Bot", "plus", () => openCreateBot(), "Ctrl N"),
-  { ...command("Connect apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
+  { ...command("Create section", "folderPlus", () => askNewSection()), keywords: "group sidebar" },
+  { ...command("Apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
   { ...command("Manage skills", "page", () => openSkills()), keywords: "packs download" },
   command("Keyboard shortcuts", "keyboard", openShortcuts, "Ctrl /"),
   command("Toggle sidebar", "columns", toggleSidebar, "Ctrl B"),

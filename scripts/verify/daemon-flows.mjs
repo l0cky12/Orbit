@@ -51,7 +51,7 @@ const approvals = {
     const path = (name) => join(agent.home, 'workspace', name);
     const id = await agent.cli('new', 'approvals');
     await step('writing a file waits for approval', async () => {
-      assert.match(await agent.cli('send', id, call('write_file', { path: 'kept.txt', content: 'milk\n' })), /\[needs approval\] writes a file/);
+      assert.match(await agent.cli('send', id, call('write_file', { path: 'kept.txt', content: 'milk\n' })), /\[needs approval\] I could not verify this action/);
       assert.equal((await agent.session(id)).status, 'waiting_approval');
       assert.equal(existsSync(path('kept.txt')), false);
     });
@@ -82,14 +82,16 @@ const stop = {
     };
     const id = await agent.cli('new', 'stop');
     await step('stop ends a running tool call', async () => {
-      const sending = agent.runCli('send', id, call('mcp__everything__trigger-long-running-operation', { duration: 60, steps: 60 }));
+      await agent.cli('send', id, call('mcp__everything__trigger-long-running-operation', { duration: 60, steps: 60 }));
+      const sending = agent.runCli('approve', ...(await agent.nextApproval()));
       await until('the tool to start', async () => (await agent.events(id)).some(({ kind }) => kind === 'tool_started'));
       assert.equal(await agent.stop(id), 'stopped');
       await assertCancelled(id);
       assert.equal((await sending).code, 0);
     });
     await step('the session answers the next message', async () => {
-      assert.match(await agent.cli('send', id, call('mcp__everything__echo', { message: 'still here' })), /\[ok\] Echo: still here/);
+      await agent.cli('send', id, call('mcp__everything__echo', { message: 'still here' }));
+      assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] Echo: still here/);
     });
     await step('stop cancels a call that waits for approval', async () => {
       await agent.cli('send', id, call('write_file', { path: 'never.txt', content: 'x' }));
@@ -382,8 +384,8 @@ const browser = {
       assert.match(await agent.cli('send', id, call('browser_read', {})), /no page is open in this chat/);
       assert.equal(existsSync(profile), false);
     });
-    await step('opening a page waits for approval', async () => {
-      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] opens a web page/);
+    await step('opening a page waits for approval when the review is unclear', async () => {
+      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] I could not verify this action/);
       assert.equal(existsSync(profile), false);
     });
     await step('the browser starts, and cannot reach agentd on this computer', async () => {
@@ -471,8 +473,7 @@ const triggers = {
       assert.deepEqual((await events()).map(({ outcome }) => outcome), ['rate_limited', 'matched', 'filtered']);
       assert.equal((await agent.http('GET', `/v1/routines/${id}/runs`)).runs.length, 1);
     });
-    await step('the run waits for approval before it writes, although a rule allows writing', async () => {
-      await agent.http('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+    await step('Auto-review asks before an outside event writes a file', async () => {
       const [{ sessionId }] = (await events()).filter(({ outcome }) => outcome === 'matched');
       await until('the approval', async () => (await agent.session(sessionId)).status === 'waiting_approval');
       assert.equal(existsSync(file), false);

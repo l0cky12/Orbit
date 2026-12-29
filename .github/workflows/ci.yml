@@ -97,7 +97,7 @@ jobs:
             package-lock.json
             app/package-lock.json
             apps/mobile/package-lock.json
-      - run: shellcheck scripts/proxmox-box-host.sh docker/orbit-box-debian13/entrypoint.sh
+      - run: shellcheck scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh
       - run: npm ci
       - run: npm --prefix apps/mobile ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
@@ -135,7 +135,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run lint:rules
-      - run: node --test scripts/smoke-deb/*.test.mjs
+      - run: node --test scripts/*.test.mjs scripts/smoke-deb/*.test.mjs
       - run: npm run verify:live
         env:
           ORBIT_CHROMIUM: /usr/bin/google-chrome-stable

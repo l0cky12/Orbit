@@ -34,7 +34,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }` for a separate tool-free permissions review. An unavailable reviewer prompts you. |
+| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
@@ -70,7 +70,7 @@ An MCP server has these keys:
 | `command` | required | The program to start. The daemon talks to it over stdio. |
 | `args` | `[]` | Its arguments. |
 | `env` | `{}` | Extra environment variables. Values can use secrets. |
-| `safeTools` | `[]` | Tools that run without approval. |
+| `safeTools` | `[]` | MCP transport setting. Connected app calls still go to Auto-review. |
 | `timeoutMs` | `60000` | The longest time for one request. |
 
 This example adds a file server and gives another server a secret:
@@ -96,7 +96,7 @@ This example adds a file server and gives another server a secret:
 Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-Auto-review asks before a tool uses a saved secret unless you have already allowed that action or tool.
+Auto-review checks saved secrets against the recent request and the intended service. See [Approvals](../SECURITY.md#approvals).
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
 ### Logins for websites
@@ -197,22 +197,25 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 ## Tools
 
+The table describes a user-started chat in Auto-review. Safe tools and allowed actions run automatically unless a rule or saved secret requires a check. For other actions the reviewer can approve the call or ask you. See [approval order and exceptions](../SECURITY.md#approvals).
+
 | Tool | Access | Input |
 |---|---|---|
-| `web_search` | public search | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
+| `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | auto-review | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
-| `browser_click` | needs approval | `site`, `element`, `label` |
-| `browser_type` | needs approval | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
-| `browser_sign_in` | asks by default | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
+| `browser_click` | auto-review | `site`, `element`, `label` |
+| `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
+| `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
 | `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
-| `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
+| `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
 | `list_teammates` | safe | |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
@@ -223,12 +226,12 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `stop_subagent` | safe | `id` |
 | `skill_list` | safe | |
 | `skill_load` | safe | `slug`, `file` for a helper file |
-| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
-| `skill_delete` | needs approval | `slug` |
-| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. Posting asks by default. |
+| `skill_save` | auto-review | `slug`, `name`, `description`, `instructions` |
+| `skill_delete` | auto-review | `slug` |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
-| `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
+| `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
@@ -294,22 +297,21 @@ Changes to who can use a pack, a provider skill or an Obsidian skill refresh the
 
 ### Skill packs and bot templates
 
-Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) through your GitHub connection. Your GitHub account needs read access to the repository. If you signed in with the GitHub App, include the catalog in its repository selection under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents. A catalog refresh reads the index, which includes template instructions and skill descriptions.
+Connect apps reads public GitHub catalogs without a GitHub connection. Private repositories, including the [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) while it is private, require a GitHub connection with read access. If you signed in with the GitHub App, include the catalog under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents.
 
-1. Search for a pack such as `P-Stack` in Connect apps. Choose Skills to narrow the results without clearing your search. Select Download to review a pack.
-2. Choose Preview to read a skill before deciding. Preview fetches that file without saving it or giving any Bot access.
-3. Start with all skills and all Bots selected, or choose a subset of each. All Bots includes future Bots. Picking individual Bots limits access to their IDs, even if another Bot has the same name.
-4. Choose Approve & download. The daemon checks the selected Markdown files against the reviewed index and saves them together in the workspace database. It leaves your own files and provider folders alone. It runs no installer or script.
+1. Search for a pack such as `P-Stack` in Connect apps and open its details.
+2. Choose Read skill to inspect the Markdown. The first five skills appear by default. Choose Show more to see the rest.
+3. Choose Connect to make the whole pack available to all current and future Bots. The daemon checks each Markdown file against the reviewed catalog and saves the pack in one transaction.
 
 A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
 
-Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+Read skill shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
 
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
-Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To change access or remove a download, select Manage on the pack, even offline.
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To read or uninstall a downloaded pack, open its details. You can do this offline.
 
-When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
+When Review update appears, your Bots keep the approved copy until you approve a replacement. Choose Decline update to return to the installed copy, or Approve update to connect the new version for all Bots. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
 
 For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
 
@@ -439,20 +441,26 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
-| `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
-| `PUT /v1/permissions` | The full settings object returned by GET. Set `mode` to `auto` or `run`. Use string arrays for `askFirst`, `neverAsk` and PEM `certs`. Set `computer` and each `groups` entry to `allow`, `ask`, `deny` or `auto`. Group keys look like `mcp__orbit-gmail:reads` and `mcp__orbit-gmail:writes`. Set `routeThroughComputer` to a boolean. | Returns the saved settings. The daemon supplies `cloud` and `routeActive`. |
+| `GET /v1/permissions` | | Returns permissions and cloud route status. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
+| `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
+| `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
+| `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
+| `POST /v1/sessions/:id/calendar/:callId` | `{calendars?, slot?}` to check availability, then `{token}` to approve | A preview with overlaps and a five-minute token, then `{result: "decided"}`. The Bot rechecks before saving. |
+| `POST /v1/sessions/:id/reminders` | `{bot, action}` with a [reminder action](../src/reminders/reminders.ts) | `{items}` for the conversation, or `{binding, items}` for Google choices. Edits require the current reminder ID and version. |
+| `POST /v1/reminders/claim` | `{}` | Claims pending desktop notifications and returns `{bots, delay?}` with the next delay in milliseconds. |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
-| `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
-| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
-| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
-| `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
+| `GET /v1/rooms` | | `{rooms}`, each with its `members`, its `lastMessage`, and its `speakerId`, the only Bot that replies, or null for every Bot |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
+| `PATCH /v1/rooms/:id` | `{title?, members?, speaker?}`. A `speaker` of null has every Bot reply. | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
 | `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
@@ -465,7 +473,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routine-owners` | An array of 1 to 200 `{routineId, botId}` pairs | Desktop only. Returns `{restored}`. Skips missing routines, unknown Bots and routines that already have an owner. |
 | `GET /v1/routines/suggestions/settings` | | `{enabled}`. Suggestions default to off. |
 | `PUT /v1/routines/suggestions/settings` | `{enabled, resetDismissals?}` | `{enabled}` |
-| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone}` | `{suggestion}` with a draft for an eligible read, or `null` for the suggestion. |
+| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone, count?}` | `{suggestion, eligible?, counted?}`. Pass `count: true` when the user chooses to count an eligible read. The suggestion can be `null`. |
 | `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `{}` | `{dismissed: true}` |
 | `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `{botId, title, prompt, schedule, changeAlerts?}` | 201 and the timed routine with `restrictedRead: true` |
 | `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
@@ -477,6 +485,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/routines/:id/events` | | `{events, hook, poll}`, for a routine that starts on events. `events` has the 100 newest. `hook.hasSecret` is null while the keychain does not open. |
+| `POST /v1/routines/:id/review-skipped` | `{through}` from the routine’s `health` | `{reviewed: true}`. Later skips stay visible. No runs start. |
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
@@ -499,6 +508,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
 | `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
+| `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
 | `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -632,7 +642,7 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 ### Draft & Send cards
 
 A Bot calls `draft_external_message` to write an email or a Slack message for the user. The call makes a card, and its result names the card in `draftCard`.
-The tool can only make a card. A message leaves the computer only through `POST /v1/draft-cards/:id/send`, which the Send button calls.
+The tool can only make a card. The Send button calls `POST /v1/draft-cards/:id/send` for the original message. A Gmail follow-up requires separate review and a `send` action on `POST /v1/draft-cards/:id/follow-up`.
 
 A card has a `draft`, a `state`, a `revision` that grows with every change, an `error`, `unconfirmed`, and the time in `sentAt`.
 
@@ -795,12 +805,13 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 |---|---|
 | `session_created` | A session starts. |
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
-| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
+| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. The reviewer uses only turns marked `userStarted` without a `from` field. |
 | `turn_steered` | A background worker gets new instructions while it works. |
+| `review_started` | The daemon starts checking one or more proposed actions for this turn. The chat shows “Checking…”. |
 | `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
-| `approval_decided` | You approve or deny the call. |
+| `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |

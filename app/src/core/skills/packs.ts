@@ -87,11 +87,6 @@ export function hasUpdate({ download, pack }: PackEntry) {
   return !!download && download.pack.version !== pack.version;
 }
 
-export function initialSelection({ download, pack }: PackEntry): PackSelection {
-  if (download) return { bots: download.bots, skills: download.skills };
-  return { bots: null, skills: pack.skills.map(({ id }) => id) };
-}
-
 const same = (a: readonly string[] | null, b: readonly string[] | null) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((id) => b.includes(id)));
 
@@ -109,9 +104,6 @@ export function packChange(entry: PackEntry, selection: PackSelection, reviewUpd
   if (offline || (hasUpdate(entry) && !updating)) return null;
   return { ...key, ...selection, kind: "download", previous: download?.revision ?? null, version: pack.version };
 }
-
-export const toggleId = (ids: readonly string[], id: string) =>
-  ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
 const normalize = (text: string) => text.toLowerCase().replace(/[-_\s]+/g, "");
 export const matchesCatalog = (query: string, ...fields: string[]) => {

@@ -33,6 +33,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   let inChat = false;
   let reading: Promise<void> | undefined;
   let pending: { read: RoutineRead; expires: number } | undefined;
+  let candidate: typeof pending;
   let lookup: RoutineRead | undefined;
   let available: ShownOffer | null = null;
 
@@ -50,6 +51,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   }
 
   function forget(botId?: string) {
+    if (botId === undefined || candidate?.read.botId === botId) candidate = undefined;
     if (botId === undefined || pending?.read.botId === botId) pending = undefined;
     if (botId === undefined || available?.botId === botId) available = null;
     showCurrent();
@@ -73,18 +75,35 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     if (!pending || pending.read.botId !== bot || reading || lookup || !inChat || !chatIsVisible()) return;
     if (!store.get().settings) return;
     const { read, expires } = pending;
-    const { botId, sessionId, turnId, timezone, replyId } = read;
     pending = undefined;
-    if (Date.now() >= expires || !enabledHere(botId)) return;
+    if (Date.now() >= expires || !enabledHere(read.botId)) return;
+    await check(read, expires);
+  }
+
+  async function check(read: RoutineRead, expires: number, count = false) {
+    const { botId, sessionId, turnId, timezone, replyId } = read;
+    candidate = undefined;
     lookup = read;
-    const offer = await shell.suggestRoutine({ botId, sessionId, turnId, timezone }).catch(() => null);
+    const result = await shell.suggestRoutine({ botId, sessionId, turnId, timezone, ...(count && { count: true }) }).catch(() => null);
     if (lookup !== read) return;
     lookup = undefined;
+    if (!count && result?.eligible) candidate = { read, expires };
+    const offer = result?.suggestion;
     if (offer && hasTime(offer)) {
       available = { botId, sessionId, replyId, offer };
       showCurrent();
     }
     void considerPending();
+    return result?.counted;
+  }
+
+  // Menus may stay open while the user changes chats or withdraws consent.
+  function countAction(botId: string, replyId: string) {
+    const selected = candidate;
+    if (!selected || selected.read.botId !== botId || selected.read.replyId !== replyId) return;
+    const current = () => candidate === selected && !reading && !lookup && inChat && chatIsVisible()
+      && enabledHere(botId) && Date.now() < selected.expires;
+    if (current()) return async () => current() && await check(selected.read, selected.expires, true);
   }
 
   const tracking = trackRoutineReads((read) => {
@@ -105,6 +124,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
         if (store.get().changing) return;
         // Keep only the pending reply IDs. The daemon checks consent again before offering a draft.
         available = null;
+        candidate = undefined;
         lookup = undefined;
         store.set({ settings: undefined, settingsError, offer: null });
       },
@@ -153,6 +173,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
 
   return {
     store,
+    countAction,
     invalidate,
     refresh,
     changeSettings,

@@ -32,8 +32,8 @@ test("a skill that only its description matches comes after everything else", ()
   assert.deepEqual(found.map(({ group, label }) => [group, label]), [["Skills", "Vault rules"], ["Settings", "Vault"], ["Skills · by description", "Key audit"]]);
 });
 
-test("connectors and Google lead to Connect apps, and Settings has no page for them", () => {
-  for (const query of ["connectors", "google"]) assert.deepEqual(rows(find(query, {})), [["Commands", "Connect apps", undefined]]);
+test("connectors and Google lead to Apps, and Settings has no page for them", () => {
+  for (const query of ["connectors", "google"]) assert.deepEqual(rows(find(query, {})), [["Commands", "Apps", undefined]]);
 });
 
 test("a routine shows its Bot and whether it is paused, across Bots and hidden ones", () => {

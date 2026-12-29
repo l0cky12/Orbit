@@ -7,7 +7,7 @@ import { client } from "./client";
 import { openConnector, openGitHubPage } from "./ConnectorDialog";
 import { Secret } from "./Secret";
 import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
-import { oauthOf, readLines, readPairs, TAILNET } from "./words";
+import { LEGACY_WORKSPACE, oauthOf, readLines, readPairs, TAILNET } from "./words";
 
 async function addAndOpen(connector: NewConnector, closeForm = true) {
   const added = await change((client) => client.add(connector));
@@ -242,7 +242,7 @@ function CustomForm() {
         label="Name" name="name" placeholder="notes" value={name} pattern="[A-Za-z0-9\-]{1,40}" title="Letters, digits and hyphens" required
         onChange={(event) => setName(event.currentTarget.value)}
       />
-      {taken && <p>You already have a connector with this name. Connecting replaces it, its keys and its safe tools.</p>}
+      {taken && <p>You already have an app with this name. Connecting replaces it, its keys and its safe tools.</p>}
       <Select label="Where it runs" name="kind" options={KINDS} value={kind} onPick={setKind} />
       {kind === "stdio" ? <ProgramFields /> : <AddressFields />}
     </ConnectForm>
@@ -252,6 +252,7 @@ function CustomForm() {
 const CLASS_NAME = "dialog-small dialog-connector";
 
 export function openPreset(preset: Preset) {
+  if (preset.id === LEGACY_WORKSPACE) return;
   if (preset.id === "github") {
     const current = connectorNow(preset.id);
     if (current) return openConnector(current.name);
@@ -260,9 +261,15 @@ export function openPreset(preset: Preset) {
       return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
     }
   }
-  if (preset.id !== TAILNET) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+  if (preset.id !== TAILNET) {
+    if (preset.fields.length || preset.cli) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+    const current = connectorNow(preset.id);
+    if (current?.preset === preset.id) return openConnector(current.name);
+    if (current) return toast(`You already have a custom app named ${preset.id}. Disconnect it first.`);
+    return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
+  }
   const current = connectorNow(TAILNET);
-  if (current && current.server.type !== "tailnet") return toast(`You already have your own connector named ${TAILNET}. Disconnect it first.`);
+  if (current && current.server.type !== "tailnet") return toast(`You already have a custom app named ${TAILNET}. Disconnect it first.`);
   openConnector(preset.id, preset.label);
 }
 export const openCustom = () => openDialog({ className: CLASS_NAME, title: "Add your own server", body: <CustomForm /> });

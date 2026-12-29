@@ -39,7 +39,7 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {
+    routines: list(object<Omit<Routine, "health">>({ id: text, title: text, when: text, on: flag }, {
       event: eventSchedule, prompt: text, updatedAt: text, restrictedRead: flag, changeAlerts: flag, comparisonValue: text, nextRunAt: text,
     })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
@@ -73,14 +73,14 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text },
+    { took: text, blocked: flag, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text },
   ),
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall },
+    { calendar: object({ account: text, target: text, start: text, end: text, edit: flag }, {}), body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },

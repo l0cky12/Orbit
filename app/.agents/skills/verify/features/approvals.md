@@ -5,12 +5,12 @@ Allow or deny Sprocket's proposed pull request and see the decision in chat.
 ## Sub-features
 
 - `once` records a single Allow or Deny decision.
-- `rule` changes the confirmation to Always allow.
+- `keyboard` confirms one action with Tab and Enter.
 - `reload` keeps a denied request settled.
 
 ## How to get to it (user POV)
 
-Select Sprocket and find the Approval request card. Use Allow, Deny or More allow options.
+Select Sprocket and find the Approval request card. Use Allow or Deny.
 
 ## Driving it with Playwright
 
@@ -20,7 +20,7 @@ Run `app/.agents/skills/verify/run approvals`.
 
 - Click Allow by exact button name. Expect the card to disappear, an Allowed receipt for Pull requests in tidepool and a reply about the simulation.
 - Click Deny instead. Expect a Denied receipt and Sprocket's refusal to proceed. Reload the page. The receipt remains and the approval card stays absent.
-- Click More allow options and choose the Always allow radio menu item. Expect Adding to your Allow rules. Click Always allow and check the Allowed receipt.
+- Focus Deny and press Tab. Press Enter on Allow and check the receipt.
 
 ## Gotchas
 

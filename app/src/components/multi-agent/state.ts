@@ -22,6 +22,8 @@ interface Team {
 }
 
 export const team = createStore<Team>({ outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
+/** False in the simulated page and with an agentd that is older than rooms. */
+export const roomsWork = () => client !== null && team.get().supported;
 export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, select);
 
 const RECENT_MS = 5 * 60_000;
@@ -36,7 +38,7 @@ export function itemOf({ id, kind, authorId, text }: RoomMessage): TextItem | No
   return kind === "user" ? { id, kind: "text", from: "user", md: text } : { id, kind: "text", from: "bot", md: text, ...(authorId && { author: authorId }) };
 }
 
-const joined = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+export const joined = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
 
 /** Who works in a room, in a line like "Quill is working". Empty when nobody does. */
 export function workingLine(members: readonly RoomMember[]): string {
@@ -81,7 +83,7 @@ export async function refreshRooms() {
   }
 }
 
-const summaryOf = ({ messages: _messages, approvals: _approvals, cards: _cards, subagents: _subagents, ...summary }: RoomView): RoomSummary => summary;
+const summaryOf = ({ messages: _messages, gathers: _gathers, approvals: _approvals, cards: _cards, subagents: _subagents, ...summary }: RoomView): RoomSummary => summary;
 
 let newestRoom = 0;
 export async function refreshRoom() {
@@ -136,16 +138,22 @@ export function closeRoom() {
 }
 
 export async function makeRoom(title: string, members: readonly string[]) {
-  if (!client) return;
+  if (!client) return null;
   const room = await client.createRoom(title, members);
   await refreshRooms();
   openRoom(room.id);
+  return room.id;
 }
 
+const adopt = (room: RoomView | undefined) => {
+  if (room && team.get().open === room.id) team.set({ room });
+  return refreshRooms();
+};
+
+export const setSpeaker = async (id: string, speaker: string | null) => adopt(await client?.setSpeaker(id, speaker));
+
 export async function changeRoom(id: string, change: RoomChange) {
-  const room = await client?.updateRoom(id, change);
-  if (room && team.get().open === id) team.set({ room });
-  await refreshRooms();
+  await adopt(await client?.updateRoom(id, change));
 }
 
 export async function removeRoom(id: string) {

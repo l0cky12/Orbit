@@ -31,15 +31,25 @@ const columns = {
   rooms: 'id,title,created_at',
   room_members: 'room_id,agent_id,session_id,position,seen_seq',
   room_messages: 'seq,id,room_id,kind,author_id,author_name,text,chain_id,created_at',
+  room_lanes: 'session_id,room_id,agent_id,seen_seq',
+  room_speakers: 'room_id,agent_id',
+  room_gathers: 'request_id,room_id,speaker_id,round,state',
+  room_reports: 'seq,id,request_id,kind,author_id,author_name,text,created_at',
   page_revisions: 'page_id,version,title,content,session_id,call_id,created_at',
   draft_cards: 'id,session_id,call_id,draft,state,revision,error,unconfirmed,sent_at,created_at,updated_at',
 };
 type Table = keyof typeof columns;
 const tables = Object.keys(columns) as Table[];
+/** A Skydocked from before rooms had replies of every Bot does not send these, and refuses them. */
+const roomReplyTables = ['room_lanes', 'room_speakers', 'room_gathers', 'room_reports'] as const satisfies Table[];
+export const hasRoomReplies = (db: Db) => roomReplyTables.some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
 const Row = z.array(z.union([z.string(), z.int(), z.null()])).max(16);
 type Row = z.infer<typeof Row>;
 const MessageBody = z.looseObject({ content: z.array(z.looseObject({ type: z.enum(['text', 'tool_use', 'thinking', 'redacted_thinking']) })) });
-const Rows = z.record(z.enum(tables), z.array(Row));
+const Rows = z.preprocess(
+  (rows) => (typeof rows === 'object' && rows !== null ? { ...Object.fromEntries(roomReplyTables.map((table) => [table, []])), ...rows } : rows),
+  z.record(z.enum(tables), z.array(Row)),
+);
 const Transfer = z.strictObject({ operationId: z.uuid(), accountId: z.uuid() });
 const Links = z.record(Id, Id);
 export type Storage = { db: Db; profile: HomeProfile; log: EventLog; secrets: Secrets; sharing: GoogleGate };
@@ -102,7 +112,7 @@ function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
   return secrets.redactDeep(row);
 }
 
-export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; googleSessions?: boolean | undefined }): string {
+export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; googleSessions?: boolean | undefined; roomReplies?: boolean | undefined }): string {
   const { db, secrets, profile } = storage;
   assertIdle(storage);
   if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Skydocked to finish removing old Bots and routines, then try again.');
@@ -145,7 +155,7 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length > 0 && { changeAlerts }),
     ...(restrictedRoutines.length > 0 && { restrictedRoutines }),
   };
-  const text = JSON.stringify(payload);
+  const text = JSON.stringify(supported.roomReplies ? payload : { ...payload, rows: Object.fromEntries(Object.entries(rows).filter(([table]) => !roomReplyTables.some((name) => name === table))) });
   if (Buffer.byteLength(text) > MAX_BYTES) throw tooLarge();
   return text;
 }
@@ -161,7 +171,7 @@ function checkHistory({ db, log }: Storage) {
   }
   const invalid = db.prepare(`
     SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
-      OR kind NOT IN ('chat_pending', 'chat_cancel', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
+      OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
         'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended')
     UNION ALL SELECT 1 FROM chat_tasks t WHERE NOT EXISTS (
       SELECT 1 FROM events p WHERE p.session_id=t.parent AND p.kind='session_created'
@@ -177,6 +187,11 @@ function checkHistory({ db, log }: Storage) {
     UNION ALL SELECT 1 FROM room_messages m WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = m.room_id)
     UNION ALL SELECT 1 FROM room_members m WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = m.room_id)
     UNION ALL SELECT 1 FROM room_members m WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = m.session_id)
+    UNION ALL SELECT 1 FROM room_lanes l WHERE NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = l.room_id AND agent_id = l.agent_id)
+      OR NOT EXISTS (SELECT 1 FROM events WHERE session_id = l.session_id)
+    UNION ALL SELECT 1 FROM room_speakers s WHERE NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = s.room_id AND agent_id = s.agent_id)
+    UNION ALL SELECT 1 FROM room_gathers g WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = g.room_id)
+    UNION ALL SELECT 1 FROM room_reports r WHERE NOT EXISTS (SELECT 1 FROM room_gathers WHERE request_id = r.request_id)
     LIMIT 1`).get();
   if (invalid) throw new HttpError(400, 'The move contains incomplete work history.');
   for (const { draft } of db.prepare<[], { draft: string }>('SELECT draft FROM draft_cards').iterate()) Draft.parse(JSON.parse(draft));
@@ -243,7 +258,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
     return { receipt: { operationId, state }, imported: !!incoming };
   });
   addRoutes(server, [
-    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true })],
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true, roomReplies: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();

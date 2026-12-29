@@ -206,20 +206,33 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         turnId = event.turnId;
         status = THINKING;
         break;
+      case "review_started": {
+        const request = active.get(event.turnId);
+        if (request) active.set(event.turnId, { ...request, label: "Checking…" });
+        break;
+      }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
         if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md });
         break;
       }
       case "tool_call": {
+        const request = event.turnId ? active.get(event.turnId) : undefined;
+        if (request?.label === "Checking…") active.set(request.turnId, { ...request, label: "Working" });
         const about = describe(event.tool, event.input);
         if (event.access === "needs_approval" && event.policyReason === undefined) {
           const owner = event.turnId ?? turnId;
+          const field = (name: string) => visible(fieldOf(event.input, name));
+          const start = field("start");
+          const end = field("end");
+          const edit = event.tool === "mcp__orbit-calendar__update_event";
+          const calendar = event.tool === "mcp__orbit-calendar__create_event" || (edit && (start || end));
           if (owner) approvalOwners.set(event.callId, owner);
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
             ...(about.teammateMessage && { teammateMessage: about.teammateMessage }),
+            ...(calendar && { calendar: { account: field("account"), target: field("calendarId") || "primary", start, end, edit } }),
             ...vaultFormFields(event.tool, event.input),
           });
         } else if (event.access === "rejected") {
@@ -266,11 +279,18 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           ...draftCardIn(event),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
-          steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
+          ...(event.status === "denied" && item.took === "Blocked"
+            ? { blocked: true, title: event.output.startsWith("Not run: the user set a rule") ? "Your rule blocks this action." : "This action is blocked.", steps: [] }
+            : { steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }] }),
           ...endedPageCall(item.pageCall, event.status === "ok", event.output),
         });
         edit(event.callId, "tool", finish);
         edit(runOf(event.callId), "tool", finish);
+        const approval = approvalOf(event.callId);
+        if (approval?.calendar && approval.state === "allowed" && event.status !== "ok") {
+          const label = event.status === "denied" ? "Calendar change blocked. Check availability again before saving." : "Calendar change unconfirmed. Check Google Calendar before trying again.";
+          items.push({ id: `calendar-${event.seq}`, kind: "note", label });
+        }
         const undecided = event.status === "cancelled" ? "stopped" : "denied";
         edit(event.callId, "approval", (item) => (item.state === "open" ? { ...item, state: undecided } : item));
         status = THINKING;

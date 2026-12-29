@@ -42,7 +42,7 @@ async function startStubAnthropic(replies: Reply[]) {
     let body = '';
     for await (const chunk of request) body += String(chunk);
     bodies.push(body);
-    const reply = replies[bodies.length - 1] ?? { text: 'done' };
+    const reply = body.includes('Review one Skydocked action.') ? { text: 'unclear' } : replies.shift() ?? { text: 'done' };
     if ('failure' in reply) {
       response.writeHead(400, { 'content-type': 'application/json' });
       return void response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: reply.failure } }));
@@ -101,7 +101,8 @@ describe.concurrent('secret redaction', () => {
       api: JSON.stringify([await session.view(), await session.events(), cron, await daemon.api.call('GET', '/v1/memories'), await daemon.api.call('GET', '/v1/sessions')]),
       log: daemon.log.join('\n'),
     };
-    expect(stub.bodies).toHaveLength(7);
+    expect(stub.bodies.filter(body => !body.includes('Review one Skydocked action.'))).toHaveLength(7);
+    expect(stub.bodies.some(body => body.includes('Review one Skydocked action.'))).toBe(true);
     expect(seen.wire).toContain('{{secret:DEMO}}');
     expect(seen.database).toContain('[redacted:DEMO]');
     for (const text of Object.values(seen)) {

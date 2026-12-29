@@ -38,6 +38,8 @@ async fn each_action_is_one_fixed_route() {
         ),
         (json!({ "kind": "updateRoom", "room": "r1", "title": "New" }), "PATCH /v1/rooms/r1", json!({ "title": "New" })),
         (json!({ "kind": "updateRoom", "room": "r1", "members": ["pip"] }), "PATCH /v1/rooms/r1", json!({ "members": ["pip"] })),
+        (json!({ "kind": "setSpeaker", "room": "r1", "speaker": "pip" }), "PATCH /v1/rooms/r1", json!({ "speaker": "pip" })),
+        (json!({ "kind": "setSpeaker", "room": "r1", "speaker": null }), "PATCH /v1/rooms/r1", json!({ "speaker": null })),
         (json!({ "kind": "deleteRoom", "room": "r1" }), "DELETE /v1/rooms/r1", json!(null)),
         (json!({ "kind": "postToRoom", "room": "r1", "text": "Hi" }), "POST /v1/rooms/r1/messages", json!({ "text": "Hi" })),
         (

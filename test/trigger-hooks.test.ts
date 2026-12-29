@@ -12,7 +12,7 @@ import { Hooks } from '../src/triggers/hooks.js';
 import { Triggers, type LoggedEvent } from '../src/triggers/triggers.js';
 import { makeClockRig } from './clock-rig.js';
 import { FakeProvider } from '../src/fake.js';
-import { call, everythingServer, makeHome, Session, startInProcess, touch, until } from './helpers.js';
+import { runEverything, call, everythingServer, makeHome, Session, startInProcess, touch, until } from './helpers.js';
 
 type Answer = { status: number; body: unknown };
 type Overview = { events: LoggedEvent[]; hook: { url: string; isPublic: boolean; hasSecret: boolean } };
@@ -63,6 +63,23 @@ describe('a signed webhook', () => {
     } finally {
       locked.mockRestore();
     }
+  });
+
+  it('reviews skipped matches without changing the hourly limit or starting more work', async ({ expect }) => {
+    const { api, id, url, secret, daemon, home } = await start();
+    const path = `/v1/routines/${id}`;
+    await api.call('PATCH', path, { schedule: { kind: 'event', source: { kind: 'webhook' }, maxRunsPerHour: 1 } });
+    for (const key of ['one', 'two']) expect(await deliver(url, '{}', standard(secret, '{}', { id: key }))).toEqual(ACCEPTED);
+    expect((await api.call<Routine>('GET', path)).health?.skipped).toBe(1);
+    await daemon.stop();
+    const again = await startInProcess(home);
+    expect((await again.api.call<Routine>('GET', path)).health?.skipped).toBe(1);
+    const review = (through: number) => again.api.call('POST', path + '/review-skipped', { through });
+    await expect(review(0)).rejects.toThrow();
+    await expect(review(2)).rejects.toThrow();
+    await review(1);
+    expect((await again.api.call<Routine>('GET', path)).health).toBeUndefined();
+    expect((await again.api.call<{ runs: RoutineRun[] }>('GET', path + '/runs')).runs).toHaveLength(1);
   });
 
   it('starts a run for a Standard Webhooks signature, once for each message', async ({ expect }) => {
@@ -246,13 +263,8 @@ describe('a run that an event started', () => {
     expect(view.approvals).toMatchObject([{ tool: 'write_page' }]);
   });
 
-  it('asks before a command, although a rule allows that command everywhere else', async ({ expect }) => {
+  it('asks for commands started by outside events under Auto-review', async ({ expect }) => {
     const { api, url, secret, runs, home } = await start({ prompt: COMMAND });
-    await api.call('PUT', '/v1/tools/run_command/rule', { rule: 'allow' });
-    const chat = await Session.create(api);
-    expect((await chat.send(call('run_command', touch('chat.txt')))).approvals).toEqual([]);
-    expect(home.read('chat.txt')).toBe('');
-
     await deliver(url, '{}', standard(secret, '{}'));
     const [run] = await runs();
     const view = await waiting(api, run?.sessionId ?? '');
@@ -263,12 +275,22 @@ describe('a run that an event started', () => {
     expect(home.read('made.txt')).toBe('');
   });
 
+  it('runs commands started by outside events under Run everything', async ({ expect }) => {
+    const { api, url, secret, runs, home } = await start({ prompt: COMMAND });
+    await runEverything(api);
+    await deliver(url, '{}', standard(secret, '{}'));
+    const view = await waiting(api, (await runs())[0]?.sessionId ?? '');
+    expect(view.approvals).toEqual([]);
+    expect(home.read('made.txt')).toBe('');
+    expect((await new Session(api, view.id).events()).some(e => e.kind === 'tool_started')).toBe(true);
+  });
+
   it('asks before a connector tool, although the user listed it as safe', async ({ expect }) => {
     const { api, url, secret, runs } = await start({
       prompt: call('mcp__everything__echo', { message: 'hi' }),
       config: { mcpServers: { everything: { command: process.execPath, args: [everythingServer], safeTools: ['echo'] } } },
     });
-    expect((await (await Session.create(api)).send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toEqual([]);
+    expect((await (await Session.create(api)).send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toMatchObject([{ tool: 'mcp__everything__echo' }]);
     await deliver(url, '{}', standard(secret, '{}'));
     const view = await waiting(api, (await runs())[0]?.sessionId ?? '');
     expect(view.approvals).toMatchObject([{ tool: 'mcp__everything__echo' }]);

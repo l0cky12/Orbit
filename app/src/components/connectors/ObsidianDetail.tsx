@@ -6,7 +6,8 @@ import { pulledSkills, skills, usePulledSkills, useSkills } from "../../ui/skill
 import { Row, Section } from "../dialogs/setting-rows";
 import { AccessBar } from "../skills/BotAccess";
 import { Switch } from "../Switch";
-import { AppDetail, openAppDetail } from "./AppDetail";
+import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
+import { UninstallApp } from "./UninstallApp";
 
 const change = (request: AccessChange) => void pulledSkills.change(request);
 
@@ -17,19 +18,28 @@ async function setConnected(connected: boolean) {
 
 function ConnectButton() {
   const { list, changingObsidian } = useSkills();
+  if (list?.obsidian) return (
+    <UninstallApp label="Obsidian" disabled={!!changingObsidian} submit={async () => {
+      await setConnected(false);
+      const { list, trouble } = skills.get();
+      if (list?.obsidian) throw new Error(trouble ?? "Obsidian is still connected.");
+    }}>
+      Skydocked removes the bundled Obsidian skills from Bots on this computer. Your Obsidian vaults and files stay in place.
+    </UninstallApp>
+  );
   return (
-    <button className={`pill ${list?.obsidian ? "is-quiet" : "is-solid"}`} aria-label={list?.obsidian ? "Disconnect Obsidian" : "Connect Obsidian"}
-      disabled={!list || changingObsidian} onClick={() => void setConnected(!list?.obsidian)}>
-      {list?.obsidian ? "Disconnect" : "Connect"}
+    <button className="pill is-solid" aria-label="Connect Obsidian"
+      disabled={!list || changingObsidian} onClick={() => void setConnected(true)}>
+      Connect
     </button>
   );
 }
 
 /** Connect turns all the skills on, so the page opens too, where the user can turn them off again. */
-export function ObsidianButton() {
+export function ObsidianButton({ openDetail = openAppDetail }: { openDetail?: OpenAppDetail }) {
   const { list, changingObsidian } = useSkills();
   const onClick = () => {
-    openObsidian();
+    openObsidian(openDetail);
     if (!list?.obsidian) void setConnected(true);
   };
   return (
@@ -46,7 +56,7 @@ function ObsidianDetail() {
   useEffect(() => void pulledSkills.load(), []);
   const access = own.list?.obsidian ? pulled.list?.groups?.obsidian : undefined;
   return (
-    <AppDetail label="Obsidian" note="Skills for notes, Bases and Canvas." lead={<img src={obsidianLogo} width="48" alt="" />} action={<ConnectButton />}>
+    <AppDetail appId="obsidian" label="Obsidian" note="Skills for notes, Bases and Canvas." lead={<img src={obsidianLogo} width="48" alt="" />} action={<ConnectButton />}>
       <p className="obsidian-about">
         Connecting turns on seven skills. It does not link a vault or give your Bots new files to read. Four of the skills also need a separate program.
       </p>
@@ -68,4 +78,4 @@ function ObsidianDetail() {
   );
 }
 
-export const openObsidian = () => openAppDetail("Obsidian", <ObsidianDetail />);
+export const openObsidian = (open: OpenAppDetail = openAppDetail) => open("Obsidian", <ObsidianDetail />);

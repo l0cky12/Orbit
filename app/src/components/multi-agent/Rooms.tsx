@@ -1,12 +1,10 @@
-import type { MouseEvent } from "react";
 import { closePanes } from "../../ui/actions";
-import { useLayout, useWorld } from "../../ui/session";
+import { useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
-import { client, type RoomSummary } from "./client";
+import type { RoomSummary } from "./client";
 import "./multi-agent.css";
-import { openNewRoom, openRoomMenu } from "./RoomDialogs";
-import { openRoom, refreshRooms, usePolling, useTeam } from "./state";
+import { openRoom, refreshRooms, usePolling } from "./state";
 
 const POLL_MS = 5_000;
 
@@ -31,12 +29,8 @@ function Faces({ room }: { room: RoomSummary }) {
   );
 }
 
-function RoomRow({ room, selected, compact }: { room: RoomSummary; selected: boolean; compact: boolean }) {
+export function RoomRow({ room, selected, compact }: { room: RoomSummary; selected: boolean; compact: boolean }) {
   const { busy, text } = previewOf(room);
-  const onContextMenu = (event: MouseEvent) => {
-    event.preventDefault();
-    openRoomMenu({ x: event.clientX, y: event.clientY }, room);
-  };
   return (
     <button
       className="row room-row"
@@ -47,7 +41,6 @@ function RoomRow({ room, selected, compact }: { room: RoomSummary; selected: boo
         openRoom(room.id);
         closePanes();
       }}
-      onContextMenu={onContextMenu}
     >
       <Faces room={room} />
       <span className="row-text">
@@ -58,33 +51,8 @@ function RoomRow({ room, selected, compact }: { room: RoomSummary; selected: boo
   );
 }
 
-function RoomList() {
+/** Keeps the rooms of the sidebar fresh. An older agentd has no rooms, and then nothing is read. */
+export function RoomPolling() {
   usePolling(refreshRooms, POLL_MS);
-  const rooms = useTeam((team) => team.rooms);
-  const open = useTeam((team) => team.open);
-  const { compact } = useLayout();
-  const canCreate = useWorld((world) => world.bots.length >= 2);
-  return (
-    <section className="rooms" aria-labelledby="rooms-title">
-      <div className="rooms-head">
-        <h3 id="rooms-title">Rooms</h3>
-        <button className="rooms-new" data-action="new-room" aria-label="New room" title={canCreate ? undefined : "A room needs two Bots"} disabled={!canCreate} onClick={openNewRoom}>
-          <Icon name="plus" size={14} />
-          <span>New room</span>
-        </button>
-      </div>
-      {rooms.length > 0 && (
-        <nav className="roster rooms-list" aria-labelledby="rooms-title">
-          {rooms.map((room) => (
-            <RoomRow room={room} selected={room.id === open} compact={compact} key={room.id} />
-          ))}
-        </nav>
-      )}
-    </section>
-  );
-}
-
-/** An older agentd has no rooms, and then this section is not there. */
-export function Rooms() {
-  return useTeam((team) => team.supported) && client ? <RoomList /> : null;
+  return null;
 }
