@@ -4006,7 +4006,8 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
   await t.see(`${WIZARD} [data-check="model"]`, "Opus");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
   await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
-  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, "Not reported");
+  const windows = await t.evaluate("navigator.userAgent.includes('Windows NT')");
+  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, windows ? "Built in" : "Not reported");
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
@@ -4932,6 +4933,8 @@ check("the browser says that voice needs the desktop app and keeps its simulated
 });
 
 function spokenWords() {
+  // Start with only the voices the test installs, even on hosts with system voices.
+  if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], firstSpeech: null, speechHeld: false, speechTrouble: null });
   const trouble = (message) => ({ kind: "refused", message });
@@ -5209,8 +5212,7 @@ check("voice models install, cancel, retry and are removed, and a Bot that loses
 });
 check("Conversation shows only the nine local picks and keeps Paradee Puck distinct from Kokoro Puck", async (t) => {
   await useSpokenWords(t);
-  await t.evaluate(`if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
-    for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
+  await t.evaluate(`for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
     window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
   await t.act("voice-menu");
@@ -5238,9 +5240,7 @@ check("Conversation shows only the nine local picks and keeps Paradee Puck disti
 });
 check("a sample plays without a choice, one at a time, and Tab reaches one card with two buttons", async (t) => {
   await useSpokenWords(t);
-  // Keep the single-source keyboard test independent of voices installed on the host.
-  await t.evaluate(`if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
-    localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
+  await t.evaluate(`localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
   await t.act("voice-menu");
   await t.until(`document.querySelectorAll(".voice-card").length === 26`);
