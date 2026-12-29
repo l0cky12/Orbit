@@ -25,7 +25,8 @@ export type TeamAction =
   | { readonly kind: "listRooms" }
   | { readonly kind: "readRoom"; readonly room: string }
   | { readonly kind: "createRoom"; readonly title: string; readonly members: readonly string[] }
-  | { readonly kind: "updateRoom"; readonly room: string; readonly title?: string; readonly members?: readonly string[] }
+  | { readonly kind: "updateRoom"; readonly room: string; readonly title?: string; readonly members?: readonly string[]; readonly replyMode?: "auto" | "everyone" }
+  | { readonly kind: "setSpeaker"; readonly room: string; readonly speaker: string | null }
   | { readonly kind: "deleteRoom"; readonly room: string }
   | { readonly kind: "postToRoom"; readonly room: string; readonly text: string; readonly id?: string }
   | { readonly kind: "stopRoom"; readonly room: string }

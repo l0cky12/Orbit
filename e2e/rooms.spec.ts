@@ -3,7 +3,7 @@ import { openApp } from "./helpers";
 
 test("room sends overlap and a failed send can be retried without losing the next draft", async ({ page }) => {
   const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
-  const room = { id: "test-room", title: "Morning", members, lastMessage: null, approvals: [], subagents: [] };
+  const room = { id: "test-room", title: "Morning", members, replyMode: "auto", speakerId: null, lastMessage: null, approvals: [], subagents: [] };
   const posts: { id: string; text: string }[] = [];
   const first = Promise.withResolvers<void>();
   await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
@@ -83,4 +83,33 @@ test("room matches out-of-order replies and stops only the chosen turn", async (
   expect((await request).postDataJSON()).toEqual({ turnId: "Weather-turn" });
   await expect(stop).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Stop Research" })).toBeVisible();
+});
+
+test("the room follows a reply that arrives while it still scrolls to the message", async ({ page }) => {
+  const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
+  const line = (seq: number, kind: string, text: string) => ({ seq, id: `m${seq}`, kind, text, authorId: null, authorName: "You" });
+  const messages = Array.from({ length: 30 }, (_, at) => line(at, "user", `message ${at}`));
+  const room = { id: "long", title: "Long", members, lastMessage: null, approvals: [], subagents: [] };
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
+  await page.route("**/v1/rooms/long", (route) => route.fulfill({ json: { room: { ...room, messages } } }));
+  await openApp(page, "/?demo&agentd");
+  await page.locator('[data-room="long"]').click();
+  await expect(page.getByText("message 29")).toBeInViewport();
+  // The first scroll event of a glide comes far from the end.
+  await page.evaluate(() => {
+    const scroller = document.getElementById("chat-scroll")!;
+    const scrollTo = scroller.scrollTo.bind(scroller) as (options: ScrollToOptions) => void;
+    scroller.scrollTo = ((options: ScrollToOptions) => scrollTo(options.behavior === "smooth" ? { top: scroller.scrollTop + 1, behavior: "instant" } : options)) as typeof scroller.scrollTo;
+  });
+  messages.push(line(30, "user", Array.from({ length: 12 }, () => "a long message").join("\n")));
+  await expect(page.locator('[data-id="m30"]')).toBeAttached();
+  await page.evaluate(() => delete (document.getElementById("chat-scroll") as { scrollTo?: unknown }).scrollTo);
+  messages.push(line(31, "note", "Weather asked you a question."));
+  await expect(page.getByText("Weather asked you a question.")).toBeInViewport();
+  await page.locator("#chat-scroll").hover();
+  await page.mouse.wheel(0, -600);
+  await expect(page.getByText("Weather asked you a question.")).not.toBeInViewport();
+  messages.push(line(32, "note", "Research is done."));
+  await expect(page.getByText("Research is done.")).toBeAttached();
+  await expect(page.getByText("Research is done.")).not.toBeInViewport();
 });

@@ -15,7 +15,7 @@ The daemon writes `tool_started` to disk before a tool runs, and `tool_result` a
 A crash can leave a call that started and has no result. What happens next depends on the tool:
 
 - A tool that needs approval is not run again. The daemon records the call as `interrupted`, and tells the model to check the current state.
-- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools` or let run without asking, so choose only tools that are safe to repeat.
+- A safe tool is run again, because it only reads. This includes MCP tools listed in `safeTools`, so list only tools that are safe to repeat.
   If you take a tool off that list, a call that has not run yet returns an error, and the model has to ask again.
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.
@@ -29,9 +29,11 @@ A turn that waits for approval still waits after a restart. A decision counts on
 
 ## Approval happens outside the conversation
 
-The daemon decides whether a call needs approval from the tool's name and its arguments. The model has no say in it.
-Text in a file or in tool output can persuade the model to ask for a write. It cannot approve one.
-`memory_write` and `memory_forget` also need approval, because every session reads the memory. `memory_forget` takes the text of the fact, not its number, so the approval shows what will be deleted.
+The engine gathers the tool, arguments, run origin and secret use. The pure `decide` function in `src/permissions.ts` applies the [permission order](../SECURITY.md#approvals). Chat tasks and their workers inherit the chat network policy. A restricted routine still checks the exact Google read it was set up to perform.
+
+When a decision needs a model, the daemon records `review_started` and checks the proposed calls concurrently. Each action gets one request covering rules and risk. The reviewer receives up to four recent user messages. Worker instructions and messages from other bots do not count as user requests. The reviewer has no tools. It returns a rule match, a risk decision and a reason code. The app shows a short sentence selected by the daemon. No model-written explanation appears on a card.
+
+The review key covers the settings, action, origin flags and tool access. The engine checks the key again when it admits the call, starts the tool and sends a connector request. A stale answer cannot authorize a call. The approval history distinguishes a rule decision from a user response by the preceding `waiting_approval` event.
 
 ## Secrets stay out of the log and the model
 
@@ -62,7 +64,7 @@ Four cases get through:
 `Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
 Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
 
-In Auto-review, `run_command_with_network` runs without a prompt in chat by default. If the command uses a saved secret, the daemon asks first.
+Network commands in chat go to the reviewer by default. A scheduled network command asks the user.
 
 ## What the workspace protects
 
@@ -127,7 +129,7 @@ A chat without a Bot has a context of its own.
 - The model reads the accessibility tree as text. It is smaller than a picture, works with every model, and gives each control the label that you see when you are asked. The model can ask for a picture when the text is not enough.
 - You see the page in Skydocked as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
 - You and the Bot use the same page. The daemon does one action at a time on it, so a click of yours never lands in the middle of one of the Bot. Each action of yours names the document that you saw, and does nothing when the page has moved on. Your own actions need no approval.
-- A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. The sign-in always asks, and works only on the exact site of the login.
+- A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. Auto-review checks the request and destination. The login works only on its saved site.
 - A page that does not answer in 45 seconds is closed, so it cannot hold up a turn.
 
 ## Memory and summaries
@@ -155,10 +157,10 @@ The transcript keeps the first entry and the newest ones, and cuts the end of a 
 ## Skills are guidance, not rules
 
 A skill is a Markdown file in the home, outside the workspace, so file tools and commands cannot change it.
-The model can save or delete one only with `skill_save` and `skill_delete`, which wait for your approval.
+The reviewer checks `skill_save` and `skill_delete` by default.
 
 The system prompt has the name and the description of each skill, after the rules, and says that a skill cannot change them.
-A model can still follow bad advice in a skill. The approval gate does not depend on the model: a skill cannot approve a call or make a tool safe.
+Skill text can influence a proposal. Only the daemon can apply the reviewer’s decision.
 
 The daemon opens only files inside the folder of the skill, and it follows no symbolic link in `skills/`.
 It replaces the value of a secret with its placeholder before it stores or shows a skill.
@@ -183,7 +185,7 @@ The first message after a start waits until the daemon has read the skills. With
 Whoever can write to a skill folder can give instructions to all your Bots. You chose this when you installed the skill, but others can write there too:
 
 - **You, and each program that you run.** An installer such as `npx skills add` writes there, and a skill that is a link into a Git checkout changes with each pull.
-- **An MCP server.** It runs as your user, outside the sandbox. With the default permissions, Skydocked asks before a Bot writes a file through one. It does not ask if you set the writes of the server to Always allow, put the tool in `safeTools`, or choose Run everything.
+- **An MCP server.** It runs as your user, outside the sandbox. Auto-review checks connected app calls, including reads. Run everything skips risk review. Both modes enforce blocks and Ask first.
 - **A Bot, through a link.** File tools and commands cannot write to `~/.claude/skills` or the other folders without asking. If a skill folder is a link into the workspace of the Bots, a Bot can edit that skill with `write_file`, often without a question.
 
 The new text reaches the Bots at the next refresh, which is also when you open Settings, Skills, or start the daemon. No Bot has a tool for a refresh. After that, each prompt has the name and the description or the summary, and `skill_load` gives the whole text to a Bot that asks for it.
@@ -218,23 +220,42 @@ The model reads in the context of the turn that a teammate or a worker wrote it,
 
 ### Rooms
 
-A room has one timeline, and each Bot in it has a session of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
+A room has one timeline, and each Bot in it has sessions of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
 
-- A message that names room members with `@Name` or `@id` goes straight to each named Bot once, without a routing call. Unknown names are ignored. If no member matches, the message follows the ordinary room rules.
-- For an ordinary message the Bots decide who should respond. They usually pick one Bot, keep revisions with the previous author and can split independent work between specialists. A room down to one Bot sends it the message directly.
-- Send `@Weather forecast` and then `@Research sources` without waiting. Different Bots can answer in either order. The same Bot takes messages in room order.
+Choose **Who replies** on desktop or mobile. New rooms and existing rooms without a saved speaker start in **Auto**. Existing speakers stay selected. Changing the mode affects future messages. In any mode, a message that names Bots with `@Name` or `@id` goes directly to those Bots for that message alone.
+
+- **Auto** [chooses responders](#choosing-responders) based on the request, recent messages and the Bots’ roles. A room with one remaining Bot goes straight to that Bot.
+- **Everyone** sends the request to every Bot. Each reply shows as soon as it is ready.
+- **Speaker** asks one Bot to [combine the other Bots’ replies](#one-bot-replies-for-the-room).
+
+The same rules apply across modes.
+
+- Send the next message without waiting. A Bot that is still busy takes it in another session for the same room, up to three at once. A fourth message waits. Each session keeps its own place in the timeline, so it catches up before it answers, and it is told which messages the Bot answers elsewhere.
+- Rooms have no limit on model calls at the same time, unlike a private chat. In a test with 5 Bots, 3 overlapping messages and a model that takes 400 ms, a shared limit of 3 calls made the last answer four times as slow.
 - The desktop room quotes the original request above each reply. Stop beside a Bot cancels its current turn. Stop all also clears queued work and stops the room’s workers.
 - If a send is unconfirmed, Retry uses the same message id so the room accepts it only once. Pending sends stay in the app window until dismissed or confirmed.
 - A question or a message draft of a Bot shows in the room until the user settles it. The turn that carries the answer stays in the chain of the turn that asked, and its reply goes to the room.
 - A message of a Bot that names nobody goes to nobody, so the exchange ends.
 
-A Bot reads what was said since its last turn when its next one starts.
+A Bot reads what was said since its last turn when its next one starts, up to 40 messages.
+
+#### One Bot replies for the room
+
+A room can have a speaker, the only Bot that replies to the user. A message that names nobody then goes to the other Bots first, and the room keeps a gather for it.
+
+1. While the gather is `collecting`, the last message of each of the other Bots becomes a report and does not show in the timeline. The app folds the reports under the message of the user.
+2. When no Bot has a turn, a worker or an open question left in the chain of that message, the speaker gets the message and all the reports. The gather is `asked`.
+3. The reply of the speaker shows in the timeline and closes the gather. If it names another Bot, the gather collects once more.
+
+A Bot that fails, is stopped or has nothing to add counts as missing, and the speaker says so. The reports do not count as Bots that wake each other. An `@` reaches another Bot directly, for that message only. When the speaker leaves the room, its open reports go to the timeline and every Bot replies again.
+
+The user picks the speaker in the menu of the room, or types it, like "only Pip respond to me" and "everyone respond". `speaker-command.ts` takes a sentence for a command only when every word in it belongs to such a command. It misses unusual wording rather than silence Bots by mistake. A small model read our test phrases as well, but added about two seconds to each message.
 
 #### Choosing responders
 
-One tool-free call uses a room member’s model. A member using the daemon default takes precedence, with ties settled by stable Bot ID. The order of the member list only affects display. The call includes the current request, up to eight earlier room messages and the members’ names and descriptions. When a description is missing, a short excerpt of instructions can fill in for Bots using the same provider. The selector has no access to private chats, memories or tools. The usual secret redaction and Google sharing checks apply.
+For an unaddressed request in **Auto**, one tool-free call uses a room member’s model. It usually picks one Bot and can choose several for independent tasks. A member using the daemon default takes precedence, with ties settled by stable Bot ID. The order of the member list only affects display. The call includes the current request, up to eight earlier room messages and the members’ names and descriptions. When a description is missing, a short excerpt of instructions can fill in for Bots using the same provider. The selector has no access to private chats, memories or tools. The usual secret redaction and Google sharing checks apply.
 
-The daemon reserves a place in each eligible Bot’s inbox before asking the model. It decides one message at a time per room, outside the database transaction. Only validated selections keep their places. Removing and re-adding a Bot gives it a new seat, so an old selection cannot wake it. Stop all clears outstanding decisions. A restart retries an unfinished decision and preserves delivery order.
+The daemon reserves a place in each eligible Bot’s inbox before asking the model. It decides one message at a time per room, outside the database transaction. Later messages for that Bot queue behind an undecided request. Only validated selections keep their places. Removing and re-adding a Bot gives it a new seat, so an old selection cannot wake it. Stop all clears outstanding decisions. A restart retries an unfinished decision and preserves delivery order.
 
 If the provider fails, the 15-second deadline expires or the model gives an invalid choice, the room asks you to resend with an @mention. The deadline includes time spent waiting for model capacity. The provider may charge for selection even though it runs outside Bot turns and does not appear in turn usage. You can use @ to skip that call.
 
@@ -269,16 +290,11 @@ If a tool declares an output schema, the daemon checks each result against it. A
 
 A connector is an MCP server that you add through the API instead of the configuration. Both kinds share one client and one set of tool names.
 
-### Which tools ask first
+### Connected app reviews
 
-Every tool of a connector asks first, until you let that one tool run without asking.
-You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
-So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
-If a server later lists such a tool without the hint, or stops listing it, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call started without asking but is not sent yet, the daemon does not send it. The same is true if you make the tool ask again, or if the server reports a change to a list that the daemon already read. This stays true for that call even if you allow the tool again. A call that you approved yourself is still sent.
-If you replace a connector, all of its tools ask again. You cannot replace one, or its token, while a chat has an open call to it, so your approval does not reach a new server or another account.
-The daemon does not check this for `mcpServers`. An approval names a tool, not a server. If you give a name in the config file to another server while an approval waits, the approval counts for the new server.
+Auto-review checks connected app calls even when the adapter marks a tool safe. The adapter uses `safeTools` and saved read-only hints to decide which operations it can repeat after a crash. If a connector loses its read-only hint before dispatch, the adapter stops a pending automatic read. It refreshes the tool list on reconnect and when the server reports a change.
 
-`safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
+You cannot replace a connector or its token while a chat has an open call to it. For servers in `mcpServers`, an approval follows the tool name. Reusing a name for another server can send a pending call to the new server.
 
 ### When a change takes effect
 
@@ -309,7 +325,7 @@ Each Tailscale account is a separate process, `orbit-tailnet`, that joins the ta
 The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
 The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Skydocked keeps the folder and tries again at its next start.
 A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
-The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
+The tools give a bot the names, addresses, and state of devices. Auto-review checks reads and changes, including `add_tailnet` and `set_default`.
 
 ### Keys and sign-ins
 

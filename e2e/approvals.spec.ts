@@ -43,14 +43,13 @@ test.describe("Skydocked approvals", () => {
     await expect(page.getByRole("region", { name: "Approval request" })).toHaveCount(0);
   });
 
-  test("Always allow changes the Allow button and the rule line", async ({ page }) => {
+  test("approvals apply to one action and work with the keyboard", async ({ page }) => {
     const card = page.getByRole("region", { name: "Approval request" });
-    await card.getByRole("button", { name: "More allow options" }).click();
-    await page.getByRole("menuitemradio", { name: "Always allow" }).click();
-    await expect(card.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
-    await expect(card.locator(".rule")).toContainText("Adding to your Allow rules");
-
-    await card.getByRole("button", { name: "Always allow" }).click();
+    await expect(card.getByRole("button", { name: "More allow options" })).toHaveCount(0);
+    await card.getByRole("button", { name: "Deny" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(card.getByRole("button", { name: "Allow", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.locator(".card.receipt .receipt-note")).toHaveText("Allowed · Pull requests in tidepool");
   });
 });

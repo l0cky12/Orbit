@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, it, vi } from 'vitest';
-import { closeLater, makeHome, root, Session, startInProcess } from './helpers.js';
+import { runEverything, closeLater, makeHome, root, Session, startInProcess } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
@@ -84,7 +84,7 @@ async function rig(config: Record<string, unknown> = {}) {
     const response = await fetch(state.login.url);
     if (!response.ok) throw new Error(await response.text());
   };
-  const rule = (tool: string, value: 'allow' | 'ask' | 'deny') => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: value });
+  const rule = (tool: string, value: 'clear' | 'deny') => value === 'clear' ? api.call('DELETE', `/v1/tools/${tool}/rule`) : api.call('PUT', `/v1/tools/${tool}/rule`, { rule: value });
   const read = async (turn = randomUUID(), text = ASK_TASKS, chat = session) => {
     await chat.post(text, turn);
     await chat.approveAll();
@@ -239,7 +239,7 @@ it('keeps the starter available when the read tool is unavailable at offer time'
   const first = await read();
   await rule(TASKS, 'deny');
   expect(await offer(first)).toBeNull();
-  await rule(TASKS, 'ask');
+  await rule(TASKS, 'clear');
   expect(await offer(await read())).toMatchObject({ kind: 'starter', service: 'tasks' });
 });
 
@@ -262,8 +262,11 @@ it('expires a Calendar approval at local midnight without reading the next day o
   const next = await run(routine);
   expect((await next.settled()).approvals).toMatchObject([{ input: { from: '2030-03-11T04:00:00.000Z' } }]);
   expect((await next.decideNext('approve')).lastTurn?.status).toBe('completed');
-  // Only the chat read that earned the offer was reviewed. The routine runs and their approvals were not.
-  expect(reader.reviewed()).toEqual([{ name: CALENDAR, input: { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' } }]);
+  expect(reader.reviewed()).toMatchObject([
+    { name: CALENDAR, input: { from: '2030-03-10T05:00:00Z' } },
+    { name: CALENDAR, input: { from: '2030-03-10T05:00:00.000Z', limit: 10 } },
+    { name: CALENDAR, input: { from: '2030-03-11T04:00:00.000Z', limit: 10 } },
+  ]);
 });
 
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
@@ -336,7 +339,7 @@ it('requires the exact offer, Bot, session and live rule before one reviewed sav
   await expect(api.call('POST', '/v1/routines', { title: 'Bypass', prompt: 'Bypass', schedule: SCHEDULE, offerId: suggestion.id })).rejects.toThrow(/400/);
   await rule(TASKS, 'deny');
   await expect(save(suggestion)).rejects.toThrow(/approval rule has changed/);
-  await rule(TASKS, 'ask');
+  await rule(TASKS, 'clear');
 
   const count = google.requests.length;
   const saves = await Promise.allSettled(Array.from({ length: 4 }, () => save(suggestion, { title: 'Edited', schedule: SCHEDULE })));
@@ -348,20 +351,17 @@ it('requires the exact offer, Bot, session and live rule before one reviewed sav
   expect(await session.reply()).toBe('Read complete');
 });
 
-it('keeps an ask approval ceiling and permits only the reviewed read at run time', async ({ expect }) => {
+it('runs only the reviewed read without a prompt in Run everything', async ({ expect }) => {
   const { api, connect, optIn, read, offer, save, rule, google, reader, run, home } = await rig();
   await connect('tasks');
   await optIn();
   const suggestion = (await offer(await read()))!;
   const routine = await save(suggestion, { prompt: 'Write a file or check a different account.\nDeliver to Slack: #general', schedule: SCHEDULE });
-  await rule(TASKS, 'allow');
-  await rule('write_file', 'allow');
+  await runEverything(api);
   const count = google.requests.length;
-  const chat = await run(routine);
-  expect((await chat.settled()).approvals).toEqual([expect.objectContaining({ tool: TASKS, input: expect.objectContaining(taskInput()) })]);
-  expect(google.requests).toHaveLength(count);
   reader.tryWrite = true;
-  expect((await chat.decideNext('approve')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('outside this routine') });
+  const chat = await run(routine);
+  expect((await chat.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('outside this routine') });
   expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
   expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
   expect(home.read('unreviewed.txt')).toBeNull();
@@ -370,8 +370,8 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(calls.filter(({ source }) => source === 'routine')).toEqual([expect.objectContaining({ tokens: 2, routineId: routine.id, routineName: routine.title, botId: 'orbit-bot' })]);
   await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
 
-  const another = await run(routine);
   await rule(TASKS, 'deny');
+  const another = await run(routine);
   expect((await another.settled()).lastTurn).toMatchObject({ status: 'failed' });
   expect(google.requests).toHaveLength(count + 1);
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
@@ -379,13 +379,13 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   const revoked = await run(routine);
   expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
   expect(reader.reviews[0]).toMatchObject({ allowTools: false, tools: [] });
   expect(JSON.stringify(reader.reviews)).not.toContain(PRIVATE_RESULT);
 });
 
 it('pauses after a lost Google grant and lets the owner review the same source without losing edits or history', async ({ expect }) => {
-  const { api, connect, optIn, read, offer, save, run, google, rule } = await rig();
+  const { api, connect, optIn, read, offer, save, run, google } = await rig();
   for (const service of ServiceId.options) await connect(service);
   await optIn();
   const suggestion = (await offer(await read()))!;
@@ -404,7 +404,6 @@ it('pauses after a lost Google grant and lets the owner review the same source w
   expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
   await expect(api.call('PATCH', path, { paused: false })).rejects.toThrow(/account or source approval/);
   await connect('tasks');
-  await rule(TASKS, 'allow');
   const proposal = await api.call<{ review: string }>('GET', access);
   expect(proposal).toMatchObject({ state: 'changed', read: fixed, review: expect.any(String) });
   for (const field of ['generation', 'route', 'connection', ANA.sub]) expect(JSON.stringify(proposal)).not.toContain(field);
@@ -443,7 +442,7 @@ it('never substitutes an account with the same address or restores access after 
   await rule(TASKS, 'deny');
   await expect(api.call('POST', access, { review })).rejects.toThrow(/409/);
   expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('denied by your tool rule') });
-  await rule(TASKS, 'ask');
+  await rule(TASKS, 'clear');
   await api.call('PUT', SETTINGS, { enabled: false });
   const fresh = await api.call<{ review: string }>('GET', access);
   await api.call('POST', access, { review: fresh.review });
@@ -481,19 +480,19 @@ it('requires a fresh review for an API key change and refuses to rebind a pendin
   expect((await (await run(routine)).approveAll()).lastTurn?.status).toBe('completed');
   expect(google.requests).toHaveLength(2);
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled, scheduled]);
 });
 
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
-  const { api, google, agent, session, connect, optIn, read, offer, save, rule, run } = await rig();
+  const { api, google, agent, session, connect, optIn, read, offer, save, run } = await rig();
   await connect('tasks');
   await optIn();
-  await rule(TASKS, 'allow');
   const suggestion = (await offer(await read()))!;
-  expect(suggestion.approval).toBe('allow');
+  expect(suggestion.approval).toBe('ask');
   const routine = await save(suggestion);
   const sourceRun = await run(routine);
-  expect((await sourceRun.settled()).lastTurn?.status).toBe('completed');
+  expect((await sourceRun.decideNext('approve')).lastTurn?.status).toBe('completed');
   expect(await sourceRun.reply()).toBe('Reviewed summary');
   expect(google.requests).toHaveLength(2);
 
@@ -579,11 +578,10 @@ it('uses calendar arithmetic for daily, weekday and weekly patterns across clock
 });
 
 it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved secret spells the restriction', async (when, { expect }) => {
-  const { api, connect, optIn, read, offer, save, run, rule, reader, home } = await rig();
+  const { api, connect, optIn, read, offer, save, run, reader, home } = await rig();
   await connect('tasks');
   await optIn();
   const routine = await save((await offer(await read()))!, { prompt: 'Write a file.', schedule: SCHEDULE });
-  await rule('write_file', 'allow');
   const vault = () => api.call('POST', '/v1/vault/entries', { category: 'login', title: 'Demo', url: 'https://demo.example', username: 'demo', password: 'restricted' });
   if (when === 'new') await vault();
   reader.calls = () => [toolCall('write_file', { path: 'unreviewed.txt', content: 'x' })];
@@ -593,7 +591,8 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   expect((await chat.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
   expect(home.read('unreviewed.txt')).toBeNull();
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ name: TASKS, input: taskInput() }]);
+  const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled]);
   await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
   await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
 });
@@ -624,17 +623,16 @@ it('still revokes a removed Google grant when its history cannot be cleared', as
 });
 
 it('runs no reviewed Google read and sends nothing once the default provider loses its Google grant', async ({ expect }) => {
-  const { api, google, reader, connect, optIn, read, offer, save, rule, run } = await rig();
+  const { api, google, reader, connect, optIn, read, offer, save, run } = await rig();
   await connect('tasks');
   await optIn();
-  await rule(TASKS, 'allow');
   const routine = await save((await offer(await read()))!);
   const { recipients, defaultId } = await api.call<{ recipients: Array<{ id: string; label: string }>; defaultId: string }>('GET', '/v1/google/sharing');
   expect(recipients.find(({ id }) => id === defaultId)?.label).toBe('In-process test provider Reader');
   await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
   const requested = google.requests.length;
   const view = await (await run(routine)).settled();
-  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Connect apps/) });
+  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Apps/) });
   expect(google.requests).toHaveLength(requested);
   expect(reader.restricted).toHaveLength(0);
 });

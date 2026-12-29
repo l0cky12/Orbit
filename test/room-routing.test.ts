@@ -59,6 +59,103 @@ async function setup(decide: (scene: Scene) => string | Promise<string>, home = 
   return { api, daemon, model, room, home };
 }
 
+it('defaults to Auto, switches reply modes and lets mentions override each mode for one message', async ({ expect }) => {
+  const { api, room, model } = await setup((scene) => select(scene, 'Weather'));
+  const change = async (body: unknown) => (await api.call<{ room: RoomView }>('PATCH', '/v1/rooms/' + room.id, body)).room;
+  const replies = async (text: string, id: string) => {
+    await post(api, room, text, id);
+    const done = await quietRoom(api, room.id);
+    return done.messages.filter((message) => message.kind === 'agent' && message.requestId === id).map(({ authorName }) => authorName).sort();
+  };
+  expect(room).toMatchObject({ replyMode: 'auto', speakerId: null });
+  expect(await replies(question, 'auto')).toEqual(['Weather']);
+  expect(await change({ speaker: null })).toMatchObject({ replyMode: 'everyone', speakerId: null });
+  expect(await replies('@Editor review', 'named')).toEqual(['Editor']);
+  expect(await replies(question, 'all')).toEqual(['Editor', 'Weather', 'Writer']);
+  expect(await change({ replyMode: 'speaker', speaker: 'bot-writer' })).toMatchObject({ replyMode: 'speaker', speakerId: 'bot-writer' });
+  expect(await replies('@Editor @Weather review', 'pair')).toEqual(['Editor', 'Weather']);
+  expect(await replies(question, 'group')).toEqual(['Writer']);
+  expect((await readRoom(api, room.id)).gathers).toMatchObject([{ requestId: 'group', speakerId: 'bot-writer', reports: [{}, {}] }]);
+  expect(routes(model)).toHaveLength(1);
+  expect(await change({ replyMode: 'auto' })).toMatchObject({ replyMode: 'auto', speakerId: null });
+  expect(await replies('@Writer review', 'direct')).toEqual(['Writer']);
+  expect(await replies(question, 'again')).toEqual(['Weather']);
+  expect(routes(model)).toHaveLength(2);
+  for (const invalid of [{ replyMode: 'speaker' }, { replyMode: 'everyone', speaker: 'bot-writer' }, { replyMode: 'other' }]) {
+    await expect(change(invalid)).rejects.toThrow('400');
+  }
+  expect((await readRoom(api, room.id)).replyMode).toBe('auto');
+});
+
+it('lets the same Bot answer another Auto request while its first turn is running', async ({ expect, onTestFinished }) => {
+  const first = gate();
+  onTestFinished(first.open);
+  const model = new Cast(async (scene) => {
+    if (!scene.request.allowTools) return select(scene, 'Weather');
+    if (scene.heard.endsWith(question)) await first.opened;
+    return scene.who + ' answered';
+  });
+  const { api } = await startInProcess(makeHome(), model);
+  await specialists(api);
+  const room = await create(api);
+  await post(api, room, question, 'austin');
+  await until('Weather to start the first answer', () => model.heardBy('Weather').length === 1);
+  await post(api, room, 'What about tomorrow in Dallas?', 'dallas');
+  const early = await until('the second answer', async () => {
+    const now = await readRoom(api, room.id);
+    return now.messages.some((message) => message.requestId === 'dallas') && now;
+  });
+  expect(early.members.find(({ name }) => name === 'Weather')?.runs).toMatchObject([{ requestId: 'austin' }]);
+  expect(authors(early)).toEqual(['Weather']);
+  first.open();
+  const done = await quietRoom(api, room.id);
+  expect(done.messages.filter(({ kind }) => kind === 'agent').map(({ requestId }) => requestId)).toEqual(['dallas', 'austin']);
+  expect(routes(model)).toHaveLength(2);
+});
+
+it('keeps a pending Auto decision and a later Speaker request separate when the mode changes', async ({ expect }) => {
+  const release = gate();
+  const { api, room, model } = await setup(async (scene) => {
+    await release.opened;
+    return select(scene, 'Weather');
+  });
+  await post(api, room, question, 'forecast');
+  await until('choosing', () => routes(model).length === 1);
+  await post(api, room, 'Only Writer respond to me');
+  await post(api, room, 'Draft the announcement', 'draft');
+  await api.call('PATCH', '/v1/rooms/' + room.id, { replyMode: 'auto' });
+  expect(await readRoom(api, room.id)).toMatchObject({ routing: true, replyMode: 'auto', gathers: [{ requestId: 'draft' }] });
+  release.open();
+  const done = await quietRoom(api, room.id);
+  expect(done.messages.filter(({ kind }) => kind === 'agent')).toMatchObject([
+    { requestId: 'forecast', authorName: 'Weather' }, { requestId: 'draft', authorName: 'Writer' },
+  ]);
+  expect(done.gathers[0]?.reports.map(({ authorName }) => authorName).sort()).toEqual(['Editor', 'Weather']);
+  expect(routes(model)).toHaveLength(1);
+});
+
+it('upgrades saved speakers and persists Everyone and Auto across restarts', async ({ expect }) => {
+  const { home, daemon, room, api } = await setup(() => '');
+  const other = await create(api);
+  await daemon.stop();
+  const db = openDatabase(join(home.path, 'agentd.sqlite'));
+  try {
+    db.exec('DROP TABLE room_speakers; CREATE TABLE room_speakers (room_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL) STRICT');
+    db.prepare('INSERT INTO room_speakers VALUES (?, ?)').run(room.id, 'bot-writer');
+  } finally {
+    db.close();
+  }
+  const upgraded = await startInProcess(home);
+  expect(await readRoom(upgraded.api, room.id)).toMatchObject({ replyMode: 'speaker', speakerId: 'bot-writer' });
+  expect((await readRoom(upgraded.api, other.id)).replyMode).toBe('auto');
+  await upgraded.api.call('PATCH', '/v1/rooms/' + room.id, { replyMode: 'auto' });
+  await post(upgraded.api, other, 'Everyone respond');
+  await upgraded.daemon.stop();
+  const restarted = await startInProcess(home);
+  expect(await readRoom(restarted.api, room.id)).toMatchObject({ replyMode: 'auto', speakerId: null });
+  expect(await readRoom(restarted.api, other.id)).toMatchObject({ replyMode: 'everyone', speakerId: null });
+});
+
 it('bypasses selection for direct requests, including repeated, mixed, and multiple mentions', async ({ expect }) => {
   const { api, model, room } = await setup((scene) => select(scene, 'Weather'));
   await post(api, room, '@WRITER, @writer @bot-writer ' + question);

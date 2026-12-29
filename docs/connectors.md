@@ -1,6 +1,6 @@
-# Set up a connector
+# Connect an app
 
-A connector gives the bots of Skydocked the tools of another service. You add and manage connectors in **Connect apps**, in the desktop app. To open it, select **Connect apps** in the sidebar or press Ctrl+Shift+M.
+Open **Apps** in the sidebar or press Ctrl+Shift+M. Choose an app to see which tools it offers your Bots.
 Skydocked shows **Connected** only after the service, or its program on this computer, has accepted the sign-in and listed its tools.
 [Reference](reference.md#connectors) lists the routes and the limits, and [Design](design.md#connectors) explains which tools ask first and where the keys are kept.
 
@@ -10,16 +10,20 @@ Skydocked shows **Connected** only after the service, or its program on this com
 | Gmail | The browser in builds with Google sign-in | Search and read mail, create drafts, and send mail |
 | Google Calendar, Sheets, Docs, Slides, and Tasks | The browser in builds with Google sign-in | Manage events, edit spreadsheets, add text to documents and presentations, and create and complete tasks |
 | Google Drive, Sites, and Contacts | The browser in builds with Google sign-in | Find files and sites, inspect their details, and look up contacts |
-| Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
+| Existing Google Workspace connections | Manage an existing sign-in under **Apps > Connected** | Access depends on the original grant |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
 | Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
+
+## Uninstall an app
+
+Open the app page, choose **Uninstall** and review which accounts and local data Skydocked will remove. Confirm to disconnect the app for all Bots on this computer. Other computers keep their connections. Uninstalling Slack removes local triggers and workspace tokens. Uninstalling Obsidian leaves your vaults and notes in place.
 
 ## GitHub
 
 ### Choose repositories with the GitHub App
 
-1. In **Connect apps**, select **Sign in with GitHub**. Choose your GitHub identity in the browser.
+1. In **Apps**, select **Sign in with GitHub**. Choose your GitHub identity in the browser.
 2. If this is your first installation, choose your personal account or an organization on GitHub.
 3. Choose **All repositories** for current and future repositories or **Only select repositories** to name each one. GitHub controls which option appears first.
 4. Review the permissions and install the app. If GitHub asks you to request approval, an organization owner must approve it. Sign in again if Skydocked times out before approval.
@@ -69,23 +73,27 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 ### Connect Google apps
 
-1. Open **Connect apps**. Select **Connect** next to a Google app. Each app has its own button.
+1. Open **Apps**. Select **Connect** next to a Google app. Each app has its own button.
 2. Check the provider name and what it can receive. **Cancel** leaves your choices unchanged. **Allow** saves permission for this provider immediately, even if you later cancel in the browser. Skydocked skips this step if you already approved the default provider.
 3. Choose a Google account in your browser. Review the permissions and approve access.
 4. Return to Skydocked. Check that **Connected** appears next to the right email address in the app you chose.
 
-If you only need one app, start there. You can add more later. When one account already works in Skydocked, **Connect** on another app goes straight to that account. To choose a different one, select **Use another account** while Skydocked waits for the browser. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
+If you only need one app, start there. You can add more later. When you connect another Google app, choose a saved account or sign in with another one. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
 
 Use **Open the page** if your browser did not open. **Cancel** stops a pending sign-in.
 Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
-For example, you can use your work Calendar and your personal Gmail by default. Check the address on each approval before you accept.
+Use the pencil beside an account to name it. The name follows that Google account across apps. A request such as “Send this from work” uses the account named work. If a name is ambiguous or unavailable, the Bot should ask which account you mean. An unnamed request uses the default for that app. Check the address on each approval before you accept.
 
 If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
+Use **Settings > Permissions** to write rules for Google actions. For example, add “Ask before sending Gmail” under **Ask first**.
+
+To remove every account from one app, open it and choose **Uninstall**. All local Bots lose access to that app's tools. Other Google apps keep using their existing accounts. Choose **Connect** to install the app again.
+
 ### Choose who receives Google data
 
-In **Connect apps**, search for `sharing`. Under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
+In **Apps**, under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
 
 Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 
@@ -123,7 +131,7 @@ Select **Connect** next to the service you want. Review the requested permission
 - One Google account has one sign-in in Skydocked, whatever the number of services. When you add a second service, Google may ask you to confirm twice.
 - Skydocked never asks you to sign in again on a schedule. If Google ends a sign-in, **Reconnect** appears next to the account. This happens when you change the password of an account that uses Gmail, remove Skydocked from your Google account, or when an administrator blocks it.
 - **Remove** takes the account out of one service. When you remove it from its last service, Skydocked deletes the sign-in and revokes it. Google then ends every sign-in of that account to the same Google Cloud project, also those of other programs.
-- Every tool asks before it runs. You can change that for one tool in **Settings > Permissions**.
+- Auto-review checks Google reads and changes. You can set rules in **Settings > Permissions**. In both modes, confirm availability and guest updates before creating an event or changing its time.
 
 ### What Google Sites allows
 
@@ -140,7 +148,7 @@ Slack sends events over **Socket Mode** or the **Events API**. Use Socket Mode, 
 
 ### Connect a workspace
 
-1. In **Connect apps**, select **Connect** next to Slack, then **Connect a workspace**.
+1. In **Apps**, select **Connect** next to Slack, then **Connect a workspace**.
 2. Select **Create the Slack app**. Slack opens with the permissions and events already filled in. Choose the workspace, and create the app.
 3. Under **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**. It starts with `xoxb-`.
 4. Under **Basic Information > App-Level Tokens**, create a token with the scope `connections:write`. It starts with `xapp-`.
@@ -184,7 +192,7 @@ All workspaces and apps use this one path. `agentd` tells the apps apart by thei
 
 ### Post to Slack
 
-A Bot can list channels, read and search messages, and post. Each of these tools asks first, and the approval for a post shows its channel and exact text. In **Settings > Permissions**, you can let the Bot list, read, and search without a question. A post always asks.
+A Bot can list channels, read and search messages, and post. Auto-review checks these actions. To confirm every post yourself, add “Ask before posting to Slack” under **Settings > Permissions > Ask first**.
 Search looks through the newest 1,000 messages of one channel, without replies in threads, because Slack has no search for bots.
 
 A routine can post its last reply without a question, if you allow the channel in two places:

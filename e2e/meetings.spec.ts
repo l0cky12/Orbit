@@ -148,7 +148,8 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
     await panel.getByRole("button", { name: "Remove profile" }).click();
     const dialog = page.getByRole("dialog", { name: "Remove Google profile?" }).and(page.locator("dialog[open]"));
     await dialog.getByRole("button", { name: "Remove profile" }).click();
-    await expect(dialog).toHaveCount(0);
+    // A closed dialog leaves the accessibility tree before its exit animation ends.
+    await expect(page.locator('dialog[aria-label="Remove Google profile?"]')).toHaveCount(0);
   };
   await profile.uncheck();
   await page.route("**/v1/meetings/bots/*/profile", (route) => route.fulfill({ status: 409, json: { error: "Close the Google sign-in window first." } }), { times: 1 });
@@ -247,6 +248,7 @@ async function openDesktop(page: Page, system: string) {
     const commands = {
       home_status: () => ({ kind: "local" }),
       load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
+      chat_reminders: () => ({ items: [] }),
       provider_overview: () => ({ configured: { provider: "fake" }, cli: [] }),
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
       follow: ({ updates }: { updates: { id: number } }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),

@@ -148,7 +148,7 @@ test("read, connect and uninstall a whole skill pack", async ({ page }, info) =>
   await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
   await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
   await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" });
+  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" }).and(page.locator("dialog[open]"));
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
   await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
@@ -241,7 +241,7 @@ for (const width of [390, 1280]) {
 }
 
 for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
-  test(`Obsidian connects, keeps its choices and disconnects in ${theme} mode`, async ({ page }) => {
+  test(`Obsidian connects, keeps its choices and uninstalls in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const dialog = await marketplace(page, theme);
     await dialog.getByRole("combobox").fill("oBsIdIaN");
@@ -258,7 +258,7 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     const all = detail.getByRole("switch", { name: "Obsidian skills" });
     await all.click();
     await expect(detail.getByRole("switch", { checked: true })).toHaveCount(0);
-    await expect(detail.getByRole("button", { name: "Disconnect Obsidian" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Uninstall", exact: true })).toBeVisible();
     await all.click();
     await expect(detail.getByRole("switch", { checked: true })).toHaveCount(7);
     await expect(detail.getByRole("switch", { name: "knap" })).not.toBeChecked();
@@ -267,8 +267,12 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     await row.getByRole("button", { name: "Manage Obsidian" }).click();
     await expect(detail.getByRole("switch", { name: "knap" })).not.toBeChecked();
 
-    await detail.getByRole("button", { name: "Disconnect Obsidian" }).click();
+    await detail.getByRole("button", { name: "Uninstall", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Uninstall Obsidian?" });
+    await expect(confirm.getByText(/vaults and files stay in place/)).toBeVisible();
+    await confirm.getByRole("button", { name: "Uninstall" }).click();
     await expect(detail.getByRole("switch")).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Connect Obsidian" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(row.getByRole("button", { name: "Connect Obsidian" })).toBeVisible();
   });
@@ -474,4 +478,159 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await page.keyboard.press("Escape");
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
   await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
+  await detail.getByRole("button", { name: "Uninstall" }).click();
+  const confirm = page.getByRole("dialog", { name: "Uninstall GitHub?" });
+  await confirm.getByRole("button", { name: "Uninstall" }).click();
+  await expect(detail.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+});
+
+test("Slack uninstall removes all workspaces and preserves Obsidian", async ({ page }) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("button", { name: "Connect Obsidian" }).click();
+  await expect(details(page, "Obsidian").getByRole("button", { name: "Uninstall" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await closed(page);
+  await apps.getByRole("button", { name: "Connect Slack" }).click();
+  const slack = details(page, "Slack");
+  for (const button of ["Connect a workspace", "Add another workspace"]) {
+    await slack.getByRole("button", { name: button }).click();
+    const setup = page.locator("dialog[open]").last();
+    await setup.getByLabel(/Bot token, from OAuth/).fill("xoxb-demo");
+    await setup.getByLabel(/App-level token/).fill("xapp-demo");
+    await setup.getByRole("button", { name: "Connect", exact: true }).click();
+  }
+  await expect(slack.locator("[data-slack-workspace]")).toHaveCount(2);
+  await expect(slack.getByText("Tool permissions")).toHaveCount(0);
+  await expect(slack.getByText("Channel history", { exact: true })).toBeVisible();
+  await slack.getByRole("button", { name: "Uninstall" }).click();
+  const confirm = page.getByRole("dialog", { name: "Uninstall Slack?" }).and(page.locator("dialog[open]"));
+  await expect(confirm.getByText(/every Slack workspace connection/)).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(slack.locator("[data-slack-workspace]")).toHaveCount(2);
+  await slack.getByRole("button", { name: "Uninstall" }).click();
+  await confirm.getByRole("button", { name: "Uninstall" }).click();
+  await expect(slack.getByRole("button", { name: "Connect a workspace" })).toBeVisible();
+  await expect(slack.getByText("Tool permissions")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(apps.getByRole("button", { name: "Manage Obsidian" })).toBeVisible();
+});
+
+test("custom connector uninstall keeps other custom servers connected", async ({ page }) => {
+  const apps = await marketplace(page);
+  for (const name of ["notes-one", "notes-two"]) {
+    await apps.getByRole("button", { name: "Add a custom app" }).click();
+    await details(page, "Your own server").getByRole("button", { name: "Add server" }).click();
+    const setup = page.getByRole("dialog", { name: "Add your own server" });
+    await setup.getByLabel("Name", { exact: true }).fill(name);
+    await setup.getByLabel("Command", { exact: true }).fill("demo");
+    await setup.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.locator(".connector-page")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await details(page, "Your own server").getByRole("button", { name: "Back to apps" }).click();
+    await closed(page);
+  }
+  await apps.getByRole("button", { name: "View notes-one details" }).click();
+  const detail = details(page, "notes-one");
+  await detail.getByRole("button", { name: "Uninstall" }).click();
+  await page.getByRole("dialog", { name: "Uninstall notes-one?" }).getByRole("button", { name: "Uninstall" }).click();
+  await expect(detail.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(apps.getByRole("button", { name: "View notes-one details" })).toHaveCount(0);
+  await expect(apps.getByRole("button", { name: "View notes-two details" })).toBeVisible();
+});
+
+test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("combobox").fill("Tailscale");
+  await apps.getByRole("option", { name: /Tailscale/ }).click();
+  const detail = details(page, "Tailscale");
+  await detail.getByRole("button", { name: "Connect", exact: true }).click();
+  const manage = page.locator(".dialog-connector[open]");
+  await manage.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(manage.locator('[data-account-state="connected"]')).toHaveCount(1);
+  await manage.getByRole("button", { name: "Add another account" }).click();
+  await expect(manage.locator('[data-account-state="connected"]')).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await detail.getByRole("button", { name: "Uninstall" }).click();
+  await page.getByRole("dialog", { name: "Uninstall Tailscale?" }).getByRole("button", { name: "Uninstall" }).click();
+  await detail.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(manage.locator('[data-account-state="connected"]')).toHaveCount(0);
+  await expect(manage.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+});
+
+test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
+  await allowGoogleSharing(page);
+  await expect(apps.getByText("ana@example.com · Default")).toBeVisible();
+  await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "Use ana@example.com" }).click();
+  await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
+  await apps.getByRole("button", { name: "View Gmail details" }).click();
+  const gmail = details(page, "Gmail");
+  await expect(gmail.getByText("Tool permissions")).toHaveCount(0);
+  await expect(gmail.getByText("Google account access", { exact: true })).toBeVisible();
+  await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Uninstall Gmail?" }).and(page.locator("dialog[open]"));
+  await expect(confirmation.getByText(/Other Google apps and other computers keep their connections/)).toBeVisible();
+  await confirmation.screenshot({ path: info.outputPath("uninstall-gmail.png") });
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(gmail.getByText("Connected", { exact: true })).toBeVisible();
+  await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await expect(gmail.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
+  await gmail.getByRole("button", { name: "Back to apps" }).click();
+  await apps.getByRole("button", { name: "View Google Calendar details" }).click();
+  await expect(details(page, "Google Calendar").getByText("Connected", { exact: true })).toBeVisible();
+});
+
+test("a browser app opens sign-in once and keeps a single catalog entry when cancelled", async ({ page }) => {
+  const preset = {
+    id: "canva", label: "Canva", category: "Design & media", description: "Edit designs",
+    fields: [], cli: null, setup: "Sign in with Canva.", setupUrl: "https://www.canva.com/help/canva-mcp-server/",
+  };
+  const connector = {
+    name: preset.id, preset: preset.id, enabled: true, status: "needs_sign_in", tools: [], toolCount: null,
+    health: { checkedAt: null, latencyMs: null, toolErrors: [] }, error: null,
+    server: { type: "http", url: "https://mcp.example/mcp", auth: { type: "oauth", hasClient: false, signedIn: false } },
+  };
+  let added = false;
+  let login: null | { state: string; url: string } = null;
+  const opened: string[] = [];
+  await page.context().route("https://signin.example/**", route => {
+    opened.push(route.request().url());
+    return route.fulfill({ body: "Test sign-in" });
+  });
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/google") return route.fulfill({ json: { configured: true, services: [], login: null } });
+    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [], defaultId: null } });
+    if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+    if (path === "/v1/connectors" && request.method() === "GET") {
+      return route.fulfill({ json: { presets: [preset], connectors: added ? [{ ...connector, login }] : [] } });
+    }
+    if (path === "/v1/connectors") added = true;
+    else if (path === "/v1/connectors/canva/login") login = { state: "pending", url: "https://signin.example/authorize" };
+    else if (path === "/v1/connectors/canva/login/cancel") login = null;
+    else return route.fulfill({ status: 404 });
+    return route.fulfill({ json: { connector: { ...connector, login } } });
+  });
+  await page.goto("/?demo&agentd");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.keyboard.press("Control+Shift+m");
+  const row = page.getByRole("button", { name: "View Canva details" });
+  await row.click();
+  const detail = details(page, "Canva");
+  await expect(detail.getByRole("link", { name: "www.canva.com" })).toHaveAttribute("href", preset.setupUrl);
+  await detail.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect.poll(() => opened).toEqual(["https://signin.example/authorize"]);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Open the sign-in page" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Back to apps" }).click();
+  await expect(row).toHaveCount(1);
+  expect(opened).toHaveLength(1);
 });

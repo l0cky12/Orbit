@@ -86,17 +86,29 @@
 .badge-primary .icon { fill: currentColor; stroke-width: 1; }
 
 .roster { display: flex; flex-direction: column; gap: var(--row-gap); padding: 0 calc(var(--row-inset) - 1px) 12px var(--row-inset); }
-.roster-section {
-  width: calc(var(--sidebar-inner) - var(--row-inset) * 2 + 1px);
-  height: calc(var(--small-line) + 14px);
-  padding: 10px var(--row-padding) 4px;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: var(--small-size);
-  line-height: var(--small-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.roster-section { width: calc(var(--sidebar-inner) - var(--row-inset) * 2 + 1px); height: calc(var(--small-line) + 14px); padding: 6px 0 0; overflow: hidden; font-weight: inherit; }
+.roster-section > button {
+  display: flex; align-items: center; gap: 5px; width: 100%; height: calc(var(--small-line) + 8px); padding: 0 var(--row-padding) 0 6px; border-radius: 6px;
+  color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); letter-spacing: var(--small-track);
 }
+.roster-section > button:hover { color: var(--text); }
+.roster-section span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster-section .icon { flex: none; transition: transform var(--time-hover); }
+.roster-section [aria-expanded="true"] .icon { transform: rotate(90deg); }
+.roster-section .unread { flex: none; margin-left: auto; }
+.roster-empty { padding: 4px var(--row-padding) 6px 23px; overflow: hidden; color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); white-space: nowrap; }
+
+[data-dragging], [data-dragging] * { cursor: grabbing !important; user-select: none; }
+[data-dragging] .row:hover:not([aria-current]) { background: none; }
+[data-dragged] { opacity: 0.35; }
+.row[data-drop], .roster-section[data-drop] > button { background: color-mix(in srgb, var(--accent) 16%, transparent) !important; box-shadow: inset 0 0 0 2px var(--accent); }
+.roster-section[data-drop] > button { color: var(--text); }
+.pin[data-drop] .pin-face { border-radius: 50%; box-shadow: 0 0 0 3px var(--bg-sidebar), 0 0 0 5px var(--accent); }
+.drag-ghost { --row-avatar: 24px; position: fixed; top: 0; left: 0; z-index: 52; display: flex; align-items: center; gap: 8px; max-width: 220px; padding: 5px 12px 5px 6px; border: 1px solid var(--control-border); border-radius: 18px; background: var(--menu); box-shadow: 0 8px 22px rgb(0 0 0 / 0.3); font-size: var(--label-size); pointer-events: none; }
+.drag-ghost > .avatar { width: 24px !important; height: 24px !important; }
+.drag-ghost > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-line { position: fixed; z-index: 51; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.drop-line[hidden] { display: none; }
 .archived { padding-bottom: 12px; }
 .archived summary {
   display: flex;
@@ -166,7 +178,8 @@
 .is-compact .badge-primary { width: 14px; height: 14px; bottom: -1px; }
 .is-compact .badge-primary .icon { width: 9px; height: 9px; }
 .is-compact .roster { padding: 0 calc((var(--compact-inner) - var(--compact-row)) / 2) 12px; }
-.is-compact .roster-section { height: 0; margin-bottom: calc(var(--row-gap) * -1); padding-block: 0; opacity: 0; }
+.is-compact .roster-section { height: 0; margin-bottom: calc(var(--row-gap) * -1); padding-block: 0; opacity: 0; visibility: hidden; }
+.is-compact .roster-empty { display: none; }
 .is-compact .archived summary { margin-inline: auto; }
 .is-compact .archived summary span { display: none; }
 .is-compact .row { padding-left: calc((var(--compact-row) - var(--row-avatar)) / 2); }

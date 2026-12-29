@@ -477,7 +477,16 @@ it('moves the current room, scoped memory, and run history, leaving forgotten ch
   await pip.approveAll();
   const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Team', members: Object.keys(byBot) });
   await api.call('POST', '/v1/rooms/' + room.id + '/messages', { text: 'Monday agenda' });
-  const before = await quietRoom(api, room.id);
+  await quietRoom(api, room.id);
+  await api.call('PATCH', '/v1/rooms/' + room.id, { speaker: 'bot-pip' });
+  await api.call('POST', '/v1/rooms/' + room.id + '/messages', { text: 'Tuesday agenda', id: 'tuesday' });
+  const before = await until('the answer of the speaker', async () => {
+    const now = await quietRoom(api, room.id);
+    return now.messages.at(-1)?.requestId === 'tuesday' && now;
+  });
+  const { room: everyone } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'All', members: Object.keys(byBot) });
+  await api.call('PATCH', '/v1/rooms/' + everyone.id, { replyMode: 'everyone' });
+  expect(before.gathers).toMatchObject([{ requestId: 'tuesday', reports: [{ authorName: 'Fern' }] }]);
   const job = await api.call<Routine>('POST', '/v1/routines', routine);
   const run = await api.call<{ sessionId: string }>('POST', '/v1/routines/' + job.id + '/run', {});
   await new Session(api, run.sessionId).settled();
@@ -485,7 +494,8 @@ it('moves the current room, scoped memory, and run history, leaving forgotten ch
   const shared = await host();
   const { credentials, api: remote } = await device(shared.server);
   await api.call('POST', move, { ...credentials, bots, byBot, botByRoutine: { [job.id]: 'bot-pip' } });
-  expect(await readRoom(remote, room.id)).toMatchObject({ messages: before.messages, title: 'Team' });
+  expect(await readRoom(remote, everyone.id)).toMatchObject({ replyMode: 'everyone', speakerId: null });
+  expect(await readRoom(remote, room.id)).toMatchObject({ replyMode: 'speaker', messages: before.messages, gathers: before.gathers, speakerId: 'bot-pip', title: 'Team' });
   expect(await remote.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Meeting every Monday', scope: 'bot-pip' }] });
   expect(await remote.call('GET', '/v1/routines/' + job.id + '/runs')).toMatchObject({ runs: [{ sessionId: run.sessionId, outcome: 'completed' }] });
   expect(await remote.call('GET', '/v1/search?query=Formerconversation')).toMatchObject({ total: 0 });

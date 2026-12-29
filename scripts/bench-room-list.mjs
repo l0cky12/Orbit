@@ -41,13 +41,13 @@ async function seed(build, database, rooms, seats, agents) {
             append(sessionId, { kind: 'turn_started', turnId, text: 'Review the latest draft.', context: '' });
             append(sessionId, { kind: 'turn_ended', turnId, status: 'completed', reason: '' });
           }
-          return { id: agentId, name: 'Bot ' + bot, sessionId, status: 'idle' };
+          return { id: agentId, name: 'Bot ' + bot, sessionId, status: 'idle', runs: [] };
         });
         const author = members[0];
         const requestId = id + '-request';
         const lastMessage = { id: id + '-reply', kind: 'agent', authorId: author.id, authorName: author.name, text: 'I reviewed the draft. '.repeat(36), at, requestId };
         const seq = Number(message.run(lastMessage.id, id, lastMessage.kind, author.id, author.name, lastMessage.text, requestId, at).lastInsertRowid);
-        return { id, title, createdAt: at, members, lastMessage: { ...lastMessage, seq } };
+        return { id, title, createdAt: at, members, replyMode: 'auto', speakerId: null, lastMessage: { ...lastMessage, seq } };
       });
     })();
   } finally {

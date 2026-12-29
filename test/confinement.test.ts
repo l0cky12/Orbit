@@ -80,7 +80,8 @@ describe.concurrent('workspace confinement', () => {
     await session.send(call('write_file', { path: 'later/file.txt', content: 'x' }));
     symlinkSync(outside, home.file('later'), 'junction');
     await session.decideNext('approve');
-    expect(await session.results()).toEqual([{ status: 'error', output: 'later/file.txt is outside the workspace' }]);
+    expect(await session.results()).toEqual([{ status: 'error', output: expect.stringMatching(/changed since this edit|outside the workspace/) }]);
+    expect(existsSync(join(outside, 'file.txt'))).toBe(false);
   });
 
   it('never writes or reads outside while a directory on the path is swapped for a link', async ({ expect }) => {
@@ -193,7 +194,7 @@ describe.runIf(!WINDOWS).concurrent('the sandbox around a command', () => {
     expect(home.read(name)).toBe('x\n');
   });
 
-  it('keeps run_command offline and allows network commands by default', async ({ expect }) => {
+  it('keeps run_command offline and reviews network commands', async ({ expect }) => {
     let connections = 0;
     const server = createServer((socket) => {
       connections++;
@@ -208,10 +209,10 @@ describe.runIf(!WINDOWS).concurrent('the sandbox around a command', () => {
     await session.send([call('run_command', reach), call('run_command', { ...reach, network: true })].join('\n'));
     await session.approveAll();
     expect(connections).toBe(0);
-    expect(await session.send(call('run_command_with_network', reach))).toMatchObject({ status: 'idle', approvals: [] });
+    expect(await session.send(call('run_command_with_network', reach))).toMatchObject({ status: 'waiting_approval' });
+    await session.decideNext('approve');
     expect(connections).toBe(1);
 
-    await api.call('PUT', '/v1/tools/run_command_with_network/rule', { rule: 'ask' });
     await session.send([call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
     await session.decideNext('deny');
     expect(connections).toBe(1);

@@ -56,14 +56,21 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     if (onlyFoldsChanged(before.items, items)) return;
     const newStatus = before.status !== status;
     if (pinned && (!added || newStatus)) toEnd(el, "instant");
-    else if (added && (pinned || mine)) toEnd(el, "smooth");
+    else if (added && (pinned || mine)) {
+      pinned = true;
+      toEnd(el, "smooth");
+    }
   }, [botId, items, ready, status, dockKey]);
 
   useEffect(() => {
     const el = scroller();
     if (!el) return;
+    let top = el.scrollTop;
     const onScroll = () => {
-      pinned = isNearEnd(el);
+      const isNear = isNearEnd(el);
+      // On its way down to a new message the end is still far off. Only a scroll up leaves the end.
+      if (isNear || el.scrollTop < top) pinned = isNear;
+      top = el.scrollTop;
     };
     const resized = new ResizeObserver(() => {
       const atEnd = pinned;

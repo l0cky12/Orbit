@@ -256,7 +256,7 @@ describe('offline voice calls', () => {
     const remember = callPart(1, 'memory', 'memory_write', '{"fact":"Store a flight plan."}');
     const network = callPart(2, 'network', 'run_command_with_network', '{"program":"echo","args":["offline"]}');
     const toolReply = (...calls: unknown[]): Responder => sse(...calls, delta({}, 'tool_calls'), '[DONE]');
-    const responses = rule === 'ask' ? [ready] : [ask, ready];
+    const responses = [ask, ready];
     const local = await startServer(info, toolReply(write, remember, network), info, ready, toolReply(write), ...responses);
     const home = makeHome({ provider: ollama(local.url) });
     const rules = rule === 'ask' ? { memory_write: 'allow', write_file: 'ask' } : { memory_write: 'allow' };
@@ -282,11 +282,6 @@ describe('offline voice calls', () => {
       expect(Array.isArray(body?.tools)).toBe(true);
     }
     const reviews = chats.map((body) => wire(body)[0]?.content.startsWith('Review one Skydocked action.'));
-    if (rule === 'ask') {
-      expect(chats.map(({ model }) => model)).toEqual(['local-model:local', 'local-model:local', 'local-model', 'local-model']);
-      expect(reviews).toEqual([false, false, false, false]);
-      return;
-    }
     expect(chats.map(({ model }) => model)).toEqual(['local-model:local', 'local-model:local', 'local-model', 'local-model', 'local-model']);
     expect(reviews).toEqual([false, false, false, true, false]);
     const review = chats[3];

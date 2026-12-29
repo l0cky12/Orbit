@@ -1,3 +1,4 @@
+import { runEverything } from './helpers.js';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { PendingApproval } from '../src/engine.js';
@@ -175,6 +176,7 @@ describe.concurrent('stopping a turn', () => {
     const everything = { command: process.execPath, args: [everythingServer], safeTools: ['trigger-long-running-operation', 'echo'] };
     const { api } = await startInProcess(makeHome({ mcpServers: { everything } }));
     const session = await Session.create(api);
+    await runEverything(api);
     await session.post(call('mcp__everything__trigger-long-running-operation', { duration: 60, steps: 60 }));
     await until('the call to start', async () => kinds(await session.events()).includes('tool_started'));
     expect(await api.stopTurn(session.id)).toBe('stopped');
@@ -305,7 +307,7 @@ describe.concurrent('the stop and event API', () => {
     await until('the stop on the stream', () => endings(events).length === 1);
 
     const ofRun = events.filter((event) => event.sessionId === waiting.sessionId);
-    expect(kinds(ofRun)).toEqual(['session_created', 'turn_started', 'segment_started', 'assistant_message', 'tool_call', 'waiting_approval', 'tool_result', 'turn_ended']);
+    expect(kinds(ofRun)).toEqual(['session_created', 'turn_started', 'segment_started', 'review_started', 'assistant_message', 'tool_call', 'waiting_approval', 'tool_result', 'turn_ended']);
     expect(ofRun[0]).toMatchObject({ origin: { kind: 'cron', jobId: job.id } });
   });
 });

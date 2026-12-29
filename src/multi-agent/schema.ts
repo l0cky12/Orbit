@@ -82,11 +82,56 @@ CREATE TABLE IF NOT EXISTS room_routes (
   room_id TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS routes_by_room ON room_routes (room_id);
+
+-- A Bot that still works in its first session of a room answers the next message in one of these.
+CREATE TABLE IF NOT EXISTS room_lanes (
+  session_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  seen_seq INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX IF NOT EXISTS lanes_by_room ON room_lanes (room_id, agent_id);
+CREATE VIEW IF NOT EXISTS room_seats AS
+  SELECT room_id, agent_id, session_id, seen_seq, 0 AS lane FROM room_members
+  UNION ALL SELECT room_id, agent_id, session_id, seen_seq, rowid AS lane FROM room_lanes;
+
+-- No row means Auto. A row with no speaker means Everyone.
+CREATE TABLE IF NOT EXISTS room_speakers (
+  room_id TEXT PRIMARY KEY,
+  agent_id TEXT
+) STRICT;
+-- One for each message that a speaker answers for the others.
+CREATE TABLE IF NOT EXISTS room_gathers (
+  request_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  speaker_id TEXT NOT NULL,
+  round INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL DEFAULT 'collecting' CHECK (state IN ('collecting', 'asked', 'closed'))
+) STRICT;
+CREATE INDEX IF NOT EXISTS collecting_gathers ON room_gathers (request_id) WHERE state = 'collecting';
+CREATE INDEX IF NOT EXISTS gathers_by_room ON room_gathers (room_id);
+CREATE TABLE IF NOT EXISTS room_reports (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  request_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('agent', 'note')),
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS reports_by_request ON room_reports (request_id, seq);
 `;
 
 export function createTables(db: Db) {
   db.exec(TABLES);
   db.transaction(() => {
+    if (db.prepare(`SELECT 1 FROM pragma_table_info('room_speakers') WHERE name = 'agent_id' AND "notnull" = 1`).get()) {
+      db.exec(`ALTER TABLE room_speakers RENAME TO old_speakers;
+        CREATE TABLE room_speakers (room_id TEXT PRIMARY KEY, agent_id TEXT) STRICT;
+        INSERT INTO room_speakers SELECT room_id, agent_id FROM old_speakers;
+        DROP TABLE old_speakers;`);
+    }
     if (db.prepare("SELECT 1 FROM pragma_table_info('agents') WHERE name = 'about'").get()) return;
     db.exec("ALTER TABLE agents ADD COLUMN about TEXT NOT NULL DEFAULT ''");
     // Existing Home profiles can go unchanged for the lifetime of a daemon.

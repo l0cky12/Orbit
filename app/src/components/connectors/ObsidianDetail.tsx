@@ -7,6 +7,7 @@ import { Row, Section } from "../dialogs/setting-rows";
 import { AccessBar } from "../skills/BotAccess";
 import { Switch } from "../Switch";
 import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
+import { UninstallApp } from "./UninstallApp";
 
 const change = (request: AccessChange) => void pulledSkills.change(request);
 
@@ -17,10 +18,19 @@ async function setConnected(connected: boolean) {
 
 function ConnectButton() {
   const { list, changingObsidian } = useSkills();
+  if (list?.obsidian) return (
+    <UninstallApp label="Obsidian" disabled={!!changingObsidian} submit={async () => {
+      await setConnected(false);
+      const { list, trouble } = skills.get();
+      if (list?.obsidian) throw new Error(trouble ?? "Obsidian is still connected.");
+    }}>
+      Skydocked removes the bundled Obsidian skills from Bots on this computer. Your Obsidian vaults and files stay in place.
+    </UninstallApp>
+  );
   return (
-    <button className={`pill ${list?.obsidian ? "is-quiet" : "is-solid"}`} aria-label={list?.obsidian ? "Disconnect Obsidian" : "Connect Obsidian"}
-      disabled={!list || changingObsidian} onClick={() => void setConnected(!list?.obsidian)}>
-      {list?.obsidian ? "Disconnect" : "Connect"}
+    <button className="pill is-solid" aria-label="Connect Obsidian"
+      disabled={!list || changingObsidian} onClick={() => void setConnected(true)}>
+      Connect
     </button>
   );
 }

@@ -93,7 +93,8 @@ async function useTab(tab, { agent, step, folder, other }) {
   });
   await step('a Bot uses the key, the password and the code with no approval, and reads none of them back', async () => {
     const { id } = await client.call('POST', '/v1/sessions', { title: 'Scout' });
-    await client.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+    const permissions = await client.call('GET', '/v1/permissions');
+    await client.call('PUT', '/v1/permissions', { ...permissions, mode: 'run' });
     const names = ['STRIPE_SECRET_KEY', 'GITHUB_PASSWORD', 'GITHUB_TOTP'].map((name) => `{{secret:${name}}}`);
     await client.call('POST', `/v1/sessions/${id}/messages`, { text: call('write_file', { path: 'typed.txt', content: names.join('|') }) });
     await until('the call to end', async () => (await agent.results(id)).length === 1);
@@ -101,6 +102,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     const [key, password, code] = readFileSync(join(agent.home, 'workspace/typed.txt'), 'utf8').split('|');
     assert.deepEqual([key, password], [STRIPE_KEY, PASSWORD]);
     assert.match(code, /^\d{6}$/);
+    await client.call('PUT', '/v1/permissions', permissions);
     await client.call('DELETE', '/v1/library?path=typed.txt');
     await tab.evaluate('Orbit.openSettings("vault")');
     await click('[data-entry="STRIPE_SECRET_KEY"]');

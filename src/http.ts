@@ -344,6 +344,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const settings = policy.permissions;
   const permissionsView = () => ({
     ...settings.current,
+    inheritedReviewer: engine.inheritedReviewer,
     certs: trustedCAs(settings.home),
     routeActive: homeRouteFor(settings.home)?.active() === 'home',
     cloud: !!homeRouteFor(settings.home) || !!process.env.ORBIT_BOX_PORT,
@@ -459,7 +460,8 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const { certs, routeActive: _active, cloud: _cloud, ...next } = await request.body(Permissions.extend({
+      const { certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = await request.body(Permissions.extend({
+        inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
       }));
       const previous = trustedCAs(settings.home);
@@ -488,6 +490,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         const { rule } = await request.body(SetRule);
         const refusal = rule === 'allow' ? allowRefusal(name) : null;
         if (refusal !== null) throw new HttpError(400, `${name} cannot be set to allow. ${refusal}`);
+        if (rule !== 'deny') throw new HttpError(400, 'Only deny is supported for individual tools. Use plain-English rules in Permissions.');
         policy.set(name, rule);
         engine.closeDeniedApprovals();
         return ok({ tool: await ruleView(name) });
@@ -598,6 +601,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
     ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
+    ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
     ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],

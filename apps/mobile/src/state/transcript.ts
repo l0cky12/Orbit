@@ -92,12 +92,16 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         if (event.kind === 'turn_started') selection = event.selection ?? null;
         break;
       }
+      case 'review_started':
+        active = active.map(item => item.turnId === event.turnId ? { ...item, label: 'Checking…' } : item);
+        break;
       case 'assistant_message': {
         const text = event.content.flatMap((block) => (block.type === 'text' && block.text?.trim() ? [block.text] : [])).join('\n\n');
         if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, text, model: event.model, at });
         break;
       }
       case 'tool_call': {
+        active = active.map(item => item.turnId === event.turnId && item.label === 'Checking…' ? { ...item, label: 'Working' } : item);
         const vaultRequest = vaultRequestIn(event);
         entries.push({
           kind: 'call',
@@ -131,6 +135,9 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         edit(event.callId, ({ state, approval }) => ({
           state: state === 'blocked' ? 'blocked' : event.status,
           approval: approval === 'waiting' ? 'stopped' : approval,
+          ...(state === 'blocked' && event.status === 'denied' && {
+            reason: event.output.startsWith('Not run: the user set a rule') ? 'Your rule blocks this action.' : 'This action is blocked.',
+          }),
           output: visible(event.output.trim()),
           endedAt: at,
         }));
@@ -158,6 +165,7 @@ export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.fil
 export function chatEntries({ entries }: Transcript): Entry[] {
   return entries.filter((entry) => {
     if (entry.kind !== 'call' || entry.state === 'needs_approval' || entry.vaultRequest) return true;
+    if (entry.state === 'blocked' && entry.reason) return true;
     return entry.state === 'ok' && (entry.teammateReceipt || writtenPage(entry) || draftCardOf(entry));
   });
 }

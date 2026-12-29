@@ -172,8 +172,8 @@ export function identityOf(fields: Fields): string {
 
 /* Redaction replaces a secret wherever it appears, also in the names and values that make up a saved event. */
 const COMMON_WORDS = [
-  'session_created segment_started turn_started assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended',
-  'sessionId turnId callId revision created_at stopReason stopDetail contextTokens outputTokens selection provider instructions decision inputSchema scheduledFor jobId',
+  'session_created segment_started turn_started review_started revision authorized_secret ordinary assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended',
+  'sessionId turnId callId created_at stopReason stopDetail contextTokens outputTokens selection provider instructions decision inputSchema scheduledFor jobId',
   'completed cancelled interrupted needs_approval rejected max_tokens end_turn tool_use unsupported tool_use_id is_error redacted_thinking signature thinking',
   'description properties additionalProperties required minLength maxLength maximum exclusiveMinimum propertyNames anyOf',
   'read_file list_files write_file run_command run_command_with_network memory_write memory_forget memory_recall remember skill_list skill_load skill_save skill_delete vault_list',

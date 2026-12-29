@@ -52,18 +52,22 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.type(text);
     await tab.key('Enter');
   };
+  // Address one Bot so a tool call runs only once even in Everyone mode.
+  const tellMarlow = (text) => say(`@Marlow\n${text}`);
   const workspace = (name) => join(agent.home, 'workspace', name);
-  const spawn = (title, path) => say(call('spawn_subagent', { title, task: call('write_file', { path, content: `${title}\n` }) }));
+  const spawn = (title, path) => tellMarlow(call('spawn_subagent', { title, task: call('write_file', { path, content: `${title}\n` }) }));
 
   const sessions = await enlist(agent, ['marlow', 'Marlow'], ['pip', 'Pip']);
 
-  await step('the page shows no rooms yet, and a New room button under the Bots', async () => {
+  await step('the page shows no rooms yet, and no New room button', async () => {
     await tab.open(`${page.url}/?agentd&demo&theme=dark`);
-    await shows('[data-action="new-room"]');
+    await shows('#roster [data-bot="pip"], #pinned [data-bot="pip"]');
+    await hides('[data-action="new-room"]');
     assert.equal(await tab.evaluate('document.querySelectorAll(".room-row").length'), 0);
   });
-  await step('the room shortcut finds Bots and keeps hidden selections while filtering', async () => {
-    await tab.click('[data-action="new-room"]');
+  await step('the menu of the empty space and the shortcut open the room form, which finds Bots', async () => {
+    await tab.evaluate(`document.querySelector('.sidebar-scroll').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 820 }))`);
+    await tab.evaluate('[...document.querySelectorAll(".menu-item")].find((item) => item.textContent === "Create room").click()');
     await shows('dialog[open] .room-picks');
     await tab.click('dialog[open] .dialog-close');
     await hides('dialog[open]');
@@ -85,7 +89,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('Enter');
     await says('.room-picks [role="status"]', '2 selected');
     await tab.key('Escape');
-    await says('dialog[open] .room-picks', 'The Bots decide who should respond');
+    await says('dialog[open] .room-picks', 'In Auto, the Bots decide who should respond');
     assert.equal(await tab.evaluate('document.querySelectorAll(".room-picks input:checked").length'), 2);
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
@@ -93,6 +97,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shows('.room-row[aria-current]');
     assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message the room or @ a Bot');
     const { rooms } = await agent.http('GET', '/v1/rooms');
+    assert.equal(rooms[0].replyMode, 'auto');
     assert.deepEqual(rooms[0].members.map(({ id }) => id), ['marlow', 'pip']);
   });
   await step('an ordinary message shows the name of the Bot chosen by the test provider', async () => {
@@ -100,6 +105,19 @@ async function useTab(tab, { agent, page, step, folder }) {
     await bubbles('hello team');
     await bubbles('ok');
     await says('.room-pane .byline', 'Marlow');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".room-pane .byline").length'), 1);
+  });
+  await step('a typed command makes one Bot reply for the room, and the X brings every Bot back', async () => {
+    await say('only Marlow respond to me');
+    await says('.room-speaker', 'Only Marlow replies');
+    await say('one answer please');
+    await says('.room-gather summary', '1 Bot replied to Marlow');
+    await tab.evaluate('document.querySelector(".room-gather summary").click()');
+    await says('.room-report b', 'Pip');
+    await shoot('1-one-bot-replies');
+    await tab.click('[data-action="clear-speaker"]');
+    await hides('.room-speaker');
+    assert.equal((await agent.http('GET', '/v1/rooms')).rooms[0].replyMode, 'everyone');
   });
   await step('selected room text becomes an editable draft and submits from the sidebar', async () => {
     await tab.evaluate('getSelection().selectAllChildren(document.querySelector(".room-pane .bubble"))');
@@ -109,7 +127,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.evaluate('document.querySelector(".room-row[aria-current]").focus()');
     await tab.key('Enter', { ctrl: true });
     await bubbles('hello team again');
-    await becomes('document.querySelectorAll(".room-pane .byline").length >= 2');
+    await becomes('document.querySelectorAll(".room-pane .byline").length >= 4');
   });
   await step('typing @ offers the Bots, and a pick names one of them', async () => {
     await tab.click('#composer-input');
@@ -140,7 +158,7 @@ async function useTab(tab, { agent, page, step, folder }) {
   });
   const ask = (prompt) => call('ask_question', { questions: [{ id: 'day', prompt, options: [{ id: 'sat', label: 'Saturday' }, { id: 'sun', label: 'Sunday' }] }] });
   await step('a question shows in the room, and the answer brings the reply back to it', async () => {
-    await say(ask('Which day suits the swap?'));
+    await tellMarlow(ask('Which day suits the swap?'));
     await says('.room-pane .question-card[data-state="open"]', 'Which day suits the swap?');
     await says('.room-row', 'Marlow needs you');
     await shoot('3-room-question');
@@ -150,7 +168,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await becomes(`document.querySelectorAll('.room-pane .msg[data-kind="text"] .byline').length >= ${replies}`);
   });
   await step('a worker keeps its question open after it ended, and works on once it has the answer', async () => {
-    await say(call('spawn_subagent', { title: 'Poster', task: ask('Which day goes on the poster?') }));
+    await tellMarlow(call('spawn_subagent', { title: 'Poster', task: ask('Which day goes on the poster?') }));
     await becomes('[...document.querySelectorAll(".worker-pill")].some((pill) => pill.textContent.includes("PosterNeeds you"))');
     await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Poster")).click()');
     await says('.worker-menu .question-card', 'Which day goes on the poster?');
@@ -177,9 +195,9 @@ async function useTab(tab, { agent, page, step, folder }) {
       await tab.click(`${place} [data-action="vault-save"]`);
       await hides(`${place} .vault-form`);
     };
-    await say(key('ROOM_KEY'));
+    await tellMarlow(key('ROOM_KEY'));
     await fill('.room-pane', 'room-test-value');
-    await say(call('spawn_subagent', { title: 'Keys', task: key('WORKER_KEY') }));
+    await tellMarlow(call('spawn_subagent', { title: 'Keys', task: key('WORKER_KEY') }));
     await becomes('[...document.querySelectorAll(".worker-pill")].some((pill) => pill.textContent.includes("KeysNeeds approval"))');
     await tab.evaluate('[...document.querySelectorAll(".worker-pill")].find((pill) => pill.textContent.includes("Keys")).click()');
     await fill('.worker-menu', 'worker-test-value');
@@ -193,7 +211,7 @@ async function useTab(tab, { agent, page, step, folder }) {
   });
   await step('a second form for a name that is saved meanwhile says why it was refused', async () => {
     const form = { name: 'SHARED_KEY', title: 'Shared key', fields: [{ name: 'key', label: 'API key' }] };
-    await say(call('request_secret_form', form));
+    await tellMarlow(call('request_secret_form', form));
     await shows('.room-pane .vault-form input');
     const other = await agent.cli('new', 'another chat');
     await agent.cli('send', other, call('request_secret_form', form));
@@ -208,7 +226,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await hides('.toast');
   });
   await step('two Bots talk through send_to_agent', async () => {
-    await say(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
+    await tellMarlow(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
     const turn = await until('the message in the private chat of Pip', async () =>
       (await agent.events(sessions.pip)).find((event) => event.kind === 'turn_started' && event.from?.kind === 'teammate'));
     assert.deepEqual(turn.from, { kind: 'teammate', id: 'marlow', name: 'Marlow' });
@@ -229,6 +247,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await spawn('Summarise the long road of battery recycling rules in forty countries', 'summary.md');
     await shows('.worker-pill[data-status="running"]');
     await tab.open(`${page.url}/?agentd&demo&theme=light`);
+    await shows('.room-row');
     await tab.click('.room-row');
     await shows('.worker-pill[data-status="running"]');
     await shoot('4-room-light');

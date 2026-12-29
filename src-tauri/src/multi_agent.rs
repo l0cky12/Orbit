@@ -25,7 +25,8 @@ pub enum Action {
     ListRooms {},
     ReadRoom { room: String },
     CreateRoom { title: String, members: Vec<String> },
-    UpdateRoom { room: String, title: Option<String>, members: Option<Vec<String>> },
+    UpdateRoom { room: String, title: Option<String>, members: Option<Vec<String>>, reply_mode: Option<String> },
+    SetSpeaker { room: String, speaker: Option<String> },
     DeleteRoom { room: String },
     PostToRoom { room: String, text: String, id: Option<String> },
     StopRoom { room: String },
@@ -49,12 +50,16 @@ impl Client {
             Action::CreateRoom { title, members } => {
                 self.call(Method::POST, &path_of(&["rooms"]), Some(json!({ "title": title, "members": members }))).await
             }
-            Action::UpdateRoom { room, title, members } => {
-                let change: Map<String, Value> = [("title", title.map(Value::from)), ("members", members.map(Value::from))]
-                    .into_iter()
-                    .filter_map(|(field, value)| Some((field.to_owned(), value?)))
-                    .collect();
+            Action::UpdateRoom { room, title, members, reply_mode } => {
+                let change: Map<String, Value> =
+                    [("title", title.map(Value::from)), ("members", members.map(Value::from)), ("replyMode", reply_mode.map(Value::from))]
+                        .into_iter()
+                        .filter_map(|(field, value)| Some((field.to_owned(), value?)))
+                        .collect();
                 self.call(Method::PATCH, &path_of(&["rooms", &room]), Some(change.into())).await
+            }
+            Action::SetSpeaker { room, speaker } => {
+                self.call(Method::PATCH, &path_of(&["rooms", &room]), Some(json!({ "speaker": speaker }))).await
             }
             Action::DeleteRoom { room } => self.call(Method::DELETE, &path_of(&["rooms", &room]), None).await,
             Action::PostToRoom { room, text, id } => {
@@ -85,7 +90,8 @@ impl Client {
                     Some(session) => session,
                     None => self.create_session(id, name).await?,
                 };
-                let mut agent = json!({ "id": id, "name": name, "instructions": instructions, "selection": selection, "sessionId": session });
+                let mut agent =
+                    json!({ "id": id, "name": name, "instructions": instructions, "selection": selection, "sessionId": session });
                 if let Some(about) = about {
                     agent["about"] = json!(about);
                 }

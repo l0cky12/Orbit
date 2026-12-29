@@ -69,7 +69,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await agent.http('POST', '/v1/connectors', { name: 'tailscale', server: { type: 'http', url: `${remote.url}/mcp`, auth: { type: 'oauth' } } });
     await shows('[data-connector="tailscale"]');
     await tab.click('[data-preset="tailscale"]');
-    await says('body', 'You already have your own connector named tailscale. Disconnect it first.');
+    await says('body', 'You already have a custom app named tailscale. Disconnect it first.');
     await hides('.connector-page');
     await tab.click('[data-connector="tailscale"]');
     await shows('.connector-page [data-action="sign-in"]');
@@ -150,16 +150,16 @@ async function useTab(tab, { agent, step, folder, remote }) {
   });
   const session = await agent.cli('new', 'tickets');
   const [read, close] = ['read_ticket', 'close_ticket'].map((tool) => call(`mcp__tickets__${tool}`, {}));
-  await step('a tool that only reads asks first, until its switch says otherwise', async () => {
-    await agent.cli('send', session, read);
-    assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] the ticket is open/);
-    await tab.click('[data-tool="read_ticket"]');
-    await shows('[data-tool="read_ticket"][aria-checked="true"]');
+  await step('Auto-review checks a connector read even with a saved safe flag', async () => {
+    await says('.connector-page', 'Read only');
+    await hides('[data-tool="read_ticket"]');
     await shoot('5-server-connected');
-    assert.match(await agent.cli('send', session, read), /\[ok\] the ticket is open/);
+    await agent.http('PATCH', '/v1/connectors/tickets', { safe: { read_ticket: true } });
+    assert.match(await agent.cli('send', session, read), /\[needs approval\]/);
+    assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] the ticket is open/);
   });
-  await step('a tool that writes has no such switch, and waits for approval', async () => {
-    await hides('[data-tool="close_ticket"]');
+  await step('a connector write waits when the reviewer cannot decide', async () => {
+    await says('.connector-page', 'Can make changes');
     await agent.cli('send', session, close);
     await agent.cli('deny', ...(await agent.nextApproval()));
     assert.equal((await agent.results(session)).at(-1).status, 'denied');

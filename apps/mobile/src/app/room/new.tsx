@@ -45,19 +45,11 @@ export default function NewRoom() {
       {agents && agents.length >= 2 && (
         <>
           <Field testID="room-title" label="Title" placeholder="Plan the trip" value={title} onChangeText={setTitle} editable={!isCreating} maxLength={200} />
-          <Label color="textSoft">Pick at least two Bots. The Bots decide who should respond. Use @ to ask one or more Bots directly.</Label>
+          <Label color="textSoft">Pick at least two Bots. In Auto, the Bots decide who should respond. Use @ to ask one or more Bots directly.</Label>
           <Card>
-            {agents.map(({ id, name }) => {
-              return (
-                <Row
-                  key={id}
-                  icon="person"
-                  title={name}
-                  isPicked={picked.includes(id)}
-                  onPress={() => setPicked(toggled(picked, id))}
-                />
-              );
-            })}
+            {agents.map(({ id, name }) => (
+              <Row key={id} icon="person" title={name} isPicked={picked.includes(id)} onPress={() => setPicked(toggled(picked, id))} />
+            ))}
           </Card>
           {problem && (
             <Label variant="small" color="danger" accessibilityRole="alert">
