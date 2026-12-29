@@ -3,6 +3,7 @@ import { flag, list, number, object, oneOf, record, text, type Parse } from "../
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { parseModelChoice } from "../core/providers/catalog";
 import type { ModelChoice } from "../core/providers/types";
+import type { RoomPlace, SidebarLayout } from "../core/arrangement";
 import type { Color } from "../core/types";
 import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
@@ -90,6 +91,7 @@ export interface SavedView {
   readonly drafts: Readonly<Record<string, string>>;
   readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
   readonly hiddenSuggestions: readonly string[];
+  readonly sidebar?: SidebarLayout;
   readonly prefs: Prefs;
 }
 
@@ -148,8 +150,8 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, prefs,
-}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(followUpAttempts && { followUpAttempts }) });
+  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, prefs,
+}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(followUpAttempts && { followUpAttempts }) });
 
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
@@ -185,4 +187,10 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     selector: oneOf(SELECTORS),
     telemetryId: text,
   }),
-}, { followUpAttempts: record(object({ id: text, sessionId: text, text }, {})) });
+}, {
+  sidebar: object<SidebarLayout>({
+    sections: list(text), collapsed: list(text),
+    rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
+  }, {}),
+  followUpAttempts: record(object({ id: text, sessionId: text, text }, {})),
+});

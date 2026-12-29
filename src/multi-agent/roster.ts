@@ -34,7 +34,7 @@ export class Roster {
   /** The Bot of a session: its own chat, or its seat in a room. */
   ofSession(sessionId: string): Agent | null {
     const row = this.#db
-      .prepare<[string, string, string], Row>(`SELECT ${COLUMNS} FROM agents WHERE session_id = ? OR id = (SELECT agent_id FROM room_members WHERE session_id = ?)
+      .prepare<[string, string, string], Row>(`SELECT ${COLUMNS} FROM agents WHERE session_id = ? OR id = (SELECT agent_id FROM room_seats WHERE session_id = ?)
         OR EXISTS (SELECT 1 FROM chat_tasks t WHERE t.session_id = ? AND t.parent=agents.session_id AND t.bot=agents.id)`)
       .get(sessionId, sessionId, sessionId);
     return row ? this.#toAgent(row) : null;

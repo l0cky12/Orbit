@@ -218,17 +218,30 @@ The model reads in the context of the turn that a teammate or a worker wrote it,
 
 ### Rooms
 
-A room has one timeline, and each Bot in it has a session of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
+A room has one timeline, and each Bot in it has sessions of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
 
 - A message that names Bots with `@Name` goes to each of them.
-- Send `@Weather forecast` and then `@Research sources` without waiting. Different Bots can answer in either order. The same Bot takes messages in room order.
+- A message that names nobody goes to every Bot. No Bot waits for another, and each reply shows when it is ready.
+- Send the next message without waiting. A Bot that is still busy takes it in another session for the same room, up to three at once. A fourth message waits. Each session keeps its own place in the timeline, so it catches up before it answers, and it is told which messages the Bot answers elsewhere.
+- Rooms have no limit on model calls at the same time, unlike a private chat. In a test with 5 Bots, 3 overlapping messages and a model that takes 400 ms, a shared limit of 3 calls made the last answer four times as slow.
 - The desktop room quotes the original request above each reply. Stop beside a Bot cancels its current turn. Stop all also clears queued work and stops the room’s workers.
 - If a send is unconfirmed, Retry uses the same message id so the room accepts it only once. Pending sends stay in the app window until dismissed or confirmed.
 - A question or a message draft of a Bot shows in the room until the user settles it. The turn that carries the answer stays in the chain of the turn that asked, and its reply goes to the room.
-- A message of the user that names nobody goes to the lead, which is the first Bot of the room.
 - A message of a Bot that names nobody goes to nobody, so the exchange ends.
 
-A Bot reads what was said since its last turn when its next one starts.
+A Bot reads what was said since its last turn when its next one starts, up to 40 messages.
+
+#### One Bot replies for the room
+
+A room can have a speaker, the only Bot that replies to the user. A message that names nobody then goes to the other Bots first, and the room keeps a gather for it.
+
+1. While the gather is `collecting`, the last message of each of the other Bots becomes a report and does not show in the timeline. The app folds the reports under the message of the user.
+2. When no Bot has a turn, a worker or an open question left in the chain of that message, the speaker gets the message and all the reports. The gather is `asked`.
+3. The reply of the speaker shows in the timeline and closes the gather. If it names another Bot, the gather collects once more.
+
+A Bot that fails, is stopped or has nothing to add counts as missing, and the speaker says so. The reports do not count as Bots that wake each other. An `@` reaches another Bot directly, for that message only. When the speaker leaves the room, its open reports go to the timeline and every Bot replies again.
+
+The user picks the speaker in the menu of the room, or types it, like "only Pip respond to me" and "everyone respond". `speaker-command.ts` takes a sentence for a command only when every word in it belongs to such a command. It misses unusual wording rather than silence Bots by mistake. A small model read our test phrases as well, but added about two seconds to each message.
 
 ### Limits
 

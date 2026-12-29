@@ -451,10 +451,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
-| `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
-| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
-| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
-| `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
+| `GET /v1/rooms` | | `{rooms}`, each with its `members`, its `lastMessage`, and its `speakerId`, the only Bot that replies, or null for every Bot |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
+| `PATCH /v1/rooms/:id` | `{title?, members?, speaker?}`. A `speaker` of null has every Bot reply. | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
 | `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |

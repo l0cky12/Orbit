@@ -29,6 +29,14 @@ export interface RoomMessage {
   readonly at: string;
 }
 
+/** A turn of a Bot in the room, and the message of the user that it works on. */
+export interface RoomRun {
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly requestId: string;
+  readonly status: Exclude<Activity, "idle">;
+}
+
 export interface RoomMember {
   readonly id: string;
   readonly name: string;
@@ -36,6 +44,16 @@ export interface RoomMember {
   readonly status: Activity;
   readonly turnId?: string;
   readonly asks?: true;
+  /** An agentd from before this field leaves it out, and runs one turn at a time. */
+  readonly runs?: readonly RoomRun[];
+}
+
+/** What the other Bots sent to the one that replies for the room. */
+export interface RoomGather {
+  readonly requestId: string;
+  readonly speakerId: string;
+  readonly waitingFor: readonly string[];
+  readonly reports: readonly RoomMessage[];
 }
 
 export interface RoomSummary {
@@ -43,6 +61,8 @@ export interface RoomSummary {
   readonly title: string;
   readonly createdAt: string;
   readonly members: readonly RoomMember[];
+  /** The only Bot that replies, or null for every Bot. An agentd that cannot do this leaves it out. */
+  readonly speakerId?: string | null;
   readonly lastMessage: RoomMessage | null;
 }
 
@@ -62,6 +82,7 @@ export interface Subagent {
 
 export interface RoomView extends RoomSummary {
   readonly messages: readonly RoomMessage[];
+  readonly gathers?: readonly RoomGather[];
   readonly approvals: readonly (Approval & { readonly agentId: string })[];
   readonly cards?: readonly (WaitingCard & { readonly agentId: string })[];
   readonly subagents: readonly Subagent[];
@@ -77,6 +98,7 @@ export interface TeamClient {
   room(id: string): Promise<RoomView>;
   createRoom(title: string, members: readonly string[]): Promise<RoomView>;
   updateRoom(id: string, change: RoomChange): Promise<RoomView>;
+  setSpeaker(id: string, speaker: string | null): Promise<RoomView>;
   deleteRoom(id: string): Promise<void>;
   post(id: string, text: string, messageId: string): Promise<void>;
   stopTurn(sessionId: string, turnId: string): Promise<void>;
@@ -100,6 +122,7 @@ function desktopClient(): TeamClient {
     room: (id) => room({ kind: "readRoom", room: id }),
     createRoom: (title, members) => room({ kind: "createRoom", title, members }),
     updateRoom: (id, change) => room({ kind: "updateRoom", room: id, ...change }),
+    setSpeaker: (id, speaker) => room({ kind: "setSpeaker", room: id, speaker }),
     deleteRoom: async (id) => void (await call({ kind: "deleteRoom", room: id })),
     post: async (id, text, messageId) => void (await call({ kind: "postToRoom", room: id, text, id: messageId })),
     stopTurn: (sessionId, turnId) => shell.stopRun({ sessionId, turnId }),
@@ -133,6 +156,7 @@ export function httpClient(send: typeof fetch = (...request) => fetch(...request
     room: (id) => room("GET", `/v1/rooms/${at(id)}`),
     createRoom: (title, members) => room("POST", "/v1/rooms", { title, members }),
     updateRoom: (id, change) => room("PATCH", `/v1/rooms/${at(id)}`, change),
+    setSpeaker: (id, speaker) => room("PATCH", `/v1/rooms/${at(id)}`, { speaker }),
     deleteRoom: async (id) => void (await call("DELETE", `/v1/rooms/${at(id)}`)),
     post: async (id, text, messageId) => void (await call("POST", `/v1/rooms/${at(id)}/messages`, { text, id: messageId })),
     stopTurn: async (sessionId, turnId) => void (await call("POST", `/v1/sessions/${at(sessionId)}/stop`, { turnId })),
