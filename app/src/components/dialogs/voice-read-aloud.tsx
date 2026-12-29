@@ -13,8 +13,7 @@ import { Switch } from "../Switch";
 import { ask } from "./form";
 import { KeyForm } from "./provider-keys";
 import { Chip } from "./provider-row";
-import { PickRow, Row, Section, setPref } from "./setting-rows";
-import { settingsLook } from "./voice-models";
+import { Row, Section, setPref } from "./setting-rows";
 import { useAnswer } from "./voice-state";
 
 type Operation =
@@ -192,7 +191,6 @@ function Preview() {
 
 export function ReadAloudSettings() {
   const on = useView(({ prefs }) => prefs.readAloud ?? prefs.speech !== "off");
-  const inUse = useView(({ prefs }) => voiceModelOf(prefs, isNative));
   const { value: hardware } = useAnswer(shell.detectHardware);
   useEffect(() => {
     findVoices();
@@ -201,8 +199,7 @@ export function ReadAloudSettings() {
   }, []);
   const recommended = hardware && recommendedPack(hardware);
   const noPacks = !isNative || (hardware?.arch !== undefined && !["x86_64", "aarch64"].includes(hardware.arch));
-  const all = VOICE_SOURCES.filter((source) => (isNative || source === "system") && !(noPacks && packOf(source)));
-  const shown = settingsLook === "list" ? all : all.filter((source) => source === inUse);
+  const shown = VOICE_SOURCES.filter((source) => (isNative || source === "system") && !(noPacks && packOf(source)));
   return (
     <>
       <Section>
@@ -215,9 +212,6 @@ export function ReadAloudSettings() {
             }}
           />
         </Row>
-        {settingsLook === "pick" && (
-          <PickRow label="Voice model" name="voiceModel" value={inUse} choices={all.map((value) => ({ value, label: sourceNames[value] }))} onPick={(source) => setPref("voiceModel", source)} />
-        )}
         {isNative && <Preview />}
       </Section>
       <Section title="Voice models">

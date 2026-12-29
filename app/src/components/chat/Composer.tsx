@@ -199,7 +199,7 @@ const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
       </span>
       <Wave />
       <small className="composer-note" role="status">{offline && isNative && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
-      {isNative && <button type="button" className="composer-button" data-action="call-voice" aria-label="Change voice" title="Change voice" aria-haspopup="dialog" onClick={({ currentTarget }) => openVoiceMenu(currentTarget, bot, "grid")}>
+      {isNative && <button type="button" className="composer-button" data-action="call-voice" aria-label="Change voice" title="Change voice" aria-haspopup="dialog" onClick={({ currentTarget }) => openVoiceMenu(currentTarget, bot)}>
         <Icon name="gear" size={17} />
       </button>}
       <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>

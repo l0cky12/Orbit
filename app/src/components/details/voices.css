@@ -24,22 +24,7 @@
 .voice-none { display: grid; gap: 12px; justify-items: center; padding: 22px 20px; color: var(--text-soft); font-size: var(--label-size); line-height: 18px; text-align: center; }
 
 .voice-filters { display: flex; flex: none; flex-wrap: wrap; gap: 5px; padding: 10px 10px 0; font-size: var(--label-size); }
-.voice-picker.is-list .voice-grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.is-list .voice-card { border-color: transparent; }
-.is-list .voice-card.is-chosen { border-color: var(--accent); }
-.is-list .voice-pick { grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 48px; padding: 5px 11px 5px 44px; }
-.is-list .voice-note { grid-area: 2 / 1; }
-.is-list .voice-source { grid-area: 2 / 2; }
-.is-list .voice-play { top: 50%; right: auto; left: 8px; margin-top: -14px; }
-.is-list .voice-users { top: 7px; right: 11px; left: auto; }
-.is-list .voice-pick b { padding-right: 76px; }
 
-.voice-page > header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.voice-page > header .round { width: 28px; height: 28px; }
-.voice-page > header .icon { transform: rotate(90deg); }
-.voice-picker.is-panel .voice-grid { max-height: none; overflow: visible; padding: 10px 0; }
-.voice-picker.is-panel .voice-speed { padding: 12px 4px; }
-.voice-picker.is-panel .voice-filters { padding: 10px 0 0; }
 
 .voice-select { min-width: 0; max-width: 75%; }
 .voice-select > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

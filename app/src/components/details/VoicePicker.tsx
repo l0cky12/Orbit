@@ -7,7 +7,6 @@ import {
   findVoices, giveVoice, keyOfVoice, lookAgainAt, playSample, sample, setSpeed, stopSample, useFound, useReadyVoices, troubleOfBot, useVoiceOf, voiceOfBot,
 } from "../../ui/bot-voices";
 import { closeDialog, closeMenus, openDialog, openMenu, toast, topDialog, type Anchor } from "../../ui/overlay-state";
-import { params } from "../../ui/params";
 import { useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { openSettings } from "../dialogs/settings";
@@ -19,10 +18,6 @@ const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 const SHOWN_BOTS = 3;
 /** As many voices as the picker shows without a scroll. */
 const FILTER_FROM = 8;
-
-/** Three looks to compare. One of them stays, so remove this list with the other two. */
-export type PickerLook = "grid" | "list" | "panel";
-export const pickerLook: PickerLook = params.voices === "b" ? "list" : params.voices === "c" ? "panel" : "grid";
 
 function Speed({ bot }: { bot: Bot }) {
   const { speed } = bot.voice;
@@ -61,9 +56,8 @@ interface CardProps {
   readonly chosen: boolean;
   /** The one card that Tab reaches. The arrow keys go to the others. */
   readonly reachable: boolean;
-  readonly onPicked: () => void;
 }
-function Card({ bot, voice, users, chosen, reachable, onPicked }: CardProps) {
+function Card({ bot, voice, users, chosen, reachable }: CardProps) {
   const key = keyOfVoice(voice);
   const playing = useStore(sample, (state) => state.playing === key);
   const loading = useStore(sample, (state) => state.playing === key && !state.started);
@@ -75,10 +69,7 @@ function Card({ bot, voice, users, chosen, reachable, onPicked }: CardProps) {
       <button
         className="voice-pick" tabIndex={tabIndex} aria-pressed={chosen}
         aria-label={`${voice.name}${voice.note && `, ${voice.note}`}, ${label}${usedBy(users)}`}
-        onClick={() => {
-          giveVoice(bot, voice);
-          onPicked();
-        }}
+        onClick={() => giveVoice(bot, voice)}
       >
         <b title={voice.name}>{voice.name}</b>
         <small className="voice-note">{voice.note}</small>
@@ -132,14 +123,12 @@ const NoVoices = () => (
   </div>
 );
 
-export function VoicePicker({ botId, look = pickerLook, reason, onPicked = () => {} }: {
-  botId: string; look?: PickerLook; reason?: string | undefined; onPicked?: () => void;
-}) {
+export function VoicePicker({ botId, reason }: { botId: string; reason?: string | undefined }) {
   const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
-  return bot ? <Picker bot={bot} look={look} reason={reason} onPicked={onPicked} /> : null;
+  return bot ? <Picker bot={bot} reason={reason} /> : null;
 }
 
-function Picker({ bot, look, reason, onPicked }: { bot: Bot; look: PickerLook; reason?: string | undefined; onPicked: () => void }) {
+function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
   const bots = useWorld((world) => world.bots);
   const prefs = useView((v) => v.prefs);
   const voices = useReadyVoices();
@@ -173,13 +162,13 @@ function Picker({ bot, look, reason, onPicked }: { bot: Bot; look: PickerLook; r
   if (!voices.length) return <NoVoices />;
   const card = (voice: CatalogVoice) => {
     const key = keyOfVoice(voice);
-    return <Card key={key} bot={bot} voice={voice} users={users.get(key) ?? []} chosen={sameVoice(voice, chosen)} reachable={voice === reachable} onPicked={onPicked} />;
+    return <Card key={key} bot={bot} voice={voice} users={users.get(key) ?? []} chosen={sameVoice(voice, chosen)} reachable={voice === reachable} />;
   };
   return (
-    <div className={`voice-picker is-${look}`} onKeyDown={(event) => { if (keepTabInside(event)) event.preventDefault(); }}>
+    <div className="voice-picker" onKeyDown={(event) => { if (keepTabInside(event)) event.preventDefault(); }}>
       {reason && <p className="voice-reason" role="alert">{reason}</p>}
       <Speed bot={bot} />
-      {sources.length > 1 && voices.length > FILTER_FROM && !params.plain && (
+      {sources.length > 1 && voices.length > FILTER_FROM && (
         <div className="voice-filters" role="group" aria-label="Show voices from">
           {[null, ...sources].map((source) => (
             <button key={source ?? "all"} className="filter" aria-pressed={source === only} onClick={() => setOnly(source)}>
@@ -196,11 +185,8 @@ function Picker({ bot, look, reason, onPicked }: { bot: Bot; look: PickerLook; r
   );
 }
 
-const PICKER_WIDTH: Readonly<Record<PickerLook, number>> = { grid: 316, list: 340, panel: 316 };
-export const openVoiceMenu = (anchor: Anchor, bot: Bot, look: PickerLook = pickerLook === "panel" ? "grid" : pickerLook) =>
-  openMenu(anchor, [{ body: <VoicePicker botId={bot.id} look={look} /> }], {
-    side: "end", width: PICKER_WIDTH[look], className: "menu-voices", dialogLabel: `Voice of ${bot.name}`,
-  });
+export const openVoiceMenu = (anchor: Anchor, bot: Bot) =>
+  openMenu(anchor, [{ body: <VoicePicker botId={bot.id} /> }], { side: "end", width: 316, className: "menu-voices", dialogLabel: `Voice of ${bot.name}` });
 
 /** A voice can go away while it speaks. Everything else that went wrong is only said. */
 export async function voiceFailed(bot: Bot, trouble: string) {
@@ -225,7 +211,7 @@ function Asked({ bot, reason }: { bot: Bot; reason: string }) {
   const isFixed = !sameVoice(chosen, voiceOfBot(bot)) && !troubleWith(chosen, found);
   return (
     <div className="voices-asked">
-      <VoicePicker botId={bot.id} look="grid" reason={isFixed ? undefined : reason} />
+      <VoicePicker botId={bot.id} reason={isFixed ? undefined : reason} />
       <div className="dialog-actions">
         <button className="pill is-quiet" onClick={goToSettings}>Voice settings</button>
         <button className="pill is-solid" onClick={closeDialog}>{isFixed ? "Done" : "Not now"}</button>

@@ -114,7 +114,6 @@ export interface View extends SavedView {
   readonly voiceChat: boolean;
   readonly callStatus: string;
   readonly voiceMuted: boolean;
-  readonly choosingVoice: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
 
@@ -149,7 +148,6 @@ export const freshChat = {
   voiceChat: false,
   callStatus: "",
   voiceMuted: false,
-  choosingVoice: false,
   reading: null,
 } satisfies Partial<View>;
 

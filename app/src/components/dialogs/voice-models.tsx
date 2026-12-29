@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isMultilingual, MODELS, modelOf, sizeOf, type VoiceModel } from "../../core/voice/catalog";
 import { CLOUD_NAMES, CLOUD_PROVIDERS, cloudNameOf, LANGUAGES, speechEngine, type CloudProvider, type VoiceConfig } from "../../core/voice/config";
 import { fit, gigabytes, recommend, type Hardware } from "../../core/voice/recommend";
 import { useStore } from "../../lib/store";
 import { shell, type SpeechProvider } from "../../native/bridge";
 import { openDialog } from "../../ui/overlay-state";
-import { params } from "../../ui/params";
 import { cancelDownload, changeVoice, downloadAndChoose, downloads, useExisting } from "../../ui/voice";
 import { Icon } from "../Icon";
 import { Field, SubmitForm, textIn } from "./form";
@@ -13,9 +12,6 @@ import { Chip } from "./provider-row";
 import { PickButton, PickRow, Row, Section, type Choice } from "./setting-rows";
 import { CloudKey } from "./voice-cloud";
 import { useAnswer, useVoiceStatus } from "./voice-state";
-
-/** Two looks to compare. One of them stays, so remove this with the other one. */
-export const settingsLook: "list" | "pick" = params.voiceSettings === "b" ? "pick" : "list";
 
 const FILTERS = {
   all: { label: "All models", keeps: () => true },
@@ -179,7 +175,7 @@ const LANGUAGE_CHOICES = LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAME
 const OWN_NAMES: Readonly<Record<string, string>> = { file: "Your whisper.cpp file", server: "Your speech server" };
 
 /** The model in use and whether it can hear now. It stays above the list, so a search never hides it. */
-function InUse({ voice, children, ...status }: { voice: VoiceConfig; children?: ReactNode } & Pick<ReturnType<typeof useVoiceStatus>, "status" | "trouble" | "isChecking">) {
+function InUse({ voice, ...status }: { voice: VoiceConfig } & Pick<ReturnType<typeof useVoiceStatus>, "status" | "trouble" | "isChecking">) {
   const isReady = status.status?.engine.state === "ready";
   const cloud = cloudNameOf(voice);
   const name = cloud ?? modelOf(voice.model)?.name ?? OWN_NAMES[voice.model];
@@ -187,7 +183,6 @@ function InUse({ voice, children, ...status }: { voice: VoiceConfig; children?: 
   const missing = name ? status.status?.engine.detail : "Press Use on a model below";
   return (
     <Section>
-      {children}
       <Row label={name ?? "No model chosen"} note={status.trouble ?? (isReady ? ready : missing)}>
         <span className="fact" data-check="voice" data-state={status.isChecking ? undefined : isReady ? "ready" : "missing"}>
           {status.isChecking ? "Checking" : isReady ? (cloud ? "Key saved" : "Ready") : "Not ready"}
@@ -203,9 +198,6 @@ function InUse({ voice, children, ...status }: { voice: VoiceConfig; children?: 
   );
 }
 
-const ENGINE_CHOICES: readonly Choice<VoiceConfig["engine"]>[] = [
-  { value: "local", label: "Local" }, ...CLOUD_PROVIDERS.map((value) => ({ value, label: CLOUD_NAMES[value] })),
-];
 const isCloud = (provider: SpeechProvider): provider is Cloud => CLOUD_PROVIDERS.some((id) => id === provider.id);
 
 export function Models({ voice }: { voice: VoiceConfig }) {
@@ -230,42 +222,34 @@ export function Models({ voice }: { voice: VoiceConfig }) {
     || (FILTERS[filter].keeps(model, installed) && matches(`${model.name} ${model.family} ${model.languages} local`)),
   ).toSorted((a, b) => Number(b === recommended) - Number(a === recommended));
   const custom = customOf(voice).filter(({ name, note }) => (filter === "all" || filter === "downloaded") && matches(`${name} ${note} custom local`));
-  const inList = settingsLook === "list";
   const online = (cloud.value ?? []).filter(isCloud);
-  const clouds = inList && filter === "all" ? online.filter(({ id, model }) => matches(`${CLOUD_NAMES[id]} ${model} online cloud`)) : [];
-  const engine = !inList && (
-    <PickRow label="Engine" name="voiceEngine" choices={ENGINE_CHOICES} value={voice.engine} onPick={(value) => changeVoice({ engine: value })}
-      note={voice.engine === "local" ? "Runs on this computer. Recordings stay here and no key is needed." : `Sends each recording to ${cloudNameOf(voice)}`} />
-  );
-  const chosenCloud = !inList && online.find(({ id }) => id === voice.engine);
+  const clouds = filter === "all" ? online.filter(({ id, model }) => matches(`${CLOUD_NAMES[id]} ${model} online cloud`)) : [];
   return (
     <>
-      <InUse voice={voice} {...status}>{engine}</InUse>
-      {chosenCloud ? <Section title="API key"><CloudKey key={chosenCloud.id} provider={chosenCloud} onChange={keysChanged} /></Section> : (
-        <section>
-          <div className="memory-search">
-            <label className="library-search">
-              <Icon name="search" size={16} />
-              <input type="search" placeholder="Search models" aria-label="Search models" value={query} onChange={({ target }) => setQuery(target.value)} />
-            </label>
-            <PickButton label="Show" name="voice-filter" choices={FILTER_CHOICES} value={filter} onPick={setFilter} />
-            <button className="pill is-quiet" data-action="add-custom-model" onClick={() => openCustom(voice)}><Icon name="plus" size={13} />Add custom model</button>
-          </div>
-          <div className="setting-card" role="group" aria-label="Speech recognition models">
-            {custom.map((each) => <CustomRow key={each.id} voice={voice} {...each} />)}
-            {shown.map((model) => (
-              <ModelRow
-                key={model.id} model={model} hardware={hardware} isRecommended={model === recommended}
-                isInstalled={installed.includes(model.id)} isChosen={isChosen(voice, model.id)}
-              />
-            ))}
-            {clouds.map((provider) => <CloudRow key={provider.id} provider={provider} voice={voice} onChange={keysChanged} />)}
-            {!shown.length && !custom.length && !clouds.length && <Row label="No model matches">{null}</Row>}
-          </div>
-          <p className="voice-hint">{computer.trouble ?? (computer.value ? `This computer: ${describe(computer.value)}` : "Reading the hardware")}</p>
-          {cloud.trouble && <p className="voice-trouble" role="alert">{cloud.trouble}</p>}
-        </section>
-      )}
+      <InUse voice={voice} {...status} />
+      <section>
+        <div className="memory-search">
+          <label className="library-search">
+            <Icon name="search" size={16} />
+            <input type="search" placeholder="Search models" aria-label="Search models" value={query} onChange={({ target }) => setQuery(target.value)} />
+          </label>
+          <PickButton label="Show" name="voice-filter" choices={FILTER_CHOICES} value={filter} onPick={setFilter} />
+          <button className="pill is-quiet" data-action="add-custom-model" onClick={() => openCustom(voice)}><Icon name="plus" size={13} />Add custom model</button>
+        </div>
+        <div className="setting-card" role="group" aria-label="Speech recognition models">
+          {custom.map((each) => <CustomRow key={each.id} voice={voice} {...each} />)}
+          {shown.map((model) => (
+            <ModelRow
+              key={model.id} model={model} hardware={hardware} isRecommended={model === recommended}
+              isInstalled={installed.includes(model.id)} isChosen={isChosen(voice, model.id)}
+            />
+          ))}
+          {clouds.map((provider) => <CloudRow key={provider.id} provider={provider} voice={voice} onChange={keysChanged} />)}
+          {!shown.length && !custom.length && !clouds.length && <Row label="No model matches">{null}</Row>}
+        </div>
+        <p className="voice-hint">{computer.trouble ?? (computer.value ? `This computer: ${describe(computer.value)}` : "Reading the hardware")}</p>
+        {cloud.trouble && <p className="voice-trouble" role="alert">{cloud.trouble}</p>}
+      </section>
     </>
   );
 }

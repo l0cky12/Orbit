@@ -17,7 +17,7 @@ import { openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
 import { ActivityLog } from "./ActivityLog";
 import { Section } from "./Section";
-import { openVoiceMenu, pickerLook, VoicePicker } from "./VoicePicker";
+import { openVoiceMenu } from "./VoicePicker";
 
 function Tasks({ bot }: { bot: Bot }) {
   const { tasks } = bot;
@@ -120,21 +120,19 @@ function VoiceSettings({ bot }: { bot: Bot }) {
   const found = useFound();
   // The browser preview says so when Play is pressed.
   const trouble = voice.source === "system" && !isNative ? null : troubleWith(voice, found);
-  const choosing = useView((v) => v.choosingVoice);
   useEffect(() => {
     findVoices();
         window.addEventListener("focus", findVoices);
     return () => window.removeEventListener("focus", findVoices);
   }, []);
-  const open = (anchor: HTMLElement) => (pickerLook === "panel" ? view.set({ choosingVoice: true }) : openVoiceMenu(anchor, bot));
   return (
     <Section id="voice" data-key="voice" title="Voice chat">
       <div className="panel-card settings">
         <div className="setting">
           <span>Voice</span>
           <button
-            className="select voice-select" data-action="voice-menu" aria-haspopup="dialog" aria-expanded={choosing} aria-describedby={trouble ? "voice-trouble" : undefined}
-            aria-label={`Voice: ${voice.name}, ${sourceNames[voice.source]}, speed ${voice.speed.toFixed(1)}`} onClick={(event) => open(event.currentTarget)}
+            className="select voice-select" data-action="voice-menu" aria-haspopup="dialog" aria-describedby={trouble ? "voice-trouble" : undefined}
+            aria-label={`Voice: ${voice.name}, ${sourceNames[voice.source]}, speed ${voice.speed.toFixed(1)}`} onClick={(event) => openVoiceMenu(event.currentTarget, bot)}
           >
             <span>{voice.speed === 1 ? voice.name : `${voice.name} ${voice.speed.toFixed(1)}x`}</span>
             <Icon name="chevronDown" size={13} />
@@ -146,25 +144,9 @@ function VoiceSettings({ bot }: { bot: Bot }) {
   );
 }
 
-function VoicePage({ bot }: { bot: Bot }) {
-  const back = () => view.set({ choosingVoice: false });
-  useEffect(() => back, []);
-  return (
-    <section className="voice-page" aria-label={`Voice of ${bot.name}`} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); back(); } }}>
-      <header>
-        <button className="round" data-action="voice-back" aria-label="Back to Activity" autoFocus onClick={back}><Icon name="chevronDown" size={16} /></button>
-        <h3>Voice</h3>
-      </header>
-      <VoicePicker botId={bot.id} look="panel" />
-    </section>
-  );
-}
-
 export function Activity({ bot }: { bot: Bot }) {
   const quiet = useCapture((c) => c.quiet);
   const manage = () => openManage(bot.id);
-  const choosing = useView((v) => v.choosingVoice);
-  if (choosing) return <VoicePage key={bot.id} bot={bot} />;
   return (
     <>
       {bot.about && (
