@@ -1,17 +1,17 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { serverVm } from '../src/boxes/server-vm.js';
 import { unknownCertificate } from '../src/boxes/server-vm-tls.js';
 import { BoxError } from '../src/boxes/types.js';
-import { initializeTrustedCAs, setTrustedCAs } from '../src/trusted-ca.js';
+import { DEBIAN } from '../src/boxes/vm-image.js';
+import { setTrustedCAs } from '../src/trusted-ca.js';
 import { makeHome } from './helpers.js';
+import { trustedCertificate } from './vm-https.js';
 
 const ID = 'orbit-0123abcd';
 const USER_DATA = '#cloud-config\npackages: [docker.io]\n';
@@ -19,7 +19,7 @@ const USER_DATA = '#cloud-config\npackages: [docker.io]\n';
 const RAW_BODY = 'raw-provider-body /etc/secret';
 const REFUSED = { status: 500, body: { message: RAW_BODY } };
 
-type Answer = { status?: number; body?: unknown };
+type Answer = { status?: number; body?: unknown; text?: string };
 type Call = { method: string; path: string; query: URLSearchParams; headers: IncomingMessage['headers']; body: Record<string, unknown> };
 
 const home = makeHome();
@@ -28,18 +28,7 @@ let requests = 0;
 let tls: { key: string; cert: string };
 let ca: string;
 
-beforeAll(() => {
-  const openssl = (...args: string[]) => execFileSync('openssl', args, { cwd: home.path, stdio: 'ignore' });
-  openssl('req', '-new', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '2', '-subj', '/CN=VM Test CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', 'ca.key', '-out', 'ca.pem');
-  openssl('req', '-new', '-newkey', 'rsa:2048', '-noenc', '-subj', '/CN=vm', '-keyout', 'vm.key', '-out', 'vm.csr');
-  writeFileSync(join(home.path, 'vm.ext'), 'subjectAltName=IP:127.0.0.1\n');
-  openssl('x509', '-req', '-in', 'vm.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'vm.ext', '-out', 'vm.pem');
-  const read = (name: string) => readFileSync(join(home.path, name), 'utf8');
-  tls = { key: read('vm.key'), cert: read('vm.pem') };
-  ca = read('ca.pem');
-  initializeTrustedCAs(home.path, () => {});
-  setTrustedCAs(home.path, [ca]);
-});
+beforeAll(() => void ({ tls, ca } = trustedCertificate(home.path)));
 
 const closeAll = () => {
   for (const server of servers.splice(0)) {
@@ -61,8 +50,8 @@ async function listen(answer: (call: Call) => Answer): Promise<{ server: Server;
       const form = await new Response(Uint8Array.from(bytes), { headers: { 'content-type': type } }).formData();
       for (const [name, value] of form) body[name] = typeof value === 'string' ? value : { name: value.name, text: await value.text() };
     } else if (bytes.length > 0) body = JSON.parse(bytes.toString());
-    const { status = 200, body: out } = answer({ method: request.method!, path: url.pathname, query: url.searchParams, headers: request.headers, body });
-    response.writeHead(status, { 'content-type': 'application/json' }).end(out === undefined ? '' : JSON.stringify(out));
+    const { status = 200, body: out, text } = answer({ method: request.method!, path: url.pathname, query: url.searchParams, headers: request.headers, body });
+    response.writeHead(status, { 'content-type': 'application/json' }).end(text ?? (out === undefined ? '' : JSON.stringify(out)));
   });
   server.on('upgrade', () => void requests++);
   servers.push(server);
@@ -91,13 +80,41 @@ type Fake = {
   seed(): string;
 };
 
-async function fakeProxmox(): Promise<Fake & { vms: Map<number, Record<string, unknown>>; isos: Map<string, string>; importing: number }> {
+const PVE_PRIVILEGES = [
+  'VM.Allocate', 'VM.Audit', 'VM.Config.CDROM', 'VM.Config.CPU', 'VM.Config.Disk', 'VM.Config.HWType', 'VM.Config.Memory', 'VM.Config.Network', 'VM.Config.Options',
+  'VM.GuestAgent.Audit', 'VM.PowerMgmt', 'Datastore.Allocate', 'Datastore.AllocateSpace', 'Datastore.AllocateTemplate', 'Sys.AccessNetwork',
+];
+
+type PveServer = {
+  vms: Map<number, Record<string, unknown>>;
+  isos: Map<string, string>;
+  imports: Set<string>;
+  /** What the server was told to download. */
+  downloads: Record<string, unknown>[];
+  importing: number;
+  nodes: { node: string; status: string }[];
+  storages: { storage: string; type: string; content: string; active: number; avail: number }[];
+  privileges: string[];
+};
+
+async function fakeProxmox(): Promise<Fake & PveServer> {
   const token = 'bot@pve!orbit=pve-secret';
   const vms = new Map<number, Record<string, unknown>>();
   const isos = new Map<string, string>();
   const changes = new Changes();
   let isReady = false;
-  const fake = { importing: 0 };
+  const fake: Omit<PveServer, 'vms' | 'isos'> = {
+    importing: 0,
+    imports: new Set(['local:import/debian.qcow2']),
+    downloads: [],
+    nodes: [{ node: 'pve', status: 'online' }],
+    /* What the installer of Proxmox sets up. */
+    storages: [
+      { storage: 'local', type: 'dir', content: 'iso,vztmpl,backup,import', active: 1, avail: 9 },
+      { storage: 'local-lvm', type: 'lvmthin', content: 'rootdir,images', active: 1, avail: 5 },
+    ],
+    privileges: PVE_PRIVILEGES,
+  };
   const upid = (kind: string) => ({ body: { data: `UPID:pve:1:2:3:${kind}:100:bot@pve!orbit:` } });
   const ok = (data: unknown) => ({ body: { data } });
 
@@ -121,15 +138,13 @@ async function fakeProxmox(): Promise<Fake & { vms: Map<number, Record<string, u
     if (vm && rest === '/resize') return (vm.maxdisk = 32 * 1024 ** 3, upid('resize'));
     if (vm && rest.startsWith('/status/')) return (vm.status = rest === '/status/start' ? 'running' : 'stopped', upid('power'));
     if (route.startsWith('DELETE /nodes/pve/storage/local/content/')) return isos.delete(decodeURIComponent(path.split('/').at(-1)!)) ? upid('imgdel') : REFUSED;
+    if (/^GET \/nodes\/pve2\/(?:qemu|storage)$/.test(route)) return ok([]);
     if (route.endsWith('/status')) return ok({ status: 'stopped', exitstatus: 'OK' });
     switch (route) {
-      case 'GET /nodes': return ok([{ node: 'pve', status: 'online' }]);
-      case 'GET /access/permissions': return ok({ [query.get('path')!]: Object.fromEntries([
-        'VM.Allocate', 'VM.Audit', 'VM.Config.CDROM', 'VM.Config.CPU', 'VM.Config.Disk', 'VM.Config.HWType', 'VM.Config.Memory', 'VM.Config.Network', 'VM.Config.Options',
-        'VM.GuestAgent.Audit', 'VM.PowerMgmt', 'Datastore.Allocate', 'Datastore.AllocateSpace', 'Datastore.AllocateTemplate',
-      ].map((name) => [name, 1])) });
-      case 'GET /nodes/pve/storage': return ok([{ storage: 'local', content: 'iso,import', active: 1 }, { storage: 'fast', content: 'images', active: 1 }]);
-      case 'GET /nodes/pve/storage/local/content': return ok(query.get('content') === 'iso' ? [...isos.keys()].map((volid) => ({ volid })) : [{ volid: 'local:import/debian.qcow2' }]);
+      case 'GET /nodes': return ok(fake.nodes);
+      case 'GET /access/permissions': return ok({ [query.get('path')!]: Object.fromEntries(fake.privileges.map((name) => [name, 1])) });
+      case 'GET /nodes/pve/storage': return ok(fake.storages);
+      case 'GET /nodes/pve/storage/local/content': return ok(query.get('content') === 'iso' ? [...isos.keys()].map((volid) => ({ volid })) : [...fake.imports].map((volid) => ({ volid })));
       case 'GET /nodes/pve/network': return ok([{ iface: 'vmbr0' }]);
       case 'GET /nodes/pve/qemu': return ok([...vms].map(([vmid, { name }]) => ({ vmid, name })));
       case 'GET /cluster/resources': return ok([...vms].map(([vmid, { name }]) => ({ vmid, name, node: 'pve', type: 'qemu' })));
@@ -144,7 +159,12 @@ async function fakeProxmox(): Promise<Fake & { vms: Map<number, Record<string, u
         isos.set(`local:iso/${name}`, text);
         return upid('imgcopy');
       }
+      case 'POST /nodes/pve/storage/local/download-url':
+        fake.downloads.push(body);
+        fake.imports.add(`local:import/${body.filename as string}`);
+        return upid('download');
       case 'POST /nodes/pve/qemu':
+        if (!fake.imports.has(/import-from=([^,]+)/.exec(body.scsi0 as string)![1]!) || vms.has(body.vmid as number)) return REFUSED;
         vms.set(body.vmid as number, { ...body, status: 'stopped', maxdisk: 3 * 1024 ** 3 });
         return upid('qmcreate');
       default: return REFUSED;
@@ -152,7 +172,7 @@ async function fakeProxmox(): Promise<Fake & { vms: Map<number, Record<string, u
   });
   return Object.assign(fake, {
     address, token, changes, vms, isos,
-    settings: { node: 'pve', image: 'local:import/debian.qcow2', storage: 'fast' },
+    settings: { node: 'pve', image: 'local:import/debian.qcow2', storage: 'local-lvm' },
     leftovers: () => [...isos.keys(), ...[...vms.values()].filter(({ description }) => description !== 'mine')],
     addForeign: (name: string) => void vms.set(200, { name, description: 'mine', status: 'running' }),
     foreign: () => structuredClone(vms.get(200)),
@@ -470,6 +490,91 @@ describe.each(['pve', 'nas', 'vs'] as const)('a VM on %s', (platform) => {
 });
 
 describe('Proxmox VE', () => {
+  const { folder } = DEBIAN;
+  const SHA512 = createHash('sha512').update('debian').digest('hex');
+  afterEach(() => void (DEBIAN.folder = folder));
+  const publish = async () => {
+    const { address } = await listen(({ path }) => (path === '/latest/SHA512SUMS' ? { text: `${'0'.repeat(128)}  ${DEBIAN.name}.raw\n${SHA512}  ${DEBIAN.name}.qcow2\n` } : { status: 404 }));
+    DEBIAN.folder = `${address}/latest`;
+  };
+
+  it('needs only an address and a token on a standard install, and downloads Debian once', async () => {
+    const fake = await fakeProxmox();
+    const vm = connect('pve', { ...fake, settings: {} });
+    await publish();
+    await vm.check();
+    expect(fake.downloads).toEqual([]);
+    await Promise.all([vm.create(ID, USER_DATA), connect('pve', { ...fake, settings: {} }).create('orbit-4567cdef', USER_DATA)]);
+    expect(fake.downloads).toEqual([{ content: 'import', filename: 'skydocked-debian-13.qcow2', url: `${DEBIAN.folder}/${DEBIAN.name}.qcow2`, checksum: SHA512, 'checksum-algorithm': 'sha512' }]);
+    expect([...fake.vms.values()].map(({ scsi0 }) => scsi0)).toEqual(Array(2).fill('local-lvm:0,import-from=local:import/skydocked-debian-13.qcow2,discard=on'));
+    await vm.destroy(ID);
+    expect(fake.imports).toContain('local:import/skydocked-debian-13.qcow2');
+  });
+
+  it('makes no VM when the checksum or the download is not there', async () => {
+    const fake = await fakeProxmox();
+    const vm = connect('pve', { ...fake, settings: {} });
+    DEBIAN.folder = `${(await listen(() => ({ status: 404 }))).address}/latest`;
+    expect((await refusal(vm.create(ID, USER_DATA), fake)).kind).toBe('image_missing');
+    await publish();
+    fake.changes.breakAt = 1;
+    expect((await refusal(vm.create(ID, USER_DATA), fake)).kind).toBe('image_missing');
+    expect(fake.leftovers()).toEqual([]);
+    await vm.create(ID, USER_DATA);
+    expect(await vm.status(ID)).toBe('running');
+  });
+
+  it('says what to choose or to turn on when it cannot decide', async () => {
+    const fake = await fakeProxmox();
+    const [local, lvm] = fake.storages as [PveServer['storages'][0], PveServer['storages'][0]];
+    const message = async (change: Partial<PveServer>, settings = {}) => {
+      const before = { nodes: fake.nodes, storages: fake.storages, privileges: fake.privileges };
+      Object.assign(fake, change);
+      const { message } = await refusal(connect('pve', { ...fake, settings }).check(), fake);
+      Object.assign(fake, before);
+      return message;
+    };
+    expect(await message({ nodes: [{ node: 'pve', status: 'online' }, { node: 'pve2', status: 'online' }] })).toContain('pve, pve2');
+    expect(await message({ storages: [{ ...local, content: 'iso,backup' }, lvm] })).toContain('edit local and add Import to its content');
+    expect(await message({ storages: [{ ...local, content: 'backup' }, lvm] })).toContain('edit local and add Import and ISO image to its content');
+    expect(await message({ storages: [lvm] })).toContain('type Directory');
+    expect(await message({ storages: [local, { ...lvm, active: 0 }] })).toContain('local (iso, vztmpl, backup, import); local-lvm (offline)');
+    expect(await message({ storages: [] })).toContain('/storage');
+    expect(await message({}, { storage: 'local' })).toContain('local is offline or does not accept disk images');
+    expect(await message({ privileges: PVE_PRIVILEGES.filter((name) => name !== 'Sys.AccessNetwork') })).toContain('Sys.AccessNetwork on /nodes/pve');
+
+    fake.privileges = PVE_PRIVILEGES.filter((name) => name !== 'Sys.AccessNetwork');
+    await connect('pve', { ...fake, settings: { image: 'local:import/debian.qcow2' } }).check();
+  });
+
+  it('puts the disk beside the files only when there is no other storage, and prefers the emptiest', async () => {
+    const fake = await fakeProxmox();
+    await publish();
+    const [local, lvm] = fake.storages as [PveServer['storages'][0], PveServer['storages'][0]];
+    const diskOn = async (...storages: PveServer['storages']) => {
+      fake.storages = storages;
+      const vm = connect('pve', { ...fake, settings: {} });
+      await vm.create(ID, USER_DATA);
+      const [storage] = (fake.vms.get(100)?.scsi0 as string).split(':');
+      await vm.destroy(ID);
+      return storage;
+    };
+    const files = { ...local, content: 'iso,import,images' };
+    expect(await diskOn(files)).toBe('local');
+    expect(await diskOn(files, lvm)).toBe('local-lvm');
+    expect(await diskOn(files, lvm, { ...lvm, storage: 'tank', avail: 8 })).toBe('tank');
+  });
+
+  it('still finds and deletes its VM after a second node joined', async () => {
+    const fake = await fakeProxmox();
+    const vm = connect('pve', { ...fake, settings: { image: 'local:import/debian.qcow2' } });
+    await vm.create(ID, USER_DATA);
+    fake.nodes.push({ node: 'pve2', status: 'online' });
+    expect(await vm.status(ID)).toBe('running');
+    await vm.destroy(ID);
+    expect(fake.leftovers()).toEqual([]);
+  });
+
   it('waits for an import that outlived its caller, then removes the VM', async () => {
     const fake = await fakeProxmox();
     const vm = connect('pve', fake);

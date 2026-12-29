@@ -14,12 +14,9 @@ function Get-Storage {
 function Get-Switch {
   $all = @(Get-VMSwitch)
   if ($q.network) { return $all | Where-Object { $_.Name -ceq $q.network } | Select-Object -First 1 }
-  # Only a switch on the network card gives the VM an address that another computer can reach.
-  if (-not $q.remote) {
-    # The Default Switch has the same id on every Windows computer, but a translated name.
-    $default = $all | Where-Object { $_.Id -eq 'c08cb7b8-9b3c-408e-8e30-5e16a3aeb444' } | Select-Object -First 1
-    if ($default) { return $default }
-  }
+  # The Default Switch has the same id on every Windows computer, but a translated name. Windows Server has none.
+  $default = $all | Where-Object { $_.Id -eq 'c08cb7b8-9b3c-408e-8e30-5e16a3aeb444' } | Select-Object -First 1
+  if ($default) { return $default }
   return $all | Where-Object { $_.SwitchType -eq 'External' } | Select-Object -First 1
 }
 
@@ -44,6 +41,48 @@ function Remove-Everything($vm) {
   for ($try = 1; $true; $try++) {
     try { Remove-Item -LiteralPath $root -Recurse -Force; return }
     catch { if ($try -ge 15 -or -not (Test-Path -LiteralPath $root)) { throw }; Start-Sleep -Seconds 1 }
+  }
+}
+
+# Windows PowerShell has no xz, so the raw disk becomes a fixed VHD by the footer of the VHD specification.
+function Add-Footer([string]$path) {
+  $size = [BitConverter]::GetBytes([long](Get-Item -LiteralPath $path).Length)
+  $seconds = [BitConverter]::GetBytes([uint32]([DateTime]::UtcNow - [DateTime]'2000-01-01').TotalSeconds)
+  $sectors = [BitConverter]::ToInt64($size, 0) / 512
+  $cylinders = [BitConverter]::GetBytes([uint16][Math]::Min(65535, [Math]::Floor($sectors / (16 * 63))))
+  foreach ($number in $size, $seconds, $cylinders) { [Array]::Reverse($number) }
+  $ascii = [Text.Encoding]::ASCII
+  [byte[]]$footer = $ascii.GetBytes('conectix') + (0, 0, 0, 2) + (0, 1, 0, 0) + (,255 * 8) + $seconds + $ascii.GetBytes('win ') + (0, 10, 0, 0) +
+    $ascii.GetBytes('Wi2k') + $size + $size + $cylinders + (16, 63) + (0, 0, 0, 2) + (,0 * 4) + [guid]::NewGuid().ToByteArray() + (,0 * 428)
+  $sum = 0
+  foreach ($byte in $footer) { $sum += $byte }
+  $checksum = [BitConverter]::GetBytes([uint32](4294967295 - $sum))
+  [Array]::Reverse($checksum)
+  $checksum.CopyTo($footer, 64)
+  $file = [IO.File]::Open($path, 'Append')
+  try { $file.Write($footer, 0, $footer.Length) } finally { $file.Dispose() }
+}
+
+function Save-Image([string]$storage) {
+  if (Test-Path -LiteralPath $q.image -PathType Leaf) { return 'ok' }
+  Get-ChildItem -LiteralPath $storage -Directory -Filter 'skydocked-image-*' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  $work = Join-Path $storage ('skydocked-image-' + [guid]::NewGuid())
+  New-Item -ItemType Directory -Path $work | Out-Null
+  try {
+    $raw = Join-Path $work 'image.vhd'
+    $made = Join-Path $work 'image.vhdx'
+    try {
+      [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+      Invoke-WebRequest -UseBasicParsing -Uri $q.url -OutFile $raw
+    } catch { return 'no-download' }
+    if ((Get-FileHash -Algorithm SHA512 -LiteralPath $raw).Hash -ne $q.sha512) { return 'no-download' }
+    Add-Footer $raw
+    Convert-VHD -Path $raw -DestinationPath $made -VHDType Dynamic
+    if (-not (Test-Path -LiteralPath $q.image)) { Move-Item -LiteralPath $made -Destination $q.image }
+    return 'ok'
+  } finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -73,12 +112,15 @@ function New-Machine($switch) {
 function Invoke-Request {
   $all = @(Get-VM)
   $storage = Get-Storage
-  if ($q.operation -eq 'check' -or $q.operation -eq 'create') {
-    if (-not (Test-Path -LiteralPath $q.image -PathType Leaf) -or [IO.Path]::GetExtension($q.image) -ne '.vhdx') { return 'no-image' }
+  $isOwnImage = [bool]$q.image
+  if (-not $isOwnImage) { $q.image = Join-Path $storage 'skydocked-debian-13.vhdx' }
+  if ('check', 'image', 'create' -contains $q.operation) {
     if (-not (Test-Path -LiteralPath $storage -PathType Container)) { return 'no-storage' }
+    if ($q.operation -eq 'image') { return Save-Image $storage }
     $switch = Get-Switch
     if (-not $switch) { return 'no-network' }
-    if ($q.operation -eq 'check') { return 'ok' }
+    $isThere = (Test-Path -LiteralPath $q.image -PathType Leaf) -and [IO.Path]::GetExtension($q.image) -eq '.vhdx'
+    if ($q.operation -eq 'check') { if ($isOwnImage -and -not $isThere) { return 'no-image' }; return 'ok' }
   }
 
   $script:root = Join-Path $storage $name
@@ -87,6 +129,7 @@ function Invoke-Request {
   $exists = Test-Path -LiteralPath $root
   if ($q.operation -eq 'create') {
     if ($exists -or $named.Count -gt 0) { return 'conflict' }
+    if (-not $isThere) { return 'no-image' }
     New-Machine $switch
     return 'ok'
   }
