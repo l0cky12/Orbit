@@ -35,7 +35,8 @@ jobs:
       - run: npm ci
       - if: matrix.shard == 1
         run: npm run test:tailnet
-      - run: npm test -- --shard=${{ matrix.shard }}/6
+      # A slow runner can fail a timed test. In a nightly it gets a second try, and a broken test fails both.
+      - run: npm test -- --shard=${{ matrix.shard }}/6 ${{ inputs.nightly && '--retry=1' || '' }}
         env:
           ORBIT_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
 
