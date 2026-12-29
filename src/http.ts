@@ -39,7 +39,7 @@ import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
-import { Permissions } from './permissions.js';
+import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -345,6 +345,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const settings = policy.permissions;
   const permissionsView = () => ({
     ...settings.current,
+    botBlocks: settings.current.botBlocks ?? {},
     inheritedReviewer: engine.inheritedReviewer,
     certs: trustedCAs(settings.home),
     routeActive: homeRouteFor(settings.home)?.active() === 'home',
@@ -464,15 +465,22 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const { certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = await request.body(Permissions.extend({
+      const update = await request.body(z.union([AppChange, Permissions.extend({
         inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
-      }));
+      })]));
+      if ('blocked' in update) {
+        settings.changeApps(update);
+        engine.closeDeniedApprovals();
+        return ok(permissionsView());
+      }
+      // An older client or stale Settings window cannot clear a Bot's blocks.
+      const { botBlocks: _blocks, certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = update;
       const previous = trustedCAs(settings.home);
       try {
         setTrustedCAs(settings.home, certs);
         try {
-          settings.save(next);
+          settings.save({ ...next, botBlocks: settings.current.botBlocks });
         } catch (error) {
           setTrustedCAs(settings.home, previous);
           throw error;

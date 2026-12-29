@@ -556,3 +556,19 @@ describe.concurrent('a routine run across daemon restarts', () => {
     expect(await runNow(api, routine)).toMatchObject({ outcome: 'running' });
   });
 });
+
+it('records the scheduled slot and the denied write without starting it', async ({ expect }) => {
+  const { engine, routines, log, latest } = makeClockRig();
+  const routine = routines.create({ ...brief, prompt: WRITE, botId: 'bot-pip' }, at('10:02:00'));
+  routines.tick(at('10:04:59'));
+  expect(routines.runs(routine.id)).toEqual([]);
+  routines.tick(at('10:05:00'));
+  const run = await latest(routine, 'waiting_approval');
+  expect(run).toMatchObject({ scheduledFor: routine.nextRunAt, startedAt: routine.nextRunAt });
+  const pending = engine.pendingApprovals().find(item => item.sessionId === run.sessionId)!;
+  engine.decide(run.sessionId, pending.callId, 'deny', 'Skip this report');
+  await latest(routine, 'completed');
+  const activity = log.read(run.sessionId).filter(event => 'callId' in event && event.callId === pending.callId);
+  expect(activity.map(event => event.kind)).toEqual(['tool_call', 'waiting_approval', 'approval_decided', 'tool_result']);
+  expect(activity.at(-1)).toMatchObject({ status: 'denied' });
+});

@@ -15,6 +15,14 @@ Skydocked shows **Connected** only after the service, or its program on this com
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
 | Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
 
+## Block an app for one Bot
+
+Open the Bot’s **Manage** dialog. Under **Block connected apps**, turn on the block and choose **Save**. The block covers every account on that connection, including future sign-ins. It applies to the Bot’s chat, background workers and routines. A different Bot follows its own settings. Turning a block off leaves **Settings > Permissions** and Google sharing rules in force.
+
+Manage shows the default account when the app supplies one. A request can select a different account. If access is unavailable, check Marketplace and the daemon version before relying on any changes. Old example switches have no effect.
+
+These blocks cover calls through the connected app’s tools. They do not disconnect an account, revoke a request already sent, erase earlier chat history or control independent access through a browser or another connection.
+
 ## Uninstall an app
 
 Open the app page, choose **Uninstall** and review which accounts and local data Skydocked will remove. Confirm to disconnect the app for all Bots on this computer. Other computers keep their connections. Uninstalling Slack removes local triggers and workspace tokens. Uninstalling Obsidian leaves your vaults and notes in place.
