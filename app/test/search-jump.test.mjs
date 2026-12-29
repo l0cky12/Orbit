@@ -3,13 +3,14 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://orbit.test/");
-const { MESSAGE_LIMIT, findMessages, snippet } = await load("/src/components/dialogs/palette-jump.ts");
+const { MESSAGE_LIMIT, findMessages } = await load("/src/components/dialogs/palette-jump.ts");
 
 const says = (id, md) => ({ id, kind: "text", from: "bot", md });
 const ready = (...items) => ({ phase: "ready", items });
 const world = (conversations) => ({ bots: Object.keys(conversations).map((id) => ({ id, name: id })), conversations });
 const idsOf = ({ shown }) => shown.map(({ item }) => item.id);
 const many = (count) => ready(...Array.from({ length: count }, (_, i) => says(`m${i}`, `tide ${i}`)));
+const snippet = (md, query) => findMessages(query, world({ pip: ready(says("p1", md)) })).shown[0].parts;
 
 test("messages come in the order of the Bots, oldest first in each", () => {
   const found = findMessages("TIDE", world({
@@ -50,8 +51,7 @@ test("a query is matched as it was typed, not as a pattern", () => {
 });
 
 test("a late match is brought to the front, on one line", () => {
-  const { text } = findMessages("tide", world({ pip: ready(says("p1", `${"x".repeat(200)}\n\nhigh tide today`)) })).shown[0];
-  const [before, match, after] = snippet(text, "tide");
+  const [before, match, after] = snippet(`${"x".repeat(200)}\n\nhigh tide today`, "tide");
   assert.match(before, /^…x+ high $/);
   assert.ok(before.length < 40);
   assert.equal(match, "tide");
@@ -59,8 +59,7 @@ test("a late match is brought to the front, on one line", () => {
 });
 
 test("spaces and line breaks of any length match each other", () => {
-  const { shown } = findMessages("high  tide", world({ pip: ready(says("p1", "A high\ntide")) }));
-  assert.deepEqual(snippet(shown[0].text, "high  tide"), ["A ", "high tide", ""]);
+  assert.deepEqual(snippet("A high\ntide", "high  tide"), ["A ", "high tide", ""]);
 });
 
 test("a long query is still marked whole", () => {
@@ -88,6 +87,6 @@ test("search collapses repeated spaces, tabs and Unicode whitespace before highl
   ) });
   const { shown, total } = findMessages("high tide", data);
   assert.equal(total, 3);
-  assert.deepEqual(shown.map(({ text }) => snippet(text, "high tide")),
+  assert.deepEqual(shown.map(({ parts }) => parts),
     Array.from({ length: 3 }, () => ["Report: ", "High tide", ""]));
 });

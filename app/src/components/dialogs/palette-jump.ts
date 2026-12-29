@@ -10,7 +10,7 @@ const SNIPPET = 90;
 interface Found {
   readonly bot: Bot;
   readonly item: Item;
-  readonly text: string;
+  readonly parts: readonly string[];
 }
 
 const oneLine = (text: string) => /[^\S ]| {2}/.test(text) ? text.replace(/\s+/g, " ") : text;
@@ -26,19 +26,18 @@ export function findMessages(query: string, { bots, conversations }: Pick<World,
     for (const item of conversation.items) {
       if (item.kind !== "text") continue;
       const text = oneLine(plainText(item));
-      if (!match.test(text)) continue;
+      const index = text.search(match);
+      if (index < 0) continue;
       total++;
-      if (shown.length < MESSAGE_LIMIT) shown.push({ bot, item, text });
+      if (shown.length < MESSAGE_LIMIT) {
+        const at = Math.max(0, index - LEAD);
+        const excerpt = (at ? "…" : "") + text.slice(at, at + query.length + SNIPPET);
+        /* The capture group keeps every match as an odd-numbered part. */
+        shown.push({ bot, item, parts: excerpt.split(match) });
+      }
     }
   }
   return { shown, total };
-}
-
-/* Every second part is a match, because `split` keeps what the group in `literal` caught. */
-export function snippet(text: string, query: string): readonly string[] {
-  const match = literal(query);
-  const at = Math.max(0, text.search(match) - LEAD);
-  return ((at ? "…" : "") + text.slice(at, at + query.length + SNIPPET)).split(match);
 }
 
 const withoutMarkdown = (part: string) => oneLine(part.replace(/```\w*\n?|[*_`#>|]/g, ""));
