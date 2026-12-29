@@ -1,4 +1,4 @@
-"""Write a throwaway profile: one Bot, the stand-in model, local recognition and the Kokoro voice."""
+"""Write a throwaway profile: one Bot, a chat model, local recognition and the Kokoro voice."""
 import json, os, stat
 from pathlib import Path
 
@@ -25,14 +25,15 @@ for pack in ("kokoro", "piper"):
     voice = data / pack
     voice.mkdir()
     os.system(f'cp -al "{lab}/packs/x/." "{voice}/" 2>/dev/null || cp -a "{lab}/packs/x/." "{voice}/"')
+offline = os.environ.get("OFFLINE_MODEL")
 prefs = dict(
     accent="Bot color", density="cozy", language="Follow system", spelling=True, wordWrap=True, modifierSend=False, chatShortcut=False,
     login=False, voiceOnPoint=False, tray=False, notify=False, sound=False, autoUpdate=False, reads=True, writes=False,
-    offlineCalls=False, speech="kokoro", voicePack=os.environ.get("VOICE_PACK", "kokoro"),
+    offlineCalls=bool(offline), speech="kokoro", voicePack=os.environ.get("VOICE_PACK", "kokoro"),
     voice=dict(engine="local", model=os.environ["RECOGNIZER"], modelPath="", whisperPath="", serverUrl="", serverModel="", language="en", microphones=[]),
 )
 view = dict(theme="dark", compact=False, details=False, selected="chief-of-staff", tab="activity", sort=dict(by="Date", order="Descending", group="Time"), drafts={}, hiddenSuggestions=[], prefs=prefs)
 (data / "documents/orbit.json").write_text(json.dumps(dict(version=1, value=dict(view=view))))
 agentd = home / "agentd"
 agentd.mkdir(exist_ok=True)
-(agentd / "config.json").write_text(json.dumps(dict(port=0, provider=dict(kind="openai-compatible", baseURL="http://127.0.0.1:19675/v1", model="fixture"))))
+(agentd / "config.json").write_text(json.dumps(dict(port=0, provider=dict(kind="ollama" if offline else "openai-compatible", baseURL="http://127.0.0.1:19675/v1", model=offline or "fixture"))))
