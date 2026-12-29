@@ -192,6 +192,20 @@ test("nothing is polled when no sign-in waits", async () => {
   assert.equal(polls, 0);
 });
 
+test("a retry clears the previous startup error while checking providers", async () => {
+  const answers = [() => Promise.reject(new Error("agentd is not running")), async () => sampleOverview];
+  const providers = createProviders({ providerOverview: () => answers.shift()() }, troubleOf);
+  await providers.load();
+  assert.equal(providers.get().trouble, "agentd is not running");
+
+  const retry = providers.load();
+  assert.equal(providers.get().checking, true);
+  assert.equal(providers.get().trouble, null);
+  await retry;
+  assert.equal(providers.get().checking, false);
+  assert.equal(providers.get().overview, sampleOverview);
+});
+
 test("a failed check keeps the last overview and shows the trouble", async () => {
   const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
   const providers = createProviders({

@@ -204,7 +204,7 @@ describe('provider skills in agentd', () => {
     write(file, 'one');
     write(`${root}/first/SKILL.md`, skillText('first'));
     write(`${root}/first/empty.md`, '');
-    write('outside.md', 'two');
+    write('outside/help.md', 'two');
     const timestamp = new Date('2025-01-01');
     utimesSync(join(folder, file), timestamp, timestamp);
     const { api } = await startInProcess(makeHome());
@@ -228,7 +228,13 @@ describe('provider skills in agentd', () => {
     const withoutHelper = find(await summary(), 'review');
     expect((await review(api, withoutHelper)).files).toEqual([]);
     rmSync(join(folder, file));
-    symlinkSync(join(folder, 'outside.md'), join(folder, file));
+    try {
+      symlinkSync(join(folder, 'outside/help.md'), join(folder, file));
+    } catch (error) {
+      // A standard Windows account can create junctions even when file symlinks require Developer Mode.
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      symlinkSync(join(folder, 'outside'), join(folder, file), 'junction');
+    }
     expect(find(await summary(), 'review').id).toBe(withoutHelper.id);
 
     rmSync(join(folder, file));

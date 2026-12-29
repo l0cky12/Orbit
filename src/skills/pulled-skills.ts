@@ -38,7 +38,7 @@ export type PulledSkills = {
   isSorting: boolean;
 };
 /** Files each skill in a category, with a short summary. A skill it leaves out stays unsorted until the next pull. */
-export type Sort = (skills: (Described & { name: string })[], file: (skill: Described, filed: { category: Category; summary: string }) => void) => Promise<void>;
+export type Sort = (skills: (Described & { name: string })[], file: (skill: Described, filed: { category: Category; summary: string }) => void, stop: AbortSignal) => Promise<void>;
 
 /**
  * The skills of every provider, as they were at the last pull. The user installed them, so Bots get them without an
@@ -55,7 +55,7 @@ export class PulledSkillStore implements SkillSource {
   #skills = new Map<string, Pulled & { others: string[] }>();
   #broken: PulledSkills['broken'] = [];
   #lastPull: Promise<void> = Promise.resolve();
-  #sort: Sort | undefined;
+  #sort: { run: Sort; stop: AbortSignal } | undefined;
   #sorting: Promise<void> | undefined;
 
   constructor(access: SkillAccess, providers: ProviderSkills[], secrets: Secrets, outputLimitBytes: number, logger?: Pick<Logger, 'info'>) {
@@ -72,8 +72,8 @@ export class PulledSkillStore implements SkillSource {
   }
 
   /** Sorts what the last pull found, and then what each later one finds. */
-  sortWith(sort: Sort): void {
-    this.#sort = sort;
+  sortWith(run: Sort, stop: AbortSignal): void {
+    this.#sort = { run, stop };
     this.#lastPull = this.#lastPull.then(() => this.#sortNew());
   }
 
@@ -167,10 +167,13 @@ export class PulledSkillStore implements SkillSource {
    * that arrived in the meantime. `asked` keeps it from asking again about one that the model left out.
    */
   #sortNew(asked: string[] = []): void {
-    if (!this.#sort || this.#sorting) return;
+    const sort = this.#sort;
+    if (!sort || sort.stop.aborted || this.#sorting) return;
     const skills = this.#access.unsorted([...this.#skills.values()].map((skill) => this.#summary(skill))).filter(({ slug }) => !asked.includes(slug));
     if (skills.length === 0) return;
-    this.#sorting = this.#sort(skills, (skill, filed) => this.#access.file(skill, filed))
+    this.#sorting = sort.run(skills, (skill, filed) => {
+      if (!sort.stop.aborted) this.#access.file(skill, filed);
+    }, sort.stop)
       .catch((error: unknown) => this.#logger?.info('the skills were not sorted', { error: errorMessage(error) }))
       .finally(() => {
         this.#sorting = undefined;

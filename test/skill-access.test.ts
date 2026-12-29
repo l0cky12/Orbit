@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { ModelReply, ModelRequest, Provider } from '../src/provider.js';
 import type { PulledSkills } from '../src/skills/pulled-skills.js';
-import type { AccessChange } from '../src/skills/skill-access.js';
+import { SkillAccess, type AccessChange } from '../src/skills/skill-access.js';
 import type { SkillList } from '../src/skills/skills.js';
 import { enlist } from './cast.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
@@ -118,6 +118,22 @@ describe('sorting', () => {
     await refresh(api);
     expect(filed(await sorted(api))).toMatchObject({ budget: ['work', 'Count the money'] });
     expect(await usable(api)).toEqual(['budget']);
+  });
+
+  it('does not start another database lookup when a sort finishes after shutdown', async () => {
+    const sorter = three();
+    const answer = sorter.pause();
+    const { api, daemon } = await startInProcess(makeHome(), sorter);
+    expect((await overview(api)).isSorting).toBe(true);
+    await daemon.stop();
+    const lookup = vi.spyOn(SkillAccess.prototype, 'unsorted').mockReturnValue([]);
+    try {
+      answer();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(lookup).not.toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('also sorts a skill that arrives while the model is answering', async () => {

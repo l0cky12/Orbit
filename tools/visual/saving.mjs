@@ -4077,6 +4077,26 @@ async function updatesApp(t) {
 }
 const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
 
+check("the sidebar offers only an available desktop update and opens its details without installing", async (t) => {
+  const button = '[data-action="open-update"]';
+  equal(await has(t, '[aria-label="Update ready"]'), false, "no release in the demo");
+  await updatesApp(t);
+  equal(await has(t, button), false, "before checking");
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Skydocked is up to date");
+  equal(await has(t, button), false, "already current");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.act("open-update");
+  await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
+  equal(await t.evaluate("installs"), [], "review before install");
+  await t.select("Channel", "Nightly");
+  equal(await has(t, button), false, "the offer belonged to another channel");
+});
+
 check("the desktop Updates section shows the installed version and keeps the chosen channel", async (t) => {
   await updatesApp(t);
   await t.see(OPEN_DIALOG, "0.2.0");
@@ -4117,6 +4137,7 @@ check("an update check that fails says why", async (t) => {
   await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
   await t.act("check-for-update");
   await t.see(".update-trouble", "without the key that verifies them");
+  equal(await has(t, '[data-action="open-update"]'), false, "a failed check has no offer");
 });
 check("the browser build says that updates apply only to the desktop app", async (t) => {
   await t.key(",", { ctrl: true });

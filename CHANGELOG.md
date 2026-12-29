@@ -159,6 +159,15 @@ These changes are not on `main`. Some of them may move to a later version.
 - The desktop app does not take attachments or update itself.
 - Skydocked is not tested on a real Hyprland session yet.
 
+## [0.2.0] - 2026-12-28
+
+The first preview that people can download.
+
+### Added
+
+- Installer for Windows 11 on 64-bit x86 computers. It installs Skydocked for your account and needs no administrator
+- Links to bot templates open Skydocked after you run the installer
+
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
 [#1]: https://github.com/l0cky12/grok-bot-clone/pull/1
 [#9]: https://github.com/l0cky12/grok-bot-clone/pull/9
