@@ -22,8 +22,8 @@ use crate::agentd::{ApiError, Client};
 use call::CallControl;
 use downloads::{Catalog, Downloads, Progress};
 use microphones::{Microphone, Recording, open_microphone, recorders};
-use resident::Resident;
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
+use resident::Resident;
 use sound::{BYTES_PER_SECOND, wav_header};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt};

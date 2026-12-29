@@ -12,7 +12,6 @@ use tauri::{
 };
 
 use crate::{
-    voice_calls::{NewCall, Turn},
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
@@ -53,6 +52,7 @@ use crate::{
         downloads::{self, Adopted},
         microphones::Microphone,
     },
+    voice_calls::{NewCall, Turn},
     windows::{self, QUICK_CHAT},
 };
 

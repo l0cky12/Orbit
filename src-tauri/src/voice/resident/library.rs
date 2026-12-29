@@ -73,7 +73,8 @@ impl Engine {
             (self.accept)(stream, SAMPLES_PER_SECOND as i32, samples.as_ptr(), samples.len() as i32);
             (self.decode)(self.handle.as_ptr(), stream);
             let heard = (self.read)(stream);
-            let text = heard.as_ref().filter(|heard| !heard.text.is_null()).map(|heard| CStr::from_ptr(heard.text).to_string_lossy().into_owned());
+            let text =
+                heard.as_ref().filter(|heard| !heard.text.is_null()).map(|heard| CStr::from_ptr(heard.text).to_string_lossy().into_owned());
             if !heard.is_null() {
                 (self.free)(heard);
             }
@@ -96,8 +97,19 @@ struct Options(Vec<(String, CString)>);
 impl Options {
     fn read(options: &[OsString]) -> Answer<Self> {
         let known = [
-            "encoder", "decoder", "joiner", "tokens", "model-type", "moonshine-encoder", "moonshine-merged-decoder", "canary-encoder",
-            "canary-decoder", "canary-src-lang", "canary-tgt-lang", "whisper-encoder", "whisper-decoder",
+            "encoder",
+            "decoder",
+            "joiner",
+            "tokens",
+            "model-type",
+            "moonshine-encoder",
+            "moonshine-merged-decoder",
+            "canary-encoder",
+            "canary-decoder",
+            "canary-src-lang",
+            "canary-tgt-lang",
+            "whisper-encoder",
+            "whisper-decoder",
         ];
         let read = |option: &OsString| {
             let bytes = option.as_bytes();
@@ -105,7 +117,11 @@ impl Options {
             let name = std::str::from_utf8(bytes[..at].strip_prefix(b"--")?).ok()?;
             Some((known.contains(&name).then(|| name.to_owned())?, CString::new(&bytes[at + 1..]).ok()?))
         };
-        options.iter().map(|option| read(option).ok_or_else(|| "Unknown option of the speech model".to_owned())).collect::<Answer<_>>().map(Self)
+        options
+            .iter()
+            .map(|option| read(option).ok_or_else(|| "Unknown option of the speech model".to_owned()))
+            .collect::<Answer<_>>()
+            .map(Self)
     }
 
     fn get(&self, name: &str) -> *const c_char {
@@ -129,7 +145,11 @@ impl Options {
             num_threads: threads,
             provider: c"cpu".as_ptr(),
             model_type: self.get("model-type"),
-            moonshine: Moonshine { encoder: self.get("moonshine-encoder"), merged_decoder: self.get("moonshine-merged-decoder"), ..Moonshine::default() },
+            moonshine: Moonshine {
+                encoder: self.get("moonshine-encoder"),
+                merged_decoder: self.get("moonshine-merged-decoder"),
+                ..Moonshine::default()
+            },
             canary: Canary {
                 encoder: self.get("canary-encoder"),
                 decoder: self.get("canary-decoder"),

@@ -30,7 +30,9 @@ pub enum CallEvent {
         text: String,
         goes_on: bool,
     },
-    Error { message: String },
+    Error {
+        message: String,
+    },
     Silence,
 }
 

@@ -86,8 +86,7 @@ impl Detector {
                 }
                 waiting.voiced += 1;
                 if waiting.voiced == ONSET_FRAMES {
-                    self.phase =
-                        Phase::Speaking(Speaking {
+                    self.phase = Phase::Speaking(Speaking {
                         pcm: waiting.preroll.drain(..).flatten().collect(),
                         voiced: waiting.voiced,
                         quiet: 0,

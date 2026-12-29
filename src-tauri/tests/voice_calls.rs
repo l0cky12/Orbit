@@ -37,10 +37,12 @@ async fn a_call_opens_in_the_chat_of_its_bot_and_takes_turns() {
 async fn following_a_call_that_is_over_says_so_once() {
     let daemon = Daemon::answering(|_| (404, json!({ "error": "This call has ended." }))).await;
     let mut updates = vec![];
-    daemon.client.follow_voice_call("call", |update| {
-        updates.push(update);
-        true
-    })
-    .await;
+    daemon
+        .client
+        .follow_voice_call("call", |update| {
+            updates.push(update);
+            true
+        })
+        .await;
     assert_eq!(updates, [json!({ "kind": "over" })]);
 }
