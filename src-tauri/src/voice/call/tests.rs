@@ -190,7 +190,7 @@ async fn a_sentence_that_goes_on_after_its_text_is_recognized_again_as_a_whole()
 async fn mute_discards_audio_and_the_in_flight_transcription() {
     let computer = Computer::new(
         r#"if [ ! -f "$0.started" ]; then
-            printf '%s' "$$" > "$0.started"
+            printf '%s' "$$" > "$0.pid"; mv "$0.pid" "$0.started"
             exec sleep 60
         fi
         echo "two words""#,
