@@ -19,7 +19,7 @@ const CANARY = 'ORBIT-MAIL-81043';
 const SHARING = '/v1/google/sharing';
 const RECORDER = { provider: 'openai-compatible', model: 'recorder' };
 const SEARCH = 'mcp__orbit-gmail__search_messages';
-const GUIDANCE = /AI access to Google data in Settings > Permissions/;
+const GUIDANCE = /Google data and AI in Apps/;
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
 const asks = (name: string, input: unknown) => sse(callPart(0, 'call_recorded', name, JSON.stringify(input)), delta({}, 'tool_calls'), '[DONE]');
 

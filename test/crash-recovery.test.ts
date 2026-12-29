@@ -1,3 +1,4 @@
+import { defaults } from '../src/permissions.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
@@ -6,7 +7,7 @@ import { EventLog, type AgentEvent, type EventBody } from '../src/events.js';
 import { Secrets } from '../src/secrets.js';
 import { appendLine, call, DaemonExit, makeHome, mcpArgs, mcpProcesses, onFileFinished, processesNaming, Session, shell, sleepTwice, spawnDaemon, uniqueNap, until, withLookup, type DaemonProcess, type Home } from './helpers.js';
 
-const APPENDS_IN_ONE_TURN = 19;
+const APPENDS_IN_ONE_TURN = 22;
 const windows = process.platform === 'win32';
 const PROMPT = [
   shell(appendLine('effects.log', 'effect')),
@@ -170,7 +171,7 @@ describe.concurrent('a daemon killed from outside', () => {
 it('finishes the startup denial sweep after a crash between approvals', async ({ expect }) => {
   const home = makeHome();
   const rulesPath = join(home.path, 'tool-rules.json');
-  writeFileSync(rulesPath, JSON.stringify({ rules: { read_file: 'ask' } }));
+  writeFileSync(join(home.path, 'permissions.json'), JSON.stringify({ ...defaults, askFirst: ['Ask before reading input.txt'] }));
   const first = await spawnDaemon(home);
   const completed = await Session.create(first.api);
   expect(await completed.send('hello')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });

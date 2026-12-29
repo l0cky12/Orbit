@@ -15,7 +15,7 @@ export function UninstallApp({ label, submit, children, disabled, note }: {
     body: (
       <SubmitForm confirm="Uninstall" busyLabel="Uninstalling…" danger troubleClass="connector-trouble" submit={submit}>
         <p>{children}</p>
-        <p>Skydocked keeps saved tool permissions. They can apply again when you reconnect.</p>
+        <p>Your rules and saved blocks still apply if you reconnect.</p>
         {note && <p>{note}</p>}
       </SubmitForm>
     ),

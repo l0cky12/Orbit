@@ -206,12 +206,19 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         turnId = event.turnId;
         status = THINKING;
         break;
+      case "review_started": {
+        const request = active.get(event.turnId);
+        if (request) active.set(event.turnId, { ...request, label: "Checking…" });
+        break;
+      }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
         if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md });
         break;
       }
       case "tool_call": {
+        const request = event.turnId ? active.get(event.turnId) : undefined;
+        if (request?.label === "Checking…") active.set(request.turnId, { ...request, label: "Working" });
         const about = describe(event.tool, event.input);
         if (event.access === "needs_approval" && event.policyReason === undefined) {
           const owner = event.turnId ?? turnId;
@@ -272,7 +279,9 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           ...draftCardIn(event),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
-          steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
+          ...(event.status === "denied" && item.took === "Blocked"
+            ? { blocked: true, title: event.output.startsWith("Not run: the user set a rule") ? "Your rule blocks this action." : "This action is blocked.", steps: [] }
+            : { steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }] }),
           ...endedPageCall(item.pageCall, event.status === "ok", event.output),
         });
         edit(event.callId, "tool", finish);

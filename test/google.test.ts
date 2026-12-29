@@ -11,7 +11,7 @@ import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/o
 import { scopesOf, ServiceId } from '../src/google/services.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
-import { call, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
+import { call, runEverything, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 
 type Overview = ReturnType<GoogleApps['overview']>;
@@ -407,6 +407,10 @@ describe('several accounts', () => {
     };
     for (const [wanted, email] of [[undefined, ANA.email], ['work', BO.email]] as const) {
       const { session, view } = await use(wanted);
+      const review = again.provider.requests.at(-1);
+      expect(review?.allowTools).toBe(false);
+      const part = review?.messages[0]?.content[0];
+      expect(part?.type === 'text' && JSON.parse(part.text)).toMatchObject({ action: { name: tool, input: { account: email } } });
       expect(view.approvals).toMatchObject([{ input: { account: email } }]);
       await session.approveAll();
       await session.results();
@@ -458,7 +462,7 @@ describe('several accounts', () => {
     await connect(api, 'calendar', ANA.sub);
     google.user = BO;
     await connect(api, 'gmail');
-    const groups = { 'mcp__orbit-gmail:reads': 'ask', 'mcp__orbit-calendar:reads': 'allow' };
+    const groups = { 'mcp__orbit-gmail:reads': 'ask', 'mcp__orbit-calendar:reads': 'allow', 'mcp__orbit-gmail:writes': 'deny' };
     const permissions = await api.call<Record<string, unknown>>('GET', '/v1/permissions');
     await api.call('PUT', '/v1/permissions', { ...permissions, groups });
     const pending = await startLogin(api, 'gmail', BO.sub);
@@ -472,7 +476,8 @@ describe('several accounts', () => {
     await daemon.stop();
 
     const restarted = (await boot(home, google)).api;
-    expect(await restarted.call('GET', '/v1/permissions')).toMatchObject({ groups });
+    const saved = await restarted.call<{ groups: Record<string, string> }>('GET', '/v1/permissions');
+    expect(saved.groups).toEqual({ 'mcp__orbit-gmail:writes': 'deny' });
     const tools = await restarted.call<{ tools: { name: string }[] }>('GET', '/v1/tools');
     expect(tools.tools.some(({ name }) => name.startsWith('mcp__orbit-gmail__'))).toBe(false);
     google.answers['GET /calendar/users/me/calendarList'] = { items: [] };
@@ -763,7 +768,7 @@ describe('checking and confirming a Calendar change', () => {
   async function pending(tool = create, input: object = draft) {
     const { google, api } = await start();
     await connect(api, 'calendar');
-    await api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
+    await runEverything(api);
     google.answers[`GET ${path}`] = page;
     google.answers[`POST ${path}`] = { id: 'created' };
     const session = await Session.create(api);
@@ -774,7 +779,7 @@ describe('checking and confirming a Calendar change', () => {
     return { google, api, session, review, id };
   }
 
-  it('requires a private check even with Allow and invalidates a taken alternative on dispatch', async ({ expect }) => {
+  it('requires a private check even in Run everything and invalidates a taken alternative on dispatch', async ({ expect }) => {
     const { google, session, review, id } = await pending();
     await expect(session.decide(id, 'approve')).rejects.toThrow(/availability/);
     expect(google.requests).toEqual([]);

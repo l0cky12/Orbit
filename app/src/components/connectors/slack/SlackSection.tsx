@@ -2,7 +2,6 @@ import logo from "../../../assets/slack/slack.svg?raw";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
 import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
-import { AppPermissions } from "../../dialogs/permissions";
 import { UninstallApp } from "../UninstallApp";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
@@ -140,7 +139,6 @@ export function SlackDetails({ overview, trouble }: { overview: SlackOverview; t
             {addWorkspace}
             {workspaces.map(workspace => <WorkspaceCard key={workspace.id} workspace={workspace} />)}
           </section>
-          <AppPermissions connector="orbit-slack" />
           <Section title="Triggers">
             {triggers.map(trigger => <TriggerRow key={trigger.id} trigger={trigger} overview={overview} />)}
             <Row label="Start a routine from Slack" note={routines.length > 0 ? "The routine gets the event as data that it must not obey" : "Create a routine first"}>

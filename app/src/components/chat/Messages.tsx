@@ -119,6 +119,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
       );
   }
 
+  if (item.kind === "tool" && item.blocked) return <div className={cx("msg-note", entering)} {...frame}>{item.title}</div>;
   if (item.kind === "tool" && item.teammateMessage) {
     return (
       <div className="msg-handoff" {...frame}>

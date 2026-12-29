@@ -87,13 +87,13 @@ Use the pencil beside an account to name it. The name follows that Google accoun
 
 If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
-Open a connected Google app in **Apps** to set approval rules for reads, writes, or individual tools. The rules also appear under **Settings > Permissions > App permissions**.
+Use **Settings > Permissions** to write rules for Google actions. For example, add “Ask before sending Gmail” under **Ask first**.
 
 To remove every account from one app, open it and choose **Uninstall**. All local Bots lose access to that app's tools. Other Google apps keep using their existing accounts. Choose **Connect** to install the app again.
 
 ### Choose who receives Google data
 
-In **Settings > Permissions**, under **AI access to Google data**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
+In **Apps**, under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
 
 Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 
@@ -131,7 +131,7 @@ Select **Connect** next to the service you want. Review the requested permission
 - One Google account has one sign-in in Skydocked, whatever the number of services. When you add a second service, Google may ask you to confirm twice.
 - Skydocked never asks you to sign in again on a schedule. If Google ends a sign-in, **Reconnect** appears next to the account. This happens when you change the password of an account that uses Gmail, remove Skydocked from your Google account, or when an administrator blocks it.
 - **Remove** takes the account out of one service. When you remove it from its last service, Skydocked deletes the sign-in and revokes it. Google then ends every sign-in of that account to the same Google Cloud project, also those of other programs.
-- Every tool asks before it runs. You can change that for one tool in **Settings > Permissions**.
+- Auto-review checks Google reads and changes. You can set rules in **Settings > Permissions**. In both modes, confirm availability and guest updates before creating an event or changing its time.
 
 ### What Google Sites allows
 
@@ -192,7 +192,7 @@ All workspaces and apps use this one path. `agentd` tells the apps apart by thei
 
 ### Post to Slack
 
-A Bot can list channels, read and search messages, and post. Each of these tools asks first, and the approval for a post shows its channel and exact text. In **Settings > Permissions**, you can let the Bot list, read, and search without a question. A post always asks.
+A Bot can list channels, read and search messages, and post. Auto-review checks these actions. To confirm every post yourself, add “Ask before posting to Slack” under **Settings > Permissions > Ask first**.
 Search looks through the newest 1,000 messages of one channel, without replies in threads, because Slack has no search for bots.
 
 A routine can post its last reply without a question, if you allow the channel in two places:

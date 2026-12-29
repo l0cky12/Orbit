@@ -2,20 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { agentdRules, noteOf, ruleAfterPick, sampleRules } = await load("/src/components/dialogs/tool-rules.ts");
+const { agentdRules, sampleRules } = await load("/src/components/dialogs/tool-rules.ts");
 
 const tool = (more = {}) => ({ name: "write_file", description: "", available: true, default: "ask", reason: "writes a file", rule: null, allowRefused: null, ...more });
 
-test("only Auto-review clears the tool override, even when the default is Ask", () => {
-  assert.equal(ruleAfterPick("auto"), null);
-  for (const choice of ["ask", "allow", "deny"]) assert.equal(ruleAfterPick(choice), choice);
-});
-
-test("a row says the default, why it asks, and when its tool is gone", () => {
-  assert.equal(noteOf(tool()), "Default: Ask · writes a file");
-  assert.equal(noteOf(tool({ default: "allow", reason: "" })), "Default: Allow");
-  assert.equal(noteOf(tool({ allowRefused: "Always asks." })), "Default: Ask · Always asks.");
-  assert.equal(noteOf(tool({ available: false })), "Not connected now · Default: Ask · writes a file");
+test("demo rules keep all three lists and the shared reviewer", async () => {
+  const client = sampleRules();
+  const defaults = await client.getPermissions();
+  assert.deepEqual(defaults.neverAllow, []);
+  const settings = { ...defaults, askFirst: ["Orders"], neverAsk: ["Drafts"], neverAllow: ["Deletes"], reviewer: { provider: "sample", model: "small" } };
+  await client.setPermissions(settings);
+  assert.deepEqual(await client.getPermissions(), settings);
 });
 
 test("the agentd client sends each change to its route and reports a refusal", async () => {
@@ -47,8 +44,8 @@ test("the simulated rules keep a pick, reject an unconditional Allow rule for ne
   assert.equal((await rules.list()).find(({ name }) => name === "write_file").rule, "deny");
   await assert.rejects(rules.set("run_command_with_network", "allow"), /cannot be set to allow/);
   const network = (await rules.list()).find(({ name }) => name === "run_command_with_network");
-  assert.equal(network.default, "allow");
-  assert.match(noteOf(network), /^Default: Allow .*saved secret/);
+  assert.equal(network.default, "ask");
+  assert.match(network.allowRefused, /saved secret/);
   assert.match(await rules.exportHistory("csv"), /^at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n/);
   assert.equal(JSON.parse(await rules.exportHistory("json")).entries.length, 2);
 });

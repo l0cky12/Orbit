@@ -292,3 +292,8 @@ export async function startInProcess(home: Home, provider: Provider = new FakePr
   stopWithTest(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }
+
+export async function runEverything(api: ApiClient) {
+  const settings = await api.call<object>('GET', '/v1/permissions');
+  await api.call('PUT', '/v1/permissions', { ...settings, mode: 'run' });
+}
