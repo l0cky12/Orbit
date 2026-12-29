@@ -260,3 +260,17 @@ test("a sent or discarded card shows the message, and has no field and no Send",
     assert.doesNotMatch(html, /<input|<textarea|draft-send-send/);
   }
 });
+
+test("only a reviewed follow-up offers Send and always names the original account and audience", () => {
+  const show = status => render({ card: cardWith({
+    state: "sent", followUp: { email: "ana@example.com", threadId: "t9", status, revision: 1, dueAt: null, body: "¿Llegó?" },
+  }) });
+  assert.match(show("available"), /Check later for a reply/);
+  assert.match(show("draft"), /authuser=ana%40example.com#all\/t9/);
+  assert.match(show("ambiguous"), /automatic receipt/);
+  assert.match(show("reviewed"), /From ana@example.com to kim@example.com only/);
+  assert.match(show("reviewed"), /Send follow-up/);
+  for (const status of ["available", "unknown", "ready", "uncertain", "answered", "ambiguous", "draft", "sent"]) {
+    assert.doesNotMatch(show(status), /Send follow-up/);
+  }
+});

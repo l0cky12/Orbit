@@ -2,18 +2,20 @@ import { clock, timeLabel } from "../../../core/text";
 import type { LoggedEvent, Poll } from "../../../core/triggers/types";
 import type { RoutineRun } from "../../../core/types";
 
-export const VIEWS = ["all", "started", "filtered"] as const;
+export const VIEWS = ["all", "started", "filtered", "limited"] as const;
 export type View = (typeof VIEWS)[number];
 
 export const viewLabels: Readonly<Record<View, string>> = {
   all: "All",
   started: "Started",
   filtered: "Filtered out",
+  limited: "At limit",
 };
 
 const OUTCOME_OF_VIEW: Readonly<Record<Exclude<View, "all">, LoggedEvent["outcome"]>> = {
   started: "matched",
   filtered: "filtered",
+  limited: "rate_limited",
 };
 
 /** Newest first, as agentd lists them. */

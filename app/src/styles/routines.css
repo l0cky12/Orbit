@@ -108,7 +108,7 @@
 .event-secret .pill { height: 30px; }
 .event-secret .fine { flex-basis: 100%; }
 .event-private { margin-top: 8px; }
-.event-view { width: fit-content; max-width: 100%; margin-bottom: 10px; }
+.event-view { flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 10px; }
 .event-view label { padding: 0 12px; }
 .events .run-summary { white-space: normal; }
 .event-body { padding: 0 14px 14px; }
@@ -121,3 +121,8 @@
   .event-condition input[name="value"] { grid-column: 1; }
   .event-limits { grid-auto-flow: row; }
 }
+
+.routine-warnings { display: grid; gap: 4px; max-height: min(25vh, 140px); overflow: auto; margin-bottom: 6px; }
+.routine-warning { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--small-size); line-height: var(--small-line); }
+.routine-warning span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.routine-warning .pill { flex: none; height: 30px; }

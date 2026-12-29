@@ -77,9 +77,13 @@ pub struct ReadAccess {
     access: Access,
 }
 
-#[derive(Deserialize)]
-struct Suggested {
+#[derive(Deserialize, Serialize)]
+pub struct Suggested {
     suggestion: Option<Offer>,
+    #[serde(default)]
+    eligible: bool,
+    #[serde(default)]
+    counted: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -127,12 +131,22 @@ impl Client {
         Err(ApiError::Missing("This bot's conversation has changed. The suggestion is no longer available.".into()))
     }
 
-    pub async fn suggest_routine(&self, bot: &str, session: &str, turn: &str, timezone: &str) -> Result<Option<Offer>, ApiError> {
+    pub async fn suggest_routine(
+        &self,
+        bot: &str,
+        session: &str,
+        turn: &str,
+        timezone: &str,
+        count: bool,
+    ) -> Result<Option<Suggested>, ApiError> {
         self.check_suggestion_session(bot, session)?;
         let path = path_of(&["sessions", session, "routine-suggestions"]);
-        let body = json!({ "botId": bot, "turnId": turn, "timezone": timezone });
+        let mut body = json!({ "botId": bot, "turnId": turn, "timezone": timezone });
+        if count {
+            body["count"] = json!(true);
+        }
         match self.call(Method::POST, &path, Some(body)).await {
-            Ok(answer) => Ok(understood::<Suggested>(answer)?.suggestion),
+            Ok(answer) => understood(answer).map(Some),
             Err(ApiError::Missing(_)) => Ok(None),
             Err(error) => Err(error),
         }

@@ -8,11 +8,12 @@ import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
-import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
+import type { Changes, Draft, DraftCard, GmailAction } from "../core/cards/draft-send";
 import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
+import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
 import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
@@ -21,7 +22,7 @@ import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
-import type { RoutineRun } from "../core/types";
+import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { SpokenText } from "../core/voice/cleanup";
@@ -34,7 +35,7 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
-import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
+import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -110,6 +111,7 @@ export interface RoutineChange {
 }
 
 export interface AgentRoutine {
+  readonly health?: RoutineHealth;
   readonly id: string;
   readonly updatedAt?: string;
   readonly restrictedRead?: boolean;
@@ -261,6 +263,12 @@ export interface ToolRule {
   readonly rule: ToolRuleChoice | null;
   readonly allowRefused: string | null;
 }
+export type CalendarSlot = { start: string; end: string };
+export type CalendarPreview = CalendarSlot & {
+  token: string; expires: number; calendars: string[]; zone: string; guests: string[]; previousGuests: string[];
+  title?: string; description?: string; location?: string;
+  previous?: CalendarSlot; overlaps: CalendarSlot[]; alternative?: CalendarSlot;
+};
 export type HistoryFormat = "csv" | "json";
 
 export const troubleOf = (error: unknown): string =>
@@ -330,6 +338,9 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string; replyTo?: string }) =>
     invoke<void>("send_message", message),
+  reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] }>("chat_reminders", { botId, action }),
+  reminderChoices: (botId: string, source: ReadSource) => invoke<Choices>("chat_reminders", { botId, action: { kind: "choices", source } }),
+  claimReminders: () => invoke<{ bots: string[]; delay?: number }>("claim_reminders"),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
     invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
@@ -345,6 +356,8 @@ export const shell = {
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: (botIds: string[]) => invoke<void>("reset_conversations", { botIds }),
   /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
+  calendarReview: (request: { conversation: string; isRun: boolean; callId: string; action: { calendars: string[]; slot?: CalendarSlot } | { token: string } }) =>
+    invoke<CalendarPreview | { result: "decided" }>("calendar_review", request),
   answerVaultForm: (answer: { conversation: string; isRun: boolean; callId: string; values: Readonly<Record<string, string>> | null }) =>
     invoke<void>("answer_vault_form", answer),
 
@@ -355,7 +368,7 @@ export const shell = {
   routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
   setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
     invoke<SuggestionSettings>("set_routine_suggestion_settings", { enabled, resetDismissals }),
-  suggestRoutine: (turn: SuggestionTurn) => invoke<RoutineOffer | null>("suggest_routine", { ...turn }),
+  suggestRoutine: (turn: SuggestionTurn) => invoke<Suggested | null>("suggest_routine", { ...turn }),
   dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
   createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
     invoke<string>("create_suggested_routine", { ...offer, draft }),
@@ -366,6 +379,7 @@ export const shell = {
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  reviewSkipped: (routineId: string, through: number) => invoke<void>("review_skipped", { routineId, through }),
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
@@ -423,6 +437,7 @@ export const shell = {
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 
   draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
+  followUpDraftCard: (id: string, action: GmailAction) => invoke<DraftCard>("follow_up_draft_card", { id, action }),
   saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
   reviewDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("review_draft_card", { id, draft, revision }),
   sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),

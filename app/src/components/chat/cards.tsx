@@ -11,6 +11,7 @@ import { cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { Icon } from "../Icon";
 import { FileThumb, Picture } from "../Picture";
+import { CalendarReview } from "./CalendarReview";
 import { openApprovalMenu } from "./menus";
 
 type CardProps<T> = { botId: string; item: T };
@@ -182,6 +183,7 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
   const ref: ItemRef = { botId, itemId: item.id };
   const outcome = approvalOutcome(item);
   if (outcome) return <Receipt app={app} icon={icon} ok={state === "allowed"} note={outcome} />;
+  if (item.calendar) return <CalendarReview item={item} botId={botId} change={item.calendar} />;
   const busy = state === "processing";
   return (
     <section className="card approval" aria-label="Approval request">

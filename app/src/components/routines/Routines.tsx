@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { troubleOf } from "../../native/bridge";
 import { activeRun, historyOf } from "../../core/routines";
 import { clock, timeLabel } from "../../core/text";
-import type { Routine } from "../../core/types";
+import type { Bot, Routine } from "../../core/types";
 import { toggleRoutine } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { core, mode, useWorld } from "../../ui/session";
+import { fitComposer } from "../chat/fit-composer";
+import { openApps } from "../dialogs/apps";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
+import { triggers } from "./events/client";
+import { warningFor } from "./health";
 import { EventPanel } from "./events/EventPanel";
 import { outcomeLabels } from "./outcome-labels";
 import { RunHistory } from "./RunHistory";
@@ -29,11 +33,54 @@ const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) 
     onSubmit: () => core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt }),
   });
 
+export function RoutineHealthNotice({ bot }: { bot: Bot }) {
+  const runs = useWorld((world) => world.runs);
+  const warnings = bot.routines.map((routine) => {
+    const text = warningFor(routine, runs);
+    return text && (
+      <div className="setting-card routine-warning" key={routine.id}>
+        <span>{routine.title}. {text}</span>
+        <button className="pill is-quiet" onClick={() => openRoutines(bot.id, routine.id, routine.health?.blockedBy ?? undefined)}>
+          Review
+        </button>
+      </div>
+    );
+  }).filter(Boolean);
+  useLayoutEffect(fitComposer, [bot.routines, runs]);
+  return warnings.length ? <div className="routine-warnings" role="status">{warnings}</div> : null;
+}
+
+function Skipped({ routine }: { routine: Routine }) {
+  const [saving, setSaving] = useState(false);
+  const { health } = routine;
+  if (!health?.skipped) return null;
+  const review = async () => {
+    setSaving(true);
+    try {
+      await triggers.reviewSkipped(routine.id, health.through);
+    } catch (error) {
+      toast(troubleOf(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="setting-card routine-warning">
+      <span>
+        The hourly limit skipped {health.skipped.toLocaleString()} {health.skipped === 1 ? "match" : "matches"}.
+        {routine.event && ' Choose "At limit" in the event log to see recent skips.'} Skydocked won't replay them.
+      </span>
+      <button className="pill is-quiet" disabled={saving} onClick={review}>Mark reviewed</button>
+    </div>
+  );
+}
+
 function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routine; runId: string | undefined }) {
   const localTrigger = mode.kind === "home" && !!routine.event;
   const runs = useWorld((world) => world.runs);
   const checks = historyOf(runs, routine.id);
   const last = checks[0];
+  const warning = warningFor(routine, checks);
   const [notice, setNotice] = useState<RunNow>();
   const [opened, setOpened] = useState({ runId, times: 0 });
   const attempts = useRef(0);
@@ -60,6 +107,15 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         <dt>Next check</dt><dd>{!routine.on ? "Paused" : routine.event ? "On the next matching event" : routine.nextRunAt ? new Date(routine.nextRunAt).toLocaleString() : "On schedule"}</dd>
         {routine.changeAlerts && <><dt>Comparison value</dt><dd>{routine.comparisonValue ?? "Waiting for a successful reply"}</dd></>}
       </dl>
+      {warning && routine.health?.incident && (
+        <div className="setting-card routine-warning">
+          <span>{warning}</span>
+          {routine.event?.source.kind === "gmail" && routine.health.incident !== "recovering" && (
+            <button className="pill is-quiet" onClick={openApps}>Connect apps</button>
+          )}
+        </div>
+      )}
+      <Skipped routine={routine} />
       {routine.on && !localTrigger && <p className="routine-paused">Pause stops scheduled and event-triggered checks. Run now and pending decisions stay available.</p>}
       {!routine.on && (
         <p className="routine-paused">

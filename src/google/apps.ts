@@ -13,6 +13,7 @@ import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
 import { GoogleAccounts, Nickname, type GoogleAccount, type ReadRenewals } from './accounts.js';
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
+import { needsCalendarCheck } from './calendar.js';
 import { TOOLS, type Google } from './tools.js';
 
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
@@ -377,6 +378,7 @@ export class GoogleApps {
     const account = z.string().optional().describe(hint);
     for (const { name, description, readOnly, input, run } of TOOLS[service]) {
       mcp.registerTool(name, { description, inputSchema: input.extend({ account }), annotations: { readOnlyHint: readOnly } }, async ({ account: email, ...values }, { signal }) => {
+        if (service === 'calendar' && needsCalendarCheck(name, values)) throw new Error('Check availability and confirm this change in chat.');
         const used = this.#ready().accounts.using(service).find((each) => each.email === email);
         if (!used || used.ended !== null) throw new Error(`${String(email)} is unavailable for ${labelOf(service)}. Ask the user which account to use.`);
         const requests = this.#requests(used, signal, this.#watch(used, service, signal));
@@ -409,10 +411,11 @@ export class GoogleApps {
       checkBeforeSend();
       return fetch(url, init);
     };
-    return async ({ api, path, method = 'GET', query = {}, body }) => {
+    return async ({ api, path, method = 'GET', query = {}, body, ifMatch }) => {
       const url = new URL(`${this.#urls[api]}${path}`);
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
-      const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+      const init: RequestInit = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+      if (ifMatch) init.headers = { ...init.headers, 'If-Match': ifMatch };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
       // A poll renews access at most once per read. Tools keep renewing for each refusal.
       const read = poll ? { renewed: false } : undefined;
