@@ -416,6 +416,7 @@ export class GoogleApps {
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
       // A poll renews access at most once per read. Tools keep renewing for each refusal.
       const read = poll ? { renewed: false } : undefined;
+      if (signal.aborted) throw new GoogleSignInFailed(signal.reason, account.email);
       stillCurrent();
       let token = await this.#token(account, signal, undefined, read);
       watch.adopt();
