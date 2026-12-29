@@ -19,6 +19,8 @@ function desktop(options) {
     ...Object.fromEntries(Object.keys(sessionStorage).filter((key) => key.startsWith("doc:")).map((key) => [key.slice(4), sessionStorage.getItem(key)])),
   });
   const answers = {
+    chat_reminders: () => ({ items: [] }),
+    claim_reminders: () => ({ bots: [] }),
     home_status: () => options.connected
       ? { kind: "home", server: "https://orbit.test", account: user }
       : { kind: "local", ...(options.cloudUrl && { cloudUrl: options.cloudUrl }) },
