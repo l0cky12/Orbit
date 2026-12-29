@@ -8,7 +8,7 @@ import { cliPackage } from './providers.js';
 const CAPTURE_BYTES = 16 * 1_048_576;
 const PASSED_ON = /^(HOME|USER|LOGNAME|LANG|LC_\w+|TZ|TMPDIR|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|CLAUDE_CONFIG_DIR|CODEX_HOME|GROK_HOME|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS|CODEX_CA_CERTIFICATE|(HTTPS?|ALL|NO)_PROXY)$/i;
 
-type RunOptions = { env?: Record<string, string>; feed?: (input: Writable) => void; onOutput?: (chunk: Buffer) => void; timeoutMs: number; signal: AbortSignal };
+type RunOptions = { env?: Record<string, string>; feed?: (input: Writable) => void; onOutput?: (chunk: Buffer, from: 'stdout' | 'stderr') => void; timeoutMs: number; signal: AbortSignal };
 
 const usualFolders = () => [
   ...(process.env.PATH ?? '').split(delimiter),
@@ -74,6 +74,15 @@ export class CliRunner {
     const env = { ...passedOn, PATH: this.#folders.join(delimiter), BROWSER: 'true', ...added, ...ownerEnv(this.#home, 'cli') };
     const command = process.platform === 'win32' && extname(file).toLowerCase() !== '.exe' ? { file: process.execPath, args: [file, ...args] } : { file, args };
     return runProcess({ ...command, cwd: this.#directory, env, inputFd: 0, feed, captureBytes: CAPTURE_BYTES, ...options });
+  }
+
+  /** A stop does not wait until each call has removed its own folder. What Windows still holds open goes at the next start. */
+  close(): void {
+    try {
+      rmSync(this.#directory, { recursive: true, force: true });
+    } catch {
+      // The rest of the stop must still run.
+    }
   }
 
   async withFolder<T>(use: (folder: string) => Promise<T>): Promise<T> {

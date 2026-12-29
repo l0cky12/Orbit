@@ -44,7 +44,7 @@ use crate::{
     skills::{PackAction, PulledSkills, Skill, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
-    spoken::{PlaybackProvider, Transcript},
+    spoken::{PlaybackProvider, Preparation, Transcript},
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
@@ -157,6 +157,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_update,
         installed_version,
         kokoro_installed,
+        prepare_cleanup,
         prepare_kokoro,
         list_dictionary,
         list_library_files,
@@ -448,6 +449,7 @@ client_commands! {
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
     remove_dictionary_word(word: String) -> Answer => remove_word(&word);
     clean_transcript(spoken: Transcript) -> Answer<String> => clean_transcript(&spoken);
+    prepare_cleanup(cleanup: Preparation) -> Answer => prepare_cleanup(&cleanup);
 }
 
 #[tauri::command]

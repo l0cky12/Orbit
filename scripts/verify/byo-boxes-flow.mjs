@@ -49,7 +49,7 @@ async function useTab(tab, { agent, step, folder }) {
   await step('a box on Fly.io is created in one form that shows its cost', async () => {
     await saveToken('fly', FLY_TOKEN);
     await click(inCloud('fly', '[data-action="create-box"]'));
-    await says('.byo-price', '$0.009 an hour');
+    await says('.byo-price', '$0.019 an hour');
     await shoot('3-create-on-fly');
     await confirm();
     await boxIs('fly', 'running');

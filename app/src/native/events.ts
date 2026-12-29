@@ -47,7 +47,7 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
     case "list_files":
       return { title: path ? `List the files in ${path}` : "List files", app: "page" };
     case "write_file":
-      return { title: `Write ${path}`, app: "edit" };
+      return { title: fieldOf(input, "find") ? `Edit ${path}` : `Write ${path}`, app: "edit" };
     case "run_command":
       return { title: `Run ${oneLine([fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim())}`, app: "terminal" };
     case "remember":

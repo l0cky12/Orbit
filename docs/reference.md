@@ -41,7 +41,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
-| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
@@ -204,12 +204,12 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
-| `write_file` | auto-review | `path`, `content` |
+| `write_file` | auto-review | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
 | `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
-| `browser_read` | safe | `from`, the line to start at, optional |
+| `browser_read` | safe | `from`, the line to start at, optional. Without it, a repeated read can return only the lines that changed. |
 | `browser_click` | auto-review | `site`, `element`, `label` |
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
 | `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
@@ -239,7 +239,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
 
-With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
+With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. If a file of 8,000 characters or more has the text only in another letter case, it returns those lines as possible matches. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
@@ -372,16 +372,18 @@ A box is a Debian 13 computer with `agentd` and a desktop, which runs in your ow
 | | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
 |---|---|---|
 | You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
-| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Runs on | One Machine with a 10 GB volume. The form starts with 2 GB of memory, because Chromium with six open pages ran out of memory with 1 GB. | One Debian 13 server with Docker |
 | Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
 | When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
 | Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
+
+A Fly.io account without a credit card is on a trial, and Fly.io then [stops every Machine after 5 minutes](https://docs.fly.io/about/free-trial), even while you use the box. Its files stay, and **Connect** starts it again.
 
 The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
 Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
 The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
 
-The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. It tells you whether the image is missing or private, or whether the registry is busy or down. In the second case, try again in a few minutes. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
@@ -523,6 +525,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
 | `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
+| `POST /v1/voice/cleanup/prepare` | `{instructions?, selection?}` | `{ok}`. Starts Claude Code for the next cleanup with the same choices. It sends nothing to a model. Other providers do nothing. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
 | `POST /v1/voice/speech` | `{provider, voice?, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, `voice` is the id that the provider gives the voice, and `text` has up to 2,000 characters. With `?stream=1` the sound arrives while the service makes it, except from Gemini. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `POST /v1/voice/sample` | `{provider, voice}` | One fixed line in the same format. The provider is asked once for each voice, and agentd keeps the sound in `voice-samples` in its home. |

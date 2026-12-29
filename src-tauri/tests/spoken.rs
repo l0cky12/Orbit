@@ -2,7 +2,7 @@ mod stand_in;
 
 use orbit_desktop::{
     agentd::ApiError,
-    spoken::{PlaybackProvider, Transcript},
+    spoken::{PlaybackProvider, Preparation, Transcript},
 };
 use serde_json::json;
 use stand_in::Daemon;
@@ -38,6 +38,13 @@ async fn sends_only_text_for_cleanup() {
     assert_eq!(daemon.client.clean_transcript(&spoken).await.unwrap(), "Meet at 4.");
     let sent = json!({ "transcript": "meet at 3 scratch that 4", "draft": "Hi. ", "words": ["Skydocked"], "cue": "scratch that" });
     assert_eq!(daemon.asked(), [("POST /v1/voice/cleanup".into(), sent)]);
+}
+
+#[tokio::test]
+async fn prepares_a_cleanup_with_only_the_choices_of_the_user() {
+    let daemon = Daemon::answering(|_| (200, json!({ "ok": true }))).await;
+    daemon.client.prepare_cleanup(&Preparation { instructions: Some("Write in French.".into()), selection: None }).await.unwrap();
+    assert_eq!(daemon.asked(), [("POST /v1/voice/cleanup/prepare".into(), json!({ "instructions": "Write in French." }))]);
 }
 
 #[tokio::test]

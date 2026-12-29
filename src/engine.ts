@@ -514,6 +514,15 @@ export class Engine {
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
       case 'end_with_question':
         return [{ kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
+      case 'end_with_reply': {
+        const asked = events.findLast((event) => event.kind === 'assistant_message');
+        if (asked?.kind !== 'assistant_message') throw new Error('a confirmation needs the message that made the edit');
+        const { model, provider } = asked;
+        return [
+          { kind: 'assistant_message', turnId, content: [{ type: 'text', text: step.reply }], stopReason: 'end_turn', usage: { contextTokens: 0, outputTokens: 0 }, model, ...(provider && { provider }) },
+          { kind: 'turn_ended', turnId, status: 'completed', reason: '' },
+        ];
+      }
       case 'record_denial':
         return finishCall(turnId, step.call, 'denied', step.reason);
       case 'record_interruption':

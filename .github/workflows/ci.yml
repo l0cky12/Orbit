@@ -106,13 +106,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-      - run: shellcheck scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh
+      - run: shellcheck scripts/check-box-image.sh scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh
       - run: npm ci
       - run: npm --prefix apps/mobile ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
       # Debian, which a box host runs, has no such limit.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npx vitest run test/boxes-live.test.ts
+      - run: npx vitest run test/boxes-live.test.ts test/box-image-live.test.ts
+        env:
+          ORBIT_BOX_IMAGE_TEST: orbit-box:debian13
       - run: npm run verify:live -- boxes home
         env:
           ORBIT_HOME_TEST_IMAGE: orbit-box:debian13

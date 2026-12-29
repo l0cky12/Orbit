@@ -409,6 +409,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
+      cliRunner.close();
       release(releases);
       logger.info('daemon stopped');
     },
