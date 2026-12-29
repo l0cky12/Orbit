@@ -47,7 +47,7 @@ else if (mode.kind !== "error") {
   const started = start();
   if (isQuickChat) void runQuickChat(started);
   else if (isNative) {
-    void runMainWindow();
+    void runMainWindow(started);
     void started.then(runReminders);
     void started.then(watchTemplates);
     void started.then(runUpdates);
