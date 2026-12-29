@@ -71,6 +71,7 @@
     "allow-detach-box-host",
     "allow-detect-hardware",
     "allow-dismiss-routine-suggestion",
+    "allow-download-bot-template",
     "allow-download-model",
     "allow-discard-draft-card",
     "allow-draft-card",

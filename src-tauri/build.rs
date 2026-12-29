@@ -63,6 +63,7 @@ const COMMANDS: &[&str] = &[
     "discard_draft_card",
     "dismiss_point_and_chat",
     "dismiss_routine_suggestion",
+    "download_bot_template",
     "download_model",
     "draft_card",
     "export_approvals",
