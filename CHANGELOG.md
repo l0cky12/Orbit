@@ -96,6 +96,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
+- **Add a custom app** opens a form inside **Apps**, and Skydocked finds out by itself whether a server needs a browser sign-in
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])

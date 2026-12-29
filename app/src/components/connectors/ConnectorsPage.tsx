@@ -9,7 +9,8 @@ import { matchesObsidian, Skills } from "../dialogs/skills";
 import { CatalogStatus, useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
 import { AppDetailPage, AppRow, type OpenAppDetail } from "./AppDetail";
-import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { ConnectorDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { CUSTOM_TITLE, CustomForm } from "./ConnectorForm";
 import { ObsidianButton, openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { Group } from "./AppsGroup";
@@ -85,7 +86,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>(skill?.pack ? "All" : initial);
   const [focus, setFocus] = useState<Target | undefined>(skill);
-  const [detail, setDetail] = useState<{ label: string; body: ReactNode }>();
+  const [detail, setDetail] = useState<{ label: string; body: ReactNode; isForm?: boolean }>();
   const results = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -99,6 +100,10 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     setDetail({ label, body });
   };
   const back = useCallback(() => setDetail(undefined), []);
+  const openCustom = () => {
+    origin.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDetail({ label: CUSTOM_TITLE, body: <CustomForm back={back} />, isForm: true });
+  };
 
   useEffect(() => { void skills.load(); }, []);
   useEffect(() => { results.current?.scrollTo(0, 0); }, [category, query]);
@@ -146,7 +151,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const definition = presets.find(({ id }) => id === preset);
     const label = titleOf(connector, presets);
     const icon = <Tile preset={preset} name={name} />;
-    const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} />);
+    const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} openCustom={openCustom} />);
     items.push({
       key: `connection:${name}`, label, icon, open, category: presetCategory(definition),
       connected: connector.status === "connected", managed: true, hint: name,
@@ -160,7 +165,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const linked = connectors.some(({ preset: key }) => key === id);
     if (linked && (id === TAILNET || !preset.fields.length && !preset.cli)) continue;
     const icon = <Tile preset={id} />;
-    const open = () => openAppDetail(label, <ConnectorDetail presetId={id} />);
+    const open = () => openAppDetail(label, <ConnectorDetail presetId={id} openCustom={openCustom} />);
     items.push({
       key: `preset:${id}`, label, icon, open, category: presetCategory(preset), recommended: id === "github" && !linked,
       matches: value => appMatches(value, label, description),
@@ -213,7 +218,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   }
   const custom: Suggestion = {
     key: "custom", label: "Add a custom app", icon: <Tile preset={null} />,
-    open: () => openServerDetail(openAppDetail),
+    open: openCustom,
   };
   const all = category === "All";
   const searched = !!query.trim();

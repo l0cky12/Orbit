@@ -157,6 +157,9 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
       const connector = find(name);
       return withAccounts(connector, tailnetsOf(connector).filter(({ id }) => id !== account));
     },
-    check: async (name) => check(find(name)),
+    async check(name) {
+      const connector = find(name);
+      return connector.status === "connecting" ? connector : check(connector);
+    },
   };
 }
