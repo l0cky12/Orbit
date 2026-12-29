@@ -193,17 +193,6 @@ export const confirmReset = () =>
     onSubmit: startOver,
   });
 
-export const askNewSection = (botId: string) =>
-  ask({
-    title: "New section",
-    fields: <Field label="Name" name="name" maxLength={30} required />,
-    confirm: "Create",
-    onSubmit: (form) => {
-      const section = textIn(form, "name").trim();
-      if (section) core.moveBot({ botId, section });
-    },
-  });
-
 export const askRoutine = (botId: string, routine?: Routine, onSaved?: (routineId: string) => void) =>
   openDialog({
     className: "dialog-small dialog-routine",

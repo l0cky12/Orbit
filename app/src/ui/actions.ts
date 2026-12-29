@@ -1,3 +1,4 @@
+import { forgetPlace } from "./arrange";
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
@@ -100,7 +101,10 @@ export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
-  const remove = () => core.deleteBot(botId);
+  const remove = () => {
+    forgetPlace(botId);
+    return core.deleteBot(botId);
+  };
   return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
     const next = core.snapshot().bots[0];
     if (next && view.get().selected === botId) selectBot(next.id);
