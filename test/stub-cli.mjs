@@ -5,7 +5,7 @@ const [directory, program, ...args] = process.argv.slice(2);
 const { signedIn = true, catalogue = true, version, replies = [], review, rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
-const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
+const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ pid: process.pid, args, env: process.env, ...call })}\n`);
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
 
