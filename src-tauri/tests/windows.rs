@@ -36,6 +36,7 @@ fn a_navigation_never_opens_the_browser() {
 fn a_plain_web_link_opens_the_browser() {
     for address in [
         "https://example.com/",
+        "https://www.skydocked.com/bots#from=714113fb-3b95-41c1-b0df-b4c16588078a",
         "http://localhost:3000/a%20b?q=caf%C3%A9#part",
         "https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455&state=stub",
         "https://github.com/o/r/issues/new?body=one%0D%0A%09two%0athree",

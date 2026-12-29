@@ -52,6 +52,7 @@ test("existing Workspace connections can still be managed", async ({ page }) => 
   await expect(dialog.locator('[data-preset="google-workspace"]')).toHaveCount(0);
   await dialog.getByRole("option", { name: /Calendar/ }).click();
   const detail = details(page, "Calendar");
+  await expect(detail.locator(".google-tile svg")).toBeVisible();
   await expect(detail.getByText("google-calendar", { exact: true })).toBeVisible();
   await detail.getByRole("button", { name: "Manage" }).click();
   await expect(page.locator(".connector-page")).toBeVisible();
@@ -110,7 +111,9 @@ test("search matches packs and apps across categories and excludes bot templates
   const search = dialog.getByRole("combobox");
   await search.fill("skills");
   await expect(dialog.getByRole("button", { name: "View Obsidian details" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Connect Matt Pocock Skills" })).toBeVisible();
+  const matt = dialog.getByRole("button", { name: "Connect Matt Pocock Skills" });
+  await expect(matt).toBeVisible();
+  await expect(matt.locator("img")).toHaveAttribute("src", /matt-pocock\.jpg/);
   await expect(dialog.locator("[data-template]")).toHaveCount(0);
   await search.fill("Copy editor");
   await expect(dialog.getByText("No apps match that search.")).toBeVisible();
@@ -132,6 +135,7 @@ test("read, connect and uninstall a whole skill pack", async ({ page }, info) =>
   const open = dialog.getByRole("button", { name: "Connect P-Stack" });
   await open.click();
   const pack = details(page, "P-Stack");
+  await expect(pack.locator("img.app-tile")).toHaveAttribute("src", /lauren-tan\.jpg/);
   await expect(pack.locator("[data-pack-skill]")).toHaveCount(5);
   await expect(pack.getByText("Lauren Tan and Michael Denyer")).toBeVisible();
   await info.attach("pack-detail", { body: await pack.screenshot(), contentType: "image/png" });
@@ -468,9 +472,16 @@ test("every app opens its own detail page from the catalog and search", async ({
 
 test("GitHub shows capabilities before setup and reflects a new connection", async ({ page }) => {
   const dialog = await marketplace(page);
+  const logo = await dialog.getByRole("button", { name: "View GitHub details" }).locator("img").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    return img.src;
+  });
   await dialog.getByRole("combobox").fill("GitHub");
-  await dialog.getByRole("option", { name: /GitHub/ }).click();
+  const option = dialog.getByRole("option", { name: /GitHub/ });
+  await expect(option.locator("img")).toHaveJSProperty("src", logo);
+  await option.click();
   const detail = details(page, "GitHub");
+  await expect(detail.locator(".app-tile img")).toHaveJSProperty("src", logo);
   await expect(detail.getByText("Pull requests", { exact: true })).toBeVisible();
   await expect(page.locator(".connector-page")).toHaveCount(0);
   await detail.getByRole("button", { name: "Connect" }).click();

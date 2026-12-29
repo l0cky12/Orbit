@@ -18,7 +18,12 @@ import "./google.css";
 import { connectGoogle } from "./Sharing";
 import { cancelSignIn, changeGoogle, otherAccounts, renameGoogleAccount, useGoogle } from "./state";
 
-export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
+const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
+
+export const GoogleTile = ({ id }: { id: GoogleServiceId }) => (
+  <i className="app-tile google-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />
+);
+
 const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 
 const permissions: Record<GoogleServiceId, string> = {
@@ -147,7 +152,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   const reconnecting = accounts.some((account) => account.id === current?.account);
   const reusable = otherAccounts(service);
   const retryAccount = reconnecting || reusable.some(({ id }) => id === current?.account) ? current?.account ?? undefined : undefined;
-  const lead = <i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />;
+  const lead = <GoogleTile id={id} />;
   const connect = accounts.length === 0 && current?.state !== "pending" && (
     <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
       aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => chooseAccount(service, reusable)}>

@@ -21,7 +21,7 @@ import { Row } from "../dialogs/setting-rows";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openPreset } from "./ConnectorForm";
-import { GoogleAvailability, GoogleServiceRow, GoogleTrouble, LOGOS, openGoogleDetail } from "./google/GoogleSection";
+import { GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
 import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
@@ -127,7 +127,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       category: id === "gmail" ? "Communication" : "Productivity",
       recommended: !managed && ["gmail", "calendar", "drive", "docs"].includes(id),
       connected: accounts.some(({ problem }) => !problem), managed,
-      icon: <i className="app-tile google-tile" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />,
+      icon: <GoogleTile id={id} />,
       matches: value => appMatches(value, "Google", label, description, ...accounts.map(({ email }) => email)),
       open: () => openGoogleDetail(id, label, openAppDetail),
       row: <GoogleServiceRow service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
@@ -146,7 +146,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const { name, preset } = connector;
     const definition = presets.find(({ id }) => id === preset);
     const label = titleOf(connector, presets);
-    const icon = <Tile preset={preset} />;
+    const icon = <Tile preset={preset} name={name} />;
     const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} />);
     items.push({
       key: `connection:${name}`, label, icon, open, category: presetCategory(definition),
@@ -186,7 +186,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   });
   for (const entry of catalog.packs) {
     const { pack, download, repository } = entry;
-    const icon = <PackMark id={pack.id} />;
+    const icon = <PackMark entry={entry} />;
     const open = () => openPack(entry, openAppDetail, back);
     const focused = focus?.pack?.repository === repository && focus.pack.id === pack.id;
     const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Connect";

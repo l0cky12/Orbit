@@ -10,9 +10,7 @@
   color: color-mix(in srgb, var(--ink) 73%, var(--text));
 }
 .pack-mark svg { width: 62%; height: 62%; }
-.pack-mark[data-mark="pstack"] { --ink: #a08af5; }
 .pack-mark[data-mark="humanizer"] { --ink: #45b595; }
-.pack-mark[data-mark="matt-pocock"] { --ink: #e99952; }
 .apps-grid .catalog-row:has(.pack-mark) .app-tile { background: color-mix(in srgb, var(--ink) 18%, var(--field)); }
 
 .catalog-controls, .catalog-controls button, .catalog-status { display: flex; align-items: center; gap: .8em; }
