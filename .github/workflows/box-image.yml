@@ -3,7 +3,7 @@ name: Box image
 # Publishes the image that every box in a cloud downloads. Installed apps ask for the debian13 tag, so a push to main reaches them without an update.
 on:
   push:
-    branches: [main, t3/fix-fly-box-image-not-public]
+    branches: [main]
     # What docker/orbit-box-debian13/Dockerfile.dockerignore lets into the image, and what checks it.
     paths:
       - .github/workflows/box-image.yml
