@@ -1,9 +1,11 @@
 import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { errorMessage } from './logger.js';
 import { hasCode, readUpTo, type Workspace, type WorkspaceFile } from './workspace.js';
 
 const WALK_LIMITS = { entries: 5_000, depth: 20 };
+const LIST_BATCH_TURNS = 4;
 const MAX_TEXT_BYTES = 262_144;
 const MAX_IMAGE_BYTES = 8_388_608;
 
@@ -69,15 +71,26 @@ function decode(bytes: Buffer, truncated: boolean): string | null {
 
 export class Library {
   readonly #workspace: Workspace;
+  #pendingWalk: ReturnType<Workspace['files']> | undefined;
 
   constructor(workspace: Workspace) {
     this.#workspace = workspace;
   }
 
   async list(): Promise<{ files: LibraryFile[]; truncated: boolean }> {
-    const { files, truncated } = await this.#workspace.files(WALK_LIMITS, isHidden);
-    files.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime() || a.path.localeCompare(b.path));
+    this.#pendingWalk ??= this.#walk();
+    const { files, truncated } = await this.#pendingWalk;
     return { files: files.map(describe), truncated };
+  }
+
+  async #walk() {
+    // New HTTP connections can arrive one per poll. Give a burst a few turns without a fixed delay.
+    for (let i = 0; i < LIST_BATCH_TURNS; i++) await setImmediate();
+    // A refresh must never join a walk that may already have passed a changed file.
+    this.#pendingWalk = undefined;
+    const result = await this.#workspace.files(WALK_LIMITS, isHidden);
+    result.files.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime() || a.path.localeCompare(b.path));
+    return result;
   }
 
   async preview(path: string): Promise<{ file: LibraryFile; preview: Preview }> {

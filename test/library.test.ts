@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
-import type { LibraryFile, Preview } from '../src/library.js';
+import { setImmediate } from 'node:timers/promises';
+import { describe, it, vi } from 'vitest';
+import { Library, type LibraryFile, type Preview } from '../src/library.js';
 import { Workspace } from '../src/workspace.js';
 import { call, canLinkFiles, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
 
@@ -214,6 +215,54 @@ describe.concurrent('the library API', () => {
     for (const [method, route] of [['GET', '/v1/library/preview'], ['GET', '/v1/library/content?path='], ['DELETE', '/v1/library']] as const) {
       expect((await raw(method, route)).status, route).toBe(400);
     }
+  });
+});
+
+describe('concurrent library listings', () => {
+  function setup(name: string) {
+    const home = makeHome();
+    mkdirSync(home.workspace);
+    writeFileSync(home.file(name), 'visible');
+    writeFileSync(home.file('.env'), 'private');
+    const workspace = new Workspace(home.workspace);
+    return { home, workspace, library: new Library(workspace) };
+  }
+
+  it('walks once for simultaneous readers and keeps workspaces separate', async ({ expect }) => {
+    const { library, workspace } = setup('one.txt');
+    const other = setup('two.txt');
+    const walk = vi.spyOn(workspace, 'files');
+    const pending = library.list();
+    await setImmediate();
+    const [first, second, separate] = await Promise.all([pending, library.list(), other.library.list()]);
+    expect(walk).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ files: [{ path: 'one.txt' }], truncated: false });
+    expect(second).toEqual(first);
+    expect(separate.files.map((file) => file.path)).toEqual(['two.txt']);
+  });
+
+  it('refreshes after a delete even while a previous walk is returning its files', async ({ expect }) => {
+    const { library, workspace, home } = setup('old.txt');
+    const walk = workspace.files.bind(workspace);
+    let refresh: ReturnType<Library['list']> | undefined;
+    vi.spyOn(workspace, 'files').mockImplementationOnce(async (limits, hidden) => {
+      const before = await walk(limits, hidden);
+      await library.remove('old.txt');
+      writeFileSync(home.file('new.txt'), 'new');
+      refresh = library.list();
+      return before;
+    });
+    expect((await library.list()).files.map((file) => file.path)).toEqual(['old.txt']);
+    expect(await refresh).toMatchObject({ files: [{ path: 'new.txt' }] });
+  });
+
+  it('rejects every reader of a failed walk and retries on the next request', async ({ expect }) => {
+    const { library, workspace } = setup('retry.txt');
+    const error = new Error('walk failed');
+    vi.spyOn(workspace, 'files').mockRejectedValueOnce(error);
+    const results = await Promise.allSettled([library.list(), library.list()]);
+    expect(results).toEqual([{ status: 'rejected', reason: error }, { status: 'rejected', reason: error }]);
+    expect((await library.list()).files.map((file) => file.path)).toEqual(['retry.txt']);
   });
 });
 
