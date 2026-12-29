@@ -11,14 +11,14 @@ export function RoutineHost() {
   const disconnected = useSyncExternalStore(home?.status.subscribe ?? noSync, offline);
   const connected = reachable && !disconnected;
   const { overview, checkedAt, checking, trouble } = useProviders();
-  const shared = mode.kind === "home";
+  const shared = mode.kind === "home" ? mode : null;
   useEffect(() => {
     if (connected) void providers.load();
   }, [connected]);
   const provider = overview?.configured;
   return (
     <div className="routine-paused routine-host">
-      <strong>{shared ? `Skydocked Home · ${mode.account.email} · ${mode.server}` : "This computer"}</strong>
+      <strong>{shared ? `Skydocked Home · ${shared.account.email} · ${shared.server}` : "This computer"}</strong>
       <p role="status">
         {!connected ? "Disconnected · Details may be stale" : trouble ? "Check failed · Details may be stale" : checking || !checkedAt ? "Checking…" : "Connected"}
         {checkedAt && ` · Last host check ${new Date(checkedAt).toLocaleString()}`}
