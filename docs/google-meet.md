@@ -1,6 +1,6 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser, which works in the background and shows no window. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
 
 ## Set up the browser
 
@@ -23,7 +23,16 @@ This is the quickest way. The Bot needs a [model](reference.md#configuration), a
 3. The Bot asks whether people in the call can talk to it. Choose **Allow people to talk to me** or **Just take notes**. Approve the call if Skydocked asks.
 4. If Meet asks you to let the Bot in, choose **Admit**. The Bot says in your chat when it is in.
 5. To ask something, say or type the Bot’s name first, such as “Pip, what did we decide?”. The Bot answers in the Meet chat. It never speaks.
-6. When the call ends, Skydocked posts the notes in your chat. To end it earlier, tell the Bot to leave the meeting. Later, you can ask the Bot for its meeting notes.
+6. When the call ends, Skydocked posts the notes in your chat. During the call, you can tell the Bot in your chat to leave, to stop answering people, or to answer them again. Later, you can ask the Bot for its meeting notes.
+
+### When the Bot leaves
+
+The Bot leaves when the host ends the call or removes it. It also leaves by itself:
+
+- One minute after everyone else left.
+- After ten minutes if nobody else joined.
+- After an hour in which nobody spoke.
+- When someone in the call says or types the Bot’s name and “leave the call”. Anyone can do this, also when the Bot answers no questions. Then they have to say it, because the Bot does not read the chat.
 
 ## Join from the meeting window
 
@@ -93,7 +102,6 @@ Create a Calendar event with a Meet link and invite only the Bot’s account. Jo
 ## If the Bot cannot join or take notes
 
 - **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
-- **The window is small**. The Bot’s browser window can be as small as you like. Meet leaves out its chat button in a narrow window, so the Bot gives the page a fixed size. You can see a part of the page only.
 - **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
 - **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which the Bot can use too. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log-of-agentd) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
@@ -113,6 +121,7 @@ Use the [local daemon’s authentication header](reference.md#http-api). Skydock
 | DELETE | `/profile` | | Removes the saved Google profile. |
 | POST | `/join` | `{link, consent, signedIn, replies, useModel}` | Returns 202 while the Bot requests entry. Check `active.status` for progress. |
 | POST | `/:id/leave` | `{}` | Cancels entry or leaves the call and saves notes. |
+| POST | `/:id/mute` | `{muted}` | Stops or resumes the answers in a call that takes questions. |
 | POST | `/:id/skip-summary` | `{}` | Stops a pending summary and keeps the saved excerpts. |
 | GET | `/notes/:id` | | Returns `{notes, captions}` for a finished call. |
 | DELETE | `/notes/:id` | | Removes that call’s record, notes and captions. |

@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { forChat, MeetingNotes, questionFor, spokenQuestions } from '../src/meet/notes.js';
+import { asksToLeave, forChat, MeetingNotes, questionFor, spokenQuestions } from '../src/meet/notes.js';
 import { Cast } from './cast.js';
 
 const notes = () => new MeetingNotes({ redact: (text) => text });
@@ -12,7 +12,7 @@ describe('local Google Meet notes', () => {
     meeting.add([caption(12, 'Alder starts on March 14.')]);
     const provider = new Cast(() => 'March 14.');
     for (const q of ['When does Alder start?', 'Who owns Alder?']) {
-      await meeting.ask(provider, q, new AbortController().signal);
+      await meeting.ask(provider, { name: 'Sam', question: q }, new AbortController().signal);
       expect(JSON.parse(provider.scenes.at(-1)!.heard).captions).toBe(meeting.transcript());
     }
   });
@@ -27,7 +27,7 @@ describe('local Google Meet notes', () => {
     meeting.add(lines);
     const provider = new Cast(() => 'March 19.');
     const ask = async (question: string | null) => {
-      await meeting.ask(provider, question, new AbortController().signal);
+      await meeting.ask(provider, { name: 'Sam', question }, new AbortController().signal);
       return provider.scenes.at(-1)!.heard;
     };
     const focused = await ask('What date did we agree on for Alder?');
@@ -62,6 +62,12 @@ describe('local Google Meet notes', () => {
       'Chief of Staffing, what now?', 'Thanks, Chief of Staff.', '',
     ]) expect(asked(text), text).toEqual([]);
     expect(spokenQuestions('C++ (x)', 'C++ (x), hello')).toEqual(['hello']);
+  });
+
+  it('takes only a plain request as one to leave', ({ expect }) => {
+    for (const text of ['leave', 'Leave the call.', 'please leave the meeting now', 'can you leave this call, please?', 'stop taking notes']) expect(asksToLeave(text), text).toBe(true);
+    for (const text of ['who has to leave the meeting early?', 'leave the budget as it is', 'when did Jo leave the call?', 'recap']) expect(asksToLeave(text), text).toBe(false);
+    expect(spokenQuestions('Sam', 'Sam leave the call.')).toEqual(['leave the call.']);
   });
 
   it('replaces a corrected caption, finds a specific answer, and declines questions without evidence', ({ expect }) => {

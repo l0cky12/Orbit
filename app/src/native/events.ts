@@ -83,8 +83,10 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: "Take a picture of the open web page", app: "globe" };
     case "join_meeting":
       return { title: `Join ${oneLine(fieldOf(input, "link"))}`, app: "calendar" };
-    case "leave_meeting":
-      return { title: "Leave the meeting", app: "calendar" };
+    case "control_meeting": {
+      const action = fieldOf(input, "action");
+      return { title: action === "leave" ? "Leave the meeting" : action === "mute" ? "Stop answering in the meeting" : "Answer in the meeting again", app: "calendar" };
+    }
     case "read_meeting_notes":
       return { title: "Read meeting notes", app: "calendar" };
     case "create_bot":

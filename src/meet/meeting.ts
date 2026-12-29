@@ -5,7 +5,7 @@ import type { Provider } from '../provider.js';
 import type { Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
-import { forChat, MeetingNotes, questionFor, spokenQuestions } from './notes.js';
+import { asksToLeave, forChat, MeetingNotes, questionFor, spokenQuestions } from './notes.js';
 import type { Join, MeetTab, Screen } from './tab.js';
 
 const OPEN_MS = 60_000;
@@ -20,6 +20,11 @@ const SUMMARY_MS = 3 * 60_000;
 const CHAT_MS = 15_000;
 /** Meet corrects a caption while the person speaks, so a spoken question counts after this pause. */
 const PAUSE_MS = 2_000;
+const ALONE_MS = 60_000;
+/** Someone who sends the Bot ahead can be late. */
+const EARLY_MS = 10 * 60_000;
+const SILENT_MS = 60 * 60_000;
+const SENT_AWAY = 'Someone in the call asked the Bot to leave.';
 const NO_CHAT = 'The Bot found no chat that it could use in this meeting, so it answered no questions.';
 const TEXT_LIMIT = 'The Bot reached its text limit and left. These notes are incomplete.';
 
@@ -78,6 +83,11 @@ export class Meeting {
   readonly #speech = new Map<number, { text: string; at: number }>();
   readonly #heard = new Map<number, number>();
   isForgotten = false;
+  #isMuted = false;
+  #hadCompany = false;
+  #aloneSince = 0;
+  #lastHeard = 0;
+  #isSentAway = false;
 
   constructor(options: Options) {
     this.#options = options;
@@ -88,7 +98,7 @@ export class Meeting {
     const { join, model } = this.#options;
     return {
       id: this.id, startedAt: this.startedAt, name: join.name, code: join.code, status: this.#status,
-      chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model,
+      chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model, muted: this.#isMuted,
       count: this.#notes.count, recent: this.#notes.recent(),
       warning: this.#readFailures ? 'Waiting for Google Meet to respond.' : this.#warning,
     };
@@ -99,6 +109,17 @@ export class Meeting {
     this.#cancelled = this.#status === 'opening' || this.#status === 'waiting';
     this.#status = 'leaving';
     this.#capture.abort();
+  }
+
+  /** The Bot goes on taking notes. */
+  mute(on: boolean): boolean {
+    if (!this.#options.join.replies) return false;
+    this.#isMuted = on;
+    if (on) {
+      this.#questions = [];
+      this.#answer = null;
+    }
+    return true;
   }
 
   skipSummary() {
@@ -166,6 +187,7 @@ export class Meeting {
     let withoutCaptions = 0;
     let missing = 0;
     let unsaved = false;
+    let leaving: string | null;
     while (!signal.aborted) {
       const read = AbortSignal.any([signal, AbortSignal.timeout(READ_MS)]);
       let screen: Screen;
@@ -211,6 +233,8 @@ export class Meeting {
             unsaved = false;
           }
           await this.#respond(tab, screen, now);
+          leaving = this.#isSentAway ? SENT_AWAY : this.#idleReason(screen, now);
+          if (leaving) return leaving;
           break;
         default:
           return STOP_REASON[screen.state];
@@ -218,6 +242,19 @@ export class Meeting {
       await delay(750, undefined, { signal });
     }
     return '';
+  }
+
+  /** Why nobody needs the Bot here any more. An unknown number of people is no reason. */
+  #idleReason({ people, captions }: Live, now: number): string | null {
+    if (captions.length > 0 || !this.#lastHeard) this.#lastHeard = now;
+    if (people !== 1 || captions.length > 0) {
+      this.#aloneSince = 0;
+      this.#hadCompany ||= captions.length > 0 || (people ?? 0) > 1;
+    } else this.#aloneSince ||= now;
+    if (this.#aloneSince && now - this.#aloneSince >= (this.#hadCompany ? ALONE_MS : EARLY_MS)) {
+      return this.#hadCompany ? 'Everyone else left, so the Bot left too.' : 'Nobody else joined within ten minutes, so the Bot left.';
+    }
+    return now - this.#lastHeard >= SILENT_MS ? 'Nobody spoke for an hour, so the Bot left.' : null;
   }
 
   /** The questions that people asked the Bot out loud and have finished. */
@@ -233,14 +270,25 @@ export class Meeting {
     });
   }
 
+  #say(tab: MeetTab, text: string): Promise<boolean> {
+    return tab.reply(text, AbortSignal.any([this.#capture.signal, AbortSignal.timeout(5000)])).catch(() => false);
+  }
+
   async #respond(tab: MeetTab, screen: Live, now: number) {
     const { join, model, secrets } = this.#options;
     const signal = this.#capture.signal;
     this.#chat = screen.chat;
     if (!this.#liveSince) this.#options.news?.entered();
     this.#liveSince ||= now;
-    if (!join.replies) return;
     const spoken = this.#spoken(screen, now);
+    const typed = screen.messages.map((message) => questionFor(join.name, message)).filter((question) => question !== null);
+    const asked = [...typed, ...spoken];
+    if (asked.some(asksToLeave)) {
+      this.#isSentAway = true;
+      if (screen.chat && join.replies) await this.#say(tab, `${join.name} (AI) is leaving. It keeps the notes that it has so far.`);
+      return;
+    }
+    if (!join.replies) return;
     this.#hadChat ||= screen.chat;
     if (!this.#isChatLogged && (screen.chat || now - this.#liveSince >= CHAT_MS)) {
       this.#isChatLogged = true;
@@ -249,19 +297,17 @@ export class Meeting {
     if (!screen.chat) return;
     if (!this.#isIntroduced) {
       this.#isIntroduced = true;
-      const text = `${join.name} (AI) is here to take notes. To ask something, say or type “${join.name}, …”.`;
-      await tab.reply(text, AbortSignal.any([signal, AbortSignal.timeout(5000)])).catch(() => false);
+      await this.#say(tab, `${join.name} (AI) is here to take notes. To ask something, say or type “${join.name}, …”. To send it away: “${join.name}, leave the call”.`);
     }
     if (this.#answer) {
       const text = forChat(secrets.redact(this.#answer), join.signedIn ? `${join.name} (AI): ` : '');
       this.#answer = null;
-      const sent = text && await tab.reply(text, AbortSignal.any([signal, AbortSignal.timeout(5000)])).catch(() => false);
+      const sent = text && await this.#say(tab, text);
       if (sent) this.#answered++;
       this.#warning = sent ? '' : 'Meet could not accept a reply. Check whether the host allows chat.';
       this.#replyAfter = now + 5000;
     }
-    const typed = screen.messages.map((message) => questionFor(join.name, message)).filter((question) => question !== null);
-    for (const question of [...typed, ...spoken]) {
+    for (const question of this.#isMuted ? [] : asked) {
       this.#asked++;
       if (this.#questions.length >= 3) {
         this.#warning = 'The Bot received too many questions at once and skipped some. Ask again in a moment.';
@@ -280,9 +326,9 @@ export class Meeting {
     // Keep reading corrections and leave requests while the model is answering.
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(REPLY_MS)]);
     void untilAborted(timeout, Promise.resolve().then(() => this.#notes.ask(model(), { name: join.name, question }, timeout)))
-      .then((text) => { this.#answer = text; })
+      .then((text) => { if (!this.#isMuted) this.#answer = text; })
       .catch(() => {
-        if (!signal.aborted) {
+        if (!signal.aborted && !this.#isMuted) {
           this.#warning = 'The model did not answer. The Bot will quote matching captions.';
           this.#answer = this.#notes.answer(question);
         }

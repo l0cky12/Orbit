@@ -16,6 +16,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
         (json!({"kind":"disconnect"}), "DELETE /v1/meetings/bots/a%2Fb/profile", json!(null)),
         (json!({"kind":"join","options":join}), "POST /v1/meetings/bots/a%2Fb/join", join),
         (json!({"kind":"leave","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/leave", json!({})),
+        (json!({"kind":"mute","id":"call","muted":true}), "POST /v1/meetings/bots/a%2Fb/call/mute", json!({"muted": true})),
         (json!({"kind":"skipSummary","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/skip-summary", json!({})),
         (json!({"kind":"notes","id":"r?s"}), "GET /v1/meetings/bots/a%2Fb/notes/r%3Fs", json!(null)),
         (json!({"kind":"remove","id":"r"}), "DELETE /v1/meetings/bots/a%2Fb/notes/r", json!(null)),

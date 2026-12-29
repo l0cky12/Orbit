@@ -7,7 +7,7 @@ import { MEET_PAGE } from './page.js';
 export type Join = { code: string; name: string; signedIn: boolean; replies: boolean };
 export type Screen =
   | { state: 'opening' | 'waiting' | 'denied' | 'blocked' | 'unsupported' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
-  | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean };
+  | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
 /** Counts of what the page and the frames of its chat have, to find out why the chat does not work. */
 export type ChatOutline = Record<string, string | number | boolean>[];
@@ -51,7 +51,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   await browser.send('Browser.setDownloadBehavior', { behavior: 'deny' });
   // A receive-only participant. Deny every capture permission even if the Bot profile had allowed it before.
   await browser.send('Browser.grantPermissions', { origin: ORIGIN, permissions: [] });
-  // A desktop that tiles its windows can make this one so narrow that Meet leaves out the chat button.
+  // Meet leaves out the chat button in a narrow window, and some desktops and builds of Chrome make one.
   await send('Emulation.setDeviceMetricsOverride', { ...PAGE_SIZE, deviceScaleFactor: 0, mobile: false });
   const { frameId, errorText } = await send<{ frameId: string; errorText?: string }>('Page.navigate', { url: location + '?hl=en' });
   if (errorText) throw new Error('Meet did not load');

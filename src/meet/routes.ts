@@ -53,6 +53,12 @@ export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster
       meetings.active(id, param(request, 'id')).leave();
       return ok(meetings.view(id), 202);
     }],
+    ['POST', '/v1/meetings/bots/:bot/:id/mute', async (request) => {
+      const { muted } = await request.body(z.strictObject({ muted: z.boolean() }));
+      const { id } = bot(request);
+      if (!meetings.active(id, param(request, 'id')).mute(muted)) throw new HttpError(409, 'The Bot only takes notes in this call.');
+      return ok(meetings.view(id));
+    }],
     ['POST', '/v1/meetings/bots/:bot/:id/skip-summary', async (request) => {
       await request.body(empty);
       const { id } = bot(request);

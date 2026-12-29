@@ -186,7 +186,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
-| Join from the Bot’s chat, answer when someone says its name, and post the notes there | `join_meeting`, `leave_meeting`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
+| Join from the Bot’s chat, answer when someone says its name, and post the notes there | `join_meeting`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
+| Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |
+| Leave when everyone else left, nobody came or nobody spoke | Automatic | `npx vitest run test/meetings.test.ts -t "leaves when it is alone"` |
+| Take part in a call without a browser window | Automatic | `npx vitest run test/meet-browser.test.ts -t "without a window"` |
 | Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
 | Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
 | Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |

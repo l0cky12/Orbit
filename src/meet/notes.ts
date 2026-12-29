@@ -24,7 +24,7 @@ export function questionFor(name: string, message: string): string | null {
 }
 
 const PAUSE = String.raw`[,.:;!?…]+`;
-const ASKS = 'what|when|where|which|who|whose|why|how|can|could|would|will you|do|does|did|is|are|was|were|please|tell|give|show|list|recap|summari[sz]e|remind|repeat|explain|find|check|help';
+const ASKS = 'what|when|where|which|who|whose|why|how|can|could|would|will you|do|does|did|is|are|was|were|please|tell|give|show|list|recap|summari[sz]e|remind|repeat|explain|find|check|help|leave|exit|hang up|go away|stop';
 
 /**
  * What people asked the Bot out loud. Captions have no @, and speech recognition sets its own punctuation: "Hey Sam. When
@@ -36,6 +36,10 @@ export function spokenQuestions(name: string, text: string): string[] {
   const calls = [...text.matchAll(call)];
   return calls.map(({ 0: match, index }, at) => text.slice(index + match.length, calls[at + 1]?.index).replace(/^[\s.!?…]+/, '').trim().slice(0, 500)).filter(Boolean);
 }
+
+/** Anyone in the call can send the Bot away, also when it does not answer questions. */
+export const asksToLeave = (question: string) =>
+  /^(?:(?:please|now|can you|could you) )*(?:leave|exit|hang up|go away|stop (?:taking notes|listening|transcribing|recording))(?: (?:the|this|our))?(?: (?:call|meeting|room))?(?: now)?,?(?: please)?[.!?]*$/i.test(question.trim());
 
 const lineOf = ({ speaker, text }: Caption) => speaker ? `${speaker}: ${text}` : text;
 const bullets = (lines: string[]) => lines.map((line) => `• ${line}`).join('\n');

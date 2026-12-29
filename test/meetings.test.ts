@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join as inFolder } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { untilAborted } from '../src/abort.js';
 import { meetFolder } from '../src/config.js';
 import { openDatabase } from '../src/db.js';
@@ -19,7 +19,7 @@ const path = '/v1/meetings/bots/bot-sam';
 const other = '/v1/meetings/bots/bot-lee';
 type View = ReturnType<Meetings['view']>;
 const live = (text = '', messages: string[] = []): Screen => ({
-  state: 'live', enabled: true, chat: true, messages, overflow: false, shortcut: false,
+  state: 'live', enabled: true, chat: true, messages, overflow: false, shortcut: false, people: 2,
   captions: text ? [{ id: 1, speaker: 'Jo', text }] : [],
 });
 
@@ -33,6 +33,7 @@ class Room implements MeetBrowser {
   introductions: string[] = [];
   screens: (Screen | Error)[] = [];
   closed = 0;
+  rest = live();
   finalCaptions: { id: number; speaker: string; text: string }[] = [];
   hasProfile = (bot: string) => this.profiles.has(bot);
   disconnect = (bot: string) => { this.profiles.delete(bot); };
@@ -46,7 +47,7 @@ class Room implements MeetBrowser {
     this.opened.push(join);
     return {
       read: async () => {
-        const screen = this.screens.shift() ?? live();
+        const screen = this.screens.shift() ?? this.rest;
         if (screen instanceof Error) throw screen;
         return screen;
       },
@@ -121,8 +122,8 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(room.replies).toEqual(['Sam (AI): On Friday.']);
       await until('the news', async () => (await saidIn(sam)).some((text) => text.startsWith('I’m in the call now')));
       room.screens.push({ state: 'ended' });
-      const notes = await until('the notes', async () => (await saidIn(sam)).find((text) => text.startsWith('The call ended')));
-      expect(notes).toBe('The call ended. Here are my notes:\n\nRelease is on Friday.\n- Jo will tell the team.');
+      const notes = await until('the notes', async () => (await saidIn(sam)).find((text) => text.startsWith('I’ve left the call')));
+      expect(notes).toBe('I’ve left the call. Here are my notes:\n\nRelease is on Friday.\n- Jo will tell the team.');
       expect((await view()).history).toHaveLength(1);
 
       // The Bot knows the notes in its next turn, and that they are no request of the user.
@@ -140,7 +141,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await sam.post('join this meeting ' + link);
       await until('the approval', async () => (await sam.view()).approvals.length);
       await sam.decideNext('approve');
-      await until('the notes', async () => (await saidIn(sam)).find((text) => text.startsWith('The call ended')));
+      await until('the notes', async () => (await saidIn(sam)).find((text) => text.startsWith('I’ve left the call')));
       expect(room.replies.concat(room.introductions)).toEqual([]);
       const withTools = model.scenes.filter(({ request }) => request.tools.length);
       expect(withTools).toHaveLength(2);
@@ -275,9 +276,70 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     room.screens.push(said('Sam. What did we decide? Thank you.', 2), ...Array<Screen>(12).fill(live()));
     await until('the rest of the call', () => room.screens.length === 0);
     expect(room.replies).toHaveLength(1);
-    expect(room.introductions).toEqual(['Sam (AI) is here to take notes. To ask something, say or type “Sam, …”.']);
+    expect(room.introductions).toEqual(['Sam (AI) is here to take notes. To ask something, say or type “Sam, …”. To send it away: “Sam, leave the call”.']);
     await leave(active!.id);
     await finish();
+  });
+
+  it('leaves when it is alone, but not while someone could still join or nobody was counted', async ({ expect }) => {
+    let ahead = 0;
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + ahead);
+    try {
+      const { room, join, finish, view } = await setup();
+      const here = async (people: number | null) => {
+        room.screens.push(...Array<Screen>(3).fill({ ...live(), people } as Screen));
+        room.rest = { ...live(), people } as Screen;
+        await until('these people', () => room.screens.length === 0);
+      };
+      const stays = async (minutes: number) => {
+        ahead += minutes * 60_000;
+        await here(null);
+        expect((await view()).active).not.toBeNull();
+      };
+      await join();
+      await here(1);
+      await stays(9);
+      await here(2);
+      await stays(5);
+      await here(1);
+      ahead += 61_000;
+      expect(await finish()).toMatchObject({ notice: expect.stringContaining('Everyone else left') });
+
+      await join();
+      await here(1);
+      ahead += 10 * 60_000 + 1000;
+      expect(await finish()).toMatchObject({ notice: expect.stringContaining('Nobody else joined') });
+
+      await join();
+      await here(3);
+      ahead += 60 * 60_000 + 1000;
+      expect(await finish()).toMatchObject({ notice: expect.stringContaining('Nobody spoke for an hour') });
+    } finally {
+      clock.mockRestore();
+    }
+  }, 60_000);
+
+  it('takes notes without answering while it is muted, and leaves when someone sends it away', async ({ expect }) => {
+    const { api, room, join, view, finish } = await setup();
+    const { active } = await join();
+    const mute = (muted: boolean) => api.call<View>('POST', path + '/' + active!.id + '/mute', { muted });
+    expect((await mute(true)).active?.muted).toBe(true);
+    room.screens.push(live('We decided on Friday.', ['Sam, what did we decide?']), ...Array<Screen>(3).fill(live()));
+    await until('the muted part', () => room.screens.length === 0);
+    expect(room.replies).toEqual([]);
+    expect((await mute(false)).active).toMatchObject({ muted: false, count: 1 });
+    room.screens.push(live('', ['Sam, what did we decide?']));
+    await until('a reply', () => room.replies.length);
+    room.screens.push(live('', ['Sam, please leave the call.']));
+    expect(await finish()).toMatchObject({ hasNotes: true, notice: 'Someone in the call asked the Bot to leave.' });
+    expect(room.replies.at(-1)).toBe('Sam (AI) is leaving. It keeps the notes that it has so far.');
+
+    const quiet = (await join({ replies: false })).active!;
+    await expect(api.call('POST', path + '/' + quiet.id + '/mute', { muted: true })).rejects.toThrow('only takes notes');
+    room.screens.push({ ...live(), captions: [{ id: 7, speaker: 'Jo', text: 'Sam, leave the meeting.' }] } as Screen);
+    await until('the end', async () => !(await view()).active);
+    expect(room.replies).toHaveLength(2);
   });
 
   it('says afterwards that the meeting had no chat it could use', async ({ expect }) => {

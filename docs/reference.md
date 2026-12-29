@@ -232,7 +232,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
 | `join_meeting` | auto-review | `link` of a Google Meet call and `replies`, which lets people in the call talk to the Bot. On Linux only. See [Google Meet](google-meet.md#join-from-the-chat). |
-| `leave_meeting` | safe | |
+| `control_meeting` | safe | `action`, which is `leave`, `mute` or `unmute` |
 | `read_meeting_notes` | safe | Optional `id` of a past call |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 

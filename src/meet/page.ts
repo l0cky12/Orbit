@@ -16,6 +16,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const inCall = () => here() && (panel || !!leaveButton());
   // The waiting room of a signed-in account has the controls of a call, and even a chat, which only the hosts read.
   const isHeld = () => /wait (?:until|for) (?:a|the) (?:meeting )?host (?:to )?(?:brings?|lets?|admits?) you/i.test(document.body.innerText);
+  // Meet shows how many people are in the call as a number on a button of its own.
+  const people = () => Number(controls().map(label).find((text) => /^\d{1,4}$/.test(text)) ?? 0) || null;
   const editable = (node) => node && (node.isContentEditable || node.matches('input,textarea'));
   // The field of Google Chat says whether history is on, or leaves its name to the element around it.
   const namesChat = (node) => /^(?:(?:send|write|type|enter) (?:a )?message|message (?:everyone|the group)|history is (?:on|off))\b/i
@@ -275,7 +277,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const outline = () => ({
     host: location.host, fields: document.querySelectorAll('textarea,[contenteditable]').length, isNamed: !!input(),
     messages: document.querySelectorAll('[data-message-id]').length, frames: document.querySelectorAll('iframe').length,
-    hasChatButton: !!chatButton(), width: innerWidth, controls: controls().length,
+    hasChatButton: !!chatButton(), width: innerWidth, controls: controls().length, people: people() ?? 0,
   });
   const chatButton = () => button(/^(chat with (?:everyone|others)|open chat|in-call messages|chat)\b/i) ||
     first('button[data-panel-id="2"],[role="button"][data-panel-id="2"]');
@@ -320,7 +322,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
           }
         }
       }
-      return { state: 'live', enabled, chat, shortcut, messages, ...takeCaptions() };
+      return { state: 'live', enabled, chat, shortcut, messages, people: people(), ...takeCaptions() };
     },
     write(text) {
       if (!replies || !inCall()) return false;

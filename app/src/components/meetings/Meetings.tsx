@@ -194,12 +194,14 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
   const listening = status === "taking_notes" || status === "listening";
   const ending = status === "leaving" || status === "finishing";
   const summarizing = status === "finishing" && meeting.useModel;
+  const mute = () => void tracker.refresh({ kind: "mute", id: meeting.id, muted: !meeting.muted });
   const finish = (kind: "leave" | "skipSummary") => void tracker.refresh({ kind, id: meeting.id });
   return (
     <section className="meet-live">
       <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : progress[status]}</p>
       <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
-      {listening && chat === "ready" && <p>In the call, say or type “{name}, what did we decide?”</p>}
+      {listening && chat === "ready" && !meeting.muted && <p>In the call, say or type “{name}, what did we decide?”</p>}
+      {listening && chat !== "off" && meeting.muted && <p>{name} takes notes and answers nobody in the call.</p>}
       {listening && chat === "off" && <p>Chat replies are off.</p>}
       {listening && chat === "unavailable" && <p>Meet chat is unavailable. The Bot can still take notes.</p>}
       {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}
@@ -209,7 +211,8 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
           {recent.map((line, index) => <p key={index}>{line}</p>)}
         </div>
       )}
-      {!ending && <p>You can close this window. Keep Skydocked running and this computer awake.</p>}
+      {!ending && <p>The Bot is in the call in the background. You can close this window. Keep Skydocked running and this computer awake.</p>}
+      {listening && chat !== "off" && <button className="pill" disabled={busy} onClick={mute}>{meeting.muted ? "Answer questions again" : "Stop answering questions"}</button>}
       {summarizing ? <>
         <p>The Bot has left. Skydocked saved the captions. You can close this window or stop the summary and use the excerpts now.</p>
         <button className="pill" disabled={busy} onClick={() => finish("skipSummary")}>Use saved excerpts</button>

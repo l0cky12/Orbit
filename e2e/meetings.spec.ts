@@ -4,7 +4,7 @@ import { openApp } from "./helpers";
 const link = "https://meet.google.com/abc-defg-hij";
 const startedAt = "2026-02-12T12:00:00Z";
 const call = {
-  id: "call-1", startedAt, name: "Pip", code: "abc-defg-hij", status: "waiting", useModel: false,
+  id: "call-1", startedAt, name: "Pip", code: "abc-defg-hij", status: "waiting", useModel: false, muted: false,
   chat: "unavailable", count: 0, recent: [] as string[], warning: "",
 };
 const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasNotes: true, summary: false, notice: "" };
@@ -33,6 +33,9 @@ async function setup(page: Page) {
         joins.push(request.postDataJSON());
         if (request.postDataJSON().link !== link) return route.fulfill({ status: 400, json: { error: "Paste a Google Meet link." } });
         data.active = { ...call };
+        break;
+      case "POST call-1/mute":
+        if (data.active) data.active.muted = request.postDataJSON().muted;
         break;
       case "POST call-1/leave":
       case "POST call-1/skip-summary":
@@ -85,6 +88,11 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   await expect(panel.getByText(/say or type “Pip, what did we decide/)).toBeVisible();
   await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
   await panel.screenshot({ path: info.outputPath("live-notes.png") });
+  await panel.getByRole("button", { name: "Stop answering questions" }).click();
+  await expect(panel.getByText("Pip takes notes and answers nobody in the call.")).toBeVisible();
+  await panel.screenshot({ path: info.outputPath("muted.png") });
+  await panel.getByRole("button", { name: "Answer questions again" }).click();
+  await expect(panel.getByText(/say or type “Pip, what did we decide/)).toBeVisible();
   data.active.status = "reconnecting";
   await expect(panel.getByText("Waiting for Meet to reconnect…")).toBeVisible();
   await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();

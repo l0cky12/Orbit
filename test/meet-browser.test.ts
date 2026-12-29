@@ -119,6 +119,25 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     }
   });
 
+  it('starts an ordinary browser without a window, a screen or a changed name', async ({ expect }) => {
+    // A browser that asked these displays for a window would not start.
+    vi.stubEnv('DISPLAY', ':4099');
+    vi.stubEnv('WAYLAND_DISPLAY', 'wayland-none');
+    try {
+      const room = await fixture(call + '<button>3</button>');
+      try {
+        await until('the call', async () => (await room.read()).state === 'live');
+        expect(await room.read()).toMatchObject({ state: 'live', people: 3 });
+        expect(await room.evaluate('navigator.userAgent.includes("Headless")')).toBe(process.platform !== 'linux' || program!.includes('headless'));
+        expect(await room.evaluate('[document.visibilityState, innerWidth, navigator.webdriver].join()')).toBe('visible,1280,true');
+      } finally {
+        await room.close();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('opens the chat in a window that the desktop made narrow', async ({ expect }) => {
     const narrow = '<style>@media (max-width: 800px) { [aria-label="Chat with everyone"] { display: none } }</style>';
     const room = await fixture(narrow + call, false, true, undefined, { width: 503 });

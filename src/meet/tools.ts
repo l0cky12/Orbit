@@ -26,7 +26,7 @@ export function meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes 
     defineTool({
       name: 'join_meeting',
       description:
-        'Join a Google Meet call now, when the user gives you its link and asks you to join. You take notes from the live captions, without a camera or a microphone, and Skydocked posts your notes in this chat when the call ends. ' +
+        'Join a Google Meet call now, when the user gives you its link and asks you to join. You take notes from the live captions in the background, without a window, a camera or a microphone, and Skydocked posts your notes in this chat when the call ends. ' +
         'First ask the user with ask_question: "Should people on this call be able to talk to me?", with the options "Allow people to talk to me" and "Just take notes". Skip the question if they already said it. ' +
         'You cannot join later, or join Zoom or Teams.',
       schema: z.strictObject({
@@ -53,7 +53,7 @@ export function meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes 
             waiting: () => tell(ok('Meet is asking the host to let you in. Tell the user to admit you in the call. Skydocked says so in this chat when you are in, and posts your notes when the call ends.'), 'I’m waiting for the host to let me in.'),
             entered: () => tell(ok(`You are in the call and taking notes.${replies ? ' People can say or type your name to ask you something, and you answer in the Meet chat.' : ''} Skydocked posts your notes in this chat when the call ends.`), `I’m in the call now and taking notes.${how}`),
             ended: ({ notes, notice }) => tell({ status: 'error', output: `You are not in the call. ${notice}` }, notes
-              ? `The call ended. Here are my notes:\n\n${notes.replace(/^• /gm, '- ')}${notice && `\n\n${notice}`}`
+              ? `I’ve left the call. Here are my notes:\n\n${notes.replace(/^• /gm, '- ')}${notice && `\n\n${notice}`}`
               : `I’m not in the call any more. ${notice}`),
           });
         });
@@ -66,17 +66,22 @@ export function meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes 
       },
     }),
     defineTool({
-      name: 'leave_meeting',
-      description: 'Leave the Google Meet call that you are in. Skydocked then posts your notes in this chat.',
-      schema: z.strictObject({}),
+      name: 'control_meeting',
+      description: 'Change the Google Meet call that you are in, when the user asks. "leave" ends your part, and Skydocked posts your notes in this chat. "mute" makes you take notes without answering anyone, and "unmute" lets you answer again.',
+      schema: z.strictObject({ action: z.enum(['leave', 'mute', 'unmute']) }),
       access: 'safe',
-      run: async (_, { sessionId }) => {
+      run: async ({ action }, { sessionId }) => {
         const bot = botOf(sessionId);
         if (!bot) return NOT_HERE;
         const { active } = meetings.view(bot.id);
         if (!active) return ok('You are not in a call.');
-        meetings.active(bot.id, active.id).leave();
-        return ok('You are leaving the call. Your notes follow in this chat.');
+        const meeting = meetings.active(bot.id, active.id);
+        if (action === 'leave') {
+          meeting.leave();
+          return ok('You are leaving the call. Your notes follow in this chat.');
+        }
+        if (!meeting.mute(action === 'mute')) return { status: 'error', output: 'You joined this call only to take notes. To answer people, leave and join again.' };
+        return ok(action === 'mute' ? 'You take notes and answer nobody in the call.' : 'You answer people in the call again.');
       },
     }),
     defineTool({

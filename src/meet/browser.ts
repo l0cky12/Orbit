@@ -18,15 +18,16 @@ export type MeetBrowser = {
   open(bot: string, join: Join, signal: AbortSignal): Promise<MeetTab>;
 };
 
-const hasDesktop = (program: string) => !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) && !basename(program).includes('headless');
+const isFull = (program: string) => !basename(program).includes('headless');
+const hasDesktop = () => !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 
 export function launchForMeet(options: ChromiumOptions, profile: string, keep: boolean) {
-  const window = hasDesktop(options.program);
+  const isOrdinary = process.platform === 'linux' && isFull(options.program);
   const flags = ['--disable-background-mode', '--lang=en-US', '--deny-permission-prompts', '--autoplay-policy=no-user-gesture-required'];
   // A disposable guest has no Google login. Do not ask the desktop to create a
   // keyring for it. Headless Chrome cannot open a new tab in guest mode.
-  if (!keep && window) flags.push('--guest', '--password-store=basic');
-  return launchChromium(options, { profile, keep, window, flags });
+  if (!keep && isOrdinary) flags.push('--guest', '--password-store=basic');
+  return launchChromium(options, { profile, keep, isOrdinary, flags });
 }
 
 /** `program` is asked each time, because a browser can be installed or updated between two calls. */
@@ -40,7 +41,7 @@ export function meetBrowser({ program: find, ...options }: Omit<ChromiumOptions,
     get available() { return find() !== null; },
     get canSignIn() {
       const program = find();
-      return program !== null && hasDesktop(program);
+      return program !== null && isFull(program) && hasDesktop();
     },
     hasProfile: (bot) => existsSync(join(profileOf(bot), 'Local State')),
     disconnect: (bot) => rmSync(profileOf(bot), { recursive: true, force: true, maxRetries: 3 }),
