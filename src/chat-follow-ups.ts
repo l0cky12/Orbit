@@ -184,7 +184,7 @@ export class ChatFollowUps {
       log.transaction(() => {
         for (let next = this.#next(id); next; next = this.#next(id)) {
           const selection = next.selection === null ? undefined : JSON.parse(next.selection) as Selection;
-          const result = engine.post(id, this.secrets.redact(next.text), next.id, selection);
+          const result = engine.post(id, this.secrets.redact(next.text), next.id, selection, undefined, undefined, undefined, undefined, 'user');
           if (result !== 'started' && result !== 'duplicate') return;
           this.cancel(id, next.id);
           if (result === 'started') return;

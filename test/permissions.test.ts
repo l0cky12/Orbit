@@ -176,6 +176,7 @@ it.for([
   expect(events.some(event => event.kind === 'tool_started')).toBe(result === 'run');
   expect(events.some(event => event.kind === 'waiting_approval')).toBe(result === 'ask' || result === 'changed');
   expect(events.some(event => event.kind === 'tool_result' && event.status === 'denied')).toBe(result === 'block');
+  if (result === 'block') expect(events.find(event => event.kind === 'tool_result')).toMatchObject({ output: expect.stringContaining('blocks this action') });
   if (result === 'changed') expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'I could not verify this action.' });
   expect(home.read(path)).toBe(result === 'run' ? 'ok' : null);
 });

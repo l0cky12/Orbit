@@ -173,7 +173,9 @@ export class Orchestrator {
         const item = this.#inbox.nextWake(sessionId);
         if (!item) return;
         const agent = this.roster.ofSession(sessionId);
-        const result = engine.post(sessionId, item.text, item.id, agent?.selection ?? undefined, agent ? personaOf(agent) : undefined);
+        // User messages start room chains. Replies carry the original chain ID.
+        const source = item.kind === 'room' && item.ref === item.chainId ? 'user' : undefined;
+        const result = engine.post(sessionId, item.text, item.id, agent?.selection ?? undefined, agent ? personaOf(agent) : undefined, undefined, undefined, undefined, source);
         if (result === 'busy') return;
         if (result === 'started' || result === 'duplicate') return this.#inbox.start(item.id);
         logger.error('a message to a session was dropped', { sessionId, kind: item.kind, reason: result });

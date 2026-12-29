@@ -625,7 +625,9 @@ export class Engine {
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
-        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: denial ?? deniedByRule(block.name) },
+        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: verdict && verdict !== 'unclear' && verdict.match === 'block'
+          ? 'Not run: the user set a rule that blocks this action. Do not try to get the same effect another way.'
+          : denial ?? deniedByRule(block.name) },
       ];
     }
     try {
@@ -661,8 +663,12 @@ export class Engine {
     const pending = calls.map(block => this.#gate(block.name, block.input, turn.origin).pending);
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
-    const messages = events.flatMap(event =>
-      event.kind === 'turn_started' && event.userStarted && !event.from ? [event.text] : []).slice(-4);
+    const messages = events.flatMap(event => {
+      if (event.kind !== 'turn_started') return [];
+      // messageOf quotes each model-written question on its own line.
+      if (event.card?.state === 'answered') return [event.text.split('\n').filter(line => !line.startsWith('You asked: ')).join('\n')];
+      return event.userStarted && !event.from ? [event.text] : [];
+    }).slice(-4);
     return Promise.all(calls.map(async (block, index): Promise<Review | undefined> => {
       const check = pending[index];
       if (!check) return undefined;

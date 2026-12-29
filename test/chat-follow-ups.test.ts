@@ -51,6 +51,7 @@ describe('chat follow-ups', () => {
       { id: 'blocked', text: write('denied.txt') },
       messages[0], { id: 'three', text: 'edited follow-up' }, messages[3],
     ]);
+    expect((await session.events()).find(event => event.kind === 'turn_started' && event.turnId === 'three')).toMatchObject({ userStarted: true });
     expect(home.read('later.txt')).toBeNull();
     await session.decideNext('approve');
     expect(home.read('later.txt')).toBe('synthetic');
