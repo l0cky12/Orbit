@@ -40,7 +40,22 @@ For real inference, put `ollama` on the path and point `OLLAMA_MODELS` at a dire
 OLLAMA_MODELS="$HOME/.ollama/models" OFFLINE_MODEL=qwen2.5:1.5b VOICE_PACK=kokoro ./run local parakeet-v3 turns.py 5
 ```
 
-### Offline results, December 29, 2026
+### Five-second target, December 29, 2026
+
+Qwen2.5 1.5B through Ollama 0.40.26, Parakeet v3 and Kokoro on the same Intel Core Ultra 7 155U. Each row starts a new call with the same recordings. Times are seconds from the last voiced sample to the first audible reply, including the first question after connection. The Bot recalled Pepper in each run.
+
+| Build | First turn | Pack | Name | Rain | Dry paws | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Earlier PR build (`04e5103e`) | 5.80 | 5.24 | 3.86 | 4.26 | 5.99 | 5.24 |
+| Reuse instructions and speak the first phrase | 4.01 | 4.63 | 3.51 | 5.54 | 4.27 | 4.27 |
+| Plus shorter timestamps, prototype | 3.99 | 3.34 | 3.03 | 4.15 | 3.78 | 3.78 |
+| Final build | 4.51 | 4.22 | 3.27 | 2.66 | 3.28 | 3.28 |
+
+The model processed 93 new prompt tokens on the first question, down from 205. Preparing the shared instructions moved some work into connection. Ollama's readiness request took 2.92 s on the final run and 1.90 s on the earlier build. Shortening repeated timestamps saved 28 tokens on each follow-up. Both date and time zone remain in the first message and reappear when either changes.
+
+The timer stops when speech starts. The longest pause within an answer in the final run was 1.06 s, after “If it starts raining,” while Kokoro prepared the rest. The model chooses its words on each run, and CPU load varies. The earlier PR build also measured 8.28 s in the separate run below. Longer answers, busy CPUs and providers that wait for the entire response can exceed five seconds.
+
+### Earlier offline results, December 29, 2026
 
 Seconds from the caller's last voiced sample to the first sound at the virtual speaker on an Intel Core Ultra 7 155U. Each row includes the first turn after connection. The desktop shell was the same debug build throughout. The original daemon was built from `0e1d16c4`.
 

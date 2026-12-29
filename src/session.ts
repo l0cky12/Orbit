@@ -208,9 +208,18 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   };
   const { summary } = segment;
   if (summary) pushUser({ type: 'text', text: `Summary of the conversation so far:${isEventSession(events) ? ` ${ABOUT_AN_EVENT}` : ''}\n${summary.text}` });
+  let callDay: string | null = null;
   for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
-    if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${withoutLegacyFacts(event.context)}\n</context>\n\n${event.text}` });
+    if (event.kind === 'turn_started') {
+      const context = withoutLegacyFacts(event.context);
+      // Reuse the date and time zone only on consecutive offline turns with no other context.
+      const clock = segment.offline && event.voiceCall === 'offline' ? /^Current time: (.+) (\d\d:\d\d:\d\d) (GMT.+)$/.exec(context) : null;
+      const day = clock && `${clock[1]} ${clock[3]}`;
+      const prefix = clock && day === callDay ? `[${clock[2]}] ` : `<context>\n${context}\n</context>\n\n`;
+      pushUser({ type: 'text', text: prefix + event.text });
+      callDay = day;
+    }
     if (event.kind === 'turn_steered') pushUser({ type: 'text', text: event.text });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') {

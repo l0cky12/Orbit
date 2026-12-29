@@ -26,7 +26,7 @@ import { awaitingApproval, buildConversation, fold, nextStep, OFFLINE_TOOL_DENIA
 import { NO_SKILLS, renderCatalog, type SkillSource } from './skills/skills.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
 import { newest } from './voice-calls/transcript.js';
-import { ASIDE_NO_TOOLS, NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, OFFLINE_NO_TOOLS, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
+import { ASIDE_NO_TOOLS, NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, offlineCallSystem, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { chatConcurrency?: number; chatProviderLimits?: Record<string, number>; maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
 export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
@@ -482,10 +482,9 @@ export class Engine {
           if (called !== null) conversation.messages = withFirst(conversation.messages, called);
           const offline = voiceCall === 'offline';
           const aside = origin.kind === 'call' && origin.during !== undefined;
-          const system = [
+          const system = offline ? offlineCallSystem(conversation.system) : [
             conversation.system,
             ...(voiceCall ? [SPOKEN_REPLY] : []),
-            ...(offline ? [OFFLINE_NO_TOOLS] : []),
             ...(aside ? [ASIDE_NO_TOOLS] : []),
           ].join('\n\n');
           const root = this.#rootOrigin(turn.origin);

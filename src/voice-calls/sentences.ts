@@ -1,5 +1,7 @@
+import type { VoiceCall } from '../voice/call-mode.js';
+
 const FENCE = /```/g;
-const PAUSE = /[.!?…。！？]+["'”’)\]]*\s+(?=\S)|\n+(?=\S)/g;
+const PAUSE = /[.!?…。！？]+["'”’)\]]*\s+(?=\S)|\n+(?=\S)|([,;，；])[ \t]+(?=\S)/g;
 /** A period after one of these, after one letter, or after the number of a list item does not end a sentence. */
 const NOT_AN_END = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|St|vs|etc|approx|e\.g|i\.e|No|\p{L}|\d+)\.\s+$/iu;
 
@@ -15,14 +17,16 @@ export class Sentences {
     this.#redact = redact;
   }
 
-  add(delta: string): string[] {
+  add(delta: string, mode?: VoiceCall): string[] {
     this.#text += delta;
     const found: string[] = [];
     const offset = this.#given;
     let safe: string | undefined;
-    for (const { 0: { length }, index } of this.#text.slice(this.#given).matchAll(PAUSE)) {
+    for (const { 0: { length }, 1: clause, index } of this.#text.slice(offset).matchAll(PAUSE)) {
       const end = offset + index + length;
       const part = this.#text.slice(this.#given, end);
+      // Only split the opening phrase. Extra cuts can leave long pauses during local synthesis.
+      if (clause && (mode !== 'offline' || this.#given > 0 || part.trim().split(/\s+/).length < 4 || /[[`]/.test(part))) continue;
       if (NOT_AN_END.test(part) || isInCode(this.#text.slice(0, end))) continue;
       // A possible secret in the next sentence need not hold up a safe sentence.
       safe ??= this.#redact(this.#text);

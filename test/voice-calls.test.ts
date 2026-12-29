@@ -590,6 +590,23 @@ describe('sentences of a reply that is still written', () => {
     expect(cutting('1. Milk\n2. Eggs')).toEqual({ parts: ['1. Milk\n'], rest: '2. Eggs' });
   });
 
+  it('starts offline speech at one substantial pause and keeps the rest together', () => {
+    const sentences = new Sentences((text) => text);
+    expect(sentences.add('Sure, pack a leash,', 'offline')).toEqual([]);
+    expect(sentences.add(' a towel, and some water. Then', 'offline')).toEqual(['Sure, pack a leash, ', 'a towel, and some water. ']);
+    expect(sentences.finish('Sure, pack a leash, a towel, and some water. Then go.')).toBe('Then go.');
+    expect(sentences.add('Sure, pack a leash, a towel', 'standard')).toEqual([]);
+    expect(sentences.add(',\nwater', 'standard')).toEqual(['Sure, pack a leash, a towel,\n']);
+  });
+
+  it('keeps partial secrets and Markdown intact at offline pauses', () => {
+    const secrets = new Secrets({ PHRASE: 'purple lantern, next word' });
+    for (const text of ['It was purple lantern, next', 'Visit [the main site, then', 'Use the command `run, then']) {
+      const sentences = new Sentences((part) => secrets.redactCut(part).clean);
+      expect(sentences.add(text, 'offline')).toEqual([]);
+    }
+  });
+
   it('holds back code until it is closed', () => {
     expect(cutting('Run this.\n```sh\nrm a. b\n```\nThen stop.').parts).toEqual(['Run this.\n', '```sh\nrm a. b\n```\n']);
   });
