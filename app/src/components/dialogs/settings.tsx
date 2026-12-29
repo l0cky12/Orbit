@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { defaultBot } from "../../core/default-bot";
 import { account } from "../../core/sample";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
+import { core, mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
@@ -137,17 +138,29 @@ const Account = () => (
 
 function Roster() {
   const bots = useWorld((world) => world.bots);
+  const chosen = defaultBot(bots);
+  const choices = bots.filter((bot) => !bot.shared && (!bot.hidden || bot === chosen)).map(({ id, name }) => ({ value: id, label: name }));
   return (
-    <Section title="Roster">
-      {bots.map((bot) => (
-        <Fact
-          key={bot.id}
-          lead={<Avatar bot={bot} size="26px" />}
-          label={bot.name}
-          value={bot.shared ? "Shared room" : bot.primary ? "Primary" : ""}
-        />
-      ))}
-    </Section>
+    <>
+      {chosen && (
+        <Section>
+          <PickRow
+            label="Default bot" name="defaultBot" note="Skydocked opens on this bot and keeps it at the top of the sidebar"
+            choices={choices} value={chosen.id} onPick={core.setDefaultBot}
+          />
+        </Section>
+      )}
+      <Section title="Roster">
+        {bots.map((bot) => (
+          <Fact
+            key={bot.id}
+            lead={<Avatar bot={bot} size="26px" />}
+            label={bot.name}
+            value={bot.shared ? "Shared room" : bot === chosen ? "Default" : ""}
+          />
+        ))}
+      </Section>
+    </>
   );
 }
 

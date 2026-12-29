@@ -1,4 +1,4 @@
-import type { Connector, Preset, ServerView, TailnetAccount } from "../../core/connectors/types";
+import type { Connector, Preset, ServerInput, ServerView, TailnetAccount } from "../../core/connectors/types";
 
 export function maskedEmail(login: string): string {
   const at = login.lastIndexOf("@");
@@ -89,3 +89,17 @@ export function readPairs(text: string): Record<string, string> {
 }
 
 export const readLines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+
+type HttpAuth = Extract<ServerInput, { type: "http" }>["auth"];
+type AuthAnswers = Record<"headerKey" | "headerValue" | "clientId" | "clientSecret" | "scope", string>;
+
+/** Without a header or a client ID, agentd finds out by itself whether the server needs a sign-in. */
+export function readAuth({ headerKey, headerValue, clientId, clientSecret, scope }: AuthAnswers): HttpAuth {
+  if (headerKey && clientId) throw new Error("Use an HTTP header or a client ID, not both.");
+  if (clientId) return { type: "oauth", clientId, ...(clientSecret && { clientSecret }), ...(scope && { scope }) };
+  if (!headerKey) return { type: "none" };
+  if (headerKey.toLowerCase() !== "authorization") return { type: "token", header: headerKey, token: headerValue };
+  const token = headerValue.replace(/^Bearer\s+/i, "");
+  if (/\s/.test(token)) throw new Error("Skydocked can send only a Bearer token in the Authorization header.");
+  return { type: "token", header: headerKey, token };
+}

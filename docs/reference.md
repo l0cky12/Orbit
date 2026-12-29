@@ -140,7 +140,7 @@ The `auth` of a remote server has one of three types:
 
 | Type | Keys | Use |
 |---|---|---|
-| `none` | | The server is open. |
+| `none` | | The server is open. If it answers with 401, the daemon changes the type to `oauth`, and the connector needs a sign-in. |
 | `token` | `token`, `header` | The daemon sends the token in `Authorization` as a Bearer token. In any other `header`, it sends the token alone. |
 | `oauth` | `clientId`, `clientSecret`, `scope` | You sign in with the browser. Without a client ID, the daemon registers itself with the service. |
 

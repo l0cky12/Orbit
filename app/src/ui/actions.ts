@@ -1,6 +1,7 @@
 import { forgetPlace } from "./arrange";
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
+import { defaultBot } from "../core/default-bot";
 import type { ExportFile } from "../core/export";
 import { skillIn } from "../core/skills/pick";
 import type { BotDraft, Routine, Send } from "../core/types";
@@ -42,11 +43,24 @@ export function revisit(by: -1 | 1) {
 }
 
 function openBot(botId: string) {
+  showBot(botId);
+  core.updateBot({ botId, patch: { unread: false } });
+}
+
+function showBot(botId: string) {
   closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
-  core.updateBot({ botId, patch: { unread: false } });
   core.open(botId);
+}
+
+/** Nobody has seen the chat yet, so the Bot stays unread. */
+export function returnToDefaultBot() {
+  const current = currentBot();
+  const bot = defaultBot(core.snapshot().bots);
+  if (!bot) return;
+  if (current && current.id !== bot.id) visits.leave(current.id);
+  showBot(bot.id);
 }
 
 export function createBot(look: BotDraft) {
@@ -107,7 +121,7 @@ export function deleteBot(botId: string) {
   const remove = () => core.deleteBot(botId);
   return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
     forgetPlace(botId, before);
-    const next = core.snapshot().bots[0];
+    const next = defaultBot(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};

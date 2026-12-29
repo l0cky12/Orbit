@@ -240,3 +240,67 @@
 @media (max-width: 620px), (max-height: 600px) {
   .apps-detail-page > header { min-height: 52px; padding-block: 8px; }
 }
+
+/* The form for a server of your own. Its sizes follow the font, so it keeps its shape on a small window. */
+.apps-detail-page.is-form { font-size: clamp(15px, 1.39vw, 20px); }
+.apps-detail-page.is-form > header {
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 16px 2.4em 0;
+  border: 0;
+}
+.apps-detail-page.is-form > header button { margin-left: calc(-1.4em - 8px); background: none; color: var(--secondary); }
+.apps-detail-page.is-form > header button:hover { background: var(--menu-hover); }
+.apps-detail-page.is-form > header h2 { flex-basis: 100%; margin-top: 1.4em; font-size: 1.3em; line-height: 1.4; }
+.custom-connector { display: flex; flex-direction: column; min-height: 100%; padding: 1.7em 2.4em 0; }
+.custom-connector .field + .field, .custom-connector > p, .custom-connector > p + .field { margin-top: .85em; }
+.custom-connector > p { color: var(--secondary); font-size: .85em; }
+.custom-connector .field > span { padding: 0 0 .55em; color: var(--secondary); font-size: .95em; line-height: 1.4; }
+.custom-connector .field :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 2.4em;
+  padding: 0 .7em;
+  border: 1px solid var(--panel-border);
+  border-radius: .5em;
+  background: var(--field);
+  color: var(--text);
+}
+[data-theme="dark"] .custom-connector .field :is(input, select, textarea) { border-color: #2a2a2a; background: #161616; }
+.custom-connector .field textarea { height: auto; padding-block: .5em; line-height: 1.4; }
+.custom-connector .field :is(input, textarea)::placeholder { color: var(--text-faint); }
+.custom-connector .field :is(input, select, textarea):focus { outline: none; border-color: var(--accent); }
+.custom-connector .field:has(> select) { position: relative; }
+.custom-connector .field select { appearance: none; padding-right: 2.4em; }
+.custom-connector .field:has(> select)::after {
+  content: "";
+  position: absolute;
+  right: 1.15em;
+  bottom: 1.05em;
+  width: .5em;
+  height: .5em;
+  border: solid var(--secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.custom-connector .connector-pair { gap: .6em; }
+.custom-connector > footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .6em;
+  margin: auto -2.4em 0;
+  padding: .95em 2.4em 1.2em;
+  border-top: 1px solid var(--hairline);
+  background: var(--dialog);
+}
+.custom-connector > :nth-last-child(2) { margin-bottom: 2em; }
+.custom-connector > footer .connector-trouble { flex: 1 1 16em; }
+.custom-connector > footer .pill { height: 2.4em; padding: 0 .9em; border-radius: 1.2em; font-size: 1em; font-weight: 400; }
+[data-theme="dark"] .custom-connector > footer .pill.is-quiet { background: #232323; }
+[data-theme="dark"] .custom-connector > footer .pill.is-solid:disabled { border-color: transparent; background: #1e1e1e; color: #6b6b6b; opacity: 1; }

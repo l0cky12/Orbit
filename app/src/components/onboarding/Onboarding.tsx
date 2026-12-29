@@ -35,6 +35,7 @@ export function openOnboarding() {
     label: "Set up Skydocked",
     body: <Wizard onDemo={startDemo} onDone={startChat} />,
     onClose: firstRun.complete,
+    staysOpen: true,
   });
 }
 

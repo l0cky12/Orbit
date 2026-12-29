@@ -374,6 +374,10 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),
+    setDefaultBot(botId) {
+      if (!botOf(botId)) return;
+      update({ bots: world.bots.map(({ primary: _, ...bot }) => (bot.id === botId ? { ...bot, primary: true, hidden: false } : bot)) });
+    },
     arrangeBots: (order) => update({ bots: arranged(world.bots, order) }),
     deleteBot(botId) {
       interrupt(botId);

@@ -54,7 +54,7 @@ function Pin({ bot, selected, index }: EntryProps & { index: number }) {
       <span className="pin-face">
         <Avatar bot={bot} size="var(--pin-size)" state={mood} track />
         {bot.primary && (
-          <span className="badge-primary" title="Primary Bot">
+          <span className="badge-primary" title="Default bot">
             <Icon name="star" size={11} />
           </span>
         )}

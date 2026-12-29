@@ -161,6 +161,17 @@ describe.concurrent('connecting', () => {
     expect(view).toMatchObject({ status: 'needs_sign_in', toolCount: null, error: expect.stringContaining('refused the token') });
   });
 
+  it('finds out by itself that a server needs a sign-in, and connects after it', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: 'oauth' });
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect(view).toMatchObject({ status: 'needs_sign_in', error: expect.stringContaining('sign in'), server: { url: mock.url, auth: { type: 'oauth', hasClient: false, signedIn: false } } });
+    expect(mock.registrations).toBe(0);
+    expect(saved(home)).toContain('"oauth"');
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3, server: { auth: { signedIn: true } } });
+  });
+
   it('reports a server that it cannot reach or start, and keeps running', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const [remote, local] = await Promise.all([
