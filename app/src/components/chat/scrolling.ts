@@ -72,10 +72,15 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
       if (isNear || el.scrollTop < top) pinned = isNear;
       top = el.scrollTop;
     };
+    let frame: number | undefined;
     const resized = new ResizeObserver(() => {
-      const atEnd = pinned;
-      fitComposer();
-      if (atEnd) toEnd(el, "instant");
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        fitComposer();
+        // Find can start a smooth scroll before its first scroll event clears the pin.
+        if (pinned && !CSS.highlights?.has("find-current")) toEnd(el, "instant");
+      });
     });
     el.addEventListener("scroll", onScroll, { passive: true });
     resized.observe(el);
@@ -84,6 +89,7 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     return () => {
       el.removeEventListener("scroll", onScroll);
       resized.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, []);
 }
