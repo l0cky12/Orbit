@@ -132,7 +132,7 @@ async function useTab(tab, { agent, step, folder }) {
     await shows('[data-action="make-default"]');
     await shoot('4-two-accounts');
     await tab.click('[data-action="make-default"]');
-    await says('.connector-accounts', `${second.login} · Default`);
+    await says(`.connector-accounts [data-account="${second.id}"]`, ' · Default');
     assert.equal((await accounts())[0].id, second.id);
   });
   await step('a Bot sees both accounts and pings the device of the other one', async () => {

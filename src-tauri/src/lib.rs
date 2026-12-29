@@ -134,6 +134,17 @@ pub fn run() {
     if kokoro::worker_requested() || voice::recognizer_requested() {
         return;
     }
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-preview")) {
+        let version = &context.package_info().version;
+        let key = context.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
+        if !version.pre.as_str().starts_with("preview.") || !updater::rehearse(env::args_os().nth(2)) {
+            std::process::exit(1);
+        }
+        println!("{version} {key}");
+        return;
+    }
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         let action = asked_for(arguments).unwrap_or(Action::Main(None));
         if let Some(shell) = app.try_state::<Shell>() {
@@ -149,7 +160,7 @@ pub fn run() {
         .setup(setup)
         .on_page_load(on_page_load)
         .on_window_event(on_window_event)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Skydocked could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event
@@ -211,7 +222,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let launch = connection.local_daemon.as_ref().and_then(|_| Launch::find());
+    let launch = connection.local_daemon.as_ref().and_then(|_| {
+        // A legacy desktop shortcut may still export ORBIT_AGENTD. Keep the service and UI together.
+        #[cfg(target_os = "linux")]
+        if updater::image(app.handle()).is_ok() {
+            return Some(Launch::at(executable.with_file_name("agentd")));
+        }
+        Launch::find()
+    });
     let supervisor = async_runtime::spawn(connection.clone().supervise(launch.clone(), quitting));
     async_runtime::spawn(tray::run(
         #[cfg(windows)]

@@ -92,6 +92,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         change_skill_access,
         check_connector,
+        cached_update,
         check_for_update,
         clean_transcript,
         cloud_view,
@@ -127,6 +128,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_up_draft_card,
         dismiss_point_and_chat,
         download_bot_template,
+        download_update,
         download_model,
         draft_card,
         export_approvals,
@@ -909,9 +911,46 @@ async fn check_for_update(app: AppHandle, channel: ReleaseChannel) -> Result<Opt
     updater::check(&updater::for_channel(&app, channel)?).await
 }
 
+static UPDATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tauri::command]
+async fn cached_update(app: AppHandle) -> Result<Option<Offer>, Problem> {
+    let _guard = UPDATE_LOCK.lock().await;
+    updater::cached(&updater::for_channel(&app, ReleaseChannel::Preview)?, &updater::cache(&app)?)
+}
+
+#[tauri::command]
+async fn download_update(app: AppHandle, version: String, progress: Channel<Progress>) -> Result<Offer, Problem> {
+    let _guard = UPDATE_LOCK.lock().await;
+    updater::stage(&updater::for_channel(&app, ReleaseChannel::Preview)?, &updater::cache(&app)?, &version, |step| {
+        drop(progress.send(step))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
-    updater::install(&updater::for_channel(&app, channel)?, &version, |step| drop(progress.send(step))).await?;
+    let _guard = UPDATE_LOCK.lock().await;
+    let source = updater::for_channel(&app, channel)?;
+    if channel == ReleaseChannel::Preview {
+        let database = app.state::<Arc<Connection>>().local_daemon.as_ref().map(|home| home.join("agentd.sqlite"));
+        let key = app.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
+        updater::activate(&source, &updater::cache(&app)?, &updater::image(&app)?, &version, async |candidate| {
+            let mut command = tokio::process::Command::new(candidate);
+            command.arg("--verify-preview").args(database).kill_on_drop(true);
+            let check = tokio::time::timeout(std::time::Duration::from_secs(120), command.output()).await;
+            if let Ok(Ok(output)) = check
+                && output.status.success()
+                && String::from_utf8_lossy(&output.stdout).trim() == format!("{version} {key}")
+            {
+                return Ok(());
+            }
+            Err(std::io::Error::other("The new app or its database check failed. Your current version is still installed.").into())
+        })
+        .await?;
+    } else {
+        updater::install(&source, &version, |step| drop(progress.send(step))).await?;
+    }
     app.restart()
 }
 

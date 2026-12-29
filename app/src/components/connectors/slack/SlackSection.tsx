@@ -10,7 +10,7 @@ import { clockOf } from "../words";
 import { openDelivery, openTrigger, openWorkspaceForm } from "./SlackForms";
 import "./slack.css";
 import { changeSlack, changeSlackOrTell, useSlack } from "./state";
-import { filterText, HEALTH, lastMatch, MODE_LABELS, summaryOf } from "./words";
+import { filterText, HEALTH, lastMatch, MODE_LABELS, SLACK_DESCRIPTION, summaryOf } from "./words";
 
 const Logo = () => <i className="app-tile slack-logo" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo }} />;
 
@@ -160,7 +160,7 @@ export function SlackRow({ overview, openDetail = openAppDetail }: { overview: S
   const show = () => openSlack(openDetail);
   const worst = (["problem", "connecting", "waiting", "connected"] as const).flatMap((state) => workspaces.find((workspace) => workspace.state === state) ?? [])[0];
   return (
-    <AppRow open={show} label="Slack" note={summaryOf(overview)} lead={<Logo />}>
+    <AppRow open={show} label="Slack" note={SLACK_DESCRIPTION} lead={<Logo />}>
       {worst && <Badge workspace={worst} />}
       <button className="pill is-quiet" data-slack-open aria-label={worst ? "Manage Slack" : "Connect Slack"} onClick={show}>
         {worst ? "Manage" : "Connect"}

@@ -150,11 +150,23 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Skydocked
 
-Open **Settings > Updates**, choose a channel and click **Check**. Skydocked does not check in the background. **Stable** (the default) checks the latest full release. **Nightly** checks the rolling `nightly` tag for earlier, less tested builds. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
+Open **Settings → General → Updates** to see the installed version and choose a channel. Standard builds default to **Stable**, which tracks the latest full release. **Nightly** tracks the rolling `nightly` tag. On either channel, click **Check** to look for updates. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
 
-- **Skydocked is up to date** means the selected channel has no newer version. If an update appears, read the notes and choose **Update and restart** when ready.
-- **This build cannot check for updates** means the build lacks the verification key. The default source build has a placeholder. Install manually.
-- **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Try the other channel if appropriate, check again later, or install a package manually when available.
+- **Skydocked is up to date** means the selected channel has no newer version. For a Stable or Nightly update, read the notes and choose **Update and restart** when ready.
+- **This build cannot check for updates** means the build lacks a verification key. [Install an update manually](#install-an-update-manually).
+- **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Check again later or install a package manually when available.
+
+### Linux Preview
+
+The signed [Preview AppImage](https://github.com/l0cky12/Skydocked/releases/tag/preview) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
+
+Preview builds default to Preview unless you saved a channel choice. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
+
+- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first.
+- If another build appears, **Get latest** replaces the pending download only after verification. Leaving it alone keeps your original download.
+- After an update, reopen **Updates** to see the guide. **Use prompt** fills an empty draft for review. You decide whether to send it. When the previous revision is unknown, the guide shows recent changes.
+
+Before the switch, the app checks the candidate's version and key and tries its database migration on a disposable copy. The old executable remains next to the AppImage with a `.previous` suffix. The service saves a database backup before changing an existing schema. If startup fails, preserve the current profile and inspect the failure before restoring anything. An older executable may require its matching database, and restoring an earlier database can lose later conversations.
 
 ### Install an update manually
 
@@ -181,7 +193,7 @@ Use these steps for Arch, which updates through `makepkg`, and for builds withou
 
 ### How Skydocked checks an update
 
-The updater reads `latest.json` from the selected channel on GitHub over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
+The updater reads the selected channel’s `latest.json` from GitHub over HTTPS. It lists the version, package addresses and signatures for supported platforms. Skydocked verifies the following before installing a package.
 
 1. The version in `latest.json` must be newer than the installed one. A beta such as `1.2.0-beta.3` is older than `1.2.0`.
 
@@ -191,9 +203,7 @@ The updater reads `latest.json` from the selected channel on GitHub over HTTPS. 
 
 If a check fails, the updater installs nothing, and the installed version stays. Skydocked has no setting that turns these checks off.
 
-The public key in this repository is still a placeholder. A copy of Skydocked that you build today therefore refuses every update. A maintainer adds the real key when they [set up signing](#set-up-signing).
-
-The updater has no beta channel. The [update Worker](../infra/update-worker/README.md) in this repository has one, but the app does not use that Worker yet.
+The source configuration contains a placeholder. The Preview workflow supplies its own public key at build time. Other packagers must [set up signing](#set-up-signing).
 
 ## Remove Skydocked
 
@@ -224,6 +234,16 @@ Delete these directories only if you no longer want that data. You cannot undo i
 
 This section is for maintainers. The `Package` workflow builds the three packages when you push a `v*` tag. You can also start it from the Actions tab.
 
+### Publish Linux Preview
+
+Use a GitHub environment named `preview` restricted to the `main` branch. Store the dedicated Tauri private key in the environment secret `SKYDOCKED_PREVIEW_KEY` and its base64 public key in the repository variable `SKYDOCKED_PREVIEW_PUBLIC_KEY`. The workflow uses a key without a password. Protect and back up the original separately. Configure both desktop sign-in clients before enabling releases.
+
+Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `true` to allow public prereleases. The Package workflow checks hourly at minute 17 or on a manual run with Preview selected on main. Set it to `false` to pause future publication.
+
+The workflow selects the newest first-parent commit with successful main CI and no pending or failed Desktop run, then tests the updater and packaged startup on that commit. It skips unchanged hours. It uses the next patch number with a Preview suffix and the workflow run and attempt numbers. The signing job verifies the signature before uploading the versioned file and signature, then replaces `latest.json` on the Preview prerelease. It retains 64 builds.
+
+Fill out **What changes**, **Try it**, **Expected result** and optionally **Test prompt** in each pull request. The guide includes up to 500 first-parent changes and uses commit titles when matching instructions are unavailable. Write **Internal only** under **What changes** to hide maintenance entries.
+
 ### Set up signing
 
 Do this once, before the first release. [How Skydocked checks an update](#how-skydocked-checks-an-update) explains what the updater does with the key.
@@ -252,4 +272,4 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 ### Release a version
 
-Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. The workflow does not publish a release or sign the checksum list.
+Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. For a version tag, the workflow builds the packages. The maintainer signs the checksum list and publishes the release. Only [Linux Preview](#publish-linux-preview) publishes automatically.
