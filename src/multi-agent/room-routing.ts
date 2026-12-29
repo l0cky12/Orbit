@@ -22,9 +22,9 @@ export async function chooseSeats(engine: Engine, candidates: Candidate[], recen
   if (!router || ordered.length === 1) return new Set(ordered.map(({ seat }) => seat));
 
   const bots = ordered.map(({ name, about, instructions, selection }, index) => {
-    // A Bot's public description can travel with the room. Keep private instructions with its provider.
-    const fallback = selection?.provider === router.selection?.provider ? instructions : '';
-    return { id: index + 1, name, role: cut(about?.trim() || fallback, 500, '…') };
+    // The provider default can change independently of an explicitly selected account.
+    const sameAccount = selection?.provider === router.selection?.provider && selection?.account === router.selection?.account;
+    return { id: index + 1, name, role: cut(about?.trim() || (sameAccount ? instructions : ''), 500, '…') };
   });
   const input = JSON.stringify({
     bots,

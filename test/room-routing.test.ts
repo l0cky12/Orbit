@@ -5,6 +5,7 @@ import { openDatabase } from '../src/db.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
 import { Cast, enlist, gate, quietRoom, readRoom, type Scene } from './cast.js';
 import { makeHome, startInProcess, until } from './helpers.js';
+import { delta, sse, startServer } from './model-server.js';
 
 const roles = { Writer: 'Draft announcements.', Weather: 'Check forecasts and rain.', Editor: 'Edit drafts for clarity.' };
 const question = 'Will it rain in Austin tomorrow?';
@@ -408,6 +409,27 @@ it('keeps instructions from a different provider out of selection and uses the c
   expect(routes(model)[0]?.heard).not.toContain('private to Editor');
   expect(routes(model)[0]?.heard).toContain(roles.Weather);
   expect(model.heardBy('Weather')).toHaveLength(0);
+});
+
+it('uses instruction excerpts only for Bots with the same provider and account selection', async ({ expect }) => {
+  const server = await startServer(sse(delta({ content: '{"responders":[1]}' }, 'stop')), sse(delta({ content: 'Done' }, 'stop')));
+  const { api } = await startInProcess(makeHome({ providers: [{ kind: 'ollama', baseURL: server.url, model: 'local' }] }));
+  const sessions = await enlist(api, 'Editor', 'Weather', 'Writer', 'Research');
+  const accounts = { Editor: 'primary', Weather: crypto.randomUUID(), Writer: 'primary', Research: undefined };
+  await api.call('PUT', '/v1/agents', {
+    agents: Object.entries(accounts).map(([name, account]) => ({
+      id: 'bot-' + name.toLowerCase(), name, sessionId: sessions[name]!.id,
+      instructions: name + ' instructions', selection: { provider: 'ollama', account },
+    })),
+  });
+  const room = await create(api, ['editor', 'weather', 'writer', 'research']);
+  await post(api, room, 'Review this draft');
+  expect(authors(await quietRoom(api, room.id))).toEqual(['Editor']);
+  const sent = JSON.stringify(server.received[0]?.body);
+  expect(sent).toContain('Editor instructions');
+  expect(sent).toContain('Writer instructions');
+  expect(sent).not.toContain('Weather instructions');
+  expect(sent).not.toContain('Research instructions');
 });
 
 it('skips selection when only one member remains', async ({ expect }) => {
