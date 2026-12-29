@@ -8,6 +8,56 @@ const currentMatchText = (page: Page) =>
   });
 
 test.describe("Skydocked search", () => {
+  for (const mode of ["normal", "reduced", "frozen"]) {
+    test(`Find in chat jumps across distant results and respects ${mode} motion`, async ({ page }) => {
+      await openApp(page, mode === "frozen" ? "/?demo&freeze" : "/?demo");
+      await page.locator("#composer-input").fill("draft\n".repeat(10));
+      const scroll = page.locator("#chat-scroll");
+      await page.locator("#messages").evaluate((messages) => {
+        // A tall draft leaves less than two thirds of the window for chat.
+        for (const gap of ["0", "220vh", "35vh"]) {
+          const bubble = document.createElement("div");
+          bubble.className = "bubble";
+          bubble.style.marginTop = gap;
+          bubble.textContent = "waypoint";
+          messages.append(bubble);
+        }
+      });
+      await page.emulateMedia({ reducedMotion: mode === "reduced" ? "reduce" : "no-preference" });
+      await page.keyboard.press("Control+f");
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        const scrollBy = el.scrollBy.bind(el);
+        el.scrollBy = ((options: ScrollToOptions) => {
+          el.dataset.motion = options.behavior;
+          return scrollBy(options);
+        }) as typeof el.scrollBy;
+      });
+      const input = page.locator("#find-input");
+      const check = async (count: string, motion: string) => {
+        await expect(page.locator("#find-count")).toHaveText(count);
+        await expect(scroll).toHaveAttribute("data-motion", motion);
+        await expect.poll(() => page.evaluate(() => {
+          const range = CSS.highlights.get("find-current")?.values().next().value;
+          const box = range?.getBoundingClientRect();
+          return box && box.top >= document.querySelector("#find")!.getBoundingClientRect().bottom &&
+            box.bottom <= document.querySelector("#dock")!.getBoundingClientRect().top;
+        })).toBe(true);
+        await scroll.evaluate((el) => delete el.dataset.motion);
+      };
+      await input.fill("waypoint");
+      await check("1/3", "instant");
+      await input.press("Enter");
+      await check("2/3", "instant");
+      await input.press("Enter");
+      await check("3/3", mode === "normal" ? "smooth" : "instant");
+      await input.press("Enter");
+      await check("1/3", "instant");
+      await input.press("Shift+Enter");
+      await check("3/3", "instant");
+    });
+  }
+
   test("Find in chat counts matches, steps through them both ways and closes", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+f");
