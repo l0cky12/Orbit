@@ -5,7 +5,7 @@ import type { PendingApproval } from '../src/engine.js';
 import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { call, everythingServer, makeHome, onFileFinished, processesNaming, Session, shell, sleepTwice, spawnDaemon, startInProcess, uniqueNap, until, writeLine } from './helpers.js';
+import { call, everythingServer, makeHome, onFileFinished, processesNaming, sleepers, withLookup, Session, shell, sleepTwice, spawnDaemon, startInProcess, uniqueNap, until, writeLine } from './helpers.js';
 
 class StallingProvider extends FakeProvider {
   stalled = false;
@@ -97,10 +97,13 @@ describe.concurrent('stopping a turn', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const nap = await startNap(session);
-
+    await until('both children to start', async () => (await sleepers(nap)).length === 2);
     expect(await api.stopTurn(session.id)).toBe('stopped');
 
-    await commandGone(nap);
+    await until('parent and both children to exit', async () => (await processesNaming(nap)).length === 0, withLookup(2_000));
+    const events = await session.events();
+    expect(events.filter(event => event.kind === 'tool_call')).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ kind: 'turn_ended', status: 'cancelled', reason: 'stopped by the user' });
     expect(await session.results()).toEqual([{ status: 'cancelled', output: expect.stringContaining('may have partly taken effect') }]);
     expect(await session.view()).toMatchObject({ status: 'idle', approvals: [], lastTurn: { status: 'cancelled' } });
     expect(home.read('later.txt')).toBeNull();

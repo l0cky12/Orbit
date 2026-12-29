@@ -5,7 +5,7 @@ mod worker;
 
 #[cfg(windows)]
 use std::os::windows::fs::FileTypeExt;
-use std::{fs, io, path::PathBuf, sync::Arc};
+use std::{fs, io, ops::RangeInclusive, path::PathBuf, sync::Arc};
 
 use tokio::sync::{Mutex, MutexGuard, broadcast, watch};
 
@@ -15,8 +15,8 @@ use self::{assets::Runtime, worker::Worker};
 
 type Answer<T = ()> = Result<T, String>;
 
-const BF_EMMA: i32 = 21;
-const BM_GEORGE: i32 = 26;
+/// The Kokoro speakers that need British pronunciation.
+const BRITISH: RangeInclusive<i32> = 20..=27;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,11 +51,39 @@ impl Pack {
         // Each list starts with the default. IDs follow the verified voices.bin rows,
         // which differ from the order of names on the upstream model cards.
         // KittenTTS rows 1 and 6, Bella and Leo, speak too slowly for a conversation.
+        // Kokoro rows 19 and 25, Santa and Fable, run sentences together.
         let voices: &[(&str, i32)] = match self {
             Self::Legacy => &[("af_maple", 0)],
             Self::Piper => &[("kristin", 0)],
             Self::Kitten => &[("Jasper", 0), ("Bruno", 2), ("Luna", 3), ("Hugo", 4), ("Rosie", 5), ("Kiki", 7)],
-            Self::Kokoro => &[("af_heart", 3), ("af_bella", 2), ("am_michael", 16), ("bf_emma", BF_EMMA), ("bm_george", BM_GEORGE)],
+            Self::Kokoro => &[
+                ("af_heart", 3),
+                ("af_alloy", 0),
+                ("af_aoede", 1),
+                ("af_bella", 2),
+                ("af_jessica", 4),
+                ("af_kore", 5),
+                ("af_nicole", 6),
+                ("af_nova", 7),
+                ("af_river", 8),
+                ("af_sarah", 9),
+                ("af_sky", 10),
+                ("am_adam", 11),
+                ("am_echo", 12),
+                ("am_eric", 13),
+                ("am_fenrir", 14),
+                ("am_liam", 15),
+                ("am_michael", 16),
+                ("am_onyx", 17),
+                ("am_puck", 18),
+                ("bf_alice", 20),
+                ("bf_emma", 21),
+                ("bf_isabella", 22),
+                ("bf_lily", 23),
+                ("bm_daniel", 24),
+                ("bm_george", 26),
+                ("bm_lewis", 27),
+            ],
         };
         let name = voice.unwrap_or(voices[0].0);
         voices

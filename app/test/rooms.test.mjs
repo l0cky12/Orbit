@@ -29,6 +29,7 @@ const { selectBot, startOver } = await load("/src/ui/actions.ts");
 const { runMainWindow } = await load("/src/native/desktop.ts");
 const { registeredBots } = await load("/src/native/roster.ts");
 const { client, httpClient, isMissing } = await load("/src/components/multi-agent/client.ts");
+const { whoRepliesEntry } = await load("/src/components/multi-agent/RoomDialogs.tsx");
 const state = await load("/src/components/multi-agent/state.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 
@@ -81,6 +82,21 @@ test("each tool of the Bots has a readable title", () => {
   }
 });
 
+test("Who replies shows the selected room mode and only offers Auto on supported daemons", () => {
+  const members = [{ id: "pip", name: "Pip" }, { id: "marlow", name: "Marlow" }];
+  const choices = (replyMode, speakerId = null) => whoRepliesEntry({ id: "r1", members, replyMode, speakerId })[0].sub;
+  const auto = choices("auto");
+  assert.deepEqual(auto.map(({ label }) => label), ["Auto", "Everyone", "Speaker"]);
+  assert.equal(auto[0].checked, true);
+  assert.equal(auto[1].checked, false);
+  assert.equal(choices("everyone")[1].checked, true);
+  const speaker = choices("speaker", "marlow")[2];
+  assert.equal(speaker.value, "Marlow");
+  assert.deepEqual(speaker.sub.map(({ label, checked }) => [label, checked]), [["Pip", false], ["Marlow", true]]);
+  assert.deepEqual(choices(undefined).map(({ label }) => label), ["Everyone", "Speaker"]);
+  assert.deepEqual(whoRepliesEntry({ members }), []);
+});
+
 test("the desktop client names one action for each call, and the page names no route", async () => {
   assert.ok(client);
   actions.length = 0;
@@ -89,6 +105,7 @@ test("the desktop client names one action for each call, and the page names no r
   await client.room("r1");
   await client.createRoom("Plan", ["a", "b"]);
   await client.updateRoom("r1", { title: "New" });
+  await client.updateRoom("r1", { replyMode: "auto" });
   await client.setSpeaker("r1", "pip");
   await client.setSpeaker("r1", null);
   await client.deleteRoom("r1");
@@ -104,6 +121,7 @@ test("the desktop client names one action for each call, and the page names no r
     { kind: "readRoom", room: "r1" },
     { kind: "createRoom", title: "Plan", members: ["a", "b"] },
     { kind: "updateRoom", room: "r1", title: "New" },
+    { kind: "updateRoom", room: "r1", replyMode: "auto" },
     { kind: "setSpeaker", room: "r1", speaker: "pip" },
     { kind: "setSpeaker", room: "r1", speaker: null },
     { kind: "deleteRoom", room: "r1" },
@@ -126,6 +144,7 @@ test("the page version sends each call to one route of agentd and escapes the id
   await http.room("a/b");
   await http.createRoom("Plan", ["a", "b"]);
   await http.updateRoom("r1", { members: ["a"] });
+  await http.updateRoom("r1", { replyMode: "auto" });
   await http.setSpeaker("r1", null);
   await http.deleteRoom("r1");
   await http.post("r1", "Hi", "m1");
@@ -138,6 +157,7 @@ test("the page version sends each call to one route of agentd and escapes the id
     ["GET", "/v1/rooms/a%2Fb", undefined],
     ["POST", "/v1/rooms", { title: "Plan", members: ["a", "b"] }],
     ["PATCH", "/v1/rooms/r1", { members: ["a"] }],
+    ["PATCH", "/v1/rooms/r1", { replyMode: "auto" }],
     ["PATCH", "/v1/rooms/r1", { speaker: null }],
     ["DELETE", "/v1/rooms/r1", undefined],
     ["POST", "/v1/rooms/r1/messages", { text: "Hi", id: "m1" }],
@@ -249,7 +269,7 @@ test("agentd gets no roster while it is not connected, and then the whole one", 
   assert.deepEqual(lastSync().bots.map(({ id }) => id), bots.map(({ id }) => id));
   for (const sent of lastSync().bots) {
     const bot = bots.find(({ id }) => id === sent.id);
-    assert.deepEqual([sent.name, sent.instructions], [bot.name, instructionsOf(bot)]);
+    assert.deepEqual([sent.name, sent.about, sent.instructions], [bot.name, bot.about, instructionsOf(bot)]);
     assert.match(sent.instructions, new RegExp(`The user calls you "${bot.name}"`));
   }
 });
@@ -264,6 +284,9 @@ test("a change of a name or of the instructions is sent, and one that does not s
   await settled();
   assert.equal(syncs().length, before + 1);
   assert.equal(lastSync().bots.find(({ id }) => id === first.id).name, "Pipster");
+  core.updateBot({ botId: second.id, patch: { about: "Checks forecasts." } });
+  await settled();
+  assert.equal(lastSync().bots.find(({ id }) => id === second.id).about, "Checks forecasts.");
   core.updateBot({ botId: second.id, patch: { instructions: "Always answer in rhyme." } });
   await settled();
   assert.match(lastSync().bots.find(({ id }) => id === second.id).instructions, /Always answer in rhyme\./);

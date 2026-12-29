@@ -36,7 +36,8 @@ use crate::{
 };
 
 const STARTING: Duration = Duration::from_millis(100);
-const STARTED_BY: Duration = Duration::from_secs(20);
+// A cold Windows launch can take 45 seconds to load the bundled service.
+const STARTED_BY: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 20 });
 const CHECK: Duration = Duration::from_secs(3);
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -370,16 +371,18 @@ async fn keep_link(
             changed
         })
     };
+    let mut starting = true;
     loop {
         let probed = probe(&http, home).await;
         backoff.observe(probed.is_ok(), Instant::now());
         let wait = match probed {
             Ok(endpoint) => {
+                starting = false;
                 publish(Link::Connected(endpoint));
                 CHECK
             }
             Err(problem) => match daemon.as_mut().map(|daemon| (daemon.is_running(), daemon.started.elapsed())) {
-                Some((true, age)) if age < STARTED_BY => {
+                Some((true, age)) if starting && age < STARTED_BY => {
                     publish(Link::Connecting);
                     STARTING
                 }
@@ -394,7 +397,9 @@ async fn keep_link(
                 }
                 None => match launch.as_ref().map(|launch| launch.start(home, log)) {
                     Some(Ok(started)) => {
+                        starting = true;
                         *daemon = Some(started);
+                        publish(Link::Connecting);
                         STARTING
                     }
                     Some(Err(error)) => {
@@ -570,7 +575,7 @@ impl Client {
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        self.open(&format!("{}?after={after}", path_of(&["sessions", session, "stream"]))).await
+        self.open(&format!("{}?text=1&after={after}", path_of(&["sessions", session, "stream"]))).await
     }
 
     pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
@@ -623,6 +628,9 @@ impl Client {
         let mut body = message.body(bot);
         if let Some(mode) = voice {
             body["voiceCall"] = json!(mode);
+            if let Some(owner) = chat {
+                body["voiceParent"] = json!(owner);
+            }
         }
         let post = async |session: &str| {
             let mut path = path_of(&["sessions", session, "messages"]);
@@ -630,7 +638,7 @@ impl Client {
                 path.push('?');
                 path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
             }
-            if let Some(reply) = chat {
+            if let Some(reply) = chat.filter(|_| voice.is_none()) {
                 path.push(if message.skill.is_some() { '&' } else { '?' });
                 path.push_str("concurrent=1");
                 if !reply.is_empty() {
@@ -709,6 +717,7 @@ impl Client {
     }
 
     pub async fn providers(&self) -> Result<Overview, ApiError> {
+        self.wait_for_start().await.map_err(ApiError::Unreachable)?;
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
     }
 
@@ -1133,6 +1142,38 @@ mod tests {
             assert_eq!(client.routines().await.unwrap(), listing);
         };
         timeout(ANSWER_WITHIN, async { tokio::join!(serve, poll) }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn startup_provider_check_waits_for_the_link_and_reports_a_real_failure() {
+        let home = tempfile::tempdir().unwrap();
+        let (link, linked) = watch::channel(Link::Connecting);
+        let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
+        let check = client.providers();
+        tokio::pin!(check);
+        assert!(timeout(Duration::from_millis(10), &mut check).await.is_err());
+        link.send(Link::Unavailable("service exited".into())).unwrap();
+        assert!(matches!(check.await, Err(ApiError::Unreachable(reason)) if reason == "service exited"));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn startup_allows_a_slow_first_launch_but_still_detects_a_stall() {
+        let home = tempfile::tempdir().unwrap();
+        let log = home.path().join("agentd.log");
+        // Node waits on the supervisor's stdin pipe without ever publishing an endpoint.
+        let mut daemon = Some(Launch::at("node.exe".into()).start(home.path(), &log).unwrap());
+        for (age, expected_connecting) in [(45, true), (120, false)] {
+            daemon.as_mut().unwrap().started = Instant::now() - Duration::from_secs(age);
+            let (link, mut linked) = watch::channel(Link::Unavailable("initial".into()));
+            let mut backoff = Backoff::new();
+            tokio::select! {
+                () = keep_link(home.path(), None, &log, &link, &mut daemon, &mut backoff) => unreachable!(),
+                change = timeout(CHECK, linked.changed()) => change.unwrap().unwrap(),
+            }
+            assert_eq!(matches!(*linked.borrow(), Link::Connecting), expected_connecting);
+        }
+        daemon.unwrap().stop().await;
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
+import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider } from './provider.js';
 import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
@@ -153,8 +153,8 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
-  complete(request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {
-    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, beforeSend));
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, listener?.beforeSend));
   }
 
   async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {

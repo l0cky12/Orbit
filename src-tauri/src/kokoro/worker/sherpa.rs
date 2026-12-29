@@ -9,7 +9,7 @@ use std::{
 
 use libloading::Library;
 
-use crate::kokoro::{Answer, BF_EMMA, BM_GEORGE, Pack, assets::Runtime};
+use crate::kokoro::{Answer, BRITISH, Pack, assets::Runtime};
 
 use super::MAX_PCM_BYTES;
 
@@ -25,6 +25,7 @@ pub struct Engine {
     handle: NonNull<c_void>,
     sample_rate: i32,
     pauses: f32,
+    has_british: bool,
     destroy: Destroy,
     generate: Generate,
     free_audio: FreeAudio,
@@ -83,6 +84,7 @@ impl Engine {
                 handle,
                 sample_rate: sample_rate(handle.as_ptr()),
                 pauses: pack.pauses(),
+                has_british: pack == Pack::Kokoro,
                 destroy,
                 generate,
                 free_audio,
@@ -97,10 +99,7 @@ impl Engine {
 
     pub fn speak(&self, text: &str, speaker: i32, speed: f32) -> Option<Vec<u8>> {
         let text = CString::new(text).ok()?;
-        let extra = match speaker {
-            BF_EMMA | BM_GEORGE => c"{\"lang\":\"en\"}".as_ptr(),
-            _ => ptr::null(),
-        };
+        let extra = if self.has_british && BRITISH.contains(&speaker) { c"{\"lang\":\"en\"}".as_ptr() } else { ptr::null() };
         let config = GenerationConfig { silence_scale: self.pauses, sid: speaker, speed, extra, ..GenerationConfig::default() };
         // SAFETY: the engine owns a live handle and the library. The API owns and describes
         // the returned buffer, which stays live until free_audio below.

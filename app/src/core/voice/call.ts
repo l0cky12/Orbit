@@ -9,7 +9,7 @@ export type CallInput =
   | { kind: "error"; message: string };
 
 export function checkRoute(mode: CallMode, engine: SpeechEngine, speech: SpeechProvider) {
-  if (speech === "off") throw new Error("Choose a speech provider in Settings › Voice › Read aloud first.");
+  if (speech === "off") throw new Error("Choose a voice for this Bot first.");
   if (mode === "offline" && (engine.runtime !== "model" || speech !== "kokoro")) {
     throw new Error("Offline calls need a downloaded recognition model and a downloaded voice. Check Settings › Voice.");
   }
@@ -30,7 +30,7 @@ export function spokenSentences(markdown: string) {
 }
 
 interface CallIO {
-  send(turnId: string, text: string): Promise<void>;
+  send(turnId: string, text: string, owner?: string): Promise<void>;
   stop(turnId: string): Promise<void>;
   play(sentences: readonly string[], ended: () => void): { stop(): void; pause(): void; resume(): void };
   status(label: string): void;
@@ -44,11 +44,14 @@ interface Turn {
   interrupted: boolean;
   stopping: boolean;
   waiting: Set<string>;
+  tools: Set<string>;
 }
 
 /** Only a turn started by this call can speak or be stopped by the microphone. */
 export function conversation(io: CallIO) {
   let turn: Turn | null = null;
+  let background: Turn | null = null;
+  const later: string[][] = [];
   let pending = "";
   let closed = false;
   let muted = false;
@@ -72,7 +75,7 @@ export function conversation(io: CallIO) {
     if (hearing) return;
     const sentences = queue.shift();
     if (!sentences) {
-      if (!turn) io.status("Listening");
+      if (!turn) io.status(background?.waiting.size ? "Review in chat" : background ? "Thinking" : "Listening");
       return;
     }
     const current = ++generation;
@@ -109,13 +112,13 @@ export function conversation(io: CallIO) {
 
   function dispatch() {
     if (closed || muted || turn || !pending) return;
-    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: new Set() };
+    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: new Set(), tools: new Set() };
     turn = active;
     const text = pending;
     pending = "";
     io.status("Thinking");
     watchdog();
-    io.send(active.id, text).then(() => {
+    io.send(active.id, text, background?.id).then(() => {
       if (turn !== active) return;
       active.accepted = true;
       stopWhenAccepted(active);
@@ -125,34 +128,41 @@ export function conversation(io: CallIO) {
   }
 
   function event(value: AgentEvent) {
-    if (closed || !turn || value.seq <= lastSeq) return;
+    if (closed || (!turn && !background) || value.kind === "assistant_draft" || value.seq <= lastSeq) return;
     lastSeq = value.seq;
+    const owner = background && value.turnId === background.id ? background : turn;
+    if (!owner || (value.turnId && value.turnId !== owner.id)) return;
     if (value.kind === "turn_started") {
-      if (turn.started && value.turnId !== turn.id) return fail(new Error("The conversation changed. Start a new call."));
-      if (value.turnId !== turn.id) return;
-      turn.started = true;
-      stopWhenAccepted(turn);
+      owner.started = true;
+      stopWhenAccepted(owner);
     }
-    if (!turn.started) return;
+    if (!owner.started) return;
+    if (value.kind === "tool_started") owner.tools.add(value.callId);
     if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval" && value.policyReason === undefined)) {
-      turn.waiting.add(value.callId);
-      pending = "";
+      owner.waiting.add(value.callId);
+      if (owner === turn) pending = "";
       io.status("Review in chat");
     } else if (value.kind === "approval_decided" || value.kind === "tool_result") {
-      turn.waiting.delete(value.callId);
-      if (!turn.waiting.size && !audio) io.status("Thinking");
-    } else if (!turn.interrupted && value.kind === "assistant_message") {
+      owner.waiting.delete(value.callId);
+      if (value.kind === "tool_result") owner.tools.delete(value.callId);
+      if (!owner.waiting.size && !audio) io.status("Thinking");
+    } else if (!owner.interrupted && value.kind === "assistant_message") {
       const sentences = value.content.flatMap((part) => part.type === "text" && part.text ? spokenSentences(part.text) : []);
-      if (sentences.length) queue.push(sentences);
+      if (sentences.length) (owner === background && turn ? later : queue).push(sentences);
       if (!audio && queue.length) playNext();
     } else if (value.kind === "turn_ended") {
-      const interrupted = turn.interrupted;
-      turn = null;
-      clearTimeout(timer);
-      if (value.status !== "completed") silence();
-      if (value.status === "failed" && !interrupted) return fail(new Error("The bot could not reply. Check the conversation."));
-      if (!audio && !hearing) io.status("Listening");
-      dispatch();
+      if (owner === background) {
+        background = null;
+        if (value.status !== "completed") later.length = 0;
+      } else {
+        turn = null;
+        clearTimeout(timer);
+        if (value.status !== "completed") silence();
+        if (value.status === "failed" && !owner.interrupted && !background) return fail(new Error("The bot could not reply. Check the conversation."));
+        if (!pending) queue.push(...later.splice(0));
+        dispatch();
+      }
+      if (!audio && !hearing) resume();
     }
     watchdog();
   }
@@ -163,7 +173,7 @@ export function conversation(io: CallIO) {
       audio.resume();
       io.status("Speaking");
     } else if (queue.length) playNext();
-    else io.status(turn?.waiting.size ? "Review in chat" : turn ? "Thinking" : "Listening");
+    else io.status((turn ?? background)?.waiting.size ? "Review in chat" : turn || background ? "Thinking" : "Listening");
   }
 
   return {
@@ -179,7 +189,14 @@ export function conversation(io: CallIO) {
         return;
       }
       hearing = Math.max(0, hearing - 1);
-      if (turn?.waiting.size || input.kind !== "transcript" || !input.text.trim()) return resume();
+      if (input.kind !== "transcript" || !input.text.trim()) return resume();
+      // Leave short acknowledgements at the review card. Even a longer spoken
+      // response runs without tools and can never decide the pending action.
+      if ((turn ?? background)?.waiting.size && /^(yes|no|ok|okay|approve|deny)[.!]?$/i.test(input.text.trim())) return resume();
+      if (turn && (turn.tools.size || turn.waiting.size)) {
+        background = turn;
+        turn = null;
+      }
       interrupt();
       pending = [pending, input.text.trim()].filter(Boolean).join(" ");
       dispatch();
@@ -199,6 +216,10 @@ export function conversation(io: CallIO) {
       clearTimeout(timer);
       pending = "";
       interrupt();
+      if (background && !background.waiting.size) {
+        background.interrupted = true;
+        stopWhenAccepted(background);
+      }
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { Db } from './db.js';
+import { fold } from './session.js';
 import type { ChatInput, EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
@@ -128,6 +129,31 @@ export class ChatTasks {
     if (!latest) return;
     const event = this.log.read(latest.session, latest.seq - 1, 1)[0];
     return event?.kind === 'turn_started' ? event.persona : undefined;
+  }
+
+  /** Keep the original tool, permissions and result in the call's own history.
+   * An independent spoken question gets a fresh, tool-free chat task. */
+  duringCall(root: string, owner: string, input: ChatInput) {
+    return this.log.transaction(() => {
+      if (this.find(root, input.turnId)) return 'duplicate';
+      const events = this.log.read(root);
+      const state = fold(events);
+      if (state.origin.kind !== 'chat') return 'busy';
+      // The tool can finish between capture and POST. Only the most recent
+      // completed call can win that race, never a stopped or replaced turn.
+      const last = events.at(-1);
+      const turn = !state.turn && last?.kind === 'turn_ended' && last.status === 'completed'
+        ? fold(events.slice(0, -1)).turn : state.turn;
+      if (turn?.turnId !== owner || turn.voiceCall !== 'standard') return 'busy';
+      const { persona, title } = state;
+      if (input.persona && input.persona.id !== persona?.id) return 'other_bot';
+      if (!turn.calls.some(call => call.started || call.access === 'needs_approval')) return 'busy';
+      const selection = turn.selection ?? undefined;
+      const session = this.engine.createSession(title, {
+        kind: 'task', parentSessionId: root, original: input.turnId, ...(persona && { botId: persona.id }),
+      }, selection);
+      return this.engine.post(session, input.text, input.turnId, selection, persona ?? undefined, undefined, 'standard', undefined, 'user');
+    });
   }
 
   submit(root: string, input: ChatInput, reply: string | null) {

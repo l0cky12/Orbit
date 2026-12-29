@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { stageHetznerService } from '../src/boxes/hetzner-provider.js';
 import { ByoBoxes, CloudToken, type CloudView } from '../src/boxes/byo-boxes.js';
 import type { BoxConnection, ByoBox, ByoBoxSpec, CloudId } from '../src/boxes/byo-types.js';
 import { EncryptedFileKeychain } from '../src/keychain.js';
@@ -225,6 +226,19 @@ describe('Hetzner', () => {
     expect(header).toBe('#cloud-config');
     return JSON.parse(rest.join('\n')) as { packages: string[]; write_files: { path: string; permissions: string; content: string }[] };
   };
+
+  it('stages only the current service and helper, pinned to the installed image', async () => {
+    const { boxes, clouds } = await signedIn('hetzner');
+    await boxes.create('hetzner', SPECS.hetzner);
+    const image = 'sha256:' + 'a'.repeat(64);
+    const files = stageHetznerService(image);
+    expect(files.map(file => file.path)).toEqual(['/usr/local/sbin/orbit-box-create', '/etc/systemd/system/orbit-box.service']);
+    for (const file of files) {
+      const original = cloudInitOf(clouds).write_files.find(each => each.path === file.path)!;
+      expect(file).toEqual({ ...original, content: original.content.replace(IMAGE, image) });
+    }
+    for (const invalid of [IMAGE, 'sha256:abc', image + ' extra']) expect(() => stageHetznerService(invalid)).toThrow(/image ID/);
+  });
 
   it('is asked for a Debian 13 server that nobody can reach from the internet, and that sets itself up', async () => {
     const { boxes, clouds } = await signedIn('hetzner');

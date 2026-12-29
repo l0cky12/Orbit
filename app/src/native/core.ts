@@ -117,7 +117,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
     }
     if (event.kind !== "turn_ended" || event.status === "cancelled") continue;
     if (event.status === "failed") return { kind: "failure", text: event.reason };
-    const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot") || item.kind === "question");
+    const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot" && !item.id.startsWith("draft:")) || item.kind === "question");
     return said ? { kind: "reply", text: firstLine(said) } : null;
   }
   return null;

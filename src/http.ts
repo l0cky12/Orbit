@@ -39,7 +39,7 @@ import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
-import { Permissions } from './permissions.js';
+import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -57,6 +57,7 @@ import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
+import { VoiceSample } from './voice/voices.js';
 import { EventSchedule } from './triggers/event.js';
 import { UsageWindow, type UsageHistory } from './usage.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
@@ -97,7 +98,7 @@ export const RoutineFields = z.strictObject({
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
-const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
@@ -278,7 +279,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional(), voiceParent: z.string().min(1).max(100).optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
@@ -345,6 +346,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const settings = policy.permissions;
   const permissionsView = () => ({
     ...settings.current,
+    botBlocks: settings.current.botBlocks ?? {},
     inheritedReviewer: engine.inheritedReviewer,
     certs: trustedCAs(settings.home),
     routeActive: homeRouteFor(settings.home)?.active() === 'home',
@@ -382,9 +384,12 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         await request.canStoreText();
         const id = param(request, 'id');
         if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
-        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
-          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
-          : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
+        if (message.voiceParent && (!message.turnId || message.voiceCall !== 'standard')) throw new HttpError(400, 'A spoken follow-up needs a standard call and a turn ID.');
+        const result = message.voiceParent && message.turnId
+          ? tasks.duringCall(id, message.voiceParent, { ...message, turnId: message.turnId })
+          : request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+            ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+            : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
@@ -461,15 +466,22 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const { certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = await request.body(Permissions.extend({
+      const update = await request.body(z.union([AppChange, Permissions.extend({
         inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
-      }));
+      })]));
+      if ('blocked' in update) {
+        settings.changeApps(update);
+        engine.closeDeniedApprovals();
+        return ok(permissionsView());
+      }
+      // An older client or stale Settings window cannot clear a Bot's blocks.
+      const { botBlocks: _blocks, certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = update;
       const previous = trustedCAs(settings.home);
       try {
         setTrustedCAs(settings.home, certs);
         try {
-          settings.save(next);
+          settings.save({ ...next, botBlocks: settings.current.botBlocks });
         } catch (error) {
           setTrustedCAs(settings.home, previous);
           throw error;
@@ -832,11 +844,21 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const { provider, text } = await request.body(SpeechRequest);
-        const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
+        const { text, ...asked } = await request.body(SpeechRequest);
+        const samples = await orBadGateway(() => speech.speak(providers, { ...asked, text: secrets.redact(text) }, request.signal));
         return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
     ],
+    [
+      'POST',
+      '/v1/voice/sample',
+      async (request) => {
+        const asked = await request.body(VoiceSample);
+        const samples = await orBadGateway(() => speech.sample(providers, asked));
+        return { content: { size: samples.length, stream: Readable.from([samples]) } };
+      },
+    ],
+    ['GET', '/v1/voice/voices', async () => ok({ voices: await speech.voices(providers) })],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
@@ -917,26 +939,47 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
+async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal, text: boolean): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
+  let pending = true;
   const unsubscribe = log.subscribe((changed) => {
-    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) wake();
+    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) {
+      pending = true;
+      wake();
+    }
   });
+  // A reconnect receives the latest snapshot after catching up. Its seq is only
+  // the reader's existing cursor. Never assign an SSE id to an unsaved draft.
+  const sent = new Map<string, string>();
+  const drafts = text && sessionId ? log.watchDrafts(sessionId, () => wake()) : undefined;
   let cursor = after;
   try {
     while (!closed.aborted) {
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
-      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      const page: AgentEvent[] = !pending ? [] : sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      pending = page.length === EVENT_PAGE;
       for (const event of page) {
         cursor = event.seq;
         yield Buffer.from(formatEvent(event));
       }
-      if (page.length < EVENT_PAGE) await changed;
+      if (pending) continue;
+      if (drafts) {
+        const current = drafts.current();
+        for (const id of sent.keys()) if (!current.some(d => d.turnId === id)) sent.delete(id);
+        for (const { turnId, text } of current) {
+          if (sent.get(turnId) === text) continue;
+          sent.set(turnId, text);
+          const snapshot = { kind: 'assistant_draft', sessionId, turnId, seq: cursor, at: new Date().toISOString(), text };
+          yield Buffer.from(`event: assistant_draft\ndata: ${JSON.stringify(snapshot)}\n\n`);
+        }
+      }
+      await changed;
     }
   } finally {
+    drafts?.close();
     unsubscribe();
   }
 }
@@ -1108,7 +1151,7 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
+      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed, url.searchParams.get('text') === '1'));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));

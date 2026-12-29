@@ -43,10 +43,17 @@ async fn sends_only_text_for_cleanup() {
 #[tokio::test]
 async fn gives_the_audio_or_the_reason_there_is_none() {
     let daemon = Daemon::answering(|_| (200, json!("samples"))).await;
-    assert_eq!(daemon.client.speech(PlaybackProvider::Xai, "Hello").await.unwrap(), b"samples");
-    assert_eq!(daemon.asked(), [("POST /v1/voice/speech".into(), json!({ "provider": "xai", "text": "Hello" }))]);
+    assert_eq!(daemon.client.speech(PlaybackProvider::Xai, "rex", "Hello").await.unwrap(), b"samples");
+    assert_eq!(daemon.client.voice_sample(PlaybackProvider::Deepgram, "aura-2-draco-en").await.unwrap(), b"samples");
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("POST /v1/voice/speech".into(), json!({ "provider": "xai", "voice": "rex", "text": "Hello" })),
+            ("POST /v1/voice/sample".into(), json!({ "provider": "deepgram", "voice": "aura-2-draco-en" })),
+        ]
+    );
 
     let daemon = Daemon::answering(|_| (502, json!({ "error": "Add a Gemini key first." }))).await;
-    let refusal = daemon.client.speech(PlaybackProvider::Gemini, "Hello").await;
+    let refusal = daemon.client.speech(PlaybackProvider::Gemini, "Kore", "Hello").await;
     assert!(matches!(refusal, Err(ApiError::Refused(why)) if why == "Add a Gemini key first."));
 }

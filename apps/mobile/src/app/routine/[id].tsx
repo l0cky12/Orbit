@@ -33,7 +33,7 @@ export default function RoutineScreen() {
   const theme = useTheme();
   const load = useCallback(async () => {
     const [routine, runs] = await Promise.all([client.routine(id), client.runs(id)]);
-    return { routine, runs };
+    return { routine, runs, checkedAt: Date.now() };
   }, [client, id]);
   const resource = useResource(load, REFRESH_MS);
   const { data, error, reload, replace } = resource;
@@ -74,6 +74,7 @@ export default function RoutineScreen() {
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (
         <>
+          {!!error && <Label color="warn">History may be stale. Last contact {new Date(data.checkedAt).toLocaleString()}.</Label>}
           <Card style={styles.card}>
             <View style={styles.line}>
               <View style={styles.grow}>

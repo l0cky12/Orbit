@@ -4,6 +4,7 @@ import type { AccountAction, ApiProvider, Cli, CliStatus, Install, Login, LoginM
 
 interface Providers {
   readonly overview: Overview | null;
+  readonly checkedAt?: number;
   readonly checking: boolean;
   readonly trouble: string | null;
 }
@@ -54,11 +55,11 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
 
   async function read() {
     changes = [];
-    store.set({ checking: true });
+    store.set({ checking: true, trouble: null });
     try {
       const answer = await service.providerOverview();
       show(changes.reduce((overview, change) => change(overview), answer));
-      store.set({ checking: false, trouble: null });
+      store.set({ checking: false, trouble: null, checkedAt: Date.now() });
     } catch (error) {
       store.set({ checking: false, trouble: troubleOf(error) });
     }

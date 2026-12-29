@@ -68,6 +68,6 @@ export const readRoom = async (api: ApiClient, id: string) => (await api.call<{ 
 export const quietRoom = (api: ApiClient, id: string) =>
   until('the room to go quiet', async () => {
     const room = await readRoom(api, id);
-    return room.members.every(({ status }) => status === 'idle') && room.messages.at(-1)?.kind !== 'user' && room;
+    return !room.routing && room.members.every(({ status }) => status === 'idle') && room.messages.at(-1)?.kind !== 'user' && room;
   });
 export const workersOf = async (api: ApiClient, session: Session) => (await api.call<{ subagents: SubagentView[] }>('GET', `/v1/subagents?session=${session.id}`)).subagents;

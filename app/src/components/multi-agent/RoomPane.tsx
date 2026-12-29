@@ -170,7 +170,12 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
   }, [room.messages]);
   return (
     <>
-      {items.length === 0 && <p className="room-empty">{`Every Bot answers each message. Use @ to ask only some of them, or write “only ${room.members[0]?.name ?? "one Bot"} respond to me” to hear from one.`}</p>}
+      {items.length === 0 && (
+        <p className="room-empty">
+          {room.replyMode === "auto" ? "Send a message and the Bots will decide who should respond. " : room.speakerId ? "The speaker combines the Bots’ answers. " : room.speakerId === null ? "Every Bot replies. " : ""}
+          Use @ to ask one or more Bots directly.
+        </p>
+      )}
       {items.map((item, at) => (
         <Fragment key={item.id}>
           <Entry item={item} gap={gapBefore(item, items[at - 1])} botId={room.id} />
@@ -194,10 +199,11 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
 
 function Working({ room }: { room: RoomView }) {
   const active = room.members.flatMap((member) => runsOf(member).map((run) => ({ ...run, id: member.id, name: member.name })));
-  if (!active.length) return null;
+  if (!active.length && !room.routing) return null;
   const textOf = (requestId: string | undefined) => room.messages.find(({ id }) => id === requestId)?.text;
   return (
     <div className="room-activity" role="group" aria-label="Active Bots" aria-live="polite">
+      {room.routing && <span className="room-task">Choosing who should respond…</span>}
       {active.map(({ id, name, sessionId, turnId, requestId, status }) => {
         // The message only matters once a Bot works on two of them.
         const twice = active.filter((other) => other.id === id).length > 1;
@@ -326,7 +332,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
-        placeholder={speaker ? `Message ${speaker}, or @ another Bot` : "Message every Bot, or @ one"}
+        placeholder={speaker ? `Message ${speaker}, or @ another Bot` : room.replyMode !== "auto" && room.speakerId === null ? "Message every Bot, or @ one" : "Message the room or @ a Bot"}
         value={text}
         aria-autocomplete="list"
         aria-haspopup="listbox"
@@ -367,7 +373,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
     });
   }, [room?.messages]);
   const working = room ? workingLine(room.members) : "";
-  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0} ${room?.gathers?.length ?? 0}` });
+  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${room?.routing ?? false} ${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0} ${room?.gathers?.length ?? 0}` });
   const fill = useFill(bot);
   return (
     <main className="chat room-pane" id="chat" style={fill}>

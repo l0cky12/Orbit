@@ -96,10 +96,10 @@ export class Routines {
     this.#historyRows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`);
   }
 
-  create({ title, prompt, schedule, botId, changeAlerts = false }: RoutineDraft & { botId?: string | undefined; changeAlerts?: boolean | undefined }, now = new Date()): Routine {
+  create({ title, prompt, schedule, botId, paused = false, changeAlerts = false }: RoutineDraft & { paused?: boolean | undefined; botId?: string | undefined; changeAlerts?: boolean | undefined }, now = new Date()): Routine {
     const createdAt = now.toISOString();
     const nextRunAt = firstRun(schedule, this.#secrets, now);
-    const created = this.#clean({ id: randomUUID(), ...(botId && { botId }), title, prompt, schedule, paused: false, changeAlerts, comparisonValue: null, nextRunAt, createdAt, updatedAt: createdAt });
+    const created = this.#clean({ id: randomUUID(), ...(botId && { botId }), title, prompt, schedule, paused, changeAlerts, comparisonValue: null, nextRunAt: paused ? null : nextRunAt, createdAt, updatedAt: createdAt });
     this.#db.transaction(() => {
       this.#db
         .prepare(

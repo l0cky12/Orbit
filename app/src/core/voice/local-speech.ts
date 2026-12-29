@@ -9,20 +9,12 @@ export type KittenSpeaker = typeof KITTEN_SPEAKERS[number];
 export const SPEAKERS = ["af_heart", "af_bella", "am_michael", "bf_emma", "bm_george"] as const;
 export type Speaker = typeof SPEAKERS[number];
 
-export const speakers: Record<Speaker, string> = {
-  af_heart: "Heart · US",
-  af_bella: "Bella · US",
-  am_michael: "Michael · US",
-  bf_emma: "Emma · UK",
-  bm_george: "George · UK",
-};
-
 export const packs = {
   // Approximate MB including the pinned Linux runtime, in x86-64 and ARM64 order.
-  legacy: { name: "Kokoro Legacy", size: [157, 160], installed: [248, 255], description: "Maple · US English. You cannot download this version again." },
-  piper: { name: "Piper", size: [77, 80], installed: [114, 121], description: "Kristin · US English. Fastest on older computers." },
-  kitten: { name: "KittenTTS", size: [41, 44], installed: [78, 85], description: "Six English voices. Smallest download." },
-  kokoro: { name: "Kokoro", size: [360, 363], installed: [434, 441], description: "Five US and UK voices. For four or more cores." },
+  legacy: { name: "Kokoro Legacy", size: [157, 160], installed: [248, 255], description: "US English. You cannot download this version again." },
+  piper: { name: "Piper", size: [77, 80], installed: [114, 121], description: "US English. Fastest on older computers." },
+  kitten: { name: "KittenTTS", size: [41, 44], installed: [78, 85], description: "English. Smallest download." },
+  kokoro: { name: "Kokoro", size: [360, 363], installed: [434, 441], description: "US and UK English. For four or more cores." },
 } as const;
 
 export function storageOf(pack: VoicePack, installed: boolean, arch?: string) {

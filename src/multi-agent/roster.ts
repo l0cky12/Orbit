@@ -4,7 +4,7 @@ import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
 import { Refused } from './schema.js';
 
-export type Agent = { id: string; name: string; instructions: string; selection: Selection | null; sessionId: string };
+export type Agent = { id: string; name: string; about?: string | undefined; instructions: string; selection: Selection | null; sessionId: string };
 type Row = Omit<Agent, 'selection'> & { selection: string | null };
 
 const COLUMNS = 'id, name, instructions, selection, session_id AS sessionId';
@@ -27,7 +27,7 @@ export class Roster {
   }
 
   get(id: string): Agent | null {
-    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agents WHERE id = ?`).get(id);
+    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS}, about FROM agents WHERE id = ?`).get(id);
     return row ? this.#toAgent(row) : null;
   }
 
@@ -56,9 +56,9 @@ export class Roster {
       throw new Refused('invalid', 'each Bot needs its own id and its own session');
     }
     this.#db.prepare('DELETE FROM agents').run();
-    const insert = this.#db.prepare('INSERT INTO agents (id, name, instructions, selection, session_id, position) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const [position, { id, name, instructions, selection, sessionId }] of agents.entries()) {
-      insert.run(id, this.#secrets.redact(name), this.#secrets.redact(instructions), selection ? JSON.stringify(selection) : null, sessionId, position);
+    const insert = this.#db.prepare('INSERT INTO agents (id, name, about, instructions, selection, session_id, position) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const [position, { id, name, about = '', instructions, selection, sessionId }] of agents.entries()) {
+      insert.run(id, this.#secrets.redact(name), this.#secrets.redact(about), this.#secrets.redact(instructions), selection ? JSON.stringify(selection) : null, sessionId, position);
     }
   }
 

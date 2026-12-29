@@ -21,6 +21,7 @@ test("the content of a file decides its type, not its name", async () => {
   assert.equal(await typeOf("wave.gif", "GIF89a"), "image/gif");
   assert.equal(await typeOf("tiny.webp", "RIFF\n\n\n\nWEBPVP8 "), "image/webp");
   assert.equal(await typeOf("report.pdf", PDF), "application/pdf");
+  assert.equal(await typeOf("cargo.csv", "name,count\nMaple,93"), "text/plain");
   assert.equal(await typeOf("main.rs", "fn main() {}"), "text/plain");
   assert.equal(await typeOf("notes.md", "é".repeat(5_000)), "text/plain");
 });

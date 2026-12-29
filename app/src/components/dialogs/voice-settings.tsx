@@ -1,86 +1,92 @@
-import { useEffect } from "react";
-import { modelOf } from "../../core/voice/catalog";
-import { CLOUD_NAMES, CLOUD_PROVIDERS, cloudNameOf, firstVoice, LANGUAGES, speechEngine, type VoiceConfig } from "../../core/voice/config";
-import { useStore } from "../../lib/store";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { firstVoice } from "../../core/voice/config";
+import { isNative } from "../../native/bridge";
 import { build } from "../../ui/build";
 import { useView } from "../../ui/session";
-import { changeVoice, downloads } from "../../ui/voice";
-import { Fact, PickRow, Row, Section, type Choice } from "./setting-rows";
+import { Icon } from "../Icon";
+import { Switch } from "../Switch";
+import { Fact, Row, Section, setPref } from "./setting-rows";
 import { CleanupSettings } from "./voice-cleanup";
-import { CloudKey } from "./voice-cloud";
 import { Dictionaries } from "./voice-dictionary";
 import { Microphones } from "./voice-microphones";
 import { Models } from "./voice-models";
 import { ReadAloudSettings } from "./voice-read-aloud";
-import { useVoiceStatus } from "./voice-state";
+import "../details/voices.css";
 
-const ENGINE_CHOICES: readonly Choice<VoiceConfig["engine"]>[] = [
-  { value: "local", label: "Local" },
-  ...CLOUD_PROVIDERS.map((value) => ({ value, label: CLOUD_NAMES[value] })),
-];
-const LANGUAGE_NAMES: Readonly<Record<VoiceConfig["language"], string>> = { en: "English", es: "Spanish", de: "German", fr: "French" };
-const LANGUAGE_CHOICES = LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAMES[value] }));
-const OWN_NAMES: Readonly<Record<string, string>> = { file: "Your whisper.cpp file", server: "Your speech server" };
+const TABS = [["models", "Models"], ["microphone", "Microphone"], ["read-aloud", "Read aloud"]] as const;
+type Tab = (typeof TABS)[number][0];
 
-const EnginePick = ({ voice }: { voice: VoiceConfig }) => {
-  const provider = cloudNameOf(voice);
-  return (
-    <PickRow
-      label="Engine" name="voiceEngine" choices={ENGINE_CHOICES} value={voice.engine} onPick={(engine) => changeVoice({ engine })}
-      note={provider ? `Sends each recording to ${provider} over the internet` : voice.model === "server" ? "Sends recordings to your speech server" : "Runs on this computer. Recordings stay here and no key is needed."}
-    />
-  );
-};
-
-function DesktopVoice({ voice }: { voice: VoiceConfig }) {
-  const { status, trouble, isChecking, askAgain } = useVoiceStatus(speechEngine(voice));
-  const downloading = useStore(downloads, ({ running }) => running?.id);
-  useEffect(askAgain, [askAgain, downloading]);
-  const isReady = status?.engine.state === "ready";
-  const ready = voice.engine === "local"
-    ? { name: "Ready", note: "The microphone button and voice calls use it" }
-    : { name: "Key saved", note: "The microphone button and voice calls use it. The first dictation shows whether the key works." };
-  const name = cloudNameOf(voice) ?? modelOf(voice.model)?.name ?? OWN_NAMES[voice.model];
-  const missing = name ? status?.engine.detail : "Press Use on a model below";
-  return (
-    <>
-      <Section>
-        <EnginePick voice={voice} />
-        <Row label={name ?? "No model chosen"} note={trouble ?? (isReady ? ready.note : missing)}>
-          <span className="fact" data-check="voice" data-state={isChecking ? undefined : isReady ? "ready" : "missing"}>
-            {isChecking ? "Checking" : isReady ? ready.name : "Not ready"}
-          </span>
-        </Row>
-        {voice.engine === "local" && voice.model === "canary-180m" && (
-          <PickRow
-            label="Spoken language" name="voiceLanguage" note="Canary has to know it before it listens" choices={LANGUAGE_CHOICES} value={voice.language}
-            onPick={(language) => changeVoice({ language })}
-          />
-        )}
-      </Section>
-      {voice.engine === "local"
-        ? <Models voice={voice} installed={status?.installed ?? []} />
-        : <CloudKey key={voice.engine} provider={voice.engine} onChange={askAgain} />}
-      <Microphones saved={voice.microphones} />
-    </>
-  );
-}
-
-const BrowserVoice = ({ voice }: { voice: VoiceConfig }) => (
+const NeedsDesktop = ({ note }: { note: string }) => (
   <Section>
-    <EnginePick voice={voice} />
-    <Fact label="Needs the desktop app" value="Not ready" note="A browser page cannot record for these engines. Dictate stays simulated here." />
+    <Fact label="Needs the desktop app" value="Not ready" note={note} />
   </Section>
 );
 
-export function Voice() {
-  const voice = useView((v) => v.prefs.voice ?? firstVoice);
+function OfflineCalls() {
+  const offline = useView((v) => v.prefs.offlineCalls ?? false);
   return (
-    <>
-      {build.localVoice ? <DesktopVoice voice={voice} /> : <BrowserVoice voice={voice} />}
+    <Section title="Calls">
+      <Row label="Offline calls only"
+        note="Uses downloaded recognition, a downloaded voice and an installed Ollama model on this computer. All tools are off during offline calls. Dictation and Read aloud use their own settings.">
+        <Switch large label="Offline calls only" on={offline} onToggle={() => setPref("offlineCalls", !offline)} />
+      </Row>
+      <Row label="Call privacy" note={offline
+        ? "Transcripts stay in this chat. If you switch to a hosted bot later, it can receive this history. Use headphones to avoid echo."
+        : "Calls use the speech model above and save transcripts in this chat. Review tool approvals here. Use headphones to avoid echo."}>{null}</Row>
+    </Section>
+  );
+}
+
+const Advanced = () => (
+  <details className="voice-advanced">
+    <summary>
+      <Icon name="chevronRight" size={14} />
+      <span><b>Advanced</b><small>Dictionaries, transcript cleanup{isNative && " and offline calls"}</small></span>
+    </summary>
+    <div>
       <Dictionaries />
       <CleanupSettings />
-      <ReadAloudSettings />
-    </>
+      {isNative && <OfflineCalls />}
+    </div>
+  </details>
+);
+
+const STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
+
+export function Voice({ find }: { find?: string | undefined }) {
+  const voice = useView((v) => v.prefs.voice ?? firstVoice);
+  const [tab, setTab] = useState<Tab>(() => TABS.find(([id]) => id === find)?.[0] ?? "models");
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (find) list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }, [find]);
+  const move = (event: KeyboardEvent) => {
+    const step = STEPS[event.key];
+    if (!step) return;
+    const next = TABS[(TABS.findIndex(([id]) => id === tab) + step + TABS.length) % TABS.length]![0];
+    setTab(next);
+    list.current?.querySelector<HTMLElement>(`#voice-tab-${next}`)?.focus();
+    event.preventDefault();
+  };
+  const panels: Readonly<Record<Tab, () => ReactNode>> = {
+    models: () => (build.localVoice ? <Models voice={voice} /> : <NeedsDesktop note="A browser page cannot record for these models. Dictate stays simulated here." />),
+    microphone: () => (build.localVoice ? <Microphones saved={voice.microphones} /> : <NeedsDesktop note="The browser chooses the microphone." />),
+    "read-aloud": () => <ReadAloudSettings />,
+  };
+  return (
+    <div className="voice-settings">
+      <div className="voice-tabs" role="tablist" aria-label="Voice" ref={list} onKeyDown={move}>
+        {TABS.map(([id, label]) => (
+          <button
+            key={id} role="tab" id={`voice-tab-${id}`} data-voice-tab={id} aria-selected={id === tab} aria-controls="voice-tab-panel"
+            tabIndex={id === tab ? 0 : -1} onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="voice-tab-panel" aria-labelledby={`voice-tab-${tab}`}>{panels[tab]()}</div>
+      <Advanced />
+    </div>
   );
 }

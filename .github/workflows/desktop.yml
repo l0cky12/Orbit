@@ -2,20 +2,20 @@ name: Desktop
 
 on:
   pull_request:
-    paths:
+    # Later lines win. Linux builds none of the excluded files. windows.rs is about the app's windows, so it counts.
+    paths: &paths
       - src-tauri/**
+      - '!src-tauri/**/*_windows.rs'
+      - '!src-tauri/**/*.ps1'
+      - '!src-tauri/tauri.windows.conf.json'
+      - '!src-tauri/windows-resources.json'
       - sidecar/computer_use/**
       - app/src/core/voice/downloads.json
       - app/test/voice-shell.json
       - .github/workflows/desktop.yml
   push:
     branches: [main]
-    paths:
-      - src-tauri/**
-      - sidecar/computer_use/**
-      - app/src/core/voice/downloads.json
-      - app/test/voice-shell.json
-      - .github/workflows/desktop.yml
+    paths: *paths
   workflow_dispatch:
 
 concurrency:

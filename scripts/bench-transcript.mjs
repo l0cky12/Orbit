@@ -30,7 +30,7 @@ async function fixture(dir) {
   const api = ApiClient.fromHome(home);
   const insert = db.prepare('INSERT INTO events(session_id,kind,body,created_at) VALUES (?,?,?,?)');
   const add = (body) => insert.run('target', body.kind, JSON.stringify(body), '2026-12-20T12:00:00.000Z');
-  const agent = db.prepare('INSERT INTO agents VALUES (?,?,?,NULL,?,?)');
+  const agent = db.prepare('INSERT INTO agents (id, name, instructions, selection, session_id, position) VALUES (?,?,?,NULL,?,?)');
   agent.run('a0', 'Reader', 'test', 'reader', 0);
   agent.run('a1', 'Name 1', 'test', 'target', 1);
   db.transaction(() => {

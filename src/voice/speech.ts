@@ -4,7 +4,14 @@ import { malformed, parseJson, postJson, type ApiKey, type Reply } from '../prov
 const MAX_AUDIO_BYTES = 32 * 1_048_576;
 const SPEAK_WITHIN_MS = 60_000;
 
-export const SpeechRequest = z.strictObject({ provider: z.enum(['xai', 'gemini', 'elevenlabs', 'deepgram']), text: z.string().trim().min(1).max(2_000) });
+export const HostedSpeech = z.enum(['xai', 'gemini', 'elevenlabs', 'deepgram']);
+export type HostedSpeech = z.infer<typeof HostedSpeech>;
+/** It becomes part of an address, so nothing that an address gives a meaning to. */
+export const VoiceId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/, 'is not a voice');
+export const SpeechRequest = z.strictObject({ provider: HostedSpeech, voice: VoiceId.optional(), text: z.string().trim().min(1).max(2_000) });
+
+/** An app from before each Bot had a voice sends none. */
+const FIRST_VOICES: Record<HostedSpeech, string> = { xai: 'eve', gemini: 'Kore', elevenlabs: 'JBFqnCBsd6RMkjVDRZzb', deepgram: 'aura-2-thalia-en' };
 
 const GeminiSpeech = z.object({
   steps: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), data: z.base64().optional(), mime_type: z.string().optional() })).default([]) })),
@@ -15,23 +22,23 @@ function rawPcm({ type, bytes }: Reply): Buffer | undefined {
   return ['', 'audio/pcm', 'audio/l16', 'application/octet-stream'].includes(format) ? bytes : undefined;
 }
 
-type Speech = { path: string; body(text: string): unknown; authorize(key: string): Record<string, string>; pcm(reply: Reply): Buffer | undefined };
+type Speech = { path(voice: string): string; body(text: string, voice: string): unknown; authorize(key: string): Record<string, string>; pcm(reply: Reply): Buffer | undefined };
 
-const SPEECH: Record<z.infer<typeof SpeechRequest>['provider'], Speech> = {
+const SPEECH: Record<HostedSpeech, Speech> = {
   xai: {
-    path: '/tts',
-    body: (text) => ({ text, voice_id: 'eve', language: 'auto', output_format: { codec: 'pcm', sample_rate: 24_000 } }),
+    path: () => '/tts',
+    body: (text, voice) => ({ text, voice_id: voice, language: 'auto', output_format: { codec: 'pcm', sample_rate: 24_000 } }),
     authorize: (key) => ({ authorization: `Bearer ${key}` }),
     pcm: rawPcm,
   },
   gemini: {
-    path: '/interactions',
-    body: (text) => ({
+    path: () => '/interactions',
+    body: (text, voice) => ({
       model: 'gemini-3.8-flash-tts',
       store: false,
       input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
       response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24_000 },
-      generation_config: { speech_config: [{ voice: 'Kore' }] },
+      generation_config: { speech_config: [{ voice }] },
     }),
     authorize: (key) => ({ 'x-goog-api-key': key }),
     pcm({ bytes }) {
@@ -41,13 +48,13 @@ const SPEECH: Record<z.infer<typeof SpeechRequest>['provider'], Speech> = {
     },
   },
   elevenlabs: {
-    path: '/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb/stream?output_format=pcm_24000',
+    path: (voice) => `/v1/text-to-speech/${voice}/stream?output_format=pcm_24000`,
     body: (text) => ({ text, model_id: 'eleven_flash_v2_5' }),
     authorize: (key) => ({ 'xi-api-key': key }),
     pcm: rawPcm,
   },
   deepgram: {
-    path: '/v1/speak?model=aura-2-thalia-en&encoding=linear16&sample_rate=24000&container=none',
+    path: (voice) => `/v1/speak?model=${voice}&encoding=linear16&sample_rate=24000&container=none`,
     body: (text) => ({ text }),
     authorize: (key) => ({ authorization: `Token ${key}` }),
     pcm: rawPcm,
@@ -57,7 +64,7 @@ const SPEECH: Record<z.infer<typeof SpeechRequest>['provider'], Speech> = {
 /** Returns the spoken text as 24 kHz mono 16-bit little-endian samples. */
 export async function speak(
   { baseURL, key }: { baseURL: string; key: ApiKey },
-  { provider, text }: z.infer<typeof SpeechRequest>,
+  { provider, text, voice = FIRST_VOICES[provider] }: z.infer<typeof SpeechRequest>,
   signal: AbortSignal,
   request: typeof fetch,
 ): Promise<Buffer> {
@@ -65,7 +72,7 @@ export async function speak(
   const host = new URL(baseURL).host;
   const deadline = AbortSignal.timeout(SPEAK_WITHIN_MS);
   const reply = await postJson(
-    { url: `${baseURL}${path}`, key, authorize, signal: AbortSignal.any([signal, deadline]), body: body(text) },
+    { url: `${baseURL}${path(voice)}`, key, authorize, signal: AbortSignal.any([signal, deadline]), body: body(text, voice) },
     MAX_AUDIO_BYTES,
     request,
   ).catch((error: unknown) => {

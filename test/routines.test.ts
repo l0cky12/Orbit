@@ -45,6 +45,17 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('can test a new paused routine without consuming a scheduled slot', async ({ expect }) => {
+    const { routines, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, paused: true }, at('10:00:00'));
+    expect(routine.nextRunAt).toBeNull();
+    routines.tick(at('10:06:00'));
+    expect(routines.runs(routine.id)).toEqual([]);
+    routines.runNow(routine.id, at('10:07:00'));
+    expect(await latest(routine, 'completed')).toMatchObject({ trigger: 'manual', scheduledFor: null });
+    expect(routines.update(routine.id, { paused: false }, at('10:08:00'))?.nextRunAt).toBe(at('10:10:00').toISOString());
+  });
+
   it('refreshes cached histories after local writes, external writes and redaction changes', async ({ expect }) => {
     const { routines, db, secrets, latest } = makeClockRig();
     const routine = routines.create({ ...brief, changeAlerts: true });
@@ -544,4 +555,20 @@ describe.concurrent('a routine run across daemon restarts', () => {
     expect(home.read('later.txt')).toBeNull();
     expect(await runNow(api, routine)).toMatchObject({ outcome: 'running' });
   });
+});
+
+it('records the scheduled slot and the denied write without starting it', async ({ expect }) => {
+  const { engine, routines, log, latest } = makeClockRig();
+  const routine = routines.create({ ...brief, prompt: WRITE, botId: 'bot-pip' }, at('10:02:00'));
+  routines.tick(at('10:04:59'));
+  expect(routines.runs(routine.id)).toEqual([]);
+  routines.tick(at('10:05:00'));
+  const run = await latest(routine, 'waiting_approval');
+  expect(run).toMatchObject({ scheduledFor: routine.nextRunAt, startedAt: routine.nextRunAt });
+  const pending = engine.pendingApprovals().find(item => item.sessionId === run.sessionId)!;
+  engine.decide(run.sessionId, pending.callId, 'deny', 'Skip this report');
+  await latest(routine, 'completed');
+  const activity = log.read(run.sessionId).filter(event => 'callId' in event && event.callId === pending.callId);
+  expect(activity.map(event => event.kind)).toEqual(['tool_call', 'waiting_approval', 'approval_decided', 'tool_result']);
+  expect(activity.at(-1)).toMatchObject({ status: 'denied' });
 });
