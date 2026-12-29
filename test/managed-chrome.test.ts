@@ -1,16 +1,23 @@
 import { execFileSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'vitest';
 import { ManagedChrome, releaseIn, type BrowserSetup } from '../src/browser/managed-chrome.js';
 import { createLogger } from '../src/logger.js';
 import { PIP } from './browsing.js';
 import { makeHome, onFileFinished, startInProcess, until } from './helpers.js';
+
+/** A computer that has what the installation uses and no browser, whatever the one that runs the tests has. */
+const programs = mkdtempSync(join(tmpdir(), 'orbit-programs-'));
+if (process.platform === 'linux') {
+  for (const name of ['tar', 'xz']) symlinkSync(execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(), join(programs, name));
+  process.env.PATH = programs;
+}
 
 /** Answers what the trial asks. The real Chrome is checked by scripts/verify/managed-browser.mjs. */
 const FAKE_CHROME = `#!${process.execPath}
@@ -163,6 +170,19 @@ describe.skipIf(process.platform !== 'linux')('the browser that Skydocked instal
     expect(chrome.view()).toEqual({ state: 'missing' });
     chrome.install();
     expect([await settled(chrome), told]).toEqual([{ state: 'ready' }, 1]);
+  });
+
+  it('uses a browser that is already installed, and downloads none', async ({ expect }) => {
+    const source = await startSource({ version: V1, deb: packageOf(FAKE_CHROME) });
+    const installed = join(mkdtempSync(join(tmpdir(), 'orbit-chrome-')), 'google-chrome');
+    writeFileSync(installed, FAKE_CHROME, { mode: 0o755 });
+    process.env.PATH = `${programs}:${dirname(installed)}`;
+    try {
+      const chrome = managed(makeHome().path, source.url);
+      expect([chrome.install(), chrome.find(), source.downloads]).toEqual([{ state: 'ready' }, installed, 0]);
+    } finally {
+      process.env.PATH = programs;
+    }
   });
 
   it('uses the path in config.json and installs nothing then', async ({ expect }) => {
