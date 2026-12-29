@@ -9,12 +9,13 @@ import slides from "../../../assets/google/slides.svg?raw";
 import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
 import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
-import { closeDialog } from "../../../ui/overlay-state";
-import { ask } from "../../dialogs/form";
+import { closeDialog, openDialog } from "../../../ui/overlay-state";
+import { Icon } from "../../Icon";
+import { ask, Field, SubmitForm, textIn } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { connectGoogle } from "./Sharing";
-import { cancelSignIn, changeGoogle, onlyAccount, useGoogle } from "./state";
+import { cancelSignIn, changeGoogle, otherAccounts, renameGoogleAccount, useGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
@@ -43,6 +44,49 @@ const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
     },
   });
 
+function editNickname(account: GoogleAccount) {
+  openDialog({
+    className: "dialog-small",
+    title: "Edit account nickname",
+    body: (
+      <SubmitForm confirm="Save" busyLabel="Saving..." troubleClass="connector-trouble"
+        submit={(form) => renameGoogleAccount(account.id, textIn(form, "nickname"))}>
+        <p>{account.email}</p>
+        <Field label="Nickname" name="nickname" defaultValue={account.nickname ?? account.email} maxLength={64} required autoFocus />
+        <p>Bots can use this nickname across connected Google apps.</p>
+      </SubmitForm>
+    ),
+  });
+}
+
+function chooseAccount(service: GoogleService, accounts: GoogleAccount[]) {
+  if (!accounts.length) {
+    void connectGoogle(service.id);
+    return;
+  }
+  const connect = (account?: string) => {
+    closeDialog();
+    void connectGoogle(service.id, account);
+  };
+  openDialog({
+    className: "dialog-small",
+    title: `Connect ${service.label}`,
+    body: (
+      <div className="setting-card">
+        {accounts.map((account) => (
+          <Row key={account.id} label={account.nickname ?? account.email}
+            note={account.nickname && account.nickname !== account.email ? account.email : undefined}>
+            <button type="button" className="pill is-quiet" aria-label={`Use ${account.email}`} onClick={() => connect(account.id)}>Use account</button>
+          </Row>
+        ))}
+        <Row label="Another Google account">
+          <button type="button" className="pill is-quiet" onClick={() => connect()}>Sign in</button>
+        </Row>
+      </div>
+    ),
+  });
+}
+
 function Connecting({ login }: { login: GoogleLogin }) {
   return (
     <>
@@ -60,15 +104,23 @@ function Connecting({ login }: { login: GoogleLogin }) {
 }
 
 function AccountRow({ service, account, login, configured }: { service: GoogleService; account: GoogleAccount; login: GoogleLogin | null; configured: boolean }) {
-  const { id, email, problem } = account;
+  const { id, email, nickname = email, problem } = account;
   const isDefault = service.accounts[0]?.id === id;
   const pending = login?.state === "pending";
   const label = isDefault ? `${email} · Default` : email;
+  const note = [nickname !== email ? nickname : null, problem].filter(Boolean).join(" · ");
   if (pending && login.service === service.id && login.account === id) {
-    return <Row label={label}><Connecting login={login} /></Row>;
+    return <Row label={label} note={note}><Connecting login={login} /></Row>;
   }
   return (
-    <Row label={label} note={problem}>
+    <Row label={(
+      <>
+        {label}
+        <button type="button" className="google-nickname" data-google-rename={id} aria-label={`Edit nickname for ${email}`} onClick={() => editNickname(account)}>
+          <Icon name="edit" size={14} />
+        </button>
+      </>
+    )} note={note}>
       {!problem && <span className="connector-badge" data-account-state="connected">Connected</span>}
       {problem && (
         <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} disabled={!configured || pending} onClick={() => void connectGoogle(service.id, id)}>
@@ -92,10 +144,12 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   const pending = login?.state === "pending";
   const current = login?.service === id ? login : null;
   const reconnecting = accounts.some((account) => account.id === current?.account);
+  const reusable = otherAccounts(service);
+  const retryAccount = reconnecting || reusable.some(({ id }) => id === current?.account) ? current?.account ?? undefined : undefined;
   const lead = <i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />;
   const connect = accounts.length === 0 && current?.state !== "pending" && (
     <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
-      aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => void connectGoogle(id, onlyAccount())}>
+      aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => chooseAccount(service, reusable)}>
       Connect
     </button>
   );
@@ -112,6 +166,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
       {current?.state === "failed" && (
         <div className="google-login">
           <p className="connector-trouble" role="alert">{current.error}</p>
+          <button className="pill is-quiet" disabled={!configured || pending} onClick={() => void connectGoogle(id, retryAccount)}>Try again</button>
           {useAnother}
         </div>
       )}
@@ -122,7 +177,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
         </Row>
       )}
       {accounts.length > 0 && (
-        <button className="google-add" data-google-add={id} disabled={!configured || pending} aria-label={`Add another account to ${label}`} onClick={() => void connectGoogle(id)}>
+        <button className="google-add" data-google-add={id} disabled={!configured || pending} aria-label={`Add another account to ${label}`} onClick={() => chooseAccount(service, reusable)}>
           + Add another account
         </button>
       )}

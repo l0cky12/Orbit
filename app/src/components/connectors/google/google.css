@@ -32,3 +32,17 @@
 .dialog-google-sharing .dialog-head h2 { white-space: normal; }
 .dialog-google-sharing .dialog-actions .pill { white-space: normal; height: auto; min-height: 32px; padding-block: 6px; }
 .dialog-google-sharing .dialog-actions [type="button"] { flex: none; }
+
+.google-nickname {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}

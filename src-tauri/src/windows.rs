@@ -122,25 +122,52 @@ pub fn open_sign_in(address: &str) {
     }
 }
 
+pub async fn open_google_sign_in(address: &str) -> std::io::Result<()> {
+    let url = Url::parse(address).map_err(std::io::Error::other)?;
+    if route(Request::NewWindow, &url) != Route::Browser {
+        return Err(std::io::Error::other("invalid browser address"));
+    }
+    #[cfg(not(windows))]
+    {
+        let mut child = tokio::process::Command::new("xdg-open")
+            .arg(url.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        match tokio::time::timeout(std::time::Duration::from_millis(500), child.wait()).await {
+            Ok(status) => status?.success().then_some(()).ok_or_else(|| std::io::Error::other("xdg-open failed")),
+            Err(_) => {
+                tokio::spawn(async move {
+                    let _ = child.wait().await;
+                });
+                Ok(())
+            }
+        }
+    }
+    #[cfg(windows)]
+    open_in_browser(&url)
+}
+
 pub fn open_web_page(url: &Url) {
     if route(Request::NewWindow, url) == Route::Browser {
-        open_in_browser(url);
+        if let Err(error) = open_in_browser(url) {
+            eprintln!("orbit: cannot open the browser: {error}");
+        }
     } else {
         eprintln!("orbit: did not open a link that is not a plain web address");
     }
 }
 
 #[cfg(not(windows))]
-fn open_in_browser(url: &Url) {
-    let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
-    match opened {
-        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(error) => eprintln!("orbit: cannot open the browser: {error}"),
-    }
+fn open_in_browser(url: &Url) -> std::io::Result<()> {
+    let mut child = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
+    drop(std::thread::spawn(move || child.wait()));
+    Ok(())
 }
 
 #[cfg(windows)]
-fn open_in_browser(url: &Url) {
+fn open_in_browser(url: &Url) -> std::io::Result<()> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
@@ -148,6 +175,7 @@ fn open_in_browser(url: &Url) {
     // SAFETY: the validated web URL stays NUL-terminated and alive throughout this call.
     let result = unsafe { ShellExecuteW(null_mut(), windows_sys::w!("open"), address.as_ptr(), null(), null(), SW_SHOWNORMAL) };
     if result as isize <= 32 {
-        eprintln!("orbit: Windows could not open the browser (code {})", result as isize);
+        return Err(std::io::Error::other(format!("ShellExecuteW failed with code {}", result as isize)));
     }
+    Ok(())
 }

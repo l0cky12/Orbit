@@ -47,6 +47,7 @@ export type McpServer = {
   connectTimeoutMs: number;
   isSafe(tool: string): boolean;
   open(): Transport | Promise<Transport>;
+  prepare?(input: Record<string, unknown>): Record<string, unknown>;
   listed?(tools: ListedTool[]): void;
   failed?(error: unknown): void;
   toolFailed?(tool: string, message: string): void;
@@ -177,11 +178,13 @@ export class McpServers {
     const [, serverName = '', toolName = ''] = TOOL_NAME.exec(name) ?? [];
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
+    const { prepare } = entry.server;
     return {
       ...(entry.server.owner && { owner: entry.server.owner }),
       readOnly: entry.reads?.has(toolName) ?? false,
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
+      ...(prepare && { prepare: (input: unknown) => prepare(Arguments.parse(input)) }),
       check: (input) => void Arguments.parse(input),
       run: (input, context) => {
         const wasApproved = this.#wasApproved(context);
