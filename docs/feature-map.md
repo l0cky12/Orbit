@@ -92,7 +92,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Review a tool without showing a card | `PUT /v1/permissions` | `npx vitest run test/permissions.test.ts -t "uses a separate tool-free review"` |
 | Ask before a safe tool | `PUT /v1/permissions` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
 | Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
-| Review network commands in app chats | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts -t "runs a network command that the apps send"` |
+| Review network commands in app chats | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts` |
 | Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
 | Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps only denials when the daemon restarts"` |
 | Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
@@ -316,7 +316,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
 | See routine failures and acknowledge skipped matches without running them | `GET /v1/routines/:id`, `POST /v1/routines/:id/review-skipped` | `npx vitest run test/trigger-hooks.test.ts -t "reviews skipped matches"`, `npx vitest run test/trigger-pollers.test.ts -t "offers immediate repair"` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
-| A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
+| Auto-review asks before commands started by outside events. Run everything allows them. | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "commands started by outside events"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
