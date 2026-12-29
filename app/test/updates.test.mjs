@@ -114,3 +114,87 @@ test("there is nothing to install before a check offers a release", async () => 
   await updates.install();
   assert.deepEqual(requests, []);
 });
+
+test("Preview downloads once, keeps a ready version pinned, and only installs on request", async () => {
+  const downloads = [];
+  const installs = [];
+  let latest = OFFER;
+  const updates = open({
+    cachedUpdate: async () => null,
+    checkForUpdate: async () => latest,
+    downloadUpdate: async (version, progress) => {
+      downloads.push(version);
+      progress({ done: 1, total: 2 });
+      assert.equal(updates.get().step.step, "downloading");
+      assert.equal(updates.get().step.progress.done, 1);
+      return latest;
+    },
+    installUpdate: async (_, version) => void installs.push(version),
+  });
+  await updates.check("auto");
+  assert.equal(updates.get().step.step, "idle");
+  updates.choose("preview");
+  await Promise.all([updates.check("auto"), updates.check("auto")]);
+  latest = { ...OFFER, version: "0.3.1" };
+  await updates.check("auto");
+  assert.deepEqual(downloads, ["0.3.0"]);
+  assert.deepEqual(installs, []);
+  assert.deepEqual(updates.get().step, { step: "ready", offer: OFFER, newer: latest });
+  await updates.download();
+  assert.deepEqual(downloads, ["0.3.0", "0.3.1"]);
+  await updates.install();
+  assert.deepEqual(installs, ["0.3.1"]);
+});
+
+test("a saved download survives offline launch and failed replacement", async () => {
+  let offline = true;
+  const updates = open({
+    cachedUpdate: async () => OFFER,
+    checkForUpdate: async () => {
+      if (offline) throw { kind: "offline", message: "offline" };
+      return { ...OFFER, version: "0.3.1" };
+    },
+    downloadUpdate: async () => { throw { kind: "signature", message: "wrong key" }; },
+  });
+  updates.choose("preview");
+  await updates.check("auto");
+  assert.equal(updates.get().step.warning.kind, "offline");
+  offline = false;
+  await updates.check();
+  await updates.download();
+  assert.equal(updates.get().step.warning.kind, "signature");
+  assert.equal(updates.get().step.offer.version, OFFER.version);
+});
+
+test("manual Preview checks and cache restoration never start a download or install", async () => {
+  const calls = [];
+  const updates = open({
+    cachedUpdate: async () => (calls.push("cache"), null),
+    checkForUpdate: async () => (calls.push("check"), OFFER),
+    downloadUpdate: async () => (calls.push("download"), OFFER),
+    installUpdate: async () => void calls.push("install"),
+  });
+  updates.choose("preview");
+  await updates.check("restore");
+  assert.deepEqual(calls, ["cache"]);
+  await updates.check();
+  await updates.install();
+  assert.deepEqual(calls, ["cache", "check"]);
+  await updates.download();
+  assert.equal(updates.get().step.step, "ready");
+});
+
+test("the change guide covers skipped builds, persists across reopens and labels unknown history", async () => {
+  const { installedGuide } = await load("/src/native/guide.ts");
+  const storage = memory();
+  const openBuild = (...shas) => installedGuide({ revision: shas[0], changes: shas.map((sha) => ({ sha, internal: sha === "private" })) }, () => storage);
+  openBuild("first").remember();
+  const next = openBuild("third", "private", "second", "first");
+  assert.equal(next.complete, true);
+  assert.deepEqual(next.changes.map((change) => change.sha), ["third", "second"]);
+  next.remember();
+  const again = openBuild("third", "private", "second", "first");
+  assert.equal(again.fresh, false);
+  assert.deepEqual(again.changes, next.changes);
+  assert.equal(openBuild("unrelated").complete, false);
+});

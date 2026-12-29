@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { runUpdates } from "./components/dialogs/updates";
 import { runReminders } from "./components/reminders/client";
 import { followPointer } from "./components/Avatar";
 import { openPointAndChat, PointAndChatWindow } from "./components/point-and-chat/window";
@@ -49,6 +50,7 @@ else if (mode.kind !== "error") {
     void runMainWindow();
     void started.then(runReminders);
     void started.then(watchTemplates);
+    void started.then(runUpdates);
   }
 }
 
