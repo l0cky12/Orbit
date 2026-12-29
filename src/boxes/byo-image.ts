@@ -14,9 +14,12 @@ const MANIFESTS = [
 
 export const BoxImage = z.string().regex(IMAGE, 'must name a registry, an image and a tag, such as ghcr.io/you/orbit-box:debian13');
 
-const PullToken = z.object({ token: z.string() });
+/** The registry specification allows both names. */
+const PullToken = z.union([z.object({ token: z.string() }).transform(({ token }) => token), z.object({ access_token: z.string() }).transform((answer) => answer.access_token)]);
 /** A registry gives these answers for a missing image and for a private one, and does not say which. */
 const MISSING_OR_PRIVATE = [401, 403, 404];
+
+const busy = (host: string, reason: string) => new ByoError('unreachable', `${host}, which stores the box image, is busy or down. Nothing was created. Try again in a few minutes. (${reason})`);
 
 function signInUrl(challenge: string): URL | null {
   const fields = Object.fromEntries([...challenge.matchAll(/(\w+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
@@ -36,8 +39,9 @@ async function look(image: { host: string; path: string; tag: string }, send: Se
   if (url === null) return first;
   const signIn = await send(url, { signal });
   if (!signIn.ok) return signIn;
-  const token = PullToken.safeParse(await signIn.json().catch(() => null)).data?.token;
-  return token === undefined ? first : ask(`Bearer ${token}`);
+  const token = PullToken.safeParse(await signIn.json().catch(() => null)).data;
+  if (token === undefined) throw busy(image.host, 'its sign-in gave no token');
+  return ask(`Bearer ${token}`);
 }
 
 /** A server that cannot download the box still costs money, so this runs before Skydocked creates one. */
@@ -47,6 +51,7 @@ export async function assertPullable(image: string, send: Send): Promise<void> {
   try {
     answer = await look({ host, path, tag }, send, AbortSignal.timeout(ANSWER_WITHIN_MS));
   } catch (error) {
+    if (error instanceof ByoError) throw error;
     throw new ByoError('unreachable', `Skydocked could not reach ${host} to check the box image. Nothing was created. Check your internet connection, then try again. (${errorMessage(error)})`);
   }
   if (answer.ok) return;
@@ -56,5 +61,5 @@ export async function assertPullable(image: string, send: Send): Promise<void> {
       `The box image is missing or private, so your cloud cannot download it. Nothing was created. Your cloud account is fine. Update Skydocked, then try again. If you set byoBoxImage in config.json, check that name. (${image})`,
     );
   }
-  throw new ByoError('unreachable', `${host}, which stores the box image, is busy or down. Nothing was created. Try again in a few minutes. (HTTP ${answer.status})`);
+  throw busy(host, `HTTP ${answer.status}`);
 }

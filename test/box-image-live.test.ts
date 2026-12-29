@@ -51,7 +51,11 @@ describe.skipIf(image === undefined)('the box image, started the way Fly.io star
 
   it('runs a command of a Bot in a sandbox', () => {
     expect(asOrbit('bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', 'id', '--user')).toBe('1000');
-    expect(docker('logs', name)).not.toContain('run_command is off');
+    const listTools = `
+      const authorization = 'Bearer ' + require('node:fs').readFileSync('/home/orbit/.agentd/token', 'utf8');
+      fetch('http://127.0.0.1:7717/v1/tools', { headers: { authorization } }).then(async (answer) => console.log(await answer.text()));`;
+    const { tools } = JSON.parse(asOrbit('node', '--eval', listTools)) as { tools: { name: string }[] };
+    expect(tools).toContainEqual(expect.objectContaining({ name: 'run_command', available: true }));
   });
 
   it('keeps the files of the user when it stops and starts, and nothing else', async () => {

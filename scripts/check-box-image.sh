@@ -13,6 +13,7 @@ work=$(mktemp -d)
 trap 'chmod -R u+rwX "$work"; rm -rf "$work"' EXIT
 mkdir "$work/image" "$work/layers"
 docker save "$IMAGE" | tar -x -C "$work/image"
+jq -r '.[0].Layers[]' "$work/image/manifest.json" >"$work/list"
 # Debian and Node publish these files with keys, or with text that looks like one.
 cat >"$work/gitleaks.toml" <<'TOML'
 [extend]
@@ -25,13 +26,14 @@ failed=0
 number=0
 while read -r layer; do
   number=$((number + 1))
-  if tar -tf "$work/image/$layer" | grep -E "$PRIVATE" | grep -vE "$PUBLIC"; then
+  tar -tf "$work/image/$layer" >"$work/files"
+  if grep -E "$PRIVATE" "$work/files" | grep -vE "$PUBLIC"; then
     echo "layer $number holds the private files above" >&2
     failed=1
   fi
   mkdir "$work/layers/$number"
   tar -x -C "$work/layers/$number" --no-same-owner --exclude='dev/*' -f "$work/image/$layer"
-done < <(jq -r '.[0].Layers[]' "$work/image/manifest.json")
+done <"$work/list"
 ((number > 0)) || { echo "$IMAGE has no layers to check" >&2; exit 1; }
 chmod -R u+rwX "$work/layers"
 
