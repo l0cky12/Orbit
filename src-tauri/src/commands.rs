@@ -600,7 +600,7 @@ client_commands! {
     box_overview() -> Answer<Vec<BoxHost>> => box_hosts();
     attach_box_host(host: Value) -> Answer => attach_box_host(host);
     detach_box_host(name: String) -> Answer => detach_box_host(&name);
-    check_box_host(host: Value) -> Answer => check_box_host(host);
+    check_box_host(host: Value) -> Answer<Option<String>> => check_box_host(host);
     discover_box_hosts() -> Answer<Vec<Detection>> => discover_box_hosts();
     box_placement() -> Answer<Placement> => box_placement();
     set_default_box(target: Option<Target>) -> Answer => set_default_box(target);
