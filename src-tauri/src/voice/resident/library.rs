@@ -247,7 +247,7 @@ mod tests {
         Recognizer, child,
         resident::{Resident, serve},
     };
-    use std::{fs, os::unix::fs::PermissionsExt, process::Stdio};
+    use std::{fs, os::unix::fs::PermissionsExt, process::Stdio, sync::Arc};
 
     extern "C" fn ignore(_: *const c_void) {}
     extern "C" fn accept(_: *const c_void, _: i32, _: *const f32, _: i32) {}
@@ -298,7 +298,7 @@ mod tests {
                 .args(["-c", "head -c 1 reply; head -c 8 > request; tail -c +2 reply"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped());
-            let loaded = Resident::start(command.spawn().unwrap()).await.unwrap();
+            let loaded = Arc::new(Resident::start(command.spawn().unwrap()).await.unwrap());
             let count = dir.path().join("attempts");
             let program = dir.path().join("sherpa");
             let fallback = r#"#!/bin/sh
