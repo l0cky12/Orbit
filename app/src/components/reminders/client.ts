@@ -28,7 +28,12 @@ export function useReminders(botId: string) {
       const mine = ++generation;
       if (verify) setItems((current) => current.filter(item => !item.plan.link || !item.notice));
       void shell.reminders(botId, { kind: "list", verify }).then(
-        (result) => { if (mine === generation) { watching = !!result.items.length; setItems(result.items); } },
+        (result) => {
+          if (mine !== generation) return;
+          const found = result?.items ?? [];
+          watching = found.length > 0;
+          setItems(found);
+        },
         () => { if (mine === generation) setItems([]); },
       );
     };
