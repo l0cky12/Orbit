@@ -38,7 +38,7 @@ function matchesReturn(code: string) {
 
 function install(bot: BotDraft) {
   const { bots } = core.snapshot();
-  if (home && home.status.get().state !== "saved") return toast("Wait for Skydocked Home to sync, then try Get bot again.");
+  if (home && home.status.get().state !== "saved") return toast("Wait for Skydocked Home to sync, then try Add bot again.");
   const installed = bots.find((existing) => existing.templateId === bot.templateId);
   if (installed?.hidden) return toast(`Unarchive ${installed.name} in the sidebar to use it again.`);
   if (!installed && bots.some(({ name }) => name === bot.name)) {
@@ -52,7 +52,7 @@ function install(bot: BotDraft) {
 function receive(address: string) {
   const code = address.match(/\?from=([a-f0-9-]{36})$/)?.[1];
   const bot = botTemplate(address, code);
-  if (!bot) return toast("Update Skydocked to use this template, then try Get bot again.");
+  if (!bot) return toast("Update Skydocked to use this template, then try Add bot again.");
   const existing = core.snapshot().bots.some((other) => other.templateId === bot.templateId);
   if (code && matchesReturn(code)) {
     install(bot);

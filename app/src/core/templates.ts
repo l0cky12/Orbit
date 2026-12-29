@@ -3,7 +3,7 @@ import { suggestions } from "./saved";
 import { COLORS, SHAPES, type BotDraft } from "./types";
 import templates from "./templates.json";
 
-export const TEMPLATE_SITE = "https://orbital-bot-templates.vercel.app/";
+export const TEMPLATE_SITE = "https://www.skydocked.com/bots";
 
 export function botTemplate(address: string, from?: string): BotDraft | undefined {
   const suffix = from ? `?from=${from}` : "";

@@ -50,11 +50,11 @@ test("connect and remove a simulated account, then start a bot from a template",
   await dialog.getByRole("button", { name: "Remove ana@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
-  await page.context().route("https://orbital-bot-templates.vercel.app/**", (route) => route.fulfill({ body: "Catalog" }));
+  await page.context().route("https://www.skydocked.com/bots", (route) => route.fulfill({ body: "Catalog" }));
   const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Bot templates" }).click();
   const catalog = await opened;
-  await expect(catalog).toHaveURL(/^https:\/\/orbital-bot-templates\.vercel\.app\/#from=[a-f0-9-]{36}$/);
+  await expect(catalog).toHaveURL(/^https:\/\/www\.skydocked\.com\/bots#from=[a-f0-9-]{36}$/);
   await catalog.close();
   await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
   await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();

@@ -56,11 +56,30 @@ test("direct launches ask first, a return from the catalog installs once and pre
   assert.equal(overlays.get().dialogs.at(-1).title, "Add Dr. Eggbot?");
   overlays.set({ dialogs: [] });
 
-  const follow = async () => {
+  const follow = async (address = link) => {
     openTemplates();
-    assert.equal(catalog.origin, "https://orbital-bot-templates.vercel.app");
-    await emit("deep-link://new-url", [link + "?" + catalog.hash.slice(1)]);
+    assert.equal(catalog.origin + catalog.pathname, "https://www.skydocked.com/bots");
+    await emit("deep-link://new-url", [address + "?" + catalog.hash.slice(1)]);
   };
+  for (const { id, version, name, instructions } of templates) {
+    if (id === eggbot.id) continue;
+    const address = `orbit-bot://install/${id}/${version}`;
+    await follow(address);
+    const added = currentBot();
+    assert.equal(added.templateId, id);
+    assert.equal(added.name, name);
+    assert.equal(added.instructions, instructions);
+    assert.equal(added.apps, undefined);
+    assert.deepEqual(added.routines, []);
+    assert.equal(overlays.get().dialogs.length, 0);
+    core.updateBot({ botId: added.id, patch: { instructions: "Edited by me" } });
+    await emit("deep-link://new-url", [address]);
+    assert.equal(currentBot().id, added.id);
+    assert.equal(currentBot().instructions, "Edited by me");
+    assert.equal(core.snapshot().bots.length, count + 1);
+    await core.deleteBot(added.id);
+  }
+
   await follow();
   const bot = currentBot();
   assert.equal(bot.name, "Dr. Eggbot");

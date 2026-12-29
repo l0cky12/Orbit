@@ -67,7 +67,7 @@ before each step. [Setup, privacy and test recording](docs/computer-use/README.m
 
 ## Get a Bot template
 
-Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://orbital-bot-templates.vercel.app/). Choose **Get bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
+Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://www.skydocked.com/bots). Choose **Add bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
 
 The catalog also has Email Inbox Manager, Overheard, Projects Manager, Researchy and Tradbot. Adding one connects no apps and starts no routines.
 
