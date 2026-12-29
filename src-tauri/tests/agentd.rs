@@ -25,7 +25,8 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-const SOON: Duration = Duration::from_secs(20);
+/// Starting agentd takes several times longer on a busy Windows computer.
+const SOON: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 20 });
 const LONGER_THAN_THE_FIRST_WAIT: Duration = Duration::from_secs(3);
 
 fn message<'a>(turn_id: &'a str, text: &'a str) -> Message<'a> {
