@@ -1,7 +1,7 @@
 import { plainText } from "../../core/text";
 import type { Bot, Item, World } from "../../core/types";
 import type { FoundMessages } from "../../native/bridge";
-import { scroller } from "../chat/scrolling";
+import { jumpBy, scroller } from "../chat/scrolling";
 
 export const MESSAGE_LIMIT = 20;
 const LEAD = 24;
@@ -61,9 +61,7 @@ export function jumpToMessage(itemId: string) {
   if (!el || !message) return null;
   const box = message.getBoundingClientRect();
   const spare = el.clientHeight - COVERED.top - COVERED.bottom - box.height;
-  el.scrollBy({ top: box.top - COVERED.top - Math.max(0, spare / 2), behavior: "instant" });
-  // Update the chat’s pinned state before a resize can scroll back to the end.
-  el.dispatchEvent(new Event("scroll"));
+  jumpBy(el, box.top - COVERED.top - Math.max(0, spare / 2));
 
   endHighlight();
   message.dataset.jumped = "";
