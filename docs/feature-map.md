@@ -257,6 +257,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Carry a call into later messages and calls, also after a crash or a failed report | `GET /v1/voice-calls/:call/report` | `npx vitest run test/voice-calls.test.ts -t "knows the chat"` |
 | Answer a question on a call while a tool runs or an approval card waits | `POST /v1/voice-calls/:call/turns` with `aside` | `npx vitest run test/voice-calls.test.ts -t "never lets a question on the side"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
+| Prepare a cleanup while the person dictates | `POST /v1/voice/cleanup/prepare` | `npm run verify:live -- voice` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
 | Keep the sample of a hosted voice, so it is paid for once | `POST /v1/voice/sample` | `npx vitest run test/voice.test.ts -t "pays for the sample of a voice once"` |
 | List the voices of an xAI or ElevenLabs account | `GET /v1/voice/voices` | `npx vitest run test/voice.test.ts -t "lists the voices of each account"` |
