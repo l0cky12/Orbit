@@ -65,17 +65,20 @@ function gapBefore(item: Item, prev: Item | undefined) {
 }
 
 /** More than one screen of messages. */
-const NEWEST = 40;
+const PART = 40;
 let isFirstChat = true;
 
-/** The first chat of a launch shows its newest messages, and draws the older ones when nothing else has to happen. */
-function useOlderLater() {
-  const [showsAll, setShowsAll] = useState(!isFirstChat);
+/** The first chat of a launch shows its newest messages, and then draws the older ones in parts, so that typing never waits for all of them. */
+function useDrawn(count: number) {
+  const [drawn, setDrawn] = useState(isFirstChat ? PART : Infinity);
+  const isWhole = drawn >= count;
   useEffect(() => {
     isFirstChat = false;
-    startTransition(() => setShowsAll(true));
-  }, []);
-  return showsAll;
+    if (drawn === Infinity) return undefined;
+    const next = setTimeout(() => startTransition(() => setDrawn(isWhole ? Infinity : drawn + PART)));
+    return () => clearTimeout(next);
+  }, [drawn, isWhole]);
+  return drawn;
 }
 
 export const Messages = memo(function Messages({ botId, items, after }: {
@@ -92,7 +95,8 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
-  const start = useOlderLater() ? 0 : Math.max(0, list.length - NEWEST);
+  const drawn = useDrawn(list.length);
+  const start = Math.max(0, list.length - drawn);
   const evidence = useMemo(() => vouchedUrls(items), [items]);
   const [vouched, setVouched] = useState(evidence);
   if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {

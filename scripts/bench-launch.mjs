@@ -183,13 +183,12 @@ async function until(what, test, within = LAUNCH_WITHIN, every = 5) {
   }
 }
 
-function findMessage(path, text) {
+function findEvent(path, query, value) {
   if (!existsSync(path)) return;
   let db;
   try {
     db = new DatabaseSync(path, { readOnly: true });
-    return db.prepare(`SELECT created_at FROM events WHERE seq > (SELECT max(seq) - 200 FROM events)
-      AND kind IN ('turn_started', 'chat_pending') AND instr(body, ?) ORDER BY seq`).get(text);
+    return db.prepare(`SELECT seq, created_at FROM events WHERE seq > (SELECT max(seq) - 200 FROM events) AND ${query} ORDER BY seq`).get(value);
   } catch {
     // agentd is still creating it.
   } finally {
@@ -299,8 +298,12 @@ async function launch(app, profile, isTimed) {
     record.typed = Date.now() - start;
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
     // C comes from the row that agentd committed, read by a separate connection.
-    const row = await until('agentd accepts the message', () => findMessage(join(profile.home, 'agentd.sqlite'), nonce), LAUNCH_WITHIN, 20);
+    const database = join(profile.home, 'agentd.sqlite');
+    const row = await until('agentd accepts the message', () => findEvent(database, "kind IN ('turn_started', 'chat_pending') AND instr(body, ?)", nonce), LAUNCH_WITHIN, 20);
     record.C = Date.parse(row.created_at) - start;
+    // A launch that moved work past C would show up here.
+    const reply = await until('the first reply', () => findEvent(database, "kind = 'assistant_message' AND seq > ?", row.seq), LAUNCH_WITHIN, 20);
+    record.reply = Date.parse(reply.created_at) - start;
     const paint = await page.evaluate("performance.getEntriesByName('first-contentful-paint')[0]?.startTime");
     record.fcp = Math.round(page.marks.navigated + paint - start);
     for (const name of ['attached', 'navigated']) record[name] = Math.round(page.marks[name] - start);

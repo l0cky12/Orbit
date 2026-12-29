@@ -246,10 +246,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
     }
     return commandTools({ config, workspace, secrets, ...(commandProxy && { commandProxy }) });
   };
-  // The check starts processes, which takes a while on Windows. agentd answers first, but no Bot takes a step before the check ends.
-  let startCheck = () => {};
-  const answering = new Promise<void>((resolve) => { startCheck = resolve; });
-  tools.addLater(answering.then(checkedCommandTools).catch((error: unknown) => {
+  // The check starts processes, which takes a while on Windows. agentd already answers, but no Bot takes a step before the check ends.
+  tools.addLater(checkedCommandTools().catch((error: unknown) => {
     logger.error('run_command is off, because its proxy cannot start', { reason: errorMessage(error) });
     return [];
   }));
@@ -377,7 +375,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
-  startCheck();
   if (!moves.frozen) {
     voiceCalls.recover();
     resume();

@@ -6,20 +6,21 @@ import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { interview, useQuestion } from "../../ui/interview";
 import { providers, useChoice, useProviders } from "../../ui/models";
+import { useWorld } from "../../ui/session";
 import { openSettings } from "../dialogs/settings";
 
-export function useNoProvider({ selection }: Bot): boolean {
+export function useNoProvider({ selection }: Bot, isBusy = false): boolean {
   const { overview } = useProviders();
   const choice = useChoice();
-  const reachable = useIsReachable();
+  const canCheck = useIsReachable() && !isBusy;
 
   useEffect(() => {
-    if (!reachable) return;
+    if (!canCheck) return;
     const check = () => void providers.load();
     check();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [reachable]);
+  }, [canCheck]);
 
   return overview !== null && lacksProvider(overview, choice ?? selection);
 }
@@ -50,7 +51,11 @@ interface Setup {
   question: number | null;
 }
 
-export const useSetup = (bot: Bot): Setup => ({ noProvider: useNoProvider(bot), question: useQuestion(bot.id) });
+export function useSetup(bot: Bot): Setup {
+  // The check keeps agentd busy, so the open chat loads before it.
+  const isLoading = useWorld((world) => world.conversations[bot.id]?.phase !== "ready");
+  return { noProvider: useNoProvider(bot, isLoading), question: useQuestion(bot.id) };
+}
 
 export function SetupBars({ noProvider, question }: Setup) {
   return (
