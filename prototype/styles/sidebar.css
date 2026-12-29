@@ -84,8 +84,7 @@
   padding: 0 calc(var(--pane-gutter) - 1px) var(--footer-inset) var(--pane-gutter);
   background: var(--bg-sidebar);
 }
-.account { flex: none; width: 32px; height: 32px; margin: 0 auto 0 0; border-radius: 50%; background: #3a4a63; color: #dbe6f8; font-size: 11px; font-weight: 600; line-height: 32px; text-align: center; }
-.account span { display: block; }
+.account { margin: 0 auto 0 0; border-radius: 50%; }
 .account:hover { box-shadow: 0 0 0 3px var(--control-hover); }
 .connect { justify-content: flex-start; width: 138px; padding-left: 14px; }
 .update { background: var(--accent-fill); border-color: var(--accent-border); color: #fff; }

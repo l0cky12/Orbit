@@ -1,7 +1,6 @@
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { openDialog } from "../../ui/overlay-state";
-import { Avatar } from "../Avatar";
 import { ReportActions } from "./bug-report";
 
 export const openAbout = () =>
@@ -10,8 +9,7 @@ export const openAbout = () =>
     label: "About Skydocked",
     body: (
       <>
-        <Avatar bot={{ id: "about", shape: "pebble", color: "white" }} size="72px" track />
-        <h2>Skydocked</h2>
+        <h2 className="skydocked-signature" aria-label="Skydocked" />
         <p>{build.name}</p>
         <div className="about-actions">
           <button

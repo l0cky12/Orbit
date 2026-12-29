@@ -13,7 +13,6 @@ import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./Connector
 import { ObsidianButton, openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { Group } from "./AppsGroup";
-import { Avatar } from "../Avatar";
 import obsidianLogo from "../../assets/obsidian.svg";
 import slackLogo from "../../assets/slack/slack.svg?raw";
 import type { Connector, Preset } from "../../core/connectors/types";
@@ -67,7 +66,7 @@ function ConnectorRow({ connector, label, icon, open }: {
 function BotTemplates() {
   return (
     <button className="apps-templates" title="Opens in your browser" onClick={openTemplates}>
-      <Avatar bot={{ id: "templates", shape: "pebble", color: "white" }} size="22px" />
+      <span className="skydocked-mark" aria-hidden="true" />
       Bot templates
       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M6 18 18 6M7 6h11v11" fill="none" stroke="currentColor" strokeWidth="1.7" />

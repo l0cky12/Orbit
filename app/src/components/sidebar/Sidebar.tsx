@@ -227,14 +227,12 @@ export const Sidebar = () => (
         </button>
       </div>
       <button
-        className="account"
+        className="account skydocked-mark"
         data-action="account-menu"
         aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
         aria-haspopup="menu"
         onClick={(event) => openAccountMenu(event.currentTarget)}
-      >
-        <span>{mode.kind === "home" ? mode.account.email.slice(0, 2).toUpperCase() : account.initials}</span>
-      </button>
+      />
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>
           Apps
