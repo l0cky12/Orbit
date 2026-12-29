@@ -24,4 +24,5 @@ Run `app/.agents/skills/verify/run chat`.
 ## Gotchas
 
 Marlow already has replies. A visible old bubble cannot prove a new reply. Use `waitForBotReply(page, message)` to check message order.
-The demo treats the word `send` in a message as a mail request. That produces a draft card. Use the same greeting for both controls to exercise a text reply.
+The demo picks its reply from keywords in the message (`app/src/core/script.ts`). `send`, `message`, `invite` and `email` each produce a mail draft card, and other words produce pictures, questions, approvals or files. Use the same greeting for both controls to exercise a text reply.
+No spec covers file attachments, simulated dictation or the `/` skills menu. All three work in the demo and need a manual drive.
