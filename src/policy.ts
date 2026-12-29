@@ -97,7 +97,7 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
   description,
   available: tool !== null,
   ...(tool?.readOnly !== undefined && { readOnly: tool.readOnly }),
-  default: (tool?.access === 'safe' && !name.startsWith('mcp__')) || name === 'browser_open' ? 'allow' : 'ask',
+  default: tool?.access === 'safe' && !name.startsWith('mcp__') ? 'allow' : 'ask',
   reason: tool?.approvalReason ?? '',
   rule,
   allowRefused: allowRefusal(name),
