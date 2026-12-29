@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, openSettingsPage } from "./helpers";
+import { openApp, openSettingsPage, sendChat } from "./helpers";
 
 test("typing keeps the draft and selection through a live reply", async ({ page }) => {
   await openApp(page);
@@ -20,6 +20,24 @@ test("typing keeps the draft and selection through a live reply", async ({ page 
   await expect(input).toHaveValue("hio world");
   await page.reload();
   await expect(input).toHaveValue("hio world");
+});
+
+test("a new reply keeps the preceding message under the pointer", async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 912 });
+  await openApp(page, "/?demo&bot=marlow");
+  await sendChat(page, "Hello there");
+  const message = page.locator(".msg.from-user .bubble", { hasText: "Hello there" });
+  const point = await message.evaluate(async (bubble) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const row = bubble.closest(".msg")!;
+    while (!row.nextElementSibling?.matches(".from-bot")) await frame();
+    const { left, top, width, height } = bubble.getBoundingClientRect();
+    await frame();
+    await frame();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Send again" })).toBeVisible();
 });
 
 test("room and page layout rules follow the active pane", async ({ page }) => {

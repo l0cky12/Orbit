@@ -139,8 +139,8 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
     );
   }
   const reaction = item.kind === "text" && item.reaction;
-  // Large height corrections during a Find jump can move the match out of view.
-  const simple = item.kind === "text" && !reaction && !item.replyTo && !item.author &&
+  // Estimate only short history rows. A late resize can move a Find result or a click target.
+  const simple = !isNew && item.kind === "text" && !reaction && !item.replyTo && !item.author &&
     item.md.length <= 100 && !item.md.includes("\n") && !mayContainUrl(item.md);
   const isInterview = isInterviewLine(item);
   const onContextMenu = (event: MouseEvent) => {
