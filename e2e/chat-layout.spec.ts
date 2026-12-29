@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openApp, openSettingsPage, sendChat } from "./helpers";
 
 test("typing keeps the draft and selection through a live reply", async ({ page }) => {
@@ -53,6 +53,24 @@ test("a call stays with its bot across chats, rooms, Escape and Settings", async
   await expect(page.getByText("Voice chat ended")).toHaveCount(0);
   await page.locator('#sidebar [data-bot="marlow"]').click();
   await expect(page.getByText("Voice chat ended")).toHaveCount(1);
+});
+
+test("a new reply keeps the preceding message under the pointer", async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 912 });
+  await openApp(page, "/?demo&bot=marlow");
+  await sendChat(page, "Hello there");
+  const message = page.locator(".msg.from-user .bubble", { hasText: "Hello there" });
+  const point = await message.evaluate(async (bubble) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const row = bubble.closest(".msg")!;
+    while (!row.nextElementSibling?.matches(".from-bot")) await frame();
+    const { left, top, width, height } = bubble.getBoundingClientRect();
+    await frame();
+    await frame();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Send again" })).toBeVisible();
 });
 
 test("room and page layout rules follow the active pane", async ({ page }) => {
@@ -167,3 +185,79 @@ test("the list of Bots ends above the buttons of the compact desktop sidebar", a
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
   expect(await gap()).toBeLessThan(24);
 });
+
+async function openLongChat(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?demo&bot=marlow");
+  await page.evaluate(() => {
+    const { Orbit } = window as Window & {
+      Orbit: { data: { conversations: Record<string, unknown[]> } };
+    };
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      kind: "text", from: "bot", id: "row" + i, md: "Report " + i,
+    }));
+    rows[10].md = "```js\n" + "const value = 1;\n".repeat(50) + "```";
+    rows[20].md = "Review after the code";
+    Orbit.data.conversations = { sprocket: rows };
+  });
+  await page.locator('#sidebar [data-key="sprocket"]').first().click();
+  await expect(page.locator('[data-id="row199"]')).toBeInViewport();
+}
+
+test("Find reaches a distant message below a tall code block", async ({ page }) => {
+  await openLongChat(page);
+  const target = page.locator('[data-id="row20"]');
+  await expect(target).not.toBeInViewport();
+  await page.keyboard.press("Control+f");
+  await page.locator("#find-input").fill("Review after the code");
+  await expect(page.locator("#find-count")).toHaveText("1/1");
+  await expect(target).toBeInViewport({ ratio: 1 });
+});
+
+test("resizing a long chat follows the end until the reader scrolls up", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const last = page.locator('[data-id="row199"]');
+  const gap = () => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect.poll(gap).toBeLessThan(2);
+
+  // A taller reply and dock both change the space needed above the composer.
+  await last.evaluate((el) => {
+    el.style.minHeight = "220px";
+    document.getElementById("dock")!.style.paddingBottom = "100px";
+  });
+  await expect.poll(gap).toBeLessThan(2);
+  await chat.evaluate((el) => el.scrollBy({ top: -400, behavior: "instant" }));
+  await expect.poll(gap).toBeGreaterThan(300);
+  const before = await gap();
+  await last.evaluate(async (el) => {
+    el.style.minHeight = "360px";
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  expect(await gap()).toBeGreaterThan(before + 100);
+  expect(errors).toEqual([]);
+});
+
+for (const width of [550, 1440]) {
+  test(`message actions and reaction edges are clickable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?demo&bot=marlow");
+    const row = page.locator(".msg.from-bot[data-kind=text]").first();
+    const add = row.getByRole("button", { name: "Add reaction" });
+    await row.hover();
+    await add.click({ position: { x: 12, y: 4 } });
+    await page.getByRole("menuitem", { name: "React 🎉" }).click();
+    const reaction = row.getByRole("button", { name: "Reaction 🎉" });
+    await reaction.click({ position: { x: 12, y: 20 } });
+    await expect(reaction).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await add.focus();
+    await page.keyboard.press("Tab");
+    await expect(row.getByRole("button", { name: "Reply", exact: true })).toBeFocused();
+    await expect(row.locator(".msg-actions")).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#reply-bar")).toBeVisible();
+  });
+}
