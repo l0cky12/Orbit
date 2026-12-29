@@ -535,7 +535,9 @@ test("sets Gmail tool permissions and confirms uninstall without removing Calend
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
   await allowGoogleSharing(page);
+  await expect(apps.getByText("ana@example.com · Default")).toBeVisible();
   await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "Use ana@example.com" }).click();
   await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
   await apps.getByRole("button", { name: "View Gmail details" }).click();
   const gmail = details(page, "Gmail");
