@@ -17,6 +17,7 @@ async function setup(page: Page) {
   const joins: unknown[] = [];
   await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [] } }));
   await page.route("**/v1/subagents?*", (route) => route.fulfill({ json: { subagents: [] } }));
+  await page.route("**/v1/browser/setup", (route) => route.fulfill({ json: { state: "unsupported" } }));
   await page.route("**/v1/meetings/bots/**", (route) => {
     const request = route.request();
     const action = new URL(request.url()).pathname.split("/").slice(5).join("/");
@@ -337,4 +338,31 @@ test("desktop meeting controls wait for registration and fit beside Share", asyn
   }
   await open.click();
   await expect(page.getByLabel("Google Meet link")).toBeVisible();
+});
+
+test("set up the browser from the meeting dialog, retry a failure and go on to join", async ({ page }) => {
+  const { data, panel, open, field } = await setup(page);
+  data.available = false;
+  let state: Record<string, unknown> = { state: "missing" };
+  const starts: string[] = [];
+  await page.route("**/v1/browser/setup", (route) => {
+    if (route.request().method() === "POST") {
+      starts.push("start");
+      state = starts.length === 1
+        ? { state: "failed", error: "The download was interrupted. Check your internet connection, then try again." }
+        : { state: "installing", received: 75_000_000, total: 150_000_000 };
+    }
+    return route.fulfill({ json: state });
+  });
+  await open.click();
+  await expect(panel.getByText("separate from the browser you use")).toBeVisible();
+  expect(starts).toEqual([]);
+  await panel.getByRole("button", { name: "Set up browser" }).click();
+  await expect(panel.getByRole("alert")).toContainText("interrupted");
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByRole("progressbar", { name: "Browser download" })).toHaveAttribute("aria-valuenow", "50");
+  data.available = true;
+  state = { state: "ready" };
+  await expect(field).toBeVisible();
+  expect(starts).toHaveLength(2);
 });

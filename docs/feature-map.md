@@ -116,6 +116,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **Add meeting**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
 | Review connected reads even when marked safe | `safeTools` | `npx vitest run test/connectors.test.ts -t "reviews a connected read even if the user marked it safe"` |

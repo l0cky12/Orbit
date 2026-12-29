@@ -101,6 +101,15 @@ export class Agent {
     if (code !== 0) throw new Error(`agentd did not shut down cleanly (${signal ?? code})`);
   }
 
+  /** Ends agentd as a power cut would. */
+  async crash() {
+    const { child, closed } = this.#daemon;
+    this.#daemon = null;
+    killGroup(child);
+    await closed;
+    this.#log('# agentd killed');
+  }
+
   async runCli(...args) {
     const { child, closed } = start('dist/cli.js', args, this.#env, { timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
     let output = '';

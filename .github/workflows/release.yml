@@ -122,7 +122,7 @@ jobs:
           PACKAGE_FILES: |
             {"bundle": {"linux": {
               "deb": {
-                "depends": ["bubblewrap", "ca-certificates", "xdg-utils", "python3-gi", "gir1.2-gtk-3.0", "python3-pil", "python3-xlib", "gir1.2-atspi-2.0"],
+                "depends": ["bubblewrap", "ca-certificates", "xdg-utils", "python3-gi", "gir1.2-gtk-3.0", "python3-pil", "python3-xlib", "gir1.2-atspi-2.0", "libnss3", "libasound2t64", "xz-utils"],
                 "files": {
                   "/usr/bin/agentctl": "../packaging/bin/agentctl",
                   "/usr/bin/agentd": "../packaging/bin/agentd",
@@ -147,6 +147,10 @@ jobs:
         run: |
           sudo apt-get install --yes ./artifacts/packages/*.deb
           src-tauri/tests/launch.sh /usr/bin/orbit deb.png
+          # The profile from docs/troubleshooting.md, for the temporary home of the check. Ubuntu refuses the sandbox without it.
+          sed -n '/^abi <abi/,/^}/p' docs/troubleshooting.md | sed 's|$HOME/.agentd|/tmp/verify-live-*|' | sudo tee /etc/apparmor.d/skydocked-browser
+          sudo apparmor_parser --replace /etc/apparmor.d/skydocked-browser
+          node scripts/verify/managed-browser.mjs /usr/lib/orbit/dist/main.js
           sudo apt-get remove --yes orbit
       - name: Check Skydocked and agentd in the AppImage
         run: |

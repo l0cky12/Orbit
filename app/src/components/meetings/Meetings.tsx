@@ -7,6 +7,7 @@ import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { changingChat, chatChange } from "../../ui/session";
+import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Field, ask } from "../dialogs/form";
 import { Icon } from "../Icon";
 import { openReminder } from "../reminders/Editor";
@@ -125,7 +126,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   });
   const remove = data.hasProfile && <button type="button" disabled={busy} onClick={disconnect}>Remove profile</button>;
   if (!data.available) return <>
-    <p role="status">Install Chrome or Chromium on this computer and restart Skydocked to join a meeting.</p>
+    <BrowserSetup onReady={() => void tracker.refresh()} />
     {remove && <div className="meet-links">{remove}</div>}
   </>;
   return (

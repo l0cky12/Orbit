@@ -6202,6 +6202,7 @@ function heldBrowser() {
       globalThis.followedBots.push(botId);
       views = { callback: globalThis.shellCallbacks.get(channel.id), index: 0 };
     },
+    browser_setup: ({ install }) => (install ? { state: "installing", received: 50e6, total: 150e6 } : { state: "missing" }),
     act_in_browser: (request) => {
       globalThis.browserActions.push(request);
       if (globalThis.browserTrouble) throw globalThis.browserTrouble;
@@ -6234,7 +6235,9 @@ const browserActions = (t, count) => t.until(`browserActions.length === ${count}
 check("the Browser tab says what is missing, and opens an address when no page is open", async (t) => {
   await openBrowser(t);
   await t.evaluate(`showBrowser({ kind: "missing" })`);
-  await t.see("#details", "No Chromium on this computer");
+  await t.see("#details", "Pip has no browser yet");
+  await t.click('#details [data-action="browser-setup"]');
+  await t.see("#details", "50 of 150 MB");
   await t.evaluate(`showBrowser({ kind: "closed" })`);
   await t.see("#details", "No page is open");
   await t.click('#details [data-input="browser-address"]');

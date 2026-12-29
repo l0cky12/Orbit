@@ -115,6 +115,7 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - A click names the site and the label of the control. `agentd` refuses it if the open page no longer matches what you approved. Typing works the same way, and stops if the page moves the focus to another field.
 - Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
 - Downloads are refused.
+- When you choose **Set up browser**, `agentd` downloads Google Chrome from `dl.google.com` over HTTPS into `~/.agentd/browser`. It compares the file with the SHA-256 in Google's package list, and opens a page with the sandbox on before it uses the new version. It does not check the PGP signature of that list, so the download is as trustworthy as the HTTPS connection to Google. It looks for updates once a day while `agentd` runs. If an update fails, the old version stays in use, and the log says why.
 - You can watch the page of a Bot in Skydocked and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
 
 ### Google Meet

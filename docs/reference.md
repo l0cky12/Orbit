@@ -45,7 +45,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
-| `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
+| `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -246,7 +246,7 @@ If a signal ends the program, the exit code is 128 plus the signal number.
 On Windows, the program runs in an AppContainer. It sees the workspace as the drive `W:`, Windows, most programs in `Program Files`, and an empty `TEMP`. A program that is installed for one user only, such as in `AppData`, can fail. `run_command` refuses a batch file, because `cmd.exe` would read its arguments again. Run `cmd.exe` with `/d /c` instead.
 The daemon does not offer `run_command` when the sandbox cannot start.
 
-The browser tools open pages in a Chromium without a window. The daemon offers them only when it finds a Chromium at start. It looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
+The browser tools open pages in a Chromium without a window. The daemon offers them when it finds a Chromium at start, and always on a 64-bit x86 Linux desktop, where the user can [set up a browser](google-meet.md#set-up-the-browser) at any time. Without a downloaded browser, it looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
 Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
 At most six chats have a page open at once. A seventh closes the page that was used longest ago, or is refused while all six are in use.
 `browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
@@ -552,6 +552,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
 | `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |
+| `GET /v1/browser/setup` | | `{state}`: `ready`, `missing`, `unsupported`, `installing` with `received` and `total` in bytes, or `failed` with `error`. `unsupported` means that the user has to install a browser. |
+| `POST /v1/browser/setup` | | 202 and the same answer. Starts the download when the state is `missing` or `failed`. |
 | `GET /v1/browser/logins` | | `{store, logins}`. `store` is `secret-service` or `encrypted-file`. Each login has a `site` and a `username`. |
 | `PUT /v1/browser/logins/:site` | `{username, password}` | `{site}` |
 | `DELETE /v1/browser/logins/:site` | | `{removed}` |

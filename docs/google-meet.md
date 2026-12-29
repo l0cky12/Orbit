@@ -1,6 +1,18 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer with Chrome or Chromium installed. Skydocked for Windows does not have this yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+
+## Set up the browser
+
+Do this once. If Chrome or Chromium is already installed, Skydocked uses it and skips this step.
+
+1. Open **Add meeting**, or the **Browser** tab next to a chat.
+2. Choose **Set up browser**. Skydocked downloads Google Chrome from Google, about 150 MB, and needs about 850 MB of free space while it installs. [Chrome’s terms](https://www.google.com/chrome/terms/) apply.
+3. Wait for the meeting form. You don’t need to restart Skydocked.
+
+All Bots share this browser program. Each Bot has its own sign-ins, and none of them can see the browser you use. Skydocked looks for a new version once a day. An open call stays in the version it started with.
+
+The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete that folder. On Ubuntu, the setup can stop with a [message about the sandbox](troubleshooting.md#the-browser-cannot-start-its-sandbox-on-ubuntu).
 
 ## Join a call
 
@@ -31,7 +43,7 @@ If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chr
 
 You can sign the Bot in with your own account instead. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone. The Bot ignores chat messages from its own account, so it won’t answer yours.
 
-Sign-in needs a graphical desktop and a full Chrome or Chromium installation. If the button is missing, check that the local daemon can open windows on that desktop. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Skydocked.
+Sign-in needs a graphical desktop. If the button is missing, check that the local daemon can open windows on that desktop. If the window stays blank, unlock the desktop’s keyring. Chrome waits for it before it loads a page. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Skydocked.
 
 ## Notes and replies
 

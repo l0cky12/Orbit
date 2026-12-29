@@ -100,7 +100,7 @@ export class Meetings {
   join(agent: Agent, { code, signedIn, replies, useModel }: Start) {
     const bot = agent.id;
     const browser = this.#idle(bot);
-    if (!browser.available) throw new HttpError(409, 'Install Chrome or Chromium and restart Skydocked to join a meeting.');
+    if (!browser.available) throw new HttpError(409, 'There is no browser for Bots on this computer yet. Set one up, then join the meeting.');
     if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
     const { db, providers, secrets } = this.#options;
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);

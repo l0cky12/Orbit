@@ -10,8 +10,8 @@ import { kill, ownerEnv } from '../process.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
 export type MeetBrowser = {
-  available: boolean;
-  canSignIn: boolean;
+  readonly available: boolean;
+  readonly canSignIn: boolean;
   hasProfile(bot: string): boolean;
   signIn(bot: string, signal: AbortSignal): Promise<void>;
   disconnect(bot: string): void;
@@ -29,18 +29,23 @@ export function launchForMeet(options: ChromiumOptions, profile: string, keep: b
   return launchChromium(options, { profile, keep, window, flags });
 }
 
-export function meetBrowser({ program, ...options }: Omit<ChromiumOptions, 'program'> & { program: string | null }): MeetBrowser {
+/** `program` is asked each time, because a browser can be installed or updated between two calls. */
+export function meetBrowser({ program: find, ...options }: Omit<ChromiumOptions, 'program'> & { program(): string | null }): MeetBrowser {
   const { home, args, isAllowed } = options;
   const folder = meetFolder(home);
   const profileOf = (bot: string) => join(folder, 'profiles', hash('sha256', bot));
   const guests = join(folder, 'guests');
   rmSync(guests, { recursive: true, force: true });
   return {
-    available: !!program,
-    canSignIn: !!program && hasDesktop(program),
+    get available() { return find() !== null; },
+    get canSignIn() {
+      const program = find();
+      return program !== null && hasDesktop(program);
+    },
     hasProfile: (bot) => existsSync(join(profileOf(bot), 'Local State')),
     disconnect: (bot) => rmSync(profileOf(bot), { recursive: true, force: true, maxRetries: 3 }),
     async signIn(bot, signal) {
+      const program = find();
       if (!program) throw new Error('Chrome is not installed.');
       // The user signs in directly in a normal Chrome window. No DevTools pipe or page reader during login.
       const profile = profileOf(bot);
@@ -70,6 +75,7 @@ export function meetBrowser({ program, ...options }: Omit<ChromiumOptions, 'prog
       }
     },
     async open(bot, joinAs, signal) {
+      const program = find();
       if (!program) throw new Error('Chrome is not installed.');
       const profile = joinAs.signedIn ? profileOf(bot) : join(guests, hash('sha256', bot));
       const browser = await launchForMeet({ ...options, program }, profile, joinAs.signedIn);

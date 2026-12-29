@@ -44,6 +44,12 @@ export interface BrowserService {
   actInBrowser(request: BrowserRequest): Promise<void>;
 }
 
+export type BrowserSetup =
+  /** `unsupported` means that Skydocked has no browser for this computer, so the user has to install one. */
+  | { readonly state: "ready" | "missing" | "unsupported" }
+  | { readonly state: "installing"; readonly received: number; readonly total: number }
+  | { readonly state: "failed"; readonly error: string };
+
 export interface SiteLogin {
   readonly site: string;
   readonly username: string;

@@ -220,7 +220,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     const bots = await enlist(api, 'Sam', 'Lee');
     expect(existsSync(guest)).toBe(false);
     expect(await api.call('GET', path)).toMatchObject({ available: false, hasProfile: true, canSignIn: false });
-    await expect(api.call('POST', path + '/join', options)).rejects.toThrow('Install Chrome');
+    await expect(api.call('POST', path + '/join', options)).rejects.toThrow('no browser for Bots');
     await api.call('DELETE', path + '/profile');
     expect(existsSync(profile('bot-sam'))).toBe(false);
     expect(existsSync(profile('bot-lee'))).toBe(true);
