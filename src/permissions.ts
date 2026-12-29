@@ -99,8 +99,10 @@ function simpleRead(input: unknown) {
 }
 
 const HARD_TO_UNDO = /(?:^|_)(?:delete|trash|cancel|pay|purchase|refund|subscribe|share|publish|restart|reboot|shutdown)(?:_|$)/;
-/** Tools whose own name says that they do what a Bot must always leave to the user. A reviewer can miss that. */
-function isHardToUndo(name: string, tool: Action['tool']): boolean {
+const FINAL_BUTTON = /\b(?:pay|buy|purchase|(?:place|submit|confirm|complete)(?: \w+)? order|subscribe|upgrade|delete|cancel (?:\w+ )?(?:order|booking|reservation|subscription|plan|membership)|close account|publish|post publicly|(?:make|go|set to) public|share (?:with|publicly))\b/i;
+/** Tools and website buttons whose own name says that they do what a Bot must always leave to the user. A reviewer can miss that. */
+function isHardToUndo(name: string, input: unknown, tool: Action['tool']): boolean {
+  if (name === 'browser_click') return FINAL_BUTTON.test(z.object({ label: z.string() }).safeParse(input).data?.label ?? '');
   const own = name.replace(/^mcp__[A-Za-z0-9-]+__/, '').replace(/([a-z])([A-Z])/g, '$1_$2').replaceAll('-', '_').toLowerCase();
   return !tool?.readOnly && HARD_TO_UNDO.test(own);
 }
@@ -126,7 +128,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (action.outside) return !secret && tool.access === 'safe' ? null : 'ask';
   if (secret) return !answer ? 'review' : answer.risk === 'authorized_secret' ? 'allow' : 'ask';
   if (answer?.match === 'never' && settings.neverAsk.length) return 'allow';
-  if (isHardToUndo(name, tool) || invitesGuests(name, action.input) || (action.scheduled && name === 'run_command_with_network')) return !answer && settings.neverAsk.length ? 'review' : 'ask';
+  if (isHardToUndo(name, action.input, tool) || invitesGuests(name, action.input) || (action.scheduled && name === 'run_command_with_network')) return !answer && settings.neverAsk.length ? 'review' : 'ask';
   if (!server && tool.access === 'safe') return null;
   if (name === 'run_command' && simpleRead(action.input)) return 'allow';
   return !answer ? 'review' : answer.risk === 'ordinary' ? 'allow' : 'ask';

@@ -105,6 +105,13 @@ it('asks before a tool that deletes, pays, shares or publishes, whatever the rev
   expect(verdict('mcp__shop__cancel_policy', ordinary, defaults, true)).toBe('allow');
 });
 
+it('asks before a website button that pays, deletes, cancels or publishes, whatever the reviewer says', ({ expect }) => {
+  const tool = defineTool({ name: 'browser_click', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) });
+  const click = (label: string) => decide(defaults, { name: 'browser_click', input: { site: 'shop.example', element: 3, label }, tool, rule: null, secret: false }, ordinary);
+  for (const label of ['Pay $20', 'Buy now', 'Place your order', 'Subscribe', 'Delete album', 'Cancel order AB-1042', 'Cancel my booking', 'Publish', 'Make public', 'Share with everyone', 'Close account']) expect([label, click(label)]).toEqual([label, 'ask']);
+  for (const label of ['Next page', 'Search', 'Publisher', 'Payments', 'Sort by date', 'Cancel', 'Order history', 'Shared with me', 'Add to cart']) expect([label, click(label)]).toEqual([label, 'allow']);
+});
+
 it('ignores a rule that the reviewer made up, and still asks when it is unsure about a real one', ({ expect }) => {
   const tool = defineTool({ name: 'example', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) });
   const action = { name: 'write_file', input: {}, tool, rule: null, secret: false };

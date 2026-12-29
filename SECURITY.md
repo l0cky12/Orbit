@@ -58,7 +58,7 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | The action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
-| The name of the tool says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
+| The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
 | Invite guests to a Google Calendar event | Ask | Run |
 | Scheduled network command | Ask | Run |
 | Create an event without guests in your own calendar | Review, and ask if the time is taken | Run |
