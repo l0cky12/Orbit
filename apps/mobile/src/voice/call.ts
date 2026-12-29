@@ -6,6 +6,7 @@ type Failure = 'denied' | 'unavailable' | 'busy' | 'interrupted';
 export type Input =
   | { kind: 'level'; rms: number; ms: number; playing: boolean }
   | { kind: 'text'; text: string; final: boolean }
+  | { kind: 'noSpeech' }
   | { kind: 'error'; reason: Failure };
 
 export type CallAudio = {
@@ -61,7 +62,21 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
       let interrupted = false;
       let heard = false;
       let echoUntil = 0;
-      const detectsVoice = activity();
+      let detectsVoice = activity();
+      let partial = '';
+      let capturedReply = '';
+      const resetInput = () => {
+        heard = false;
+        partial = '';
+        capturedReply = '';
+        detectsVoice = activity();
+      };
+      const matchesReply = (text: string) => !!text && (' ' + capturedReply + ' ').includes(' ' + text + ' ');
+      const interrupt = () => {
+        if (!heard || !playing || interrupted || matchesReply(partial)) return;
+        interrupted = true;
+        void audio.interrupt().catch(fail);
+      };
       const speak = (text: string) => {
         lastReply = words(text);
         interrupted = false;
@@ -70,26 +85,29 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
       const input = audio.addListener('input', (event) => {
         if (!current()) return;
         if (event.kind === 'error') return end(failures[event.reason]);
+        if (event.kind === 'noSpeech') return resetInput();
         if (event.kind === 'level') {
           if (event.playing !== playing) {
             playing = event.playing;
             store.set({ status: playing ? 'Speaking · Talk to interrupt' : 'Listening' });
           }
-          if (playing) echoUntil = Date.now() + 1200;
+          const now = Date.now();
+          if (playing) echoUntil = now + 1200;
           if (detectsVoice(event.rms, event.ms)) {
+            // The recognizer can finalize well after the speaker tail has ended.
+            if (now < echoUntil) capturedReply = lastReply;
             heard = true;
-            if (playing && !interrupted) {
-              interrupted = true;
-              void audio.interrupt().catch(fail);
-            }
+            interrupt();
           }
           return;
         }
-        if (!event.final) return;
         const text = event.text.trim();
-        const voiced = heard;
-        heard = false;
-        if (!voiced || !words(text) || (Date.now() < echoUntil && lastReply.includes(words(text)))) return;
+        partial = words(text);
+        if (!event.final) return interrupt();
+        const accepted = heard && partial && !matchesReply(partial);
+        if (accepted) interrupt();
+        resetInput();
+        if (!accepted) return;
         if (test) {
           speak('I heard you. You can interrupt this local test again.');
           return;
