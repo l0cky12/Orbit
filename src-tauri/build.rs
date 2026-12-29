@@ -99,6 +99,7 @@ const COMMANDS: &[&str] = &[
     "install_update",
     "installed_version",
     "kokoro_installed",
+    "prepare_cleanup",
     "prepare_kokoro",
     "list_dictionary",
     "list_library_files",

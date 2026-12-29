@@ -27,6 +27,8 @@ export class RateLimited extends Error {
 export type ModelListener = { onText?: (delta: string) => void };
 
 export interface Provider {
+  /** Does what a dictation with these instructions can do before its text exists. It sends nothing to a model. */
+  prepare?(system: string): Promise<void>;
   complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 

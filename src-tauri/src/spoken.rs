@@ -25,6 +25,16 @@ pub struct Transcript {
     pub selection: Option<Selection>,
 }
 
+/// What agentd needs to get a cleanup ready while the person still speaks.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preparation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Selection>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaybackProvider {
@@ -50,6 +60,10 @@ impl Client {
     pub async fn clean_transcript(&self, spoken: &Transcript) -> Result<String, ApiError> {
         let answer = self.call_within(CLEANED_WITHIN, Method::POST, "/v1/voice/cleanup", Some(json!(spoken))).await;
         understood(answer?["text"].take())
+    }
+
+    pub async fn prepare_cleanup(&self, cleanup: &Preparation) -> Result<(), ApiError> {
+        self.call(Method::POST, "/v1/voice/cleanup/prepare", Some(json!(cleanup))).await.map(drop)
     }
 
     pub async fn speech(&self, provider: PlaybackProvider, voice: &str, text: &str) -> Result<Vec<u8>, ApiError> {

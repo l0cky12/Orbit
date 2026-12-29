@@ -126,6 +126,7 @@
     "allow-open-main",
     "allow-open-page",
     "allow-open-session",
+    "allow-prepare-cleanup",
     "allow-prepare-kokoro",
     "allow-preview-library-file",
     "allow-preview-link",
