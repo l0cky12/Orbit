@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest, Provider } from '../src/provider.js';
 import { makeHome, startInProcess } from './helpers.js';
+import { gate } from './cast.js';
 import { failing, startServer, type Responder } from './model-server.js';
 
 const says = (text: string): Provider & { requests: ModelRequest[] } => {
@@ -117,7 +118,7 @@ describe('hosted speech', () => {
     };
     const { daemon, api } = await startInProcess(makeHome({}, keys), new FakeProvider(), { speechFetch });
     const ask = (provider: string, text = 'Hello.') => download(daemon.url, daemon.token, { provider, text });
-    return { api, ask, asked, daemon };
+    return { api, ask, asked, daemon, url: daemon.url, token: daemon.token };
   };
 
   it('asks xAI for raw samples and passes them on', async ({ expect }) => {
@@ -325,6 +326,29 @@ describe('hosted speech', () => {
     const response = await ask('deepgram');
     expect(response.status).toBe(502);
     expect(await response.text()).toContain('sent a malformed reply');
+  });
+
+  it('passes the sound of a service on while it still arrives', async ({ expect }) => {
+    const held = gate();
+    const { url, token, asked } = await mockSpeech(() => new Response(new ReadableStream({
+      async start(controller) {
+        controller.enqueue(samples);
+        await held.opened;
+        controller.enqueue(samples);
+        controller.close();
+      },
+    }), { headers: { 'content-type': 'audio/l16;rate=24000' } }), { DEEPGRAM_API_KEY: 'deepgram-test-key' });
+    const ask = (provider: string) => fetch(`${url}/v1/voice/speech?stream=1`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ provider, text: 'Hello.', ...(provider === 'deepgram' && { voice: 'aura-2-zeus-en' }) }),
+    });
+    const response = await ask('deepgram');
+    expect(asked[0]?.url).toBe('https://api.deepgram.com/v1/speak?model=aura-2-zeus-en&encoding=linear16&sample_rate=24000&container=none');
+    const reader = response.body!.getReader();
+    expect(Buffer.from((await reader.read()).value!)).toEqual(samples);
+    held.open();
+    expect(Buffer.from((await reader.read()).value!)).toEqual(samples);
+    expect((await reader.read()).done).toBe(true);
+    expect((await ask('elevenlabs')).status).toBe(502);
   });
 
   it('rejects an unsupported playback provider without using its transcription key', async ({ expect }) => {

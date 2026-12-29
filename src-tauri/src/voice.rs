@@ -23,6 +23,7 @@ use call::CallControl;
 use downloads::{Catalog, Downloads, Progress};
 use microphones::{Microphone, Recording, open_microphone, recorders};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
+use resident::Resident;
 use sound::{BYTES_PER_SECOND, wav_header};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -32,6 +33,8 @@ pub use call::CallEvent;
 pub mod downloads;
 pub mod microphones;
 pub mod programs;
+mod resident;
+pub(crate) use resident::requested as recognizer_requested;
 mod sound;
 
 const SERVER_ACCEPTS_WITHIN: Duration = Duration::from_secs(1);
@@ -284,7 +287,7 @@ impl Voice {
         Ok(match engine {
             Engine::Model { id, language } => {
                 let arguments = self.downloads.arguments(id, language)?;
-                Recognizer::Model { program: self.sherpa()?, arguments }
+                Recognizer::Model { program: self.sherpa()?, arguments, loaded: None }
             }
             Engine::File { program, path } => Recognizer::File { program: self.whisper(program)?, model: self.whisper_model(path)? },
             Engine::Server { address, model } => {
@@ -303,13 +306,25 @@ impl Drop for Voice {
 }
 
 enum Recognizer {
-    Model { program: PathBuf, arguments: Vec<OsString> },
+    Model { program: PathBuf, arguments: Vec<OsString>, loaded: Option<Resident> },
     File { program: PathBuf, model: PathBuf },
     Server { http: reqwest::Client, url: Url, sockets: Vec<SocketAddr>, model: String },
     Cloud { client: Arc<Client>, provider: String },
 }
 
 impl Recognizer {
+    /// Keeps the model in memory for as long as this recognizer lives. Without that, each recording loads it again.
+    async fn stay_loaded(&mut self) {
+        if let Self::Model { program, arguments, loaded } = self {
+            *loaded = Resident::load(program, arguments).await.ok();
+        }
+    }
+
+    /// Whether it can start on a sentence that may go on. A paid service would charge for what is thrown away.
+    fn starts_early(&self) -> bool {
+        !matches!(self, Self::Cloud { .. })
+    }
+
     async fn ready(&self) -> Answer<String> {
         match self {
             Self::Model { program, .. } => Ok(shown(program.clone())),
@@ -332,7 +347,14 @@ impl Recognizer {
         let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
         let writing = async {
             match self {
-                Self::Model { program, arguments } => run_sherpa(program, arguments.clone(), sound).await,
+                Self::Model { program, arguments, loaded } => {
+                    if let Some(loaded) = loaded
+                        && let Ok(text) = loaded.hear(sound).await
+                    {
+                        return Ok(text);
+                    }
+                    run_sherpa(program, arguments.clone(), sound).await
+                }
                 Self::File { program, model } => run_whisper(program, model, sound).await,
                 Self::Server { http, url, model, .. } => ask_server(http, url, model, sound).await,
                 Self::Cloud { client, provider } => client.transcribe(provider, &wav(sound)).await.map_err(ApiError::into_message),

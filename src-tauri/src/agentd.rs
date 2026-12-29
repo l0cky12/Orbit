@@ -628,9 +628,6 @@ impl Client {
         let mut body = message.body(bot);
         if let Some(mode) = voice {
             body["voiceCall"] = json!(mode);
-            if let Some(owner) = chat {
-                body["voiceParent"] = json!(owner);
-            }
         }
         let post = async |session: &str| {
             let mut path = path_of(&["sessions", session, "messages"]);
@@ -638,7 +635,7 @@ impl Client {
                 path.push('?');
                 path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
             }
-            if let Some(reply) = chat.filter(|_| voice.is_none()) {
+            if let Some(reply) = chat {
                 path.push(if message.skill.is_some() { '&' } else { '?' });
                 path.push_str("concurrent=1");
                 if !reply.is_empty() {

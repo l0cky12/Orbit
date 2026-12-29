@@ -119,6 +119,9 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'chat_cancel':
       case 'review_started':
       case 'model_deferred':
+      case 'call_ended':
+      case 'call_report':
+      case 'call_closed':
         break;
       case 'request_rejected':
         state.contextTokens = Infinity;

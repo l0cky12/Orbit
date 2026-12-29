@@ -1,0 +1,28 @@
+#!/bin/bash
+# Usage: boot <run name> <app binary> <daemon main.js> <recognizer: parakeet-v3|moonshine-tiny> <scenario.py> [args]
+# Runs the real desktop app on a private display, a private audio server and a network with only loopback.
+set -eu
+export LAB=${LAB:-$HOME/.cache/orbit-call-lab}
+export HERE=$(cd "$(dirname "$0")" && pwd)
+export ORBIT_BIN=$2 ORBIT_AGENTD=$3 RECOGNIZER=$4 SCENARIO=$5
+RUN=$1; shift 5
+export CALL_ARGS="$*"
+mkdir -p "$LAB/runs"
+export HOME=$(mktemp -d "$LAB/runs/$RUN-XXXXXX")
+echo "$HOME" >"$LAB/runs/$RUN.latest"
+mkdir -m700 "$HOME"/{run,bin,conf,cache}
+export XDG_DATA_HOME=$HOME/data XDG_RUNTIME_DIR=$HOME/run XDG_CONFIG_HOME=$HOME/conf XDG_CACHE_HOME=$HOME/cache XDG_STATE_HOME=$HOME/state
+export PIPEWIRE_RUNTIME_DIR=$HOME/run AGENTD_HOME=$HOME/agentd GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 MODEL_LOG=$HOME/model.jsonl
+unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS PULSE_SERVER PIPEWIRE_REMOTE
+if [[ -d $LAB/pw ]]; then
+  root=$LAB/pw lib=$LAB/pw/usr/lib/x86_64-linux-gnu
+  export PATH=$root/usr/bin:$PATH AUDIO_LIBS=$lib:$lib/pulseaudio
+  export PIPEWIRE_MODULE_DIR=$lib/pipewire-0.3 SPA_PLUGIN_DIR=$lib/spa-0.2 PIPEWIRE_CONFIG_DIR=$root/usr/share/pipewire
+  export WIREPLUMBER_MODULE_DIR=$lib/wireplumber-0.5 WIREPLUMBER_DATA_DIR=$root/usr/share/wireplumber WIREPLUMBER_CONFIG_DIR=$root/usr/share/wireplumber
+fi
+cp "$HERE/recorder" "$HOME/bin/parec"
+for name in pactl arecord pw-record pw-dump; do ln -s /usr/bin/false "$HOME/bin/$name"; done
+ln -s "$(command -v node)" "$HOME/bin/node"
+ln -s "$(command -v python3)" "$HOME/bin/python3"
+python3 "$HERE/setup.py"
+exec unshare -Urn bash -ec 'ip link set lo up; exec xvfb-run -a --server-args="-screen 0 1400x900x24" dbus-run-session -- bash "$HERE/session" 2>"$HOME/dbus.log"'

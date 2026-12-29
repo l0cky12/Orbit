@@ -32,7 +32,7 @@ const BOTS = `
         json_extract(created.body, '$.origin.jobId'),
         created.session_id
       ) AS id
-    FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task')
+    FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task', 'call')
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
 /** The Bot rows as of one state of the database. `local` counts the changes of this connection, `external` those of every other connection. */

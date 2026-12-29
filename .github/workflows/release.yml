@@ -92,7 +92,8 @@ jobs:
           go-version-file: sidecar/tailnet/go.mod
           cache-dependency-path: sidecar/tailnet/go.sum
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf xauth xvfb
+      # Skydocked does not use appindicator. The Tauri CLI needs it, because it reads the tray-icon feature of the Windows dependencies on Linux too.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf xauth xvfb
       - run: npm ci && npm run build && npm run build:tailnet && npm prune --omit=dev --ignore-scripts
         env:
           ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}

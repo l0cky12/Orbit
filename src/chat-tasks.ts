@@ -1,13 +1,14 @@
 import type { Db } from './db.js';
-import { fold } from './session.js';
-import type { ChatInput, EventLog } from './events.js';
+import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
 import { routeChat, type Topic } from './chat-routing.js';
 import type { Secrets } from './secrets.js';
 
+/** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
 const family = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root)';
+const requests = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root AND call=0)';
 type Pointer = { session: string; turnId: string };
 
 /** The database belongs to one account. A chat ID also changes on reset, even if the Bot ID survives. */
@@ -28,7 +29,7 @@ export class ChatTasks {
     if (view.origin.kind !== 'chat') return view;
     const root = view.id;
     const latest = this.db
-      .prepare<[string], number>('SELECT max(seq) FROM events WHERE session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?)')
+      .prepare<[string], number>(`SELECT max(seq) FROM events WHERE session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?) AND ${SHOWN_IN_CHAT}`)
       .pluck()
       .get(root);
     if (!latest) return view;
@@ -76,7 +77,7 @@ export class ChatTasks {
 
   async stop(root: string, id?: string): Promise<StopResult> {
     if (!id) {
-      if (!this.db.prepare('SELECT 1 FROM chat_tasks WHERE parent=?').get(root)) return this.engine.stopTurn(root);
+      if (!this.db.prepare('SELECT 1 FROM chat_tasks WHERE parent=? AND call=0').get(root)) return this.engine.stopTurn(root);
       const active = this.topics(root).filter((t) => t.active);
       if (active.length > 1) return 'not_running';
       return this.engine.stopTurn(active[0]?.session ?? root, active[0]?.turnId);
@@ -95,10 +96,10 @@ export class ChatTasks {
       .prepare<{ root: string }, Topic>(
         `
       WITH recent AS (
-        SELECT seq FROM events WHERE session_id IN ${family} AND kind='turn_started'
+        SELECT seq FROM events WHERE session_id IN ${requests} AND kind='turn_started'
           AND json_extract(body,'$.from') IS NULL ORDER BY seq DESC LIMIT 80
       ), latest AS (
-        SELECT max(seq) AS seq FROM events WHERE session_id IN ${family}
+        SELECT max(seq) AS seq FROM events WHERE session_id IN ${requests}
           AND kind IN ('turn_started','turn_ended') GROUP BY session_id
       )
       SELECT session_id AS session, json_extract(body,'$.turnId') AS turnId, substr(json_extract(body,'$.text'),1,600) AS request,
@@ -129,31 +130,6 @@ export class ChatTasks {
     if (!latest) return;
     const event = this.log.read(latest.session, latest.seq - 1, 1)[0];
     return event?.kind === 'turn_started' ? event.persona : undefined;
-  }
-
-  /** Keep the original tool, permissions and result in the call's own history.
-   * An independent spoken question gets a fresh, tool-free chat task. */
-  duringCall(root: string, owner: string, input: ChatInput) {
-    return this.log.transaction(() => {
-      if (this.find(root, input.turnId)) return 'duplicate';
-      const events = this.log.read(root);
-      const state = fold(events);
-      if (state.origin.kind !== 'chat') return 'busy';
-      // The tool can finish between capture and POST. Only the most recent
-      // completed call can win that race, never a stopped or replaced turn.
-      const last = events.at(-1);
-      const turn = !state.turn && last?.kind === 'turn_ended' && last.status === 'completed'
-        ? fold(events.slice(0, -1)).turn : state.turn;
-      if (turn?.turnId !== owner || turn.voiceCall !== 'standard') return 'busy';
-      const { persona, title } = state;
-      if (input.persona && input.persona.id !== persona?.id) return 'other_bot';
-      if (!turn.calls.some(call => call.started || call.access === 'needs_approval')) return 'busy';
-      const selection = turn.selection ?? undefined;
-      const session = this.engine.createSession(title, {
-        kind: 'task', parentSessionId: root, original: input.turnId, ...(persona && { botId: persona.id }),
-      }, selection);
-      return this.engine.post(session, input.text, input.turnId, selection, persona ?? undefined, undefined, 'standard', undefined, 'user');
-    });
   }
 
   submit(root: string, input: ChatInput, reply: string | null) {

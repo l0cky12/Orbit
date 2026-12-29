@@ -5,6 +5,7 @@ import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js'
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
 import type { VoiceCall } from './voice/call-mode.js';
+import { withoutWords, type CallWords } from './voice-calls/words.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
@@ -12,6 +13,8 @@ export type SessionOrigin =
   | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string; restrictedRead?: true }
   | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
+  /** A voice call in the chat `parentSessionId`. Its words never enter the event log. `during` names the call whose action still ran when the caller asked something else. */
+  | { kind: 'call'; parentSessionId: string; botId?: string; during?: string }
   | { kind: 'subagent'; parentSessionId: string };
 export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { restrictedRead: true };
 export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
@@ -44,13 +47,23 @@ export type EventBody =
   | { kind: 'tool_started'; turnId: string; callId: string }
   | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string; google?: true }
   | { kind: 'request_rejected'; turnId: string }
+  /** In the chat: a call that is over. Its report follows when it is written. */
+  | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string; google?: true }
+  | { kind: 'call_report'; callId: string; text: string; google?: true }
+  /** In the call: what the report used. After it, the words of the call are gone. */
+  | ({ kind: 'call_closed' } & ModelCall)
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
 
-export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string; task?: { id: string; parent: string; original: string; bot: string | null } };
+type ChatTask = { id: string; parent: string; original: string; bot: string | null; call?: true };
+export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string; task?: ChatTask };
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
 
 const QUESTION_CALL = `kind = 'tool_call' AND json_extract(body, '$.tool') = '${ASK_QUESTION}'`;
+
+/** Of a call, the chat shows the approval cards and the actions, as for any other request. */
+export const SHOWN_IN_CHAT = `(kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_started', 'tool_result')
+  OR session_id NOT IN (SELECT session_id FROM chat_tasks WHERE call=1))`;
 
 const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
 
@@ -88,11 +101,16 @@ function summarizedPrefix(events: AgentEvent[]): number {
   return end + 1;
 }
 
+/** An app asks for the report of a call only when the user opens it. */
+const withoutReport = (event: AgentEvent): AgentEvent => (event.kind === 'call_report' ? { ...event, text: '' } : event);
+
+const isAboutCall = ({ kind }: AgentEvent) => kind === 'call_ended' || kind === 'call_report' || kind === 'call_closed';
+
 function hasValidViewSuffix(events: AgentEvent[]): boolean {
-  const start = events[2];
+  const [start, ...rest] = events.slice(2).filter((event) => !isAboutCall(event));
   if (!start) return true; // Idle.
   if (start.kind !== 'turn_started') return false;
-  return events.slice(3).every((event) =>
+  return rest.every((event) =>
     event.kind === 'segment_started' || ('turnId' in event && event.kind !== 'turn_started' && event.turnId === start.turnId),
   );
 }
@@ -102,6 +120,7 @@ export class EventLog {
   readonly #secrets: Secrets;
   readonly #viewRows;
   readonly #restrictedRun;
+  readonly #words: CallWords | undefined;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
   // A draft is a replaceable snapshot, never part of history or a wake-up for durable log consumers.
@@ -151,9 +170,10 @@ export class EventLog {
     };
   }
 
-  constructor(db: Db, secrets: Secrets) {
+  constructor(db: Db, secrets: Secrets, words?: CallWords) {
     this.#db = db;
     this.#secrets = secrets;
+    this.#words = words;
     this.#restrictedRun = db.prepare<[string], { jobId: string; scheduledFor: string }>(`
       SELECT run.routine_id AS jobId, COALESCE(run.scheduled_for, run.started_at) AS scheduledFor
       FROM routine_runs AS run JOIN routine_read_bindings USING (routine_id) WHERE run.session_id = ?`);
@@ -171,7 +191,13 @@ export class EventLog {
   append(sessionId: string, bodies: EventBody[]): void {
     const insert = this.#db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
     this.transaction(() => {
-      for (const body of bodies) insert.run(sessionId, body.kind, JSON.stringify(this.#secrets.redactDeep(body)), new Date().toISOString());
+      const isCall = this.#words?.isCall(sessionId) === true;
+      for (const body of bodies) {
+        const whole = this.#secrets.redactDeep(body);
+        const kept = isCall ? withoutWords(whole) : whole;
+        const { lastInsertRowid } = insert.run(sessionId, body.kind, JSON.stringify(kept), new Date().toISOString());
+        if (kept !== whole) this.#words?.put(lastInsertRowid, sessionId, JSON.stringify(whole));
+      }
     });
     queueMicrotask(() => {
       for (const listener of this.#listeners) listener(sessionId);
@@ -273,10 +299,14 @@ export class EventLog {
     };
   }
 
+  /** The only read that sees what was said in a call. */
   #rows(sessionId: string, after = 0, limit = -1): Row[] {
-    return this.#db
+    const rows = this.#db
       .prepare<[string, number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
       .all(sessionId, after, limit);
+    if (!this.#words?.isCall(sessionId)) return rows;
+    const words = this.#words.of(sessionId);
+    return rows.map((row) => ({ ...row, body: words.get(row.seq) ?? row.body }));
   }
 
   /** The only merged read. Engine replay always uses read(), scoped to a single session. */
@@ -284,14 +314,20 @@ export class EventLog {
     const rows = this.#db.prepare<[string,string,number,number], Row>(`
       SELECT seq,session_id,body,created_at FROM events
       WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
-        AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task')
+        AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task') AND ${SHOWN_IN_CHAT}
       ORDER BY seq LIMIT ?`).all(root,root,after,limit);
-    const task = this.#db.prepare<[string], { id: string; parent: string; original: string; bot: string | null }>(
-      'SELECT session_id AS id,parent,original,bot FROM chat_tasks WHERE session_id=?');
+    const task = this.#db.prepare<[string], Omit<ChatTask, 'call'> & { call: number }>(
+      'SELECT session_id AS id,parent,original,bot,call FROM chat_tasks WHERE session_id=?');
     const owners = new Map<string, AgentEvent['task']>();
     return this.#load(rows).map(event => {
-      if (event.sessionId === root) return event;
-      if (!owners.has(event.sessionId)) owners.set(event.sessionId,task.get(event.sessionId));
+      if (event.sessionId === root) return withoutReport(event);
+      if (!owners.has(event.sessionId)) {
+        const found = task.get(event.sessionId);
+        if (found) {
+          const { call, ...about } = found;
+          owners.set(event.sessionId, { ...about, ...(call && { call: true as const }) });
+        } else owners.set(event.sessionId, undefined);
+      }
       const owner = owners.get(event.sessionId);
       return owner ? { ...event, sessionId: root, task: owner } : event;
     });
@@ -300,7 +336,7 @@ export class EventLog {
   readAll(after: number, limit: number): AgentEvent[] {
     return this.#load(
       this.#db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit),
-    );
+    ).map(withoutReport);
   }
 
   *approvalEvents(): Generator<AgentEvent> {
@@ -337,7 +373,7 @@ export class EventLog {
   readNewest(sessionId: string, limit: number): AgentEvent[] {
     const rows = this.#db
       .prepare<[string, string, number], Row>(`SELECT seq, session_id, body, created_at FROM events
-        WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
+        WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=? AND call=0)
           AND seq > 0 ORDER BY seq DESC LIMIT ?`)
       .all(sessionId, sessionId, limit);
     return this.#load(rows.reverse());
@@ -362,7 +398,7 @@ export class EventLog {
 
   recentSessionIds(limit: number): string[] {
     return this.#db
-      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task') ORDER BY seq DESC LIMIT ?`)
+      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent', 'task', 'call') ORDER BY seq DESC LIMIT ?`)
       .all(limit)
       .map((row) => row.session_id);
   }

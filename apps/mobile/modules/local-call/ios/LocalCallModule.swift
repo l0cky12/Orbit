@@ -33,6 +33,7 @@ public final class LocalCallModule: Module {
   private var generation = 0
   private var tapped = false
   private var endpoint: DispatchWorkItem?
+  private var restoreSession: (() -> Void)?
 
   public func definition() -> ModuleDefinition {
     Name("LocalCall")
@@ -53,7 +54,11 @@ public final class LocalCallModule: Module {
     AsyncFunction("stop") { () -> Void in
       self.finish()
     }.runOnQueue(.main)
-    OnAppEntersBackground { DispatchQueue.main.async { self.finish() } }
+    OnAppEntersBackground {
+      DispatchQueue.main.async {
+        if self.engine != nil { self.fail("interrupted") }
+      }
+    }
     OnDestroy { DispatchQueue.main.async { self.finish() } }
   }
 
@@ -68,7 +73,15 @@ public final class LocalCallModule: Module {
     engine = audio
     let session = AVAudioSession.sharedInstance()
     do {
+      let category = session.category
+      let mode = session.mode
+      let options = session.categoryOptions
       try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+      restoreSession = {
+        guard session.category == .playAndRecord, session.mode == .voiceChat else { return }
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(category, mode: mode, options: options)
+      }
       try session.setActive(true)
       let input = audio.inputNode
       try input.setVoiceProcessingEnabled(true)
@@ -135,6 +148,7 @@ public final class LocalCallModule: Module {
         } else if let error {
           let problem = error as NSError
           if problem.domain == "kAFAssistantErrorDomain" && problem.code == 1110 {
+            self.sendEvent("input", ["kind": "noSpeech"])
             self.listen()
           } else {
             self.fail("unavailable")
@@ -169,6 +183,7 @@ public final class LocalCallModule: Module {
     task = nil
     recognizer = nil
     engine = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    restoreSession?()
+    restoreSession = nil
   }
 }
