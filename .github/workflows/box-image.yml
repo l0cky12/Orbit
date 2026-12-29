@@ -1,0 +1,83 @@
+name: Box image
+
+# Publishes the image that every box in a cloud downloads. Installed apps ask for the debian13 tag, so a push to main reaches them without an update.
+on:
+  push:
+    branches: [main, t3/fix-fly-box-image-not-public]
+    # What docker/orbit-box-debian13/Dockerfile.dockerignore lets into the image, and what checks it.
+    paths:
+      - .github/workflows/box-image.yml
+      - apps/mobile/relay/**
+      - docker/orbit-box-debian13/**
+      - package.json
+      - package-lock.json
+      - packages/cloud-control-plane/src/connect-token.ts
+      - scripts/build-go.mjs
+      - scripts/check-box-image.sh
+      - scripts/package-github.mjs
+      - scripts/package-gmail.mjs
+      - src/**
+      - test/box-image-live.test.ts
+      - tsconfig.json
+      - tsconfig.build.json
+  # On another branch this publishes the tag of the commit only.
+  workflow_dispatch:
+
+# Two runs that move debian13 must not overtake each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/l0cky12/orbit-box
+      TAG: debian13-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - run: npm ci
+      - run: docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$IMAGE:$TAG" --file docker/orbit-box-debian13/Dockerfile .
+      - name: Look for secrets and private files in every layer
+        run: scripts/check-box-image.sh "$IMAGE:$TAG"
+      - name: Start it the way Fly.io does, and check that it is healthy
+        run: |
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          ORBIT_BOX_IMAGE_TEST="$IMAGE:$TAG" npx vitest run test/box-image-live.test.ts
+      - name: Sign in to GHCR
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # A second build of a commit is a different image, so a tag that exists stays as it is.
+      - name: Push the tag of this commit
+        run: |
+          if found=$(docker buildx imagetools inspect "$IMAGE:$TAG" 2>&1); then
+            echo "$IMAGE:$TAG exists already"
+          elif [[ $found == *'not found'* ]]; then
+            docker push "$IMAGE:$TAG"
+          else
+            echo "$found" >&2
+            exit 1
+          fi
+      # To go back to an older image, run the workflow of its commit again.
+      - name: Move debian13 to it
+        if: github.ref == 'refs/heads/main'
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:debian13" "$IMAGE:$TAG"
+      - name: Download it without an account
+        run: |
+          docker logout ghcr.io
+          docker buildx imagetools inspect "$IMAGE:$TAG" || {
+            echo "::error::$IMAGE is private. Make it public at https://github.com/users/l0cky12/packages/container/orbit-box/settings"
+            exit 1
+          }
