@@ -22,7 +22,7 @@
 .catalog-filter span { max-width: min(14em, 48vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .catalog-status { margin: 1em 0; font-size: .9em; line-height: 1.5; color: var(--secondary); flex-wrap: wrap; overflow-wrap: anywhere; }
 .catalog-status > div { flex: 1 1 260px; }
-.apps-group .catalog-jump, .catalog-status button, .pack-update button { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.apps-group .catalog-jump, .catalog-status button { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .apps-group:has(.apps-grid:empty) header { margin-bottom: 0; }
 .catalog-status + .apps-group { margin-top: 2em; }
 
@@ -43,66 +43,23 @@
 .dialog.dialog-create:has([name="instructions"]) { overflow-y: auto; }
 .template-source { margin: 0 12px 10px; color: var(--text-soft); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 
-.dialog.dialog-pack { width: min(900px, 94vw); border-radius: 24px; }
-.pack-detail {
-  --space: clamp(20px, 3vw, 36px);
-  display: flex;
-  flex-direction: column;
-  max-height: min(820px, 90dvh);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.pack-scroll { min-height: 0; padding: var(--space); }
-.pack-title, .pack-update, .pack-actions { display: flex; align-items: center; gap: 15px; }
-.pack-title { margin-right: 28px; }
-.pack-title .pack-mark { width: 58px; height: 58px; border-radius: 16px; }
-.pack-title h2 { font-size: 24px; line-height: 1.24; font-weight: 550; letter-spacing: -.025em; }
-.pack-title p { color: var(--text-soft); margin-top: 3px; }
-.pack-description { margin: 1em 0 .3em; font-size: 16px; }
-.pack-origin, .pack-detail small { display: block; color: var(--text-soft); font-size: 13px; }
-.pack-detail b { font-weight: 500; }
-.pack-update { margin-top: 18px; padding: 13px 16px; border-radius: 12px; background: var(--surface); justify-content: space-between; }
-.pack-update button { flex: none; }
-.pack-columns { margin-top: 26px; }
-.pack-columns fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
-.pack-columns legend { font-size: 17px; font-weight: 550; padding: 0; margin-bottom: 12px; }
-.pack-columns label { display: flex; align-items: center; gap: 11px; cursor: pointer; min-width: 0; }
-.pack-columns input { appearance: auto; margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent-fill); }
-.pack-columns input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.pack-all { font-weight: 500; background: var(--surface); padding: 10px 12px; border-radius: 11px; }
-.pack-all small { margin-left: auto; font-weight: 400; }
-.pack-skill { padding: 14px 4px 14px 12px; }
-.pack-skill + .pack-skill { border-top: 1px solid var(--hairline); }
-.pack-skill > div { display: flex; gap: 6px; justify-content: space-between; align-items: start; }
-.pack-skill label { flex: 1; align-items: start; }
-.pack-skill input { margin-top: 2px; }
-.pack-skill small { margin-top: 3px; }
-.pack-skill em { display: inline-block; margin-left: 7px; padding: 1px 6px; font: inherit; font-size: 12px; border-radius: 6px; background: var(--surface); }
-.pack-skill button { color: var(--text-soft); font-size: 13px; padding: 5px 7px; margin-top: -4px; border-radius: 8px; }
-.pack-skill button:hover { color: var(--text); background: var(--menu-hover); }
-.pack-skill pre, .pack-skill > p { margin: 12px 0 0; }
-.pack-skill pre { max-height: 300px; background: var(--surface); padding: 14px; border-radius: 10px; white-space: pre-wrap; font: 13px/1.5 var(--font-mono); user-select: text; }
-.pack-detail > footer { flex: none; border-top: 1px solid var(--panel-border); padding: 18px var(--space); }
-.pack-actions > div { flex: 1; }
-.pack-actions small { margin-top: 2px; }
-.pack-actions .pill { height: 38px; padding: 0 18px; }
-.pack-remove, .pack-error { color: var(--danger); }
-.pack-remove { padding: 8px 0; }
-.pack-removed, .pack-detail footer .pack-error { margin-bottom: .8em; max-height: 12dvh; overflow-y: auto; }
-.pack-removed { color: var(--text-soft); }
+.app-detail:has(.pack-detail) > .setting-row { margin-bottom: 12px; }
+.app-detail .pack-mark.app-tile:has(svg) { background: color-mix(in srgb, var(--ink) 18%, var(--field, var(--menu))); }
+.pack-detail { line-height: 1.45; }
+.pack-detail > section { margin-top: 24px; }
+.pack-access, .pack-error { margin-block: 12px; }
+.pack-access { color: var(--text-soft); }
+.pack-error { color: var(--danger); }
+.pack-update { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pack-skill + .pack-skill, .pack-more { border-top: 1px solid var(--hairline); }
+.pack-skill .setting-row > .icon { flex: none; color: var(--text-soft); }
+.pack-skill .pill { flex: none; }
+.pack-skill pre, .pack-skill > p { margin: 0 12px 12px; }
+.pack-skill pre { max-height: 260px; background: var(--surface); padding: 14px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--font-mono); user-select: text; }
+.pack-more { display: block; width: 100%; padding: 10px 12px; text-align: end; color: var(--text-soft); }
+.pack-more:hover { color: var(--text); }
 
 @media (max-width: 720px) {
-  .pack-detail { max-height: calc(100dvh - 30px); }
-  .pack-columns { margin-top: 18px; }
-  .pack-title .pack-mark { width: 46px; height: 46px; border-radius: 13px; }
-  .pack-title h2 { font-size: 20px; }
-  .pack-update, .pack-actions { flex-wrap: wrap; gap: 8px; }
-  .pack-actions > div { flex-basis: 100%; }
-  .pack-actions small { font-size: 12px; }
-  .pack-actions .pill { flex: 1; }
-  .pack-remove { margin-right: 10px; }
-  .pack-detail > footer { padding-block: 12px; }
-  .pack-scroll { padding-bottom: 12px; }
   .apps-results .skills > header { flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
   .apps-results .skills > header > div { flex-basis: 100%; }
 }

@@ -111,8 +111,8 @@ test.describe("Skydocked accessibility", () => {
     const skills = await runAxe(page, "connect-apps-skills");
     expect(skills.filter((violation) => violation.impact === "critical")).toEqual([]);
 
-    await page.getByRole("button", { name: "Download P-Stack" }).click();
-    await expect(page.getByRole("checkbox", { name: "All skills" })).toBeChecked();
+    await page.getByRole("button", { name: "Connect P-Stack" }).click();
+    await expect(page.getByRole("region", { name: "P-Stack" }).getByRole("button", { name: "Connect", exact: true })).toBeVisible();
     const pack = await runAxe(page, "skill-pack");
     expect(pack.filter((violation) => violation.impact === "critical")).toEqual([]);
     await page.keyboard.press("Escape");
