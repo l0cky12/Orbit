@@ -7,7 +7,11 @@ set -euo pipefail
 mkdir -p "$AGENTD_HOME"
 (umask 077 && printf '%s' "$ORBIT_BOX_TOKEN" >"$AGENTD_HOME/token")
 unset ORBIT_BOX_TOKEN
-[[ -e $AGENTD_HOME/config.json ]] || echo '{ "workspace": "/workspace" }' >"$AGENTD_HOME/config.json"
+# After a power cut the file can be there but empty, and agentd does not start with that.
+if [[ ! -s $AGENTD_HOME/config.json ]]; then
+  echo '{ "workspace": "/workspace" }' >"$AGENTD_HOME/config.json"
+  sync "$AGENTD_HOME/config.json" "$AGENTD_HOME"
+fi
 
 services=()
 # A managed workspace has no interactive desktop or VNC socket.
