@@ -25,7 +25,7 @@ import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
-import type { SpokenText } from "../core/voice/cleanup";
+import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
 import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
@@ -452,6 +452,7 @@ export const shell = {
   listDictionary: () => invoke<string[]>("list_dictionary"),
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  prepareCleanup: (cleanup: CleanupSetup) => invoke<void>("prepare_cleanup", { cleanup }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
   prepareKokoro: (pack: VoicePack) => invoke<void>("prepare_kokoro", { pack }),
   kokoroInstalled: (pack: VoicePack) => invoke<boolean>("kokoro_installed", { pack }),

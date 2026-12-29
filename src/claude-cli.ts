@@ -67,7 +67,7 @@ export const claudeCli: CliTool = {
     return listed.find(({ value, resolvedModel }) => value !== 'default' && resolvedModel === id && isAlias(value, id))?.value;
   },
   turnArgs: ({ instructionsFile, image, schema, model, effort, plainText }) => [
-    ...(image ? STREAMED : ['-p', '--output-format', 'json']),
+    ...(image || plainText ? STREAMED : ['-p', '--output-format', 'json']),
     ...(plainText ? [] : ['--json-schema', schema]),
     '--system-prompt-file', instructionsFile,
     ...ISOLATED,

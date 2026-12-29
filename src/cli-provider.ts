@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
 import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
@@ -108,6 +109,12 @@ function describeEnd({ outcome }: CommandResult): string {
   return outcome.code === 0 ? 'gave no usable reply' : `stopped with exit code ${outcome.code}`;
 }
 
+function writeIn(folder: string, name: string, content: string | Buffer): string {
+  const file = join(folder, name);
+  writeFileSync(file, content, { mode: 0o600 });
+  return file;
+}
+
 const queryIn =
   (tool: CliTool, runner: CliRunner, folder: string, signal: AbortSignal): Query =>
   (args, input = '') =>
@@ -163,6 +170,11 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
+  /** Starts Claude Code before the person stops speaking. Other programs start too differently to share this. */
+  async prepare(system: string): Promise<void> {
+    if (this.#tool.kind === 'claude-cli') await prepareEditor(this.#runner, this.#editorKey(system), this.#editorSetUp(system, this.#choice.model));
+  }
+
   complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
   }
@@ -179,25 +191,9 @@ export class CliProvider implements Provider {
       request.messages.length === 1 && message?.role === 'user' && message.content.length === 1 && block?.type === 'text';
     const instructions = plainText ? request.system : renderInstructions(request);
     const transcript = plainText ? block.text : request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
-    this.#effort ??= await this.#supportedEffort(query, folder, plainText);
-    const write = (name: string, content: string | Buffer) => {
-      const file = join(folder, name);
-      writeFileSync(file, content, { mode: 0o600 });
-      return file;
-    };
-    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
-    const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
-    for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
-    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: plainText ? '' : write('schema.json', SCHEMA), schema: SCHEMA };
-    const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
-    const run = async (model: string | undefined) => {
-      const args = tool.turnArgs({ ...files, plainText, image, model, effort: this.#effort });
-      // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
-      const env = { ...tool.isolate?.(folder), ...(plainText && { CLAUDE_CODE_MAX_RETRIES: '0' }) };
-      const result = await this.#runner.run(tool.program, args, { env, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
-      signal.throwIfAborted();
-      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), plainText) };
-    };
+    const run = plainText
+      ? (model: string | undefined) => this.#edit(instructions, transcript, model, signal)
+      : await this.#turnIn(folder, request, instructions, transcript, query, signal);
     const chosen = this.#choice.model;
     let { result, turn } = await run(chosen);
     const alias = chosen !== undefined && turn.rejectedModel === chosen ? await tool.aliasOf?.(chosen, query).catch(() => undefined) : undefined;
@@ -221,6 +217,46 @@ export class CliProvider implements Provider {
       stopReason,
       stopDetail: stopReason,
     };
+  }
+
+  async #turnIn(folder: string, request: ModelRequest, instructions: string, transcript: string, query: Query, signal: AbortSignal) {
+    const tool = this.#tool;
+    this.#effort ??= await this.#supportedEffort(query, folder, false);
+    const write = (name: string, content: string | Buffer) => writeIn(folder, name, content);
+    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+    const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
+    for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
+    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA };
+    const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
+    return async (model: string | undefined) => {
+      const args = tool.turnArgs({ ...files, image, model, effort: this.#effort });
+      const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+      signal.throwIfAborted();
+      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), false) };
+    };
+  }
+
+  #editorKey(instructions: string): string {
+    const { model, effort } = this.#choice;
+    return JSON.stringify([this.#tool.account, model, effort, instructions]);
+  }
+
+  #editorSetUp(instructions: string, model: string | undefined) {
+    const tool = this.#tool;
+    return async (folder: string) => {
+      this.#effort ??= await this.#supportedEffort(queryIn(tool, this.#runner, folder, new AbortController().signal), folder, true);
+      const args = tool.turnArgs({ plainText: true, instructionsFile: writeIn(folder, 'instructions.md', instructions), schemaFile: '', schema: '', image: undefined, model, effort: this.#effort });
+      // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
+      return { program: tool.program, args, env: { ...tool.isolate?.(folder), CLAUDE_CODE_MAX_RETRIES: '0' } };
+    };
+  }
+
+  async #edit(instructions: string, text: string, model: string | undefined, signal: AbortSignal) {
+    const ready = model === this.#choice.model ? takeEditor(this.#runner, this.#editorKey(instructions)) : undefined;
+    const editor = await (ready ?? startEditor(this.#runner, this.#editorSetUp(instructions, model)));
+    const result = await editor.edit(text, signal);
+    signal.throwIfAborted();
+    return { result, turn: this.#tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), true) };
   }
 
   async #supportedEffort(query: Query, folder: string, plainText: boolean): Promise<NativeEffort | undefined> {
