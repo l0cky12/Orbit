@@ -2,11 +2,19 @@ name: Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      installer_only:
+        description: Build and check only the installer, without the other tests
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       nightly:
         description: The date and the number of a nightly build, which also builds Skydocked Nightly
         type: string
+        required: true
+    secrets:
+      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET:
         required: true
 
 permissions:
@@ -14,6 +22,7 @@ permissions:
 
 jobs:
   windows:
+    if: ${{ !inputs.installer_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.nightly && '["rust", "installer", "nightly"]' || '["rust", "installer"]') }}
+        part: ${{ fromJSON(inputs.nightly && '["rust", "installer", "nightly"]' || inputs.installer_only && '["installer"]' || '["rust", "installer"]') }}
     runs-on: windows-2025
     timeout-minutes: 45
     env:
@@ -90,6 +99,12 @@ jobs:
       - if: matrix.part == 'nightly'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
         env:
+          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
+          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
+          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
+          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
+          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
           ORBIT_NIGHTLY: ${{ inputs.nightly }}
       - name: Install Skydocked Nightly, check it and agentd, and remove it
         if: matrix.part == 'nightly'

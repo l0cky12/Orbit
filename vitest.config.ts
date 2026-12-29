@@ -34,9 +34,8 @@ export default defineConfig({
     hookTimeout: WINDOWS ? 120_000 : 60_000,
     maxConcurrency: WINDOWS ? 3 : 8,
     env: {
-      // Skill discovery uses USERPROFILE on Windows and honors provider-specific overrides.
+      // test/build.ts supplies an isolated USERPROFILE on Windows.
       HOME: home,
-      ...(WINDOWS && { USERPROFILE: home }),
       CLAUDE_CONFIG_DIR: join(home, '.claude'),
       CODEX_HOME: join(home, '.codex'),
       GROK_HOME: join(home, '.grok'),
