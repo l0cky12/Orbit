@@ -75,7 +75,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           if current=$(docker buildx imagetools inspect "$IMAGE:debian13" --format '{{index .Image.Config.Labels "org.opencontainers.image.revision"}}' 2>&1); then
-            if [[ $(gh api "repos/$GITHUB_REPOSITORY/compare/$current...$GITHUB_SHA" --jq .status) == behind ]]; then
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$current...$GITHUB_SHA" --jq .status)
+            if [[ $status == behind ]]; then
               echo "debian13 is already at the newer commit $current"
               exit 0
             fi
