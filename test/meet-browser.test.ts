@@ -135,6 +135,47 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     }
   });
 
+  it('waits for the host in a waiting room that has the controls of a call', async ({ expect }) => {
+    const held = `<p>Please wait until a meeting host brings you into the call</p><button aria-label="Leave call"></button>
+      <button aria-label="Chat with everyone" onclick="document.body.dataset.opened=1"></button><h2>Messages from the host</h2><textarea aria-label="Send a message"></textarea>`;
+    const room = await fixture(`<button onclick='document.body.innerHTML=${JSON.stringify(held).replaceAll("'", '&#39;')}'>Ask to join</button>`, true);
+    try {
+      await until('the request', async () => (await room.read()).state === 'waiting');
+      for (let i = 0; i < 3; i++) expect(await room.read()).toEqual({ state: 'waiting' });
+      expect(await room.evaluate('document.body.dataset.opened')).toBeUndefined();
+      await room.evaluate(`document.body.innerHTML=${JSON.stringify(call)}`);
+      expect(await room.read()).toMatchObject({ state: 'live' });
+      // Someone in the call can write the same words.
+      await room.evaluate(`document.body.insertAdjacentHTML('beforeend','<p>Please wait until a meeting host brings you into the call</p>')`);
+      expect(await room.read()).toMatchObject({ state: 'live' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('turns on captions after the chat took the cursor, but never types into a draft', async ({ expect }) => {
+    const room = await fixture(`<button aria-label="Leave call"></button><button aria-label="Captions and translation" aria-pressed="false"></button>
+      <textarea aria-label="Send a message"></textarea><script>
+        document.querySelector('textarea').focus();
+        addEventListener('keydown', ({ key, target }) => {
+          if (key === 'c' && target === document.body) document.body.insertAdjacentHTML('beforeend', '<div role="region" aria-label="Captions"></div>');
+        });
+      </script>`);
+    try {
+      await room.evaluate(`document.querySelector('textarea').value = 'A draft'`);
+      expect(await room.read()).toMatchObject({ state: 'live', enabled: false, shortcut: false });
+      expect(await room.evaluate(`document.querySelector('textarea').value`)).toBe('A draft');
+      await room.evaluate(`document.querySelector('textarea').value = ''`);
+      await until('captions', async () => {
+        const view = await room.read();
+        return view.state === 'live' && view.enabled;
+      }, 10_000);
+      expect(await room.evaluate(`document.querySelector('textarea').value`)).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
   it('knocks once, watches revised captions and posts only to an empty Meet chat input', async ({ expect }) => {
     const room = await fixture(lobby);
     try {

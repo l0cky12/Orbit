@@ -14,6 +14,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const button = (pattern) => controls().find((node) => pattern.test(label(node)));
   const leaveButton = () => button(/^(leave (the )?(call|meeting)|hang up)\b/i);
   const inCall = () => here() && (panel || !!leaveButton());
+  // The waiting room of a signed-in account has the controls of a call, and even a chat, which only the hosts read.
+  const isHeld = () => /wait (?:until|for) (?:a|the) (?:meeting )?host (?:to )?(?:brings?|lets?|admits?) you/i.test(document.body.innerText);
   const editable = (node) => node && (node.isContentEditable || node.matches('input,textarea'));
   // The field of Google Chat says whether history is on, or leaves its name to the element around it.
   const namesChat = (node) => /^(?:(?:send|write|type|enter) (?:a )?message|message (?:everyone|the group)|history is (?:on|off))\b/i
@@ -289,6 +291,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     step(elsewhere) {
       if (!here()) return { state: 'redirect' };
       if (!inCall()) return admitted ? afterCall() : lobby();
+      if (!admitted && isHeld()) return lobby();
       admitted = true;
       watchCaptions();
       const cc = button(/^(turn (?:on|off) captions|captions and translation)\b/i);
@@ -298,7 +301,12 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       if (!enabled && active(cc) && Date.now() - captionAttempt > 5000) {
         captionAttempt = Date.now();
         if (/^turn on/i.test(label(cc))) cc.click();
-        else if (!editable(document.activeElement)) shortcut = true;
+        else {
+          // Meet puts the cursor in the chat when it opens, and there the shortcut would be a letter.
+          const field = document.activeElement;
+          if (editable(field) && field === input() && !fieldText(field)) field.blur();
+          shortcut = !editable(document.activeElement);
+        }
       }
       let messages = [];
       let chat = false;
