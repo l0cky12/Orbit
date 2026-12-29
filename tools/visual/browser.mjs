@@ -127,13 +127,16 @@ export async function launch() {
         await this.settle();
       },
       type: (text) => call("Input.insertText", { text }),
-      async key(key, { ctrl, alt, shift } = {}) {
+      async key(key, { ctrl, alt, shift, navigates } = {}) {
         const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
         const text = key === "Enter" ? "\r" : undefined;
         const code = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9 }[key];
+        const loaded = navigates && once("Page.loadEventFired");
         await call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, modifiers, text, windowsVirtualKeyCode: code });
         await call("Input.dispatchKeyEvent", { type: "keyUp", key, modifiers, windowsVirtualKeyCode: code });
-        await this.settle();
+        if (!loaded) return this.settle();
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error(`No navigation after ${key}`)), 5000).unref());
+        await Promise.race([loaded, timeout]);
       },
       close: () => send("Target.disposeBrowserContext", { browserContextId }),
     };
