@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-      - run: shellcheck scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh
+      - run: shellcheck scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh docker/orbit-box-debian13/desktop.sh
       - run: npm ci
       - run: npm --prefix apps/mobile ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .

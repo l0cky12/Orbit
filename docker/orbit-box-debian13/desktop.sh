@@ -3,6 +3,7 @@ set -euo pipefail
 
 config="$(dirname "$0")/desktop"
 services=()
+# shellcheck disable=SC2329 # The trap calls it.
 cleanup() {
   if (( ${#services[@]} )); then
     kill "${services[@]}" 2>/dev/null || true
