@@ -166,6 +166,8 @@ export interface EventItem extends ItemBase<"event"> {
   readonly detail?: string;
   /** A voice call. Its report opens on request. */
   readonly callId?: string;
+  /** The Bot still works on something from this call. */
+  readonly working?: boolean;
 }
 
 export interface TextItem extends ItemBase<"text"> {
@@ -226,6 +228,8 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly at?: number;
   readonly pageCall?: PageCall;
   readonly teammateMessage?: TeammateMessage;
+  /** The request on a voice call that asked. It becomes a request of the chat when the call is over. */
+  readonly callTurn?: string;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {

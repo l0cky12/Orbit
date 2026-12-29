@@ -15,7 +15,7 @@ answers.follow = ({ updates }) => updates.onmessage({ kind: "opening", lastSeq: 
 answers.voice_status = () => ({ engine: { state: "ready" } });
 answers.kokoro_installed = () => true;
 const { core, currentBot, start, view } = await load("/src/ui/session.ts");
-const { selectBot, startVoiceChat, endVoiceChat } = await load("/src/ui/actions.ts");
+const { selectBot, startVoiceChat, endVoiceChat, toggleMute } = await load("/src/ui/actions.ts");
 const { refusalInCall } = await load("/src/ui/bot-voices.ts");
 const { changeVoice } = await load("/src/ui/voice.ts");
 await start();
@@ -69,4 +69,37 @@ test("switching chats during connection and speech keeps the original call and m
   assert.deepEqual(stops, [starts[0].id]);
   assert.deepEqual(ended, ["original"]);
   assert.equal(view.get().callStatus, "");
+});
+
+test("mute works while the call connects, and each fast click counts", async (t) => {
+  t.after(endVoiceChat);
+  const mutes = [], turns = [];
+  const opening = Promise.withResolvers();
+  let events;
+  answers.follow_voice_call = () => {};
+  answers.open_voice_call = () => "muted";
+  answers.start_voice_call = (request) => { events = request.events; return opening.promise; };
+  answers.mute_voice_call = ({ muted }) => { mutes.push(muted); };
+  answers.take_call_turn = ({ turn }) => { turns.push(turn.text); };
+  answers.stop_voice_call = answers.end_voice_call = () => {};
+  const hear = (text) => events.onmessage({ kind: "transcript", text });
+  view.set({ prefs: { ...view.get().prefs, offlineCalls: true } });
+  changeVoice({ engine: "local", model: "moonshine-tiny" });
+  selectBot(core.snapshot().bots.find((bot) => !bot.hidden).id);
+  core.updateBot({ botId: currentBot().id, patch: { voice: { name: "Heart", source: "kokoro", id: "af_heart", speed: 1 } } });
+  startVoiceChat();
+  assert.equal(view.get().callStatus, "Connecting");
+  toggleMute();
+  assert.equal(view.get().voiceMuted, true);
+  await settled();
+  opening.resolve(true);
+  await settled();
+  assert.deepEqual(mutes, [true]);
+  hear("purple walrus");
+  toggleMute(); toggleMute(); toggleMute();
+  assert.equal(view.get().voiceMuted, false);
+  await settled();
+  assert.deepEqual(mutes, [true, false, true, false]);
+  hear("Hello");
+  assert.deepEqual(turns, ["Hello"]);
 });

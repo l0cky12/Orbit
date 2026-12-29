@@ -457,6 +457,10 @@ body:has(.call-bar) .dialog { bottom: var(--call-space); max-height: calc(100vh 
 .call-bar .composer-note { margin: 0; color: var(--text-soft); }
 .call-bar .wave { flex: 0 1 64px; width: 64px; margin: 0; }
 @media (max-width: 420px) { .call-bar .wave { display: none; } }
+.call-mute { display: flex; align-items: center; gap: 5px; flex: none; min-width: 78px; height: 30px; padding: 0 11px 0 8px; border-radius: 15px; background: var(--composer-button-fill); color: var(--text); font-size: var(--small-size); font-weight: var(--weight-medium); }
+.call-mute:hover { background: color-mix(in srgb, var(--composer-button-fill) 88%, var(--text)); }
+.call-mute[aria-pressed="true"] { background: var(--solid); color: var(--solid-text); }
+.call-mute[data-tip]::after { top: auto; bottom: calc(100% + 9px); }
 .wave { display: flex; align-items: center; justify-content: center; flex: 1; gap: 3px; min-width: 0; height: 24px; margin: 0 12px; overflow: hidden; }
 .wave i { flex: none; width: 2.5px; height: calc(22px * var(--h)); border-radius: 2px; background: var(--fill); animation: wave 900ms ease-in-out calc(var(--i) * -73ms) infinite alternate; }
 .is-muted .wave i { height: 3px; background: var(--text-faint); animation: none; }

@@ -68,7 +68,7 @@ interface CallIO {
   fail(error: unknown): void;
 }
 
-const ANSWERS_WITHIN_MS = 90_000;
+const LONG_SILENCE_MS = 90_000;
 
 /** These words alone answer a card or stop an action. They are no question on the side. */
 const ANSWERS_CARD = /^(yes|no|ok|okay|approve|deny|stop|cancel|never ?mind)[.!]?$/i;
@@ -92,13 +92,19 @@ export function conversation({ voice, send, status, hangUp, fail: report }: Call
   let muted = false;
   let hearing = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The Bot has said nothing for long. agentd tells when an answer fails or the call is over, so silence alone is work. */
+  let isLong = false;
   const fail = (error: unknown) => {
     if (!closed) report(error);
   };
   function watch() {
     clearTimeout(timer);
+    isLong = false;
     if (turn?.state === "thinking" || (turn?.state === "ended" && owner?.state === "thinking")) {
-      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), ANSWERS_WITHIN_MS);
+      timer = setTimeout(() => {
+        isLong = true;
+        show();
+      }, LONG_SILENCE_MS);
     }
   }
   const label = () => {
@@ -107,7 +113,7 @@ export function conversation({ voice, send, status, hangUp, fail: report }: Call
     if (turn?.state === "waiting") return "Review in chat";
     if (voice.isBusy) return "Speaking";
     if (states.includes("waiting") && turn?.state === "ended") return "Review in chat";
-    return states.some((state) => state === "thinking" || state === "acting") ? "Thinking" : "Listening";
+    return states.some((state) => state === "thinking" || state === "acting") ? (isLong ? "Still working" : "Thinking") : "Listening";
   };
   const show = () => {
     if (!closed) status(label());

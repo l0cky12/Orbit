@@ -37,6 +37,8 @@ const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('approval_decided'), ...call, decision: z.enum(['approve', 'deny']) }),
   z.object({ kind: z.literal('tool_started'), ...call }),
   z.object({ kind: z.literal('tool_result'), ...call, status: z.enum(['ok', 'error', 'denied', 'interrupted', 'cancelled']), output: z.string() }),
+  z.object({ kind: z.literal('call_task'), ...turn }),
+  z.object({ kind: z.literal('call_result'), ...turn, status: z.enum(['completed', 'failed', 'cancelled']), reason: z.string(), text: z.string() }),
   z.object({ kind: z.literal('turn_ended'), ...turn, status: z.enum(['completed', 'failed', 'cancelled']), reason: z.string() }),
 ]);
 const OtherEvent = z.object({ kind: z.string(), ...stamp }).transform(({ seq, at }) => ({ kind: 'other' as const, seq, at }));

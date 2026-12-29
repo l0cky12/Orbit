@@ -58,6 +58,8 @@ export type CallHooks = {
   onText(callId: string, turnId: string, text: string): void;
   contextOf(chat: string): string | null;
   startOf(callId: string): string | null;
+  /** What an open request must know before its next model call, because its caller hung up. */
+  hungUp(callId: string, turnId: string): string | null;
 };
 
 type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
@@ -66,7 +68,7 @@ type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceC
 type CalendarReview = {
   token: string; expires: number; account: string; generation: string; options: Parameters<typeof checkCalendar>[2]; revision: string; confirmed: boolean;
 };
-type Run = { controller: AbortController; done: Promise<void> };
+type Run = { controller: AbortController; done: Promise<void>; asksModel: boolean };
 
 /** A routine uses its owner's packs without acquiring the owner's private memory or persona. */
 const skillScope = (scope: Scope, origin: SessionOrigin) =>
@@ -221,6 +223,12 @@ export class Engine {
     const runs = [...this.#running.values()];
     for (const run of runs) run.controller.abort();
     await Promise.all(runs.map((run) => run.done));
+  }
+
+  /** Asks the model again when it answers right now, so that it knows what was added. A tool that runs is left alone. */
+  askAgain(sessionId: string): void {
+    const run = this.#running.get(sessionId);
+    if (run?.asksModel) run.controller.abort();
   }
 
   async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
@@ -393,10 +401,12 @@ export class Engine {
   #kick(sessionId: string): void {
     if (this.#shuttingDown || this.#running.has(sessionId)) return;
     const controller = new AbortController();
-    this.#running.set(sessionId, { controller, done: Promise.resolve().then(() => this.#advance(sessionId, controller.signal)) });
+    const run: Run = { controller, asksModel: false, done: Promise.resolve().then(() => this.#advance(sessionId, run)) };
+    this.#running.set(sessionId, run);
   }
 
-  async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
+  async #advance(sessionId: string, run: Run): Promise<void> {
+    const { signal } = run.controller;
     let read: ReadEvidence | undefined;
     const readEvents = this.#log.stepReader(sessionId);
     try {
@@ -407,7 +417,8 @@ export class Engine {
         const step = this.#nextStep(sessionId, state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
         const { turn } = state;
-        if (step.kind === 'call_model' && !isRestricted(turn.origin) && turn.voiceCall !== 'offline' && this.#interject(sessionId, turn.turnId)) continue;
+        if (step.kind === 'call_model' && !isRestricted(turn.origin) && this.#interject(sessionId, turn)) continue;
+        run.asksModel = step.kind === 'call_model';
         const perform = () => this.#perform(sessionId, turn, events, step, signal, (successful) => { read = successful; });
         const owner = turn.scope ?? (turn.origin.kind === 'task' ? turn.origin.parentSessionId : sessionId);
         const last = events.findLast(e => e.kind !== 'chat_pending' && e.kind !== 'chat_cancel');
@@ -442,9 +453,10 @@ export class Engine {
     if (signal.aborted) this.#kick(sessionId);
   }
 
-  #interject(sessionId: string, turnId: string): boolean {
+  #interject(sessionId: string, { turnId, voiceCall }: Turn): boolean {
     return this.#log.transaction(() => {
-      const text = this.#hooks?.interject(sessionId, turnId) ?? null;
+      const hungUp = voiceCall ? this.#calls?.hungUp(sessionId, turnId) : null;
+      const text = hungUp ?? (voiceCall === 'offline' ? null : this.#hooks?.interject(sessionId, turnId)) ?? null;
       if (text !== null) this.#log.append(sessionId, [{ kind: 'turn_steered', turnId, text }]);
       return text !== null;
     });

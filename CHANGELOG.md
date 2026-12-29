@@ -63,9 +63,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - Calls answer with the first sentence while the Bot writes the rest, and stay out of the chat. A finished call leaves one line with its length and a report, which the Bot also uses for later messages and calls
+- Work that you ask for on a call goes on after you hang up. The chat shows that the Bot is still busy, with a **Stop** button, and then gets the full result in writing. The same holds when the connection drops, the window closes or Skydocked restarts
 - A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
 - Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
-- Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
+- Hands-free calls in a Bot’s chat, with interruptions, a labelled **Mute** button (Ctrl D) that also works while the call connects, and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
 - **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM

@@ -48,6 +48,10 @@ export class Subagents {
     return this.#deps.db.prepare('SELECT 1 FROM subagents WHERE session_id = ?').get(sessionId) !== undefined;
   }
 
+  isRunningFor(parentSession: string): boolean {
+    return this.#deps.db.prepare(`SELECT 1 FROM subagents WHERE parent_session = ? AND status = 'running'`).get(parentSession) !== undefined;
+  }
+
   spawn({ parentSession, callId, title, task }: { parentSession: string; callId: string; title: string; task: string }): string {
     const { db, engine, inbox, log, secrets } = this.#deps;
     return log.transaction(() => {

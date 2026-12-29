@@ -3,13 +3,13 @@ import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
-import { routeChat, type Topic } from './chat-routing.js';
+import { routeChat, type Route, type Topic } from './chat-routing.js';
 import type { Secrets } from './secrets.js';
 
 /** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
 const family = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root)';
 const requests = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root AND call=0)';
-type Pointer = { session: string; turnId: string };
+type Pointer = { session: string; turnId: string; kind: string };
 
 /** The database belongs to one account. A chat ID also changes on reset, even if the Bot ID survives. */
 export class ChatTasks {
@@ -143,16 +143,19 @@ export class ChatTasks {
       if (this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE session_id=?').get(root)) return 'other_bot';
       if (this.find(root, input.turnId)) return 'duplicate';
       let explicit: Topic | undefined;
+      let aboutCall = false;
       if (reply) {
         if (!/^[te]?[0-9]+$/.test(reply)) return 'unknown_session';
         const target = this.db
           .prepare<{ root: string; seq: number }, Pointer>(
-            `SELECT session_id AS session,json_extract(body,'$.turnId') AS turnId
-          FROM events WHERE session_id IN ${family} AND seq=@seq AND json_extract(body,'$.notice') IS NULL AND kind IN ('turn_started','assistant_message','chat_pending')`,
+            `SELECT session_id AS session,json_extract(body,'$.turnId') AS turnId,kind
+          FROM events WHERE session_id IN ${family} AND seq=@seq AND json_extract(body,'$.notice') IS NULL AND kind IN ('turn_started','assistant_message','chat_pending','call_result')`,
           )
           .get({ root, seq: Number(reply.replace(/^[te]/, '')) });
         if (!target) return 'unknown_session';
-        explicit = { ...target, request: '', answer: '', active: false };
+        // The words of a call are gone, so no session can go on with its result. Every request of the chat knows the result.
+        if (target.kind === 'call_result') aboutCall = true;
+        else explicit = { ...target, request: '', answer: '', active: false };
       }
       const text = input.text.replace(/^> [^\n]+\n\n/, '').trim();
       const latest = this.db
@@ -166,7 +169,7 @@ export class ChatTasks {
       const question = previousInput?.seq === latest && previousInput?.kind === 'chat_pending' ? previousInput.clarify : undefined;
       let topics: Topic[] | undefined;
       const getTopics = () => (topics ??= this.topics(root));
-      const route = routeChat(text, getTopics, explicit, question);
+      const route: Route = aboutCall ? { stop: false } : routeChat(text, getTopics, explicit, question);
       if (route.notice || route.stop) {
         const target = route.target;
         const live =

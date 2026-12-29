@@ -455,9 +455,27 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 
 **A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session joins the report of the call, and its words are deleted with it.
 
+**Hanging up.** The call and the work have separate lives. `end` closes the call for every reason alike: the End button, "end call", a closed window, a failed microphone or voice, a lost connection, a new call in the chat, or a restart of the daemon. It never stops a turn. Each request that is still open gets one `call_task` in the chat, and one `call_result` with its answer when it ends. `#deliver` compares the log of the call with what the chat already knows, so a crash neither loses a result nor gives it twice.
+
+The spoken rules ask for one or two sentences. So before its next model call, an open request reads `HUNG_UP` from `call-mode.ts`, which asks for the whole result in writing. The note joins the messages and leaves the system text alone, because the provider can then reuse what it has read. A model call that runs at that moment starts again with the note. A tool that runs is left alone, so each action still runs once. When the last words were only a goodbye, the model answers `NOTHING` and the chat shows nothing.
+
+A background worker can also outlive the call. Its end wakes a turn in the session of the call, which still has the words, and the answer of that turn becomes a `call_result`. During a call that turn waits, because the caller would not hear it and their next words would stop it.
+
+| What is open | What happens when the call ends |
+| --- | --- |
+| The model thinks or answers | The model call starts again with the note, and the full answer comes in the chat |
+| A tool runs | It finishes once, and then the same |
+| An approval card waits | The card stays in the chat. The answer follows the decision |
+| A background worker runs | It finishes, and the answer comes in the chat |
+| A question on the side | Its answer comes in the chat as well |
+
+The only exception is a restored backup. It has no words, so nobody can go on with the call, and `recover` stops its turns.
+
+**Mute.** `CallBar.tsx`, `ui/call.ts` and `voice/call.rs` are the only path. A click counts at once in the page, which then drops what the microphone reports, and the shell hears of each click in order. While the call connects, the page keeps the choice and tells the shell when the microphone opens. The Bot can go on speaking.
+
 **Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
 
-**The report.** `call_ended` in the chat marks the end, and `call_report` holds the report. One transaction saves the report and deletes the words, with `secure_delete` on. The words leave the file, but a disk can keep old blocks that no file uses. While the report is missing, `contextOf` gives the Bot the words instead. A failed report is tried again, also after a restart. A call ends by itself when no client has listened for 20 seconds.
+**The report.** `call_ended` in the chat marks the end, and `call_report` holds the report. It waits until nothing from the call is open. One transaction saves the report and deletes the words, with `secure_delete` on. The words leave the file, but a disk can keep old blocks that no file uses. While the report is missing, `contextOf` gives the Bot the words instead. A failed report is tried again, also after a restart. A call ends by itself when no client has listened for 20 seconds.
 
 The older channel below carries raw sound for a client that has no recognizer. No voice engine answers it yet: see issues #153 and #154.
 

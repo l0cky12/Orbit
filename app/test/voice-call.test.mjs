@@ -164,6 +164,21 @@ test("silence, muted audio and device loss never send a transcript", (t) => {
   assert.deepEqual(failed, ["microphone disconnected"]);
 });
 
+test("a long silence of the Bot shows as work, and never ends the call", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { speak, update, answer, statuses, failed, voice } = fixture(t);
+  speak("Do deep research on this");
+  t.mock.timers.tick(89_000);
+  assert.equal(statuses.at(-1), "Thinking");
+  t.mock.timers.tick(1_000);
+  assert.equal(statuses.at(-1), "Still working");
+  t.mock.timers.tick(600_000);
+  update("acting");
+  assert.equal(statuses.at(-1), "Thinking");
+  answer("Bell Rock.");
+  assert.deepEqual([failed, voice.said], [[], ["Bell Rock."]]);
+});
+
 test("a refused turn is never retried, and a replaced one is not a failure", async (t) => {
   const { sent, speak, failed } = fixture(t);
   speak("one"); speak("two");

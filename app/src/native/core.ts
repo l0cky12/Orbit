@@ -123,8 +123,9 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
       const asked = chat.items.find((item) => item.id === event.callId && item.kind === "approval" && item.state === "open");
       if (asked) return { kind: "approval", text: firstLine(asked) };
     }
-    if (event.kind !== "turn_ended" || event.status === "cancelled") continue;
+    if ((event.kind !== "turn_ended" && event.kind !== "call_result") || event.status === "cancelled") continue;
     if (event.status === "failed") return { kind: "failure", text: event.reason };
+    if (event.kind === "call_result" && !event.text) continue;
     const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot" && !item.id.startsWith("draft:")) || item.kind === "question");
     return said ? { kind: "reply", text: firstLine(said) } : null;
   }
@@ -229,7 +230,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         }
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
-        if (update.events.some(({ kind }) => kind === "turn_ended")) {
+        if (update.events.some(({ kind }) => kind === "turn_ended" || kind === "call_result")) {
           // Show files promptly even if replay stalls. Later chunks share one final workspace scan.
           if (history?.turns) history.turns = "pending";
           else {
@@ -363,12 +364,13 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
       );
     },
     stopForMessage(botId, messageId) {
-      const request = () => links.get(botId)?.chat.active?.find(item => item.messageId === messageId);
-      const turnId = request()?.turnId;
-      if (!turnId) return undefined;
+      // A call can leave a request and a question on its side.
+      const requests = () => links.get(botId)?.chat.active?.filter(item => item.messageId === messageId).map(({ turnId }) => turnId) ?? [];
+      const asked = requests();
+      if (!asked.length) return undefined;
       return () => {
         // A menu can outlive its turn, or even the conversation.
-        if (request()?.turnId === turnId) shell.stopTurn({ botId, turnId }).catch(onTrouble);
+        for (const turnId of requests()) if (asked.includes(turnId)) shell.stopTurn({ botId, turnId }).catch(onTrouble);
       };
     },
     stop(id) {

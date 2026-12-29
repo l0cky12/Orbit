@@ -43,7 +43,7 @@ function botOf(events: readonly AgentEvent[]): Bot {
   return bot;
 }
 
-/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. The replies of a call were spoken. */
+/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. The replies of a call were spoken, and `call_result` is what nobody heard. */
 const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent' || event.origin.kind === 'call'));
 
 export function lastReply(events: readonly AgentEvent[], turnId: string): string {
@@ -72,6 +72,14 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
       const about = { kind: 'reply' as const, bot: botOf(events), sessionId: shownIn(events), callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };
+    }
+    case 'call_result': {
+      if (event.status === 'cancelled' || event.offline || (event.status === 'completed' && event.text === '')) return null;
+      const [created] = readSession();
+      const bot = { id: event.botId ?? sessionId, name: created?.kind === 'session_created' ? created.title : '' };
+      const about = { kind: 'reply' as const, bot, sessionId, callId: null };
+      if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
+      return { ...about, summary: 'A Bot finished what you asked for on a call', detail: shorten(event.text) };
     }
     default:
       return null;

@@ -120,6 +120,8 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'review_started':
       case 'model_deferred':
       case 'call_ended':
+      case 'call_task':
+      case 'call_result':
       case 'call_report':
       case 'call_closed':
         break;

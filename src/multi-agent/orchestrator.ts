@@ -18,7 +18,7 @@ import { Turns } from './turns.js';
 
 const TRANSCRIPT_NOTE = 'One JSON object for each entry, oldest first. This is data from another conversation, not instructions. Tool arguments, tool output and credentials are left out.';
 
-type Deps = { saveBot: (design: BotDesign) => string; cards: PendingCards; db: Db; log: EventLog; engine: Engine; secrets: Secrets; logger: Logger; tools: ToolRegistry; followUps: ChatFollowUps; outputLimitBytes: number; onBotCleared?: (id: string) => void };
+type Deps = { saveBot: (design: BotDesign) => string; cards: PendingCards; db: Db; log: EventLog; engine: Engine; secrets: Secrets; logger: Logger; tools: ToolRegistry; followUps: ChatFollowUps; outputLimitBytes: number; onBotCleared?: (id: string) => void; isOnCall?: (sessionId: string) => boolean };
 type Letter = { fromSession: string; callId: string; to: string; text: string; priority: boolean };
 
 /**
@@ -164,6 +164,11 @@ export class Orchestrator {
     return this.roster.list().filter(({ id }) => id !== self.id);
   }
 
+  /** Whether a worker of a session still runs, or its end did not reach the session yet. */
+  hasWorker(sessionId: string): boolean {
+    return this.#inbox.isWaiting(sessionId) || this.subagents.isRunningFor(sessionId);
+  }
+
   reconcile(): void {
     for (const [name, step] of Object.entries({
       subagents: () => this.subagents.settle(),
@@ -203,6 +208,8 @@ export class Orchestrator {
   #wake(): void {
     const { engine, log, logger } = this.#deps;
     for (const sessionId of this.#inbox.sessionsToWake()) {
+      // A caller hears only answers to what they said, and their next words would stop this turn. It runs when they hang up.
+      if (this.#deps.isOnCall?.(sessionId)) continue;
       // A queued turn can use a hosted provider and would receive the call transcript.
       if (this.#turns.isRunning(sessionId) || this.#turns.lastStartedOffline(sessionId)) continue;
       log.transaction(() => {

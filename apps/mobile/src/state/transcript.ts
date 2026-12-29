@@ -142,12 +142,19 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
           endedAt: at,
         }));
         break;
+      case 'call_task':
+        // The words of a call stay out of the chat, so there is no message to show.
+        if (!active.some(item => item.turnId === event.turnId)) active.push({ turnId: event.turnId, text: '', queued: false, label: 'Working on your call' });
+        turnId = event.turnId;
+        break;
       case 'chat_cancel':
+      case 'call_result':
       case 'turn_ended':
         active = active.filter(item => item.turnId !== event.turnId);
         turnId = active.at(-1)?.turnId ?? null;
         if (event.kind === 'chat_cancel' || event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, text: 'Stopped', tone: 'quiet' });
-        if (event.kind === 'turn_ended' && event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, text: `This turn failed: ${event.reason}`, tone: 'bad' });
+        if (event.kind === 'call_result' && event.text) entries.push({ kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text: event.text, model: '', at });
+        if (event.kind !== 'chat_cancel' && event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, text: `This turn failed: ${event.reason}`, tone: 'bad' });
         break;
       case 'other':
         break;

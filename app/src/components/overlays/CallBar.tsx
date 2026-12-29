@@ -14,6 +14,12 @@ const Wave = () => (
   </span>
 );
 
+/** Muting stops the microphone and not the Bot, so both show. */
+function statusOf(status: string, muted: boolean) {
+  if (!muted) return status || "Simulated voice chat";
+  return ["", "Listening", "Hearing you"].includes(status) ? "Muted" : `Muted · ${status}`;
+}
+
 export function CallBar() {
   const call = useView((v) => v.voiceChat);
   const bot = useWorld((world) => call && world.bots.find(({ id }) => id === call.botId));
@@ -22,15 +28,16 @@ export function CallBar() {
   if (!call || !bot) return null;
   return (
     <div className={cx("call-bar", muted && "is-muted")} role="group" aria-label={`Call with ${bot.name}`}>
-      <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
+      <Avatar bot={bot} size="28px" state={muted && status !== "Speaking" ? "idle" : "speaking"} />
       <span className="call-name">{bot.name}</span>
       <Wave />
-      <small className="composer-note" role="status">{call.mode === "offline" && "Offline · "}{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      <small className="composer-note" role="status">{call.mode === "offline" && "Offline · "}{statusOf(status, muted)}</small>
       {isNative && <button type="button" className="composer-button" data-action="call-voice" aria-label="Change voice" title="Change voice" aria-haspopup="dialog" onClick={({ currentTarget }) => openVoiceMenu(currentTarget, bot)}>
         <Icon name="gear" size={17} />
       </button>}
-      <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
-        <Icon name="mic" size={17} />
+      <button type="button" className="call-mute" data-action="voice-mute" aria-pressed={muted} data-tip={`${muted ? "Unmute" : "Mute"} your microphone  Ctrl D`} data-tip-end="" onClick={toggleMute}>
+        <Icon name={muted ? "micOff" : "mic"} size={16} />
+        {muted ? "Muted" : "Mute"}
       </button>
       <button type="button" className="composer-button is-end" data-action="voice-end" aria-label="End voice chat" title="End call" onClick={endVoiceChat}>
         <Icon name="close" size={15} />
