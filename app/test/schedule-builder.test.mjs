@@ -34,7 +34,7 @@ test("each choice in the builder writes text that Skydocked reads, and opens aga
 
 test("a schedule the choices cannot show opens in Advanced with its own text", () => {
   for (const when of [
-    "0 9 1 * *", "*/15 9-17 * * 1-5", "0 0 9 * * *", "Every 90 seconds", "Weekdays at 9:00 AM (Europe/Paris)", "99 9 * * *", "Fridays when it rains",
+    "0 9 1 * *", "*/15 9-17 * * 1-5", "0 0 9 * * *", "0 9 * * 1,5-1", "Every 90 seconds", "Weekdays at 9:00 AM (Europe/Paris)", "99 9 * * *", "Fridays when it rains",
   ]) {
     const { repeat, text } = draftOf(when);
     assert.deepEqual([repeat, text], ["advanced", when]);
@@ -52,11 +52,24 @@ test("a cron schedule that a choice can show opens as that choice", () => {
   assert.equal(draftOf("0 9 * * 5-1").repeat, "advanced");
 });
 
+test("editing only the time keeps every day in a range ending on Sunday", () => {
+  const draft = draftOf("0 9 * * MON,FRI-SUN");
+  assert.deepEqual(writeDraft({ ...draft, time: "10:00" }), { when: "Sundays, Mondays, Fridays and Saturdays at 10:00 AM" });
+  assert.deepEqual(draftOf("0 9 * * 0-SUN").days, [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(draftOf("0 9 * * SUN-SUN").days, [0]);
+});
+
 test("two texts for one schedule count as the same", () => {
   assert.equal(isSameWhen("Every 2 hours", "every 120 minutes"), true);
   assert.equal(isSameWhen("Every 2 hours", "Every 3 hours"), false);
   assert.equal(isSameWhen("0 0 9 * * *", "0 0 9 * * *"), true);
   assert.equal(isSameWhen("0 0 9 * * *", "0 0 8 * * *"), false);
+});
+
+test("an invalid cron hour cannot count as an unchanged afternoon routine", () => {
+  assert.equal(isSameWhen("0 25 * * *", "Every day at 1:00 PM"), false);
+  assert.equal(isSameWhen("0 24 * * 1-5", "Weekdays at 12:00 PM"), false);
+  assert.equal(isSameWhen("0 13 * * *", "Every day at 1:00 PM"), true);
 });
 
 test("Advanced starts with the chosen schedule, and keeps a text that no choice can write", () => {
@@ -99,6 +112,22 @@ test("the next five runs skip the days that were not chosen", () => {
   assert.deepEqual(runsOf("Mondays and Fridays at 2:30 PM", "2026-12-03T15:00:00Z"), [
     "2026-12-04T20:30:00.000Z", "2026-12-07T20:30:00.000Z", "2026-12-11T20:30:00.000Z", "2026-12-14T20:30:00.000Z", "2026-12-18T20:30:00.000Z",
   ]);
+});
+
+test("Advanced previews cron schedules with seconds, special days, years and aliases", () => {
+  const now = "2030-01-01T12:45:00Z";
+  for (const [when, first] of [
+    ["30 0 9 * * * (UTC)", "2030-01-02T09:00:30.000Z"],
+    ["0 9 L * *", "2030-01-31T15:00:00.000Z"],
+    ["0 9 ? * MON", "2030-01-07T15:00:00.000Z"],
+    ["0 0 9 * * * 2031", "2031-01-01T15:00:00.000Z"],
+    ["@daily", "2030-01-02T06:00:00.000Z"],
+  ]) {
+    const preview = previewOf(when, new Date(now));
+    assert.equal(preview.runs?.[0]?.toISOString(), first, when);
+    assert.deepEqual(writeDraft(draftOf(when)), { when });
+  }
+  assert.match(problemOf("60 0 9 * * *"), /Invalid value for second/);
 });
 
 test("an interval counts from now", () => {

@@ -98,6 +98,15 @@ check("Copy as Markdown copies the source of a message, and Copy its plain text"
   }
   await t.until(`copied.join() === "Plan **two** \`stops\`,Plan two stops"`);
 });
+check("Copy keeps operators in inline and fenced code", async (t) => {
+  await t.evaluate(`navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }`);
+  await askAndWait(t, "**Example**: `C#` and `x | y`\n```sql\nSELECT * FROM jobs WHERE count > 2\n```");
+  await menuOf(t, await lastId(t, "user"));
+  await t.mark(menuItem("Copy"));
+  await t.see(".toast", "Copied message");
+  const copied = await t.evaluate("copied");
+  if (copied !== "Example: C# and x | y\nSELECT * FROM jobs WHERE count > 2") throw new Error(`Copied ${JSON.stringify(copied)}`);
+});
 check("Send again adds the same message at the end and keeps the draft and the pending reply", async (t) => {
   await askAndWait(t, "Plan **two** stops");
   await t.click("#composer-input");

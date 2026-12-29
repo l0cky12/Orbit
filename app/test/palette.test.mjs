@@ -106,6 +106,26 @@ test("the loaded conversations are searched when agentd gives no answer or finds
   assert.deepEqual(messagesIn(search("ide", { ...world, found: hits() })), expected);
 });
 
+test("message search keeps literal underscores in loaded conversations and agentd snippets", () => {
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", "Review `tide_report.zip`")] } } };
+  const found = hits({ botId: "pip", seq: 4, snippet: ["Review `", "tide_report.zip", "`"] });
+  const expected = [{ key: "message pip t4", label: "Review tide_report.zip", parts: ["Review ", "tide_report.zip", ""], note: "Pip" }];
+  assert.deepEqual(messagesIn(search("tide_report.zip", world)), expected);
+  assert.deepEqual(messagesIn(search("tide_report.zip", { ...world, found })), expected);
+  assert.deepEqual(messagesIn(search("tidereport.zip", world)), []);
+});
+
+test("local search and agentd snippets keep operators inside code", () => {
+  const sql = "SELECT * FROM jobs WHERE count > 2";
+  const md = "```sql\n" + sql + "\n```";
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", md)] } } };
+  assert.deepEqual(messagesIn(search(sql, world)).map(({ parts }) => parts), [["", sql, ""]]);
+  const found = hits({ botId: "pip", seq: 4, snippet: ["```sql\nSELECT * FROM jobs WHERE ", "count", " > 2\n```"] });
+  assert.deepEqual(messagesIn(search("count", { ...world, found })).map(({ parts }) => parts), [["SELECT * FROM jobs WHERE ", "count", " > 2"]]);
+  const language = hits({ botId: "pip", seq: 4, snippet: ["```", "sql", "\n" + sql + "\n```"] });
+  assert.equal(messagesIn(search("sql", { ...world, found: language }))[0].parts[1], "sql");
+});
+
 test("a message found by agentd has the id of that message in its conversation", async () => {
   const { addEvents, emptyChat } = await load("/src/native/events.ts");
   const { items } = addEvents(emptyChat, [

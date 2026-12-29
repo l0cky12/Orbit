@@ -38,7 +38,8 @@ export function parseWhen(when: string): TimedSchedule | null {
   const [, typed = "", zone] = /^(.*?)(?:\s*\(([\w+\-/]+)\))?$/.exec(when.trim().replace(/\s+/g, " ")) ?? [];
   const text = typed.toLowerCase();
   const timezone = zone ?? localZone();
-  if (/^[\d*]\S*( [\d*]\S*){2}( \S+){2}$/.test(text)) return { kind: "cron", expression: typed, timezone };
+  // Recognize cron syntax here and leave field validation to Croner in the preview and daemon.
+  if (/^[\d*?]\S* [\d*?]\S*( \S+){3,5}$/.test(text) || /^@\w+$/.test(text)) return { kind: "cron", expression: typed, timezone };
   const [, days, time] = /^(.+?) (?:at|around) (.+)$/.exec(text) ?? [];
   if (!days || !time) return intervalOf(text);
   const weekdays = daysOf(days);
@@ -59,7 +60,7 @@ function weekdaysText(field: string): string | null {
 function cronText(expression: string): string {
   const [, minute, hour, field] = /^(\d{1,2}) (\d{1,2}) \* \* (\S+)$/.exec(expression) ?? [];
   const days = field && weekdaysText(field);
-  if (!minute || !hour || !days) return expression;
+  if (!minute || !hour || !days || Number(hour) > 23 || Number(minute) > 59) return expression;
   return `${days} at ${Number(hour) % 12 || 12}:${minute.padStart(2, "0")} ${Number(hour) < 12 ? "AM" : "PM"}`;
 }
 

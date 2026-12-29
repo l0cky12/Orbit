@@ -33,6 +33,11 @@ test("a download is named after the artifact's title and saved with its type", (
   assert.equal(file("svg", "<svg></svg>").type, "image/svg+xml");
   assert.equal(file("html", "<p>No title</p>").name, "orbit-artifact-2026-12-25-090507.html");
   assert.equal(file("html", "<title>!!!</title>").name, "orbit-artifact-2026-12-25-090507.html");
+  for (const kind of ["html", "svg"]) {
+    const { name } = file(kind, `<title>${"𠀀".repeat(60)}</title>`);
+    assert.ok(Buffer.byteLength(name) <= 255, name);
+    assert.ok(name.isWellFormed() && name.endsWith(`-2026-12-25-090507.${kind}`));
+  }
 });
 
 function chromium() {

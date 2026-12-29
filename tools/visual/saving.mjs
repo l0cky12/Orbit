@@ -2228,17 +2228,22 @@ function standInSearch() {
     if (command !== "follow" || args.botId !== "juno") return invoke(command, args);
     const tell = callbacks.get(args.updates.id);
     tell({ index: 0, message: { kind: "opening", lastSeq: 60 } });
-    finder.arrive = () => tell({ index: 1, message: { kind: "events", events } });
+    finder.arrive = (replace = {}) => {
+      const history = events.map(event => replace[event.seq] ? { seq: event.seq, at, ...replace[event.seq] } : event);
+      tell({ index: 1, message: { kind: "events", events: history } });
+    };
     finder.write = (seq, text) => tell({ index: 2, message: { kind: "events", events: [{ ...events[0], seq, content: [{ type: "text", text }] }] } });
+    finder.start = (turn) => tell({ index: 2, message: { kind: "events", events: [{ at, seq: 61, ...turn }] } });
   };
 }
 const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
 const FOUND_ROW = ["The harbor opens at six\nJuno"];
 const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;
-const jumpedInView = (id = "t7") => `(() => {
-  const box = document.querySelector('.msg[data-id="${id}"][data-jumped]')?.getBoundingClientRect();
+const jumpedRowInView = (target) => `(() => {
+  const box = document.querySelector('${target}[data-jumped]')?.getBoundingClientRect();
   return Boolean(box) && box.top > 0 && box.bottom < innerHeight;
 })()`;
+const jumpedInView = (id = "t7") => jumpedRowInView(`.msg[data-id="${id}"]`);
 
 check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
   await openUsedDesktop(t, withoutHistory, standInSearch);
@@ -2257,6 +2262,34 @@ check("the desktop palette shows what agentd found and opens the conversation at
   await t.key("Enter");
   await t.until(jumpedInView());
 });
+
+const harborTurn = { kind: "turn_started", turnId: "port", text: "The harbor opens at six" };
+const harborQuestion = { id: "where", prompt: "Where?", options: [{ id: "port", label: "The harbor opens at six" }, { id: "bay", label: "Bay" }] };
+for (const [name, id, events] of [
+  ["queued request", "t6", { 6: { ...harborTurn, kind: "chat_pending" }, 7: harborTurn }],
+  ["answered card", "pick:q1", {
+    6: { kind: "tool_call", callId: "pick", tool: "ask_question", access: "safe", input: { questions: [harborQuestion] } },
+    7: { ...harborTurn, card: { callId: "pick", state: "answered", answers: [{ questionId: "where", optionIds: ["port"] }] } },
+  }],
+  ["dismissed card", "pick:q1", {
+    6: { kind: "tool_call", callId: "pick", tool: "ask_question", access: "safe", input: { questions: [{ ...harborQuestion, prompt: harborTurn.text }] } },
+    7: { ...harborTurn, card: { callId: "pick", state: "dismissed" } },
+  }],
+  ["worker completion", "ev7", { 7: { ...harborTurn, from: { kind: "subagent", id: "w1", title: harborTurn.text, status: "completed" } } }],
+]) {
+  check(`the desktop palette jumps to the original ${name} when history arrives`, async (t) => {
+    await openUsedDesktop(t, withoutHistory, standInSearch);
+    await openPalette(t, "harbor");
+    await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+    await t.key("Enter");
+    await t.until(junoIsOpen);
+    await t.evaluate(`finder.arrive(${js(events)})`);
+    const target = `[data-key="${id}"]`;
+    await t.until(`document.querySelector('${target}')?.textContent.includes(${js(harborTurn.text)})`);
+    await t.until(jumpedRowInView(target));
+    await shoot(t, name);
+  });
+}
 
 check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
   await openUsedDesktop(t, withoutHistory, standInSearch);
@@ -2294,6 +2327,55 @@ check("the desktop palette keeps an arrow selection when agentd reorders message
   equal(await t.evaluate(`document.querySelector(".palette-field input").getAttribute("aria-activedescendant")`), "palette-0", "reordered selection");
   await t.key("Enter");
   await t.until(jumpedInView("t2"));
+});
+
+check("the desktop palette keeps a queued request selected when agentd answers", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(${js({ 2: { ...harborTurn, kind: "chat_pending" }, 3: harborTurn })});
+    finder.seqs = [7, 3];
+    void (finder.pending = new Promise((resolve) => { finder.release = resolve; }))`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", harborTurn.text);
+  await t.until("finder.asked.length > 0");
+  await t.evaluate("finder.release()");
+  await t.until(`${messageRows}.length === 2`);
+  await t.key("Enter");
+  await t.gone("dialog[open]");
+  await t.until("document.querySelector('[data-jumped]')");
+  await shoot(t, "keyboard");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t2", "the selected message");
+});
+
+check("the desktop palette keeps a daemon result selected when history reveals its queued row", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.click('#sidebar [data-bot="juno"]');
+  await t.until(junoIsOpen);
+  await t.evaluate("finder.seqs = [1, 7]");
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 2`);
+  await t.key("ArrowDown");
+  await t.until(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index === "1"`);
+  await t.evaluate(`finder.arrive(${js({ 6: { ...harborTurn, kind: "chat_pending" }, 7: harborTurn })})`);
+  await t.see(".chat", "Message 60");
+  await t.key("Enter");
+  await t.until("document.querySelector('[data-jumped]')");
+  await shoot(t, "history");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t6", "the selected queued message");
+});
+
+check("the desktop palette keeps a queued request selected as it starts", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(${js({ 2: { ...harborTurn, kind: "chat_pending" } })}); finder.down = true`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", harborTurn.text);
+  await t.evaluate(`finder.start(${js(harborTurn)})`);
+  await t.key("Enter");
+  await t.until("document.querySelector('[data-jumped]')");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t2", "the selected message");
 });
 
 check("the desktop palette refreshes local results as messages arrive with the same query", async (t) => {

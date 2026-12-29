@@ -37,12 +37,22 @@ test("a message cannot hide the ones after it", () => {
   const next = "\n\n**You:**\n\nNext";
   for (const [md, closing] of [
     ["```js\nconst a = 1;", "```"],
+    ["```js\n    ```", "```"],
+    ["~~~\n\t~~~", "~~~"],
     ["~~~~\n```\n~~~", "~~~~"],
     ["```\na\n```\n\n````\n```", "````"],
     ["1. Run\n   ```sh\n   ls", "   ```"],
+    ["- ```\n  example\n\n```js\nx", "```"],
+    ["1. ~~~\n   example\n\n  ~~~js\nx", "  ~~~"],
     ["<!-- a\n```", "-->"],
+    ["<pre>\nexample", "</pre>"],
+    ["<TEXTAREA rows=\"2\">notes", "</textarea>"],
+    ["<style>\nh1 {}", "</style>"],
+    ["<script type=\"application/json\">{}", "</script>"],
   ]) assert.equal(after(md), `**Pip:**\n\n${md}\n${closing}${next}`);
-  for (const md of ["````md\n```\n````", "- ```\n  ls\n  ```", "- ```\n  ls", "<!-- a -->", "<!-- a\nb -->", "Use ``` to open", "```a``` b"])
+  assert.equal(after("Intro\r```js\rtext"), "**Pip:**\n\nIntro\n```js\ntext\n```" + next);
+  for (const md of ["```\n    ```\n```", "    ```js", "<pre>\n```\n</pre>", "<pre>ok</pre>",
+    "````md\n```\n````", "- ```\n  ls\n  ```", "- ```\n  ls", "<!-- a -->", "<!-- a\nb -->", "Use ``` to open", "```a``` b"])
     assert.equal(after(md), `**Pip:**\n\n${md}${next}`);
 });
 

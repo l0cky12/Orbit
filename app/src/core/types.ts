@@ -290,7 +290,7 @@ export interface Status {
 
 export type Conversation =
   | { readonly phase: "loading" }
-  | { readonly phase: "ready"; readonly items: readonly Item[] };
+  | { readonly phase: "ready"; readonly items: readonly Item[]; readonly searchTargets?: ReadonlyMap<string, string> };
 
 /** Everything the agent side owns. A new object on every change, so a view can compare by identity. */
 export interface World {
