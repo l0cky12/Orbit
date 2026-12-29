@@ -59,6 +59,15 @@ describe('the personal dictionary of the app', () => {
 describe('transcript cleanup', () => {
   const spoken = { transcript: 'meet on monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };
 
+  it('does not retry Anthropic rate limits during cleanup', async ({ expect }) => {
+    const server = await startServer(failing(429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }));
+    const home = makeHome({ provider: { kind: 'fake' }, providers: [{ kind: 'anthropic', baseURL: server.url }] }, { ANTHROPIC_API_KEY: 'sk-test-key-123' });
+    const { api } = await startInProcess(home);
+    const selection = { provider: 'anthropic', model: 'claude-opus-5-6' };
+    await expect(api.call('POST', '/v1/voice/cleanup', { ...spoken, selection })).rejects.toThrow('Claude is rate limited');
+    expect(server.received).toHaveLength(1);
+  });
+
   it('sends the transcript, the draft, the words and the cue as data, and stores nothing', async ({ expect }) => {
     const provider = says(' Meet on Tuesday. ');
     const { api } = await startInProcess(makeHome(), provider);

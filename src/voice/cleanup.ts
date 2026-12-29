@@ -31,6 +31,7 @@ export async function cleanTranscript(provider: Provider, secrets: Secrets, aske
   const reply = await provider.complete(
     {
       system: `${RULES}\n\nHow to edit:\n${instructions ?? BUILT_IN}`,
+      purpose: 'dictation',
       tools: [],
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(spoken) }] }],
       allowTools: false,

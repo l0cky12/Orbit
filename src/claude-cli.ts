@@ -66,20 +66,23 @@ export const claudeCli: CliTool = {
     const listed = await listedByClaude(query);
     return listed.find(({ value, resolvedModel }) => value !== 'default' && resolvedModel === id && isAlias(value, id))?.value;
   },
-  turnArgs: ({ instructionsFile, image, schema, model, effort }) => [
+  turnArgs: ({ instructionsFile, image, schema, model, effort, plainText }) => [
     ...(image ? STREAMED : ['-p', '--output-format', 'json']),
-    ...['--json-schema', schema, '--system-prompt-file', instructionsFile],
+    ...(plainText ? [] : ['--json-schema', schema]),
+    '--system-prompt-file', instructionsFile,
     ...ISOLATED,
     ...(model === undefined ? [] : ['--model', model]),
     ...(effort === undefined ? [] : ['--effort', effort]),
   ],
   inputWithImage: (transcript, image) =>
     `${JSON.stringify({ type: 'user', message: { role: 'user', content: [imageToWire(image), { type: 'text', text: transcript }] } })}\n`,
-  readTurn(stdout) {
+  readTurn(stdout, _stderr, plainText) {
     const data = stdout.split('\n').flatMap((line) => Result.safeParse(parseJson(line)).data ?? []).at(-1);
     if (!data) return { answer: undefined, outputTokens: 0 };
+    if (plainText && data.api_error_type === 'rate_limit_error') throw new Error('Claude is rate limited. Try again later or choose another cleanup model.');
+    if (plainText && !data.is_error && data.stop_reason !== 'end_turn' && data.stop_reason !== 'refusal') throw new Error('the cleaned text was cut off');
     return {
-      answer: data.structured_output,
+      answer: plainText ? { text: data.result, tool_calls: [] } : data.structured_output,
       failure: data.is_error ? (data.result ?? 'no reason given') : undefined,
       refused: data.stop_reason === 'refusal',
       rejectedModel: data.is_error && data.api_error_type === 'not_found_error' ? REJECTED_MODEL.exec(data.result ?? '')?.[1] : undefined,

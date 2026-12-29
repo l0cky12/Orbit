@@ -4931,6 +4931,47 @@ check("both dictionaries take words and drop them, and a dictation is written wi
   await openAdvanced(t);
   await hasWords(t, "Your dictionary", ["TypeScript"]);
 });
+check("cleanup picks a provider, model and effort independently of chat", async (t) => {
+  await useSpokenWords(t);
+  await openAdvanced(t);
+  await press(t, '[data-toggle="cleanup"]');
+  const trigger = '[data-pick="cleanup-model"]';
+  await t.evaluate(`document.querySelector('${trigger}').scrollIntoView({block: "center"})`);
+  const chat = await t.evaluate(`document.querySelector('[data-action="model-picker"]').ariaLabel`);
+  await press(t, trigger);
+  await press(t, '[data-shelf="anthropic"]');
+  await shoot(t, "cleanup-picker");
+  await t.type("opu");
+  await t.key("Enter");
+  await t.gone(".cleanup-picker");
+  await t.see(trigger, "Opus");
+  await pickVoice(t, "cleanup-effort", "Low");
+  await shoot(t, "cleanup-selected");
+  await closeSettings(t);
+  equal(await t.evaluate(`document.querySelector('[data-action="model-picker"]').ariaLabel`), chat, "chat model and effort");
+  await t.open(installed);
+  await dictateHere(t);
+  await t.until("cleanups.length === 1");
+  equal(await t.evaluate("cleanups[0].selection"), { provider: "claude-cli", model: "opus", effort: "low" }, "saved cleanup choice");
+  await openVoice(t);
+  await openAdvanced(t);
+  await press(t, trigger);
+  await press(t, ".picker-inherit");
+  await t.see(trigger, "Same as the chat");
+  equal(await has(t, '[data-pick="cleanup-effort"]'), false, "inherited effort");
+});
+check("the cleanup picker fits a narrow window and Escape keeps the current choice", async (t) => {
+  await useSpokenWords(t);
+  await openAdvanced(t);
+  await press(t, '[data-toggle="cleanup"]');
+  const trigger = '[data-pick="cleanup-model"]';
+  await press(t, trigger);
+  await t.until('document.activeElement.matches(".cleanup-picker input")');
+  equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
+  await t.key("Escape");
+  await t.gone(".cleanup-picker");
+  await t.see(trigger, "Same as the chat");
+}, { width: 380, height: 620 });
 check("cleanup sends the text and the nearby draft, and writes the answer", async (t) => {
   await useSpokenWords(t);
   await press(t, "[data-cloud-key=deepgram]");

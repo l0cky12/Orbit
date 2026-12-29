@@ -10,6 +10,7 @@ import type { ProviderSkills } from './skills/installed-skills.js';
 export type LoginMethod = 'browser' | 'device';
 type Choice = { model?: string | undefined; effort?: Effort | undefined };
 type TurnArgs = {
+  plainText?: boolean;
   instructionsFile: string;
   schemaFile: string;
   schema: string;
@@ -49,7 +50,7 @@ export type CliTool = {
   configFiles?(instructions: string, schema: string): Record<string, string>;
   turnArgs(turn: TurnArgs): string[];
   inputWithImage?(transcript: string, image: ImageBlock): string;
-  readTurn(stdout: string, stderr: string): CliReply;
+  readTurn(stdout: string, stderr: string, plainText: boolean): CliReply;
 };
 export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null };
 
@@ -126,6 +127,14 @@ function askedOnce(query: Query): Query {
 export const loginMethods = ({ login }: CliTool) => (['browser', 'device'] as const).filter((method) => login.args[method]);
 const loginCommand = ({ program, login }: CliTool) => [program, ...(login.args.browser ?? login.args.device ?? [])].join(' ');
 
+// Each explicit selection gets a new provider. Reuse only the last Claude catalogue
+// for this daemon and account, never the transcript or the model's answer.
+const recentClaude = new WeakMap<CliRunner, { account: string | undefined; models: ListedModel[]; until: number }>();
+
+function rememberClaude(runner: CliRunner, tool: CliTool, models: ListedModel[]) {
+  if (tool.kind === 'claude-cli') recentClaude.set(runner, { account: tool.account, models, until: Date.now() + 60_000 });
+}
+
 export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliStatus> {
   const path = runner.find(tool.program);
   const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null };
@@ -137,6 +146,7 @@ export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliS
     const problem = answer && tool.versionProblem?.(answer);
     if (problem) return { ...found, version, problem: `${tool.name} cannot be used: ${problem}` };
     const [signedIn, models] = await Promise.all([query(tool.statusArgs).then(tool.isSignedIn, () => null), tool.models(query, folder).catch(() => [])]);
+    rememberClaude(runner, tool, models);
     return { ...found, version, signedIn, models: models.filter(({ id }) => ModelName.safeParse(id).success) };
   });
 }
@@ -162,9 +172,14 @@ export class CliProvider implements Provider {
     const query = queryIn(tool, this.#runner, folder, signal);
     const problem = tool.versionProblem?.(await query(['--version']));
     if (problem) throw new Error(`${tool.name} was not started: ${problem}`);
-    const instructions = renderInstructions(request);
-    const transcript = request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
-    this.#effort ??= await this.#supportedEffort(query, folder);
+    // Claude Code normally needs a StructuredOutput tool call. A dictation is one text edit.
+    const [message] = request.messages;
+    const block = message?.content[0];
+    const plainText = tool.kind === 'claude-cli' && request.purpose === 'dictation' && !request.allowTools &&
+      request.messages.length === 1 && message?.role === 'user' && message.content.length === 1 && block?.type === 'text';
+    const instructions = plainText ? request.system : renderInstructions(request);
+    const transcript = plainText ? block.text : request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
+    this.#effort ??= await this.#supportedEffort(query, folder, plainText);
     const write = (name: string, content: string | Buffer) => {
       const file = join(folder, name);
       writeFileSync(file, content, { mode: 0o600 });
@@ -173,14 +188,16 @@ export class CliProvider implements Provider {
     const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
     const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
     for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
-    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA };
+    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: plainText ? '' : write('schema.json', SCHEMA), schema: SCHEMA };
     const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
     const run = async (model: string | undefined) => {
-      const args = tool.turnArgs({ ...files, image, model, effort: this.#effort });
+      const args = tool.turnArgs({ ...files, plainText, image, model, effort: this.#effort });
       beforeSend?.();
-      const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+      // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
+      const env = { ...tool.isolate?.(folder), ...(plainText && { CLAUDE_CODE_MAX_RETRIES: '0' }) };
+      const result = await this.#runner.run(tool.program, args, { env, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
       signal.throwIfAborted();
-      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString()) };
+      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), plainText) };
     };
     const chosen = this.#choice.model;
     let { result, turn } = await run(chosen);
@@ -207,10 +224,17 @@ export class CliProvider implements Provider {
     };
   }
 
-  async #supportedEffort(query: Query, folder: string): Promise<NativeEffort | undefined> {
+  async #supportedEffort(query: Query, folder: string, plainText: boolean): Promise<NativeEffort | undefined> {
     const { model, effort } = this.#choice;
     if (effort === undefined) return undefined;
-    const models = await this.#tool.models(query, folder);
+    const recent = plainText && recentClaude.get(this.#runner);
+    let models: ListedModel[];
+    if (recent && recent.account === this.#tool.account && recent.until > Date.now() && recent.models.length) {
+      models = recent.models;
+    } else {
+      models = await this.#tool.models(query, folder);
+      if (plainText) rememberClaude(this.#runner, this.#tool, models);
+    }
     const chosen = models.filter(({ id }) => id === model || (model !== undefined && this.#tool.isAlias?.(model, id)));
     const candidates = chosen.length > 0 ? chosen : models;
     return candidates.length > 0 && candidates.every(({ efforts }) => efforts.includes(effort)) ? nativeEffort(effort) : undefined;

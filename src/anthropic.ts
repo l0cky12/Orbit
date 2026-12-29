@@ -104,10 +104,11 @@ export class AnthropicProvider implements Provider {
         }),
         messages: toWire(request.messages),
       },
-      { signal },
+      { signal, ...(request.purpose === 'dictation' && { maxRetries: 0 }) },
     );
     if (listener?.onText) stream.on('text', listener.onText);
     const message = await stream.finalMessage().catch((error: unknown) => {
+      if (request.purpose === 'dictation' && error instanceof Anthropic.RateLimitError) throw new Error('Claude is rate limited. Try again later or choose another cleanup model.');
       throw failureFrom(error, this.#keyName);
     });
     const { usage } = message;
