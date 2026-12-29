@@ -50,7 +50,7 @@ export function offerCall(bot: Bot) {
   const start = () => {
     const now = currentBot();
     if (active || !native) return;
-    if (!now || JSON.stringify(route(now)) !== JSON.stringify(fixed) || core.snapshot().status[bot.id] || native.isWaiting(bot.id)) {
+    if (!now || JSON.stringify(route(now)) !== JSON.stringify(fixed) || native.isWaiting(bot.id)) {
       return toast("The conversation or voice settings changed. Check them and start the call again.");
     }
     const id = newRecordingId();
