@@ -45,6 +45,17 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('can test a new paused routine without consuming a scheduled slot', async ({ expect }) => {
+    const { routines, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, paused: true }, at('10:00:00'));
+    expect(routine.nextRunAt).toBeNull();
+    routines.tick(at('10:06:00'));
+    expect(routines.runs(routine.id)).toEqual([]);
+    routines.runNow(routine.id, at('10:07:00'));
+    expect(await latest(routine, 'completed')).toMatchObject({ trigger: 'manual', scheduledFor: null });
+    expect(routines.update(routine.id, { paused: false }, at('10:08:00'))?.nextRunAt).toBe(at('10:10:00').toISOString());
+  });
+
   it('refreshes cached histories after local writes, external writes and redaction changes', async ({ expect }) => {
     const { routines, db, secrets, latest } = makeClockRig();
     const routine = routines.create({ ...brief, changeAlerts: true });

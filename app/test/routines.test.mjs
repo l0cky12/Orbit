@@ -187,6 +187,12 @@ test("a listing that arrives before the Bots are read is kept", async () => {
   assert.deepEqual(core.snapshot().bots[0].routines.map(({ id }) => id), ["r1"]);
 });
 
+test("starting paused sends one create request without an active interval", async () => {
+  const { bot, core, calls } = await openCore();
+  await core.saveRoutine({ botId: bot, routine: { title: "Check", when: "Weekdays at 9:00 AM", on: false } });
+  assert.deepEqual(calls, [["createRoutine", bot, { title: "Check", prompt: "Check", schedule: weekdays, paused: true }]]);
+});
+
 test("a new routine returns the id agentd gave it after saving", async () => {
   const { bot, core, calls } = await openCore({ createRoutine: () => "r7" });
   const id = await core.saveRoutine({ botId: bot, routine: { title: "Read the news", when: "Weekdays at 9:00 AM", on: true } });

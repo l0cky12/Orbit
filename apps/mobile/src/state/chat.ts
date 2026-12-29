@@ -51,6 +51,7 @@ export type Chat = {
   /** Keeps what you type on the phone, in this conversation, until you send or delete it. */
   type(text: string): void;
   send(text: string): Promise<void>;
+  sendSpoken(text: string): string;
   retry(): Promise<void>;
   /** Removes the message that did not arrive, and gives back its text. */
   discard(): string;
@@ -188,11 +189,11 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
   };
 
   /** Keeps the message on the phone from the moment it leaves until the computer accepts it, even if the chat is closed by then. */
-  async function deliver(item: Delivery) {
+  async function deliver(item: Delivery, spoken = false) {
     const { turnId, text, selection, replyTo } = item;
     pending.set(turnId, { ...item, problem: null });
     savePending();
-    if (draftFor(text)) drafts?.keep(savedAs(), null);
+    if (!spoken && draftFor(text)) drafts?.keep(savedAs(), null);
     try {
       let id = store.get().sessionId;
       if (id === null) {
@@ -286,6 +287,12 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
       drafts?.keep(savedAs(), text.trim() ? {
         text, ...(earlier?.replyTo && text.startsWith('> ') && { replyTo: earlier.replyTo }), ...(earlier?.replaces && { replaces: earlier.replaces }), ...(followUpId && { followUpId }),
       } : null);
+    },
+    sendSpoken(text) {
+      const turnId = newId();
+      const choice = selectionOf(store.get());
+      void deliver({ turnId, text, problem: null, ...(choice && { selection: choice }) }, true);
+      return turnId;
     },
     async send(typed) {
       const text = typed.trim();
