@@ -63,6 +63,13 @@ jobs:
         run: npm run build && npm --prefix app run build && cargo test --manifest-path src-tauri/Cargo.toml --locked --no-fail-fast
       - if: matrix.part == 'installer'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
+        env:
+          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
+          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
+          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
+          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
+          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
       - name: Install Skydocked, check it and agentd, and remove it
         if: matrix.part == 'installer'
         run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) orbit-windows.png
