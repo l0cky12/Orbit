@@ -2,8 +2,20 @@ name: CI
 
 on:
   pull_request:
+    # Later lines win. desktop.yml checks src-tauri, and the lint rules here read only the listed files of it.
+    paths: &paths
+      - '**'
+      - '!*.md'
+      - '!docs/**'
+      - docs/feature-map.md
+      - '!src-tauri/**'
+      - src-tauri/build.rs
+      - src-tauri/capabilities/**
+      - src-tauri/src/commands.rs
+      - src-tauri/tauri.conf.json
   push:
     branches: [main]
+    paths: *paths
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
