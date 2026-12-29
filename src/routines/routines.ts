@@ -25,7 +25,7 @@ export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply
 type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId' | 'changeAlerts' | 'restrictedRead'> & { schedule: string; paused: number; changeAlerts: number; botId: string | null; restrictedRead: number };
 type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null; alertGeneration: string | null };
 type DatabaseVersion = { local: bigint; external: bigint };
-type HistoryCache = DatabaseVersion & { histories: Map<string, string> };
+type HistoryCache = DatabaseVersion & { histories: Map<string, string>; remaining: number };
 
 const ROUTINE_COLUMNS = `id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt,
   (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId,
@@ -45,8 +45,9 @@ const LAST_REPLY = `(SELECT json_extract(block.value, '$.text') FROM events AS s
 const RUN_ROWS = runRows('NULL');
 const RUN_ROWS_WITH_REPLY = runRows(LAST_REPLY);
 const REPLY_LENGTH = 200;
-const CACHED_HISTORIES = 16;
+const CACHED_HISTORIES = 128;
 const CACHED_HISTORY_LENGTH = 64 * 1024;
+const HISTORY_CACHE_BUDGET = 1024 * 1024; // UTF-16 code units across keys and serialized values.
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
 const toRoutine = ({ botId, restrictedRead, ...row }: RoutineRow): Routine => ({
@@ -199,17 +200,22 @@ export class Routines {
     const { local, external } = this.#historyVersion.get()!;
     let cache = this.#historyCaches.get(redaction);
     if (cache?.local !== local || cache.external !== external) {
-      cache = { local, external, histories: new Map() };
+      cache = { local, external, histories: new Map(), remaining: HISTORY_CACHE_BUDGET };
       this.#historyCaches.set(redaction, cache);
     }
     const cached = cache.histories.get(id);
     if (cached !== undefined) return JSON.parse(cached) as RoutineRun[];
     const runs = this.#readRuns(id);
     // Unfinished outcomes depend on the live engine as well as the database.
-    if (cache.histories.size < CACHED_HISTORIES && id.length <= CACHED_HISTORY_LENGTH && runs.length > 0 &&
+    if (cache.histories.size < CACHED_HISTORIES && id.length <= CACHED_HISTORY_LENGTH && id.length < cache.remaining && runs.length > 0 &&
       runs.every(({ outcome }) => outcome === 'completed' || outcome === 'stopped' || outcome === 'failed')) {
       const serialized = JSON.stringify(runs);
-      if (serialized.length <= CACHED_HISTORY_LENGTH) cache.histories.set(id, serialized);
+      // A desktop poll scans in order. Evicting on overflow would miss on every scan.
+      const length = id.length + serialized.length;
+      if (serialized.length <= CACHED_HISTORY_LENGTH && length <= cache.remaining) {
+        cache.histories.set(id, serialized);
+        cache.remaining -= length;
+      }
     }
     return runs;
   }

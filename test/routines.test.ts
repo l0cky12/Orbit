@@ -105,27 +105,60 @@ describe('the routine clock', () => {
     expect(routines.runs(routine.id)).toEqual([]);
   });
 
-  it('leaves oversized histories and additional routines readable after the cache fills', ({ expect }) => {
+  it('keeps 128 small histories warm across polls and skips oversized histories', ({ expect }) => {
     const { routines, db, secrets } = makeClockRig();
     const run = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, '', ?)");
     const event = db.prepare("INSERT INTO events (session_id, kind, body, created_at) VALUES (?, 'turn_ended', ?, '')");
     const largeReason = 'x'.repeat(64 * 1024);
-    for (let index = 0; index <= 17; index++) {
+    for (let index = 0; index <= 129; index++) {
       const id = String(index);
       run.run(id, id, id);
       event.run(id, JSON.stringify({ turnId: id, status: 'failed', reason: index === 0 ? largeReason : '' }));
     }
     expect(routines.runs('0')[0]?.reason).toBe(largeReason);
-    for (let index = 1; index <= 17; index++) expect(routines.runs(String(index))[0]?.id).toBe(String(index));
+    const poll = () => Array.from({ length: 128 }, (_, index) => routines.runs(String(index + 1)));
+    const first = poll();
+    expect(routines.runs('129')[0]?.id).toBe('129');
 
     const redact = vi.spyOn(secrets, 'redact');
-    expect(routines.runs('16')[0]?.outcome).toBe('failed');
-    expect(redact).not.toHaveBeenCalled();
-    expect(routines.runs('17')[0]?.outcome).toBe('failed');
+    expect(poll()).toEqual(first);
+    expect(redact.mock.calls.length).toBe(0);
+    expect(routines.runs('129')[0]?.outcome).toBe('failed');
     expect(redact).toHaveBeenCalled();
     redact.mockClear();
     expect(routines.runs('0')[0]?.reason).toBe(largeReason);
     expect(redact).toHaveBeenCalled();
+  });
+
+  it('counts keys and serialized histories against the text budget until a write invalidates them', ({ expect }) => {
+    const { routines, db, secrets } = makeClockRig();
+    const run = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, started_at, session_id) VALUES (?, ?, 'manual', '', ?)");
+    const event = db.prepare("INSERT INTO events (session_id, kind, body, created_at) VALUES (?, 'turn_ended', ?, '')");
+    const ids = Array.from({ length: 32 }, (_, index) => String(index).padStart(36, '0'));
+    for (const id of [...ids, 'extra']) {
+      run.run(id, id, id);
+      event.run(id, JSON.stringify({ turnId: id, status: 'failed', reason: '' }));
+    }
+    // Size each entry to fill exactly 1/32 of the budget, including the key.
+    const id = ids[0]!;
+    const empty = { ...routines.run(id, id), alertGeneration: '' };
+    const padding = 32 * 1024 - id.length - JSON.stringify([empty]).length;
+    const generation = '🌎'.repeat(Math.floor(padding / 2)).padEnd(padding, 'x');
+    db.prepare("UPDATE routine_runs SET alert_generation = ? WHERE id != 'extra'").run(generation);
+    for (const key of ids) expect(routines.runs(key)[0]?.alertGeneration).toBe(generation);
+    expect(routines.runs('extra')[0]?.id).toBe('extra');
+
+    const redact = vi.spyOn(secrets, 'redact');
+    for (const key of ids) routines.runs(key);
+    expect(redact).not.toHaveBeenCalled();
+    expect(routines.runs('extra')[0]?.id).toBe('extra');
+    expect(redact).toHaveBeenCalled();
+
+    db.prepare("UPDATE routine_runs SET trigger = 'event' WHERE id = 'extra'").run();
+    expect(routines.runs('extra')[0]?.trigger).toBe('event');
+    redact.mockClear();
+    expect(routines.runs('extra')[0]?.trigger).toBe('event');
+    expect(redact).not.toHaveBeenCalled();
   });
 
   it('reads live approval state again when the routine history database is unchanged', async ({ expect }) => {
