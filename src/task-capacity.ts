@@ -65,7 +65,7 @@ export class Capacity {
   }
 }
 
-export function fileVersion(workspace: Workspace, input: unknown) {
+export function fileVersion(workspace: Workspace, input: unknown, phase: 'prepare' | 'execute') {
   if (!input || typeof input !== 'object') return;
   const path: unknown = Reflect.get(input, 'path');
   if (typeof path !== 'string') return;
@@ -75,8 +75,9 @@ export function fileVersion(workspace: Workspace, input: unknown) {
     return createHash('sha256')
       .update(JSON.stringify([file, s ? [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].map(String) : null]))
       .digest('hex');
-  } catch {
-    // Invalid paths are rejected by the workspace tool.
+  } catch (error) {
+    // Preparing a call is best effort. At execution, preserve the workspace error.
+    if (phase === 'execute') throw error;
   }
 }
 
