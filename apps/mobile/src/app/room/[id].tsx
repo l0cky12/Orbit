@@ -8,6 +8,7 @@ import { MessageRow } from '../../rooms/MessageRow';
 import { draftStatus } from '../../chat/draft-status';
 import { RoomComposer } from '../../rooms/RoomComposer';
 import { callOf, workingText } from '../../rooms/room';
+import type { ReplyChoice } from '../../rooms/schema';
 import { createRoomSend } from '../../rooms/send';
 import { SubagentPills } from '../../rooms/SubagentPills';
 import { useActions } from '../../rooms/use-actions';
@@ -16,11 +17,13 @@ import { connection, useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
-import { Glass } from '../../ui/Glass';
+import { Card, Glass } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
 import { OfflineBanner } from '../../ui/OfflineBanner';
+import { Row } from '../../ui/Row';
 import { Notice, Trouble } from '../../ui/Screen';
+import { Sheet } from '../../ui/Sheet';
 import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
 
@@ -48,6 +51,7 @@ function RoomView({ id }: { id: string }) {
   const isNearEnd = useRef(true);
   const isDragged = useRef(false);
   const [bannerHeight, setBannerHeight] = useState(0);
+  const [choosing, setChoosing] = useState(false);
 
   const isOffline = reach.status === 'offline';
   const top = insets.top + TOUCH + space.l;
@@ -77,6 +81,11 @@ function RoomView({ id }: { id: string }) {
     ]);
   const nameOf = (agentId: string) => room?.members.find((member) => member.id === agentId)?.name ?? 'A Bot';
   const seatOf = (sessionId: string) => room?.members.find((member) => member.sessionId === sessionId);
+  const mode = room?.speakerId ? nameOf(room.speakerId) + ' speaks' : room?.replyMode === 'everyone' ? 'Everyone' : room?.replyMode === 'auto' ? 'Auto' : null;
+  const choose = (choice: ReplyChoice) => {
+    setChoosing(false);
+    void act('replies', () => client.setRoomReplies(id, choice));
+  };
 
   return (
     <Sky>
@@ -104,7 +113,7 @@ function RoomView({ id }: { id: string }) {
           onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={
             room ? (
-              <Notice icon="person.3" title="Nothing said yet" text="Every Bot answers each message. Tap a name below to ask only that Bot." />
+              <Notice icon="person.3" title="Nothing said yet" text={room.replyMode === 'auto' ? 'The Bots decide who should respond. Tap a name to ask that Bot directly.' : 'Send a message to the room or tap a name to ask that Bot directly.'} />
             ) : error ? (
               <Trouble error={error} onRetry={() => void reload()} />
             ) : (
@@ -174,12 +183,29 @@ function RoomView({ id }: { id: string }) {
           </Label>
           {room && (
             <Label variant="small" color="textSoft" numberOfLines={1}>
-              {room.members.map((member) => member.name).join(', ')}
+              {mode && `${mode} · `}{room.members.map((member) => member.name).join(', ')}
             </Label>
           )}
         </Glass>
+        {room?.replyMode && <IconButton icon="person.3" label="Who replies" disabled={busy.includes('replies')} onPress={() => setChoosing(true)} />}
         <IconButton icon="trash" label="Delete room" disabled={!room} onPress={confirmRemove} />
       </View>
+      {room && choosing && (
+        <Sheet title="Who replies" isOpen onClose={() => setChoosing(false)}>
+          <Card>
+            <Row title="Auto" detail="The Bots decide who should respond." isPicked={room.replyMode === 'auto'} onPress={() => choose({ replyMode: 'auto' })} />
+            <Row title="Everyone" detail="Each Bot replies separately." isPicked={room.replyMode === 'everyone'} onPress={() => choose({ replyMode: 'everyone' })} />
+          </Card>
+          <Card>
+            <Label variant="strong">Speaker</Label>
+            <Label color="textSoft">Choose one Bot to combine everyone’s answers.</Label>
+            {room.members.map((member) => (
+              <Row key={member.id} title={member.name} isPicked={room.speakerId === member.id} onPress={() => choose({ replyMode: 'speaker', speaker: member.id })} />
+            ))}
+          </Card>
+          <Label color="textSoft">Use @ in any mode to ask a Bot directly.</Label>
+        </Sheet>
+      )}
       {isOffline && (
         <View style={[styles.banner, { top }]} onLayout={({ nativeEvent }) => setBannerHeight(nativeEvent.layout.height)}>
           <OfflineBanner reach={reach} onRetry={connection.reconnect} />

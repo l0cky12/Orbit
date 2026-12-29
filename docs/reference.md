@@ -455,16 +455,16 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/reminders` | `{bot, action}` with a [reminder action](../src/reminders/reminders.ts) | `{items}` for the conversation, or `{binding, items}` for Google choices. Edits require the current reminder ID and version. |
 | `POST /v1/reminders/claim` | `{}` | Claims pending desktop notifications and returns `{bots, delay?}` with the next delay in milliseconds. |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
-| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
+| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `about?` (up to 400 characters), `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
-| `GET /v1/rooms` | | `{rooms}`, each with its `members`, its `lastMessage`, and its `speakerId`, the only Bot that replies, or null for every Bot |
-| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` |
+| `GET /v1/rooms` | | `{rooms}`, each with `members`, `lastMessage`, `replyMode` (`auto`, `everyone` or `speaker`) and `speakerId` (null outside Speaker mode). A room has `routing: true` while it chooses responders. |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` in Auto mode |
 | `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
-| `PATCH /v1/rooms/:id` | `{title?, members?, speaker?}`. A `speaker` of null has every Bot reply. | `{room}` |
+| `PATCH /v1/rooms/:id` | `{title?, members?, replyMode?, speaker?}`. Use `"auto"`, `"everyone"` or `"speaker"` with a member id in `speaker` for the last option. Sending `speaker` alone still selects that Bot or sets Everyone when null. | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
-| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
-| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
+| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, either `posted` or `duplicate`. Valid @mentions select the recipients directly. Otherwise the [room mode](design.md#rooms) determines who replies. |
+| `POST /v1/rooms/:id/stop` | | `{stopped}`. Cancels pending selections, clears queued deliveries, ends Bot turns and stops their workers. |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |

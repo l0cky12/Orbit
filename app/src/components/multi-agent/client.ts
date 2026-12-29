@@ -57,11 +57,13 @@ export interface RoomGather {
 }
 
 export interface RoomSummary {
+  readonly routing?: true;
   readonly id: string;
   readonly title: string;
   readonly createdAt: string;
   readonly members: readonly RoomMember[];
-  /** The only Bot that replies, or null for every Bot. An agentd that cannot do this leaves it out. */
+  /** Older daemons expose only speakerId, where null means Everyone. */
+  readonly replyMode?: "auto" | "everyone" | "speaker";
   readonly speakerId?: string | null;
   readonly lastMessage: RoomMessage | null;
 }
@@ -89,6 +91,7 @@ export interface RoomView extends RoomSummary {
 }
 
 export interface RoomChange {
+  readonly replyMode?: "auto" | "everyone";
   readonly title?: string;
   readonly members?: readonly string[];
 }

@@ -39,7 +39,7 @@ describe.concurrent('a group room', () => {
     const secret = 'room-secret-for-test';
     const { api, room, home } = await openRoom(new Cast(() => 'fine'), makeHome({}, { KEY: secret }));
     const list = () => api.call<{ rooms: RoomSummary[] }>('GET', '/v1/rooms').then(({ rooms }) => rooms);
-    expect(await list()).toEqual([{ id: room.id, title: room.title, createdAt: room.createdAt, speakerId: null, members: room.members, lastMessage: null }]);
+    expect(await list()).toEqual([{ id: room.id, title: room.title, createdAt: room.createdAt, replyMode: 'auto', speakerId: null, members: room.members, lastMessage: null }]);
 
     const { room: second } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Second', members: ['bot-quill', 'bot-pip'] });
     await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-marlow', 'bot-quill', 'bot-pip'] });
@@ -68,7 +68,7 @@ describe.concurrent('a group room', () => {
 
     const [firstSummary, secondSummary] = await list();
     expect(firstSummary).toEqual({
-      id: room.id, title: 'Launch [redacted:KEY]', createdAt: room.createdAt, speakerId: null,
+      id: room.id, title: 'Launch [redacted:KEY]', createdAt: room.createdAt, replyMode: 'auto', speakerId: null,
       members: [
         { ...marlow, status: 'running' },
         { ...quill, status: 'waiting_approval', turnId: 'turn', runs: [{ sessionId: quill.sessionId, turnId: 'turn', requestId: 'turn', status: 'waiting_approval' }] },
@@ -77,7 +77,7 @@ describe.concurrent('a group room', () => {
       lastMessage: { seq: 2, id: 'reply', kind: 'agent', authorId: pip.id, authorName: 'Pip [redacted:KEY]', text: '[redacted:KEY]', requestId: 'request-[redacted:KEY]', at: room.createdAt },
     });
     expect(secondSummary).toEqual({
-      id: second.id, title: second.title, createdAt: room.createdAt, speakerId: null,
+      id: second.id, title: second.title, createdAt: room.createdAt, replyMode: 'auto', speakerId: null,
       members: second.members.map((member) => member.id === pip.id ? { ...member, name: 'Pip [redacted:KEY]' } : member),
       lastMessage: { seq: 3, id: 'latest', kind: 'user', authorId: null, authorName: 'You', text: 'hello', at: room.createdAt },
     });
@@ -380,6 +380,7 @@ describe.concurrent('a group room', () => {
     await expect(create(['bot-pip', 'bot-nobody'])).rejects.toThrow('404: there is no Bot bot-nobody');
     await syncBots(api, { Quill: bots.Quill!, Marlow: bots.Marlow! });
     expect((await readRoom(api, room.id)).members.map(({ name }) => name)).toEqual(['Quill', 'Marlow']);
+    await api.call('PATCH', '/v1/rooms/' + room.id, { replyMode: 'everyone' });
     await say(api, room, 'who is left?');
     expect(lines(await quietRoom(api, room.id)).slice(-2).sort()).toEqual(['Marlow: Marlow here', 'Quill: Quill here']);
     await api.call('DELETE', `/v1/rooms/${room.id}`);

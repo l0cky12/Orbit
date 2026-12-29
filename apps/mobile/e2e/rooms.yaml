@@ -18,7 +18,7 @@ appId: dev.l0cky12.orbit
 - pressKey: Enter
 - tapOn: 'Marlow.*'
 - tapOn: 'Pip.*'
-- assertVisible: 'Marlow, Lead'
+- assertVisible: '.*Bots decide who should respond.*'
 - takeScreenshot: 32-new-room
 - tapOn: 'Create room'
 - extendedWaitUntil: { visible: 'Nothing said yet', timeout: 30000 }
