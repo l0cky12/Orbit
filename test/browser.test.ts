@@ -202,7 +202,8 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
   });
 
   it('starts with the first page, stops when idle, and stops with agentd', async ({ expect }) => {
-    const { api, url, home, daemon } = await startBrowsing({ idleMs: 700 });
+    // Long enough to find the browser before it stops. Windows starts PowerShell to look for it.
+    const { api, url, home, daemon } = await startBrowsing({ idleMs: process.platform === 'win32' ? 5_000 : 700 });
     const session = await Session.create(api);
     expect((await run(api, session, 'browser_read', {})).output).toContain('Call browser_open first');
     expect(chromiumsOf(home)).toEqual([]);
