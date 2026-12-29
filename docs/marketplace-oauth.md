@@ -10,12 +10,18 @@ The catalog uses current documented endpoints for Atlassian, Datadog, and Airtab
 
 The installed MCP SDK discovered public OAuth metadata for every enabled preset. With a simulated registration response, Skydocked generated the authorization URL advertised by each provider with S256 PKCE. The public requests were GETs. The check intercepted registration and did not navigate to authorization URLs.
 
+## Vercel
+
+The Vercel preset uses `https://mcp.vercel.com/`. The SDK discovers Vercel's authorization server and registers a public client with the daemon's loopback callback. Vercel accepted registration and displayed **An MCP client** on its sign-in page. This check stopped before account approval.
+
+[Vercel documents](https://vercel.com/docs/agent-resources/vercel-mcp#connecting-to-vercel-mcp) support for reviewed clients and clients with a public metadata document. Verify team approval and tool discovery with a test account before release. Registration alone does not establish that Vercel will authorize the client.
+
 ## Candidates left out
 
 | Candidates | Reason |
 | --- | --- |
 | Asana, HubSpot, Kiwi | The saved endpoints did not advertise dynamic registration. Kiwi did not return authorization server metadata. |
-| Slack, Vercel | Slack's endpoint did not advertise dynamic registration. The existing Slack app token and Vercel CLI or token setup still apply. |
+| Slack | Slack's endpoint did not advertise dynamic registration. The Slack app token setup still applies. |
 | Figma, Hugging Face, Supabase | The authorization server metadata lists confidential client methods. Support for Skydocked's public client has not been established. |
 | ClickUp | The docs advertise dynamic registration. The observed grant types omit the refresh grant Skydocked requests at registration. [ClickUp OAuth client setup](https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server) |
 | Ramp, Square | Their docs describe callback allowlists. Acceptance of Skydocked's callback is unconfirmed. [Ramp redirect allowlist](https://docs.ramp.com/llms-guides/mcp-redirect-whitelist-request.txt) · [Square MCP docs](https://developer.squareup.com/docs/mcp) |

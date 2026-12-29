@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { sampleClient } from "../app/src/components/connectors/sample";
 
 async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
@@ -594,7 +595,13 @@ test("shows Gmail access and confirms uninstall without removing Calendar", asyn
   await expect(details(page, "Google Calendar").getByText("Connected", { exact: true })).toBeVisible();
 });
 
-test("a browser app opens sign-in once and keeps a single catalog entry when cancelled", async ({ page }) => {
+async function browserApp(name: string) {
+  if (name === "Vercel") {
+    const sample = sampleClient();
+    const preset = (await sample.overview()).presets.find(item => item.id === "vercel")!;
+    const connector = await sample.add({ preset: preset.id, values: {} });
+    return { preset, connector, consent: "https://vercel.com/oauth/authorize" };
+  }
   const preset = {
     id: "canva", label: "Canva", category: "Design & media", description: "Edit designs",
     fields: [], cli: null, setup: "Sign in with Canva.", setupUrl: "https://www.canva.com/help/canva-mcp-server/",
@@ -604,10 +611,15 @@ test("a browser app opens sign-in once and keeps a single catalog entry when can
     health: { checkedAt: null, latencyMs: null, toolErrors: [] }, error: null,
     server: { type: "http", url: "https://mcp.example/mcp", auth: { type: "oauth", hasClient: false, signedIn: false } },
   };
-  let added = false;
+  return { preset, connector, consent: "https://signin.example/authorize" };
+}
+
+for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and keeps a single catalog entry when cancelled`, async ({ page }) => {
+  const { preset, connector, consent } = await browserApp(name);
+  const added: unknown[] = [];
   let login: null | { state: string; url: string } = null;
   const opened: string[] = [];
-  await page.context().route("https://signin.example/**", route => {
+  await page.context().route(/^https:\/\/(signin\.example|vercel\.com)\//, route => {
     opened.push(route.request().url());
     return route.fulfill({ body: "Test sign-in" });
   });
@@ -618,23 +630,27 @@ test("a browser app opens sign-in once and keeps a single catalog entry when can
     if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [], defaultId: null } });
     if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
     if (path === "/v1/connectors" && request.method() === "GET") {
-      return route.fulfill({ json: { presets: [preset], connectors: added ? [{ ...connector, login }] : [] } });
+      return route.fulfill({ json: { presets: [preset], connectors: added.length ? [{ ...connector, login }] : [] } });
     }
-    if (path === "/v1/connectors") added = true;
-    else if (path === "/v1/connectors/canva/login") login = { state: "pending", url: "https://signin.example/authorize" };
-    else if (path === "/v1/connectors/canva/login/cancel") login = null;
+    if (path === "/v1/connectors") added.push(request.postDataJSON());
+    else if (path === `/v1/connectors/${preset.id}/login`) login = { state: "pending", url: consent };
+    else if (path === `/v1/connectors/${preset.id}/login/cancel`) login = null;
     else return route.fulfill({ status: 404 });
     return route.fulfill({ json: { connector: { ...connector, login } } });
   });
   await page.goto("/?demo&agentd");
   await expect(page.locator("#composer-input")).toBeVisible();
   await page.keyboard.press("Control+Shift+m");
-  const row = page.getByRole("button", { name: "View Canva details" });
+  const row = page.getByRole("button", { name: `View ${name} details` });
   await row.click();
-  const detail = details(page, "Canva");
-  await expect(detail.getByRole("link", { name: "www.canva.com" })).toHaveAttribute("href", preset.setupUrl);
+  const detail = details(page, name);
+  if (name === "Canva") await expect(detail.getByRole("link", { name: "www.canva.com" })).toHaveAttribute("href", preset.setupUrl);
+  else await expect(detail.getByText(/choose which teams and projects/)).toBeVisible();
   await detail.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect.poll(() => opened).toEqual(["https://signin.example/authorize"]);
+  await expect.poll(() => opened).toEqual([consent]);
+  expect(added).toEqual([{ preset: preset.id, values: {} }]);
+  await expect(page.getByLabel("Access token")).toHaveCount(0);
+  await expect(page.locator('a[href*="/account/settings/tokens"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open the sign-in page" })).toHaveCount(0);
   await page.keyboard.press("Escape");

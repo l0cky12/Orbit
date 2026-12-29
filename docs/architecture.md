@@ -485,7 +485,7 @@ The bridge of a box does not pass on calls yet.
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
 | `src/mcp/presets.ts` | GitHub, Google Workspace, Vercel, and Tailscale |
-| `src/mcp/services.ts` | The tools for Vercel, and what turns such tools into an MCP server inside the daemon |
+| `src/mcp/services.ts` | The read-only Vercel tools for CLI and token connections and their local MCP server |
 | `src/mcp/tailnets.ts` | The Tailscale accounts: signing in, the default, removal, and one process for each |
 | `src/mcp/tailnet-node.ts` | The connection to one process of the sidecar |
 | `src/mcp/tailnet-tools.ts` | The tools for Tailscale |
