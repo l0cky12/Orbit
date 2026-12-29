@@ -20,8 +20,9 @@ function fixture(result: Awaited<ReturnType<CallAudio['start']>> = 'ready', perm
   };
   const call = createCall(audio, permission, { store: chat.store, sendSpoken });
   const level = (rms: number, playing = true) => listener?.({ kind: 'level', rms, ms: 20, playing });
-  const say = (text: string) => listener?.({ kind: 'text', text, final: true });
-  return { call, audio, sendSpoken, level, say, chat, error: () => listener?.({ kind: 'error', reason: 'interrupted' }) };
+  const say = (text: string, final = true) => listener?.({ kind: 'text', text, final });
+  const noSpeech = () => listener?.({ kind: 'noSpeech' });
+  return { call, audio, sendSpoken, level, say, chat, noSpeech, error: () => listener?.({ kind: 'error', reason: 'interrupted' }) };
 }
 
 test('local test speaks without sending, rejects echo, and stops on sustained speech', async () => {
@@ -79,6 +80,75 @@ test('permission denial, missing local recognition and late permission never fal
   late.call.end();
   await pending;
   expect(late.audio.start).not.toHaveBeenCalled();
+});
+
+test('a recognizer restart without a final discards previous voice activity', async () => {
+  const { call, level, say, sendSpoken, noSpeech } = fixture();
+  await call.start();
+  for (let i = 0; i < 3; i++) level(0.06, false);
+  noSpeech();
+  level(0.06, false);
+  say('Noise');
+  expect(sendSpoken).not.toHaveBeenCalled();
+  call.end();
+});
+
+test('a single spike after a final cannot interrupt the next reply', async () => {
+  const { call, level, say, audio } = fixture();
+  await call.start(true);
+  for (let i = 0; i < 3; i++) level(0.06, false);
+  say('Hello');
+  level(0.06);
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  call.end();
+});
+
+test('a partial matching playback blocks echo interruption until the words diverge', async () => {
+  const { call, level, say, audio } = fixture();
+  await call.start(true);
+  say('This is a local', false);
+  for (let i = 0; i < 3; i++) level(0.06);
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  say('Please stop', false);
+  expect(audio.interrupt).toHaveBeenCalledOnce();
+  call.end();
+});
+
+test('echo is matched at capture even when the final arrives late, then a fresh repeat is allowed', async () => {
+  const { call, level, say, audio } = fixture();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
+  try {
+    await call.start(true);
+    for (let i = 0; i < 3; i++) level(0.06);
+    level(0, false);
+    now.mockReturnValue(8000);
+    say('THIS is a local voice test!');
+    expect(audio.speak).toHaveBeenCalledOnce();
+    for (let i = 0; i < 3; i++) level(0.06, false);
+    say('This is a local voice test');
+    expect(audio.speak).toHaveBeenCalledTimes(2);
+  } finally {
+    now.mockRestore();
+    call.end();
+  }
+});
+
+test('hang-up while native startup is pending discards its completion and removes listeners', async () => {
+  const { call, audio, level, say } = fixture();
+  let ready!: () => void;
+  audio.start.mockReturnValueOnce(new Promise(resolve => { ready = () => resolve('ready'); }));
+  const opening = call.start(true);
+  await Promise.resolve();
+  expect(audio.start).toHaveBeenCalledOnce();
+  call.end();
+  ready();
+  await opening;
+  for (let i = 0; i < 3; i++) level(0.06);
+  say('late');
+  expect(audio.stop).toHaveBeenCalledOnce();
+  expect(audio.speak).not.toHaveBeenCalled();
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  expect(call.store.get().active).toBe(false);
 });
 
 test('compare gates on the same synthetic 20 ms speaker residuals and voice onset', () => {
