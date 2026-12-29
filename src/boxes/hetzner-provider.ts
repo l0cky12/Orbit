@@ -42,7 +42,10 @@ const Server = z.object({
   location: z.object({ name: z.string() }),
 });
 type Server = z.infer<typeof Server>;
-const Servers = z.object({ servers: z.array(Server) });
+const Servers = z.object({
+  servers: z.array(Server),
+  meta: z.object({ pagination: z.object({ next_page: z.number().int().positive().nullable() }) }).optional(),
+});
 const OneServer = z.object({ server: Server });
 const Firewalls = z.object({ firewalls: z.array(z.object({ id: z.number() })) });
 const OneFirewall = z.object({ firewall: z.object({ id: z.number() }) });
@@ -223,8 +226,22 @@ export class HetznerProvider implements ByoBoxProvider {
   /** Both labels together show that Skydocked made the server. Its name does not count, because the user can change it. */
   async #servers(name?: string): Promise<Server[]> {
     const selector = name === undefined ? BOX_LABEL : `${BOX_LABEL}=${name}`;
-    const { servers } = await this.#api.call('GET', `/servers?label_selector=${encodeURIComponent(selector)}&per_page=50`, Servers);
-    return servers.filter(({ labels }) => HOST.exec(labels[HOST_LABEL] ?? '')?.[1] === labels[BOX_LABEL]);
+    const path = `/servers?label_selector=${encodeURIComponent(selector)}&per_page=50`;
+    const found = new Map<number, Server>();
+    let page = 1;
+    for (;;) {
+      const { servers, meta } = await this.#api.call('GET', `${path}&page=${page}`, Servers);
+      for (const server of servers) {
+        const box = server.labels[BOX_LABEL];
+        if (box && (name === undefined || box === name) && HOST.exec(server.labels[HOST_LABEL] ?? '')?.[1] === box) {
+          found.set(server.id, server);
+        }
+      }
+      const next = meta?.pagination.next_page;
+      if (next == null) return [...found.values()];
+      if (next <= page) throw new ByoError('failed', 'Hetzner returned a repeated server page');
+      page = next;
+    }
   }
 
   async #server(name: string): Promise<Server> {

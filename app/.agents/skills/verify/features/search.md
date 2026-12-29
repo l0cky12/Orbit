@@ -9,7 +9,7 @@ Find text in the current chat or jump to a message in another Bot's history.
 
 ## How to get to it (user POV)
 
-Press Ctrl+F inside a chat. For all conversations press Ctrl+K or click Search in the sidebar.
+Press Ctrl+F inside a chat. For all conversations press Ctrl+K or Ctrl+Shift+F, or click Search in the sidebar. This dialog also finds Bots, routines, Library files, commands and Settings pages.
 
 ## Driving it with Playwright
 

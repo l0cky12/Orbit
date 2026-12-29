@@ -13,7 +13,7 @@ const OVERLAP_MS = 10 * 60_000;
 const LAST_FAILURE_MS = (30 + 35) * 24 * 60 * 60_000;
 
 const Login = z.object({ login: z.string() });
-const Text = z.string().nullish().transform((text) => (text ?? '').slice(0, MAX_BODY_CHARS));
+const Text = z.string().nullish().transform((text) => text ?? '');
 const Pull = z.object({ number: z.number(), title: z.string(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string(), closed_at: z.string().nullable(), merged_at: z.string().nullable(), head: z.object({ ref: z.string() }) });
 const Issue = z.object({ number: z.number(), title: z.string(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string(), pull_request: z.unknown().optional() });
 const Comment = z.object({ id: z.number(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string() });
@@ -93,7 +93,7 @@ export async function pollGitHub({ repository, topics }: Source, cursor: GitHubC
   const read: Record<Topic, () => Promise<Found[]>> = {
     async pull_request() {
       return (await changed('/pulls?state=all&', Pull)).flatMap((pull) => {
-        const about = { repository, sender: nameOf(pull.user), branch: pull.head.ref, number: pull.number, title: pull.title, url: pull.html_url, body: pull.body };
+        const about = { repository, sender: nameOf(pull.user), branch: pull.head.ref, number: pull.number, title: pull.title, url: pull.html_url, body: pull.body.slice(0, MAX_BODY_CHARS) };
         const end = pull.merged_at === null ? 'closed' : 'merged';
         return [
           ...(after(pull.created_at, since) ? [{ type: 'pull_request.opened', dedupeKey: `${repository}#${pull.number}:opened`, payload: { ...about, status: 'open' } satisfies GitHubPayloads['pull_request'] }] : []),
@@ -120,17 +120,24 @@ export async function pollGitHub({ repository, topics }: Source, cursor: GitHubC
         .map((issue) => ({
           type: 'issue.opened',
           dedupeKey: `${repository}#${issue.number}:opened`,
-          payload: { repository, sender: nameOf(issue.user), status: 'open', number: issue.number, title: issue.title, url: issue.html_url, body: issue.body } satisfies GitHubPayloads['issue'],
+          payload: { repository, sender: nameOf(issue.user), status: 'open', number: issue.number, title: issue.title, url: issue.html_url, body: issue.body.slice(0, MAX_BODY_CHARS) } satisfies GitHubPayloads['issue'],
         }));
     },
     async mention() {
       const { login } = await api.get('/user', Login, signal);
       const named = new RegExp(`(?<![\\w@/-])@${login}(?![\\w-])`, 'i');
       const comments = [...(await changed('/issues/comments?', Comment)), ...(await changed('/pulls/comments?', Comment))];
-      return [...issues, ...comments]
+      return [...issues, ...comments].flatMap((said) => {
         // What Skydocked itself writes as this user must not start it again.
-        .filter((said) => after(said.created_at, since) && nameOf(said.user) !== login && named.test(said.body))
-        .map((said) => ({ type: 'mention', dedupeKey: `mention:${said.html_url}`, payload: { repository, sender: nameOf(said.user), url: said.html_url, body: said.body } satisfies GitHubPayloads['mention'] }));
+        const sender = nameOf(said.user);
+        if (!after(said.created_at, since) || sender.toLowerCase() === login.toLowerCase()) return [];
+        const match = named.exec(said.body);
+        if (!match) return [];
+        // Keep the usual prefix when possible, otherwise show context around the mention.
+        const start = match.index + match[0].length <= MAX_BODY_CHARS ? 0 : Math.min(match.index - MAX_BODY_CHARS / 2, said.body.length - MAX_BODY_CHARS);
+        const body = said.body.slice(start, start + MAX_BODY_CHARS);
+        return [{ type: 'mention', dedupeKey: `mention:${said.html_url}`, payload: { repository, sender, url: said.html_url, body } satisfies GitHubPayloads['mention'] }];
+      });
     },
   };
   const found: Found[] = [];

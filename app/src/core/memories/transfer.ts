@@ -1,4 +1,5 @@
-import { fileTime, type ExportFile } from "../export";
+import { fileTime } from "../export";
+import { MB, planTransfer, type TransferFile } from "../transfer";
 import { duplicateFinder } from "./duplicates";
 import { MEMORY_CATEGORIES, type Memory, type MemoryCategory, type NewMemory } from "./types";
 
@@ -9,14 +10,16 @@ const MAX_FACTS = 1000;
 const MAX_TEXT = 500;
 const MAX_SUBJECT = 80;
 
-export function exportMemories(memories: readonly Memory[], now: Date): ExportFile {
-  const file = {
-    format: MEMORIES_FORMAT,
-    version: MEMORIES_VERSION,
-    exportedAt: now.toISOString(),
-    memories: memories.map(({ text, category, subject, createdAt, updatedAt }) => ({ text, category, subject, createdAt, updatedAt })),
-  };
-  return { name: `orbit-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
+export function exportMemories(memories: readonly Memory[], now: Date): TransferFile {
+  return planTransfer(memories, (part) => {
+    const file = {
+      format: MEMORIES_FORMAT,
+      version: MEMORIES_VERSION,
+      exportedAt: now.toISOString(),
+      memories: part.map(({ text, category, subject, createdAt, updatedAt }) => ({ text, category, subject, createdAt, updatedAt })),
+    };
+    return { name: `orbit-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
+  }, { maxMb: MAX_MEMORY_FILE_MB, count: MAX_FACTS, noun: "facts" });
 }
 
 export type ImportEntry =
@@ -75,7 +78,7 @@ export function previewImport(content: string, saved: readonly Memory[]): Memory
 }
 
 export async function readMemoryFile(file: Pick<Blob, "size" | "arrayBuffer">, saved: readonly Memory[]): Promise<MemoryImport> {
-  if (file.size > MAX_MEMORY_FILE_MB * 1024 * 1024) return refused(`This file is larger than ${MAX_MEMORY_FILE_MB} MB.`);
+  if (file.size > MAX_MEMORY_FILE_MB * MB) return refused(`This file is larger than ${MAX_MEMORY_FILE_MB} MB.`);
   let content: string;
   try {
     content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());

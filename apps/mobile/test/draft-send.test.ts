@@ -12,6 +12,8 @@ const mail: Draft = { service: 'gmail', account: '', to: 'kim@example.com', cc: 
 /** Answers like agentd, and counts what a connector would send. */
 async function open({ sendFails = null as string | null, refuses = null as string | null } = {}) {
   let card: DraftCard = { id: ID, draft: mail, state: 'pending', revision: 0, error: null, unconfirmed: false, sentAt: null };
+  const patches: number[] = [];
+  const discards: number[] = [];
   let loads: Promise<void> = Promise.resolve();
   const connector: Draft[] = [];
   const change = (next: Partial<DraftCard>) => (card = { ...card, ...next, revision: card.revision + 1 });
@@ -23,6 +25,10 @@ async function open({ sendFails = null as string | null, refuses = null as strin
       await loads;
       return json({ card: read });
     }
+    if (method === 'PATCH') patches.push(revision);
+    if (url.endsWith('/discard')) discards.push(revision);
+    if (method === 'PATCH' && card.draft.service === 'slack' && card.unconfirmed) return json({ card });
+    if ((method === 'PATCH' || url.endsWith('/discard')) && isOpen() && revision !== card.revision) return json({ error: 'Draft changed' }, 409);
     if (method === 'PATCH' && isOpen()) change({ draft: { ...card.draft, ...changes } as Draft });
     if (url.endsWith('/discard') && isOpen()) change({ state: 'discarded' });
     if (url.endsWith('/send')) {
@@ -45,7 +51,7 @@ async function open({ sendFails = null as string | null, refuses = null as strin
     loads = new Promise((resolve) => (release = resolve));
     return () => release();
   };
-  return { client, connector, change, editor, sync, holdLoads };
+  return { client, connector, change, editor, sync, holdLoads, patches, discards };
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -176,7 +182,7 @@ test('a flush in the background is saved also when the save before it fails', as
   let failures = 1;
   const flaky = Object.assign(Object.create(client) as DaemonClient, {
     draftCard: client.draftCard,
-    saveDraftCard: async (id: string, changes: Changes) => (failures-- > 0 ? Promise.reject(new Error('connection lost')) : client.saveDraftCard(id, changes)),
+    saveDraftCard: async (id: string, changes: Changes, revision: number) => (failures-- > 0 ? Promise.reject(new Error('connection lost')) : client.saveDraftCard(id, changes, revision)),
   });
   const editor = createDraftEditor(flaky, ID);
   await sync(editor);
@@ -201,4 +207,69 @@ test('keeps words that are not saved yet when the list drops the row', async () 
   sharedEditor(client, ID).edit({ body: 'Half a sentence' });
   expect(sharedEditor(client, ID).store.get().unsaved).toEqual({ body: 'Half a sentence' });
   sharedEditor(client, ID).flush();
+});
+
+test('pauses a same-field conflict until the user chooses the local value', async () => {
+  const { editor, change, sync, patches, connector } = await open();
+  editor.edit({ body: 'Phone' });
+  change({ draft: { ...mail, body: 'Desktop' } });
+  await sync();
+  await sync();
+  await editor.send();
+  expect(connector).toEqual([]);
+  expect(patches).toEqual([0]);
+  expect(editor.store.get()).toMatchObject({ card: { draft: { body: 'Desktop' } }, conflicts: ['body'], unsaved: { body: 'Phone' } });
+  editor.resolve('local');
+  await settled();
+  expect(patches).toEqual([0, 1]);
+  expect(editor.store.get()).toMatchObject({ card: { draft: { body: 'Phone' } }, conflicts: [], unsaved: {} });
+});
+
+test('stops automatic writes when delivery becomes unconfirmed in Slack', async () => {
+  const { editor, change, sync, patches } = await open();
+  change({ draft: { service: 'slack', target: '#channel', threadTs: '', body: 'Earlier' } });
+  await sync();
+  editor.edit({ body: 'Phone' });
+  change({ state: 'failed', unconfirmed: true, error: 'Check Slack' });
+  await sync();
+  editor.flush();
+  await sync();
+  await new Promise(resolve => setTimeout(resolve, 450));
+  expect(patches).toEqual([1]);
+  expect(editor.store.get()).toMatchObject({ conflicts: ['body'], unsaved: { body: 'Phone' }, card: { draft: { body: 'Earlier' } } });
+  editor.resolve('remote');
+  expect(editor.store.get().unsaved).toEqual({});
+});
+
+test('a stale discard leaves the newer version open and prompts for another tap', async () => {
+  const { editor, change, discards } = await open();
+  change({ draft: { ...mail, body: 'Newer' } });
+  await editor.discard();
+  await settled();
+  expect(editor.store.get()).toMatchObject({ card: { state: 'pending', draft: { body: 'Newer' } }, trouble: { from: 'discard' } });
+  await editor.discard();
+  expect(discards).toEqual([0, 1]);
+  expect(editor.store.get().card?.state).toBe('discarded');
+});
+
+test('evicts inactive clean editors per client without dropping subscribers or saves', async () => {
+  const { client, sync } = await open();
+  const first = sharedEditor(client, 'first');
+  const active = sharedEditor(client, 'active');
+  const release = active.store.subscribe(() => {});
+  const dirty = sharedEditor(client, ID);
+  await sync(dirty);
+  dirty.edit({ body: 'Keep this' });
+  dirty.flush();
+  for (let i = 0; i < 160; i++) sharedEditor(client, String(i)).store.subscribe(() => {})();
+  await Promise.resolve();
+  expect(sharedEditor(client, 'first')).not.toBe(first);
+  expect(sharedEditor(client, 'active')).toBe(active);
+  expect(sharedEditor(client, ID)).toBe(dirty);
+  release();
+  await settled();
+  for (let i = 160; i < 320; i++) sharedEditor(client, String(i));
+  await Promise.resolve();
+  expect(sharedEditor(client, ID)).not.toBe(dirty);
+  expect(sharedEditor(client, 'active')).not.toBe(active);
 });

@@ -42,20 +42,17 @@ function setProgram(agent, name, state) {
 async function useTab(tab, { agent, step, folder, remote }) {
   const { shows, hides, says, shoot } = watching(tab, folder);
   const fill = async (name, text) => {
-    await tab.click(`.dialog-connector [name="${name}"]`);
+    await tab.click(`.custom-connector [name="${name}"]`);
     await tab.type(text);
   };
   const pick = (name, value) =>
     tab.evaluate(`(() => {
-      const select = document.querySelector('.dialog-connector [name="${name}"]');
+      const select = document.querySelector('.custom-connector [name="${name}"]');
       select.value = ${JSON.stringify(value)};
       select.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-  const openCustom = async () => {
-    await tab.click('.dialog-apps .apps-custom button');
-    await tab.click('.apps-detail-page .app-detail > .setting-row button');
-  };
-  const connect = () => tab.click('.dialog-connector [type="submit"]');
+  const openCustom = () => tab.click('.dialog-apps .apps-custom button');
+  const connect = () => tab.click('.custom-connector [type="submit"]');
 
   await step('Connect apps lists the built-in connectors and the Google services', async () => {
     await tab.key('M', { ctrl: true, shift: true });
@@ -120,6 +117,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
   await step('a program on this computer connects and shows its tools', async () => {
     await openCustom();
     await fill('name', 'local');
+    await pick('kind', 'stdio');
     await fill('command', process.execPath);
     await fill('args', everything);
     await shoot('2-custom-program');
@@ -128,7 +126,6 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await shoot('3-program-connected');
     await tab.key('Escape');
     await hides('.connector-page');
-    await tab.click('[aria-label="Back to apps"]');
   });
   await step('the search finds one connector among those that are connected', async () => {
     await tab.click('.dialog-apps [aria-label="Search apps"]');
@@ -142,10 +139,9 @@ async function useTab(tab, { agent, step, folder, remote }) {
   await step('a server at a web address connects with a token that no answer repeats', async () => {
     await openCustom();
     await fill('name', 'tickets');
-    await pick('kind', 'http');
     await fill('url', `${remote.url}/mcp`);
-    await pick('signIn', 'token');
-    await fill('token', token);
+    await fill('headerKey', 'Authorization');
+    await fill('headerValue', `Bearer ${token}`);
     await shoot('4-custom-address');
     await connect();
     await says('.connector-page', 'Connected, 2 tools');

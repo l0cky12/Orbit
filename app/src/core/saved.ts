@@ -71,7 +71,7 @@ export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
   event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text, working: flag }),
-  text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
+  text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text, turnId: text, replyable: flag }),
   question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },
     { subtitle: text, multi: flag, other: flag, answer: list(number), otherText: text },

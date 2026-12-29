@@ -51,7 +51,7 @@ function setup({ allowed = true, token = null as string | null } = {}) {
   };
   const vault = memoryVault();
   const alerts = createAlerts({ vault, phone, api: () => api, newId: () => 'phone-1' });
-  return { alerts, api, computer, devices, registered, shown, watching, vault, setWaiting: (next: typeof waiting) => (waiting = next) };
+  return { alerts, phone, api, computer, devices, registered, shown, watching, vault, setWaiting: (next: typeof waiting) => (waiting = next) };
 }
 
 test('registers without a push token on a free account, and collects in the background', async () => {
@@ -59,6 +59,19 @@ test('registers without a push token on a free account, and collects in the back
   expect(await alerts.turnOn(link)).toMatchObject({ id: 'phone-1', channel: 'local' });
   expect(registered).toMatchObject([{ apnsToken: null, showPreview: false }]);
   expect(watching.current).toBe(true);
+});
+
+test('reopening settings retries local background registration and reports persistent failure', async () => {
+  const { alerts, phone, api, vault, devices, watching } = setup();
+  const watch = phone.watch;
+  phone.watch = async () => { throw new Error('scheduling unavailable'); };
+  expect(await alerts.turnOn(link)).toMatchObject({ id: 'phone-1', backgroundUnavailable: true });
+  const reopened = createAlerts({ vault, phone, api: () => api, newId: () => 'other' });
+  expect(await reopened.refresh(link)).toMatchObject({ id: 'phone-1', backgroundUnavailable: true });
+  phone.watch = watch;
+  expect(await reopened.refresh(link)).toMatchObject({ id: 'phone-1', channel: 'local', backgroundUnavailable: false });
+  expect(watching.current).toBe(true);
+  expect(devices.size).toBe(1);
 });
 
 test('registers nothing when the user does not allow notifications', async () => {

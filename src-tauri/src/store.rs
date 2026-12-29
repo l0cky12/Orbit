@@ -11,24 +11,49 @@ use serde::{Deserialize, Serialize};
 
 /// Replaces a file in one step, so a crash leaves either the old text or the new text.
 pub(crate) fn replace_file(path: &Path, text: &str) -> io::Result<()> {
+    sync_folder(install_file(path, text)?)
+}
+
+/// Success means readers already see the new file, even if syncing the directory later fails.
+fn install_file<'a>(path: &'a Path, text: &str) -> io::Result<&'a Path> {
     let folder = path.parent().ok_or_else(|| io::Error::other("the file has no folder"))?;
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(text.as_bytes())?;
     file.as_file().sync_all()?;
     file.persist(path)?;
+    Ok(folder)
+}
+
+fn sync_folder(folder: &Path) -> io::Result<()> {
     #[cfg(unix)]
     fs::File::open(folder)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = folder;
     Ok(())
 }
 
 pub struct Documents {
     folder: PathBuf,
+    unreadable: Mutex<BTreeSet<String>>,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct LoadedDocuments {
+    #[serde(flatten)]
+    texts: BTreeMap<String, String>,
+    #[serde(flatten)]
+    errors: BTreeMap<String, ReadError>,
+}
+
+#[derive(Serialize)]
+struct ReadError {
+    error: String,
 }
 
 impl Documents {
     pub fn open(folder: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&folder)?;
-        Ok(Self { folder })
+        Ok(Self { folder, unreadable: Mutex::default() })
     }
 
     fn path(&self, key: &str) -> io::Result<PathBuf> {
@@ -40,27 +65,49 @@ impl Documents {
     }
 
     pub fn load(&self) -> io::Result<BTreeMap<String, String>> {
-        let mut documents = BTreeMap::new();
+        Ok(self.load_for_window()?.texts)
+    }
+
+    pub(crate) fn load_for_window(&self) -> io::Result<LoadedDocuments> {
+        let mut unreadable = self.unreadable.lock().unwrap();
+        let mut documents = LoadedDocuments::default();
         for entry in fs::read_dir(&self.folder)? {
             let path = entry?.path();
             let key = path.file_name().and_then(|name| name.to_str()?.strip_suffix(".json"));
             if let Some(key) = key.filter(|key| self.path(key).is_ok()) {
-                let text = String::from_utf8_lossy(&fs::read(&path)?).into_owned();
-                documents.insert(key.to_owned(), text);
+                match fs::read_to_string(&path) {
+                    Ok(text) => {
+                        documents.texts.insert(key.to_owned(), text);
+                    }
+                    Err(error) => {
+                        documents.errors.insert(key.to_owned(), ReadError { error: error.to_string() });
+                    }
+                }
             }
         }
+        *unreadable = documents.errors.keys().cloned().collect();
         Ok(documents)
     }
 
+    // Hold the same lock as load until the write finishes. Only a successful reload after
+    // repair or removal of a damaged file can make its key writable again.
+    fn write(&self, key: &str, change: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+        let unreadable = self.unreadable.lock().unwrap();
+        if unreadable.contains(key) {
+            return Err(io::Error::other(format!("Cannot change unreadable document {key}")));
+        }
+        change(&self.path(key)?)
+    }
+
     pub fn save(&self, key: &str, text: &str) -> io::Result<()> {
-        replace_file(&self.path(key)?, text)
+        self.write(key, |path| replace_file(path, text))
     }
 
     pub fn remove(&self, key: &str) -> io::Result<()> {
-        match fs::remove_file(self.path(key)?) {
+        self.write(key, |path| match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
-        }
+        })
     }
 }
 
@@ -89,14 +136,33 @@ pub struct Sessions {
     changed: tokio::sync::watch::Sender<()>,
 }
 
+fn set_aside(path: &Path) -> io::Result<PathBuf> {
+    let mut kept = path.with_extension("unreadable.json");
+    for n in 2.. {
+        match fs::File::create_new(&kept) {
+            Ok(_) => break,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => kept = path.with_extension(format!("unreadable-{n}.json")),
+            Err(error) => return Err(error),
+        }
+    }
+    if let Err(error) = fs::rename(path, &kept) {
+        let _ = fs::remove_file(&kept);
+        return Err(error);
+    }
+    Ok(kept)
+}
+
 impl Sessions {
     pub fn open(path: PathBuf) -> io::Result<Self> {
-        let held = match fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).or_else(|error| {
-                let kept = path.with_extension("unreadable.json");
-                eprintln!("orbit: cannot read {}: {error}; keeping it as {}", path.display(), kept.display());
-                fs::rename(&path, kept).map(|()| Held::default())
-            })?,
+        let held = match fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(held) => held,
+                Err(error) => {
+                    let kept = set_aside(&path)?;
+                    eprintln!("orbit: cannot read {}: {error}; keeping it as {}", path.display(), kept.display());
+                    Held::default()
+                }
+            },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Held::default(),
             Err(error) => return Err(error),
         };
@@ -159,14 +225,20 @@ impl Sessions {
     }
 
     fn update(&self, change: impl FnOnce(&mut Held)) -> io::Result<()> {
+        self.update_with_sync(change, sync_folder)
+    }
+
+    fn update_with_sync(&self, change: impl FnOnce(&mut Held), sync: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         let mut held = self.held.lock().unwrap();
         let mut next = held.clone();
         change(&mut next);
-        if let Some(path) = &self.path {
-            replace_file(path, &serde_json::to_string_pretty(&next)?)?;
-        }
+        let folder = self.path.as_ref().map(|path| install_file(path, &serde_json::to_string_pretty(&next)?)).transpose()?;
         *held = next;
         self.changed.send_replace(());
+        if let Some(folder) = folder {
+            sync(folder)
+                .map_err(|error| io::Error::new(error.kind(), format!("Sessions changed, but may not survive a crash: {error}")))?;
+        }
         Ok(())
     }
 
@@ -309,5 +381,105 @@ mod tests {
         let sessions = Sessions::open(path).unwrap();
         assert_eq!(sessions.get("pip"), None);
         assert_eq!(fs::read_to_string(home.path().join("sessions.unreadable.json")).unwrap(), "{");
+    }
+
+    #[test]
+    fn a_failed_document_does_not_block_the_others() {
+        let home = tempfile::tempdir().unwrap();
+        let documents = Documents::open(home.path().into()).unwrap();
+        documents.save("one", "first").unwrap();
+        documents.save("two", "second").unwrap();
+        let damaged = home.path().join("bad.json");
+        fs::write(&damaged, [0xc3]).unwrap();
+        fs::create_dir(home.path().join("folder.json")).unwrap();
+        let response = serde_json::to_value(documents.load_for_window().unwrap()).unwrap();
+        assert!(response["bad"]["error"].is_string() && response["folder"]["error"].is_string());
+        assert_eq!(response["one"], "first");
+        let loaded = documents.load().unwrap();
+        assert_eq!(loaded, BTreeMap::from([("one".into(), "first".into()), ("two".into(), "second".into())]));
+        assert!(documents.save("bad", "default").is_err());
+        assert!(documents.remove("bad").is_err());
+        assert_eq!(fs::read(&damaged).unwrap(), [0xc3]);
+        documents.save("one", "new").unwrap();
+        fs::write(&damaged, "restored").unwrap();
+        assert_eq!(documents.load().unwrap()["bad"], "restored");
+        documents.save("bad", "updated").unwrap();
+    }
+
+    #[test]
+    fn each_damaged_snapshot_keeps_its_own_copy() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        for text in ["{", "second"] {
+            fs::write(&path, text).unwrap();
+            Sessions::open(path.clone()).unwrap();
+            assert!(!path.exists());
+        }
+        assert_eq!(fs::read_to_string(home.path().join("sessions.unreadable.json")).unwrap(), "{");
+        assert_eq!(fs::read_to_string(home.path().join("sessions.unreadable-2.json")).unwrap(), "second");
+    }
+
+    #[test]
+    fn a_truncated_utf8_snapshot_is_kept_byte_for_byte_but_io_errors_propagate() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        let damaged = b"{\"byBot\":{\"pip\":\"\xe2\x82";
+        fs::write(&path, damaged).unwrap();
+        let sessions = Sessions::open(path.clone()).unwrap();
+        assert!(sessions.by_bot().is_empty());
+        assert_eq!(fs::read(home.path().join("sessions.unreadable.json")).unwrap(), damaged);
+        fs::create_dir(&path).unwrap();
+        assert!(Sessions::open(path.clone()).is_err());
+        assert!(path.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_permission_failure_does_not_set_aside_the_session_file() {
+        use std::os::unix::fs::PermissionsExt;
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        fs::write(&path, "{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+        assert!(matches!(Sessions::open(path.clone()), Err(error) if error.kind() == io::ErrorKind::PermissionDenied));
+        assert!(path.exists());
+        assert!(!home.path().join("sessions.unreadable.json").exists());
+    }
+
+    #[test]
+    fn failed_directory_sync_keeps_the_installed_sessions_and_notifies_watchers() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        let sessions = Sessions::open(path.clone()).unwrap();
+        let changed = sessions.watch();
+        let error = sessions
+            .update_with_sync(
+                |held| {
+                    held.by_bot.insert("pip".into(), "s1".into());
+                },
+                |_| Err(io::Error::other("directory sync failed")),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("may not survive a crash"));
+        assert!(changed.has_changed().unwrap());
+        assert_eq!(sessions.get("pip").as_deref(), Some("s1"));
+        assert_eq!(Sessions::open(path.clone()).unwrap().by_bot(), sessions.by_bot());
+        sessions.set("marlow", "s2").unwrap();
+        assert_eq!(Sessions::open(path).unwrap().by_bot(), BTreeMap::from([("pip".into(), "s1".into()), ("marlow".into(), "s2".into())]));
+    }
+
+    #[test]
+    fn a_failed_install_does_not_publish_unwritten_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        let sessions = Sessions::open(path.clone()).unwrap();
+        let changed = sessions.watch();
+        fs::create_dir(&path).unwrap();
+        assert!(sessions.set("pip", "s1").is_err());
+        assert!(!changed.has_changed().unwrap());
+        assert!(sessions.by_bot().is_empty());
     }
 }

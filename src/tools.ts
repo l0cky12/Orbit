@@ -12,6 +12,7 @@ import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
 import { WINDOWS_WORKSPACE } from './sandbox.js';
 import type { Secrets } from './secrets.js';
+import { fileVersion } from './task-capacity.js';
 import { composeSkill, SkillDraft, SkillSlug } from './skills/skill-file.js';
 import { renderSkills, type SkillSource, type SkillStore } from './skills/skills.js';
 import type { Workspace } from './workspace.js';
@@ -127,6 +128,16 @@ function linesWith(text: string, wanted: string, limitBytes: number): string {
   const found = lines.flatMap((line, at) => (line.includes(wanted) ? [at] : []));
   if (found.length === 0) {
     const none = `None of the ${lines.length} lines has this exact text. Upper and lower case count as different.`;
+    if (text.length >= 8_000 && Buffer.byteLength(text) <= limitBytes) {
+      const lower = wanted.toLowerCase();
+      const candidates = lines.flatMap((line, at) => line.toLowerCase().includes(lower) ? [at] : []);
+      if (candidates.length) {
+        const rows = candidates[0] === 0 ? candidates : [0, ...candidates];
+        const nearby = [none, 'Possible case-insensitive matches with line 1 for context. Read the whole file if ambiguous.',
+          ...rows.map(at => `${at + 1}: ${lines[at]}`)].join('\n');
+        if (nearby.length < text.length && Buffer.byteLength(nearby) <= limitBytes) return nearby;
+      }
+    }
     // The text can be there in another form. Without the file, the model asks for it in one more call.
     const whole = `${none} This is the whole file:\n${text}`;
     return Buffer.byteLength(whole) <= limitBytes ? whole : `${none} Try another form of it before you say that it is missing.`;
@@ -156,7 +167,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
   return [
     defineTool({
       name: 'read_file',
-      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes. To look up a known ID or name, give containing: you get every line that has it, or the whole file if none does and it fits. For totals, comparisons or text that can be written in several ways, read the whole file.`,
+      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes. Not needed before a write_file edit of text the user quoted. Use containing for an ID or name. An exact miss may return case-insensitive candidates or the whole file. For totals or comparisons read the whole file.`,
       schema: z.strictObject({
         path,
         containing: z.string().trim().min(1).refine((text) => !/[\r\n]/.test(text), 'must be one line').optional().describe('Return only the lines with this exact text'),
@@ -184,14 +195,32 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
     }),
     defineTool({
       name: 'write_file',
-      description: 'Create or replace a text file in the workspace. Missing parent directories are created.',
-      schema: z.strictObject({ path, content: z.string() }),
+      description: 'For a small edit, give find and replace to change one unique literal match. If the user quoted the text to change, call this first, without list_files or read_file: it checks the file and changes nothing unless the text is there exactly once. Otherwise read the file first. For a new file or complete rewrite give content instead. Missing parent directories are created.',
+      schema: z.strictObject({ path, content: z.string().optional(), find: z.string().min(1).optional(), replace: z.string().optional() })
+        .refine(({ content, find, replace }) => content === undefined ? find !== undefined && replace !== undefined : find === undefined && replace === undefined,
+          'Give either content or both find and replace.'),
       access: 'needs_approval',
       approvalReason: 'writes a file',
       check: (input) => void workspace.resolve(input.path),
-      run: async (input) => {
-        await workspace.write(input.path, input.content);
-        return { status: 'ok', output: `wrote ${Buffer.byteLength(input.content)} bytes to ${input.path}` };
+      run: async (input, context) => {
+        let content = input.content;
+        if (content === undefined) {
+          const revision = fileVersion(workspace, input);
+          const { bytes, truncated } = await workspace.read(input.path, MAX_SEARCHED_BYTES);
+          if (truncated || !isUtf8(bytes) || bytes.includes(0)) throw new Error('An edit needs a complete plain UTF-8 file of at most 4 MB.');
+          const original = bytes.toString('utf8');
+          if (secrets.redact(original) !== original) throw new Error('Cannot edit a file containing a saved secret.');
+          const find = input.find!;
+          const at = original.indexOf(find);
+          if (at < 0) throw new Error('Nothing was changed: the file does not have this exact text. Read it. If the user quoted text that is not there, tell them what the file says and ask. Do not change other text instead.');
+          if (original.indexOf(find, at + 1) >= 0) throw new Error('Nothing was changed: the text to replace must occur exactly once. Read the file and include more of the text around it.');
+          content = original.slice(0, at) + input.replace! + original.slice(at + find.length);
+          context.signal.throwIfAborted();
+          context.beforeSend?.();
+          if (!revision || revision !== fileVersion(workspace, input)) throw new Error('The file changed during the edit. Read it again.');
+        }
+        await workspace.write(input.path, content);
+        return { status: 'ok', output: `wrote ${Buffer.byteLength(content)} bytes to ${input.path}` };
       },
     }),
     ...(canRunCommands

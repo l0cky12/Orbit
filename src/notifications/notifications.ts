@@ -5,7 +5,7 @@ import type { Secrets } from '../secrets.js';
 import { alertFor, lastReply, messageOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
 import { DeadToken, type Apns } from './apns.js';
 import { Devices, type Device, type RoutineResult } from './devices.js';
-import { isQuiet, minutesUntilQuiet, type Registration } from './registration.js';
+import { isQuiet, nextQuietStart, type Registration } from './registration.js';
 import { sendToWebhook } from './webhook.js';
 
 const PAGE = 200;
@@ -17,7 +17,7 @@ const KEPT_BOT_TEXT = 64 * 1_024;
 export type Channel = 'apns' | 'webhook' | 'local';
 export type DeviceView = Omit<Registration, 'apnsToken'> & { id: string; hasApnsToken: boolean; channel: Channel };
 export type BotView = { id: string; name: string; sessionId: string };
-type Send = (message: Message, signal: AbortSignal) => Promise<void>;
+type Send = (message: Message, signal: AbortSignal, at: Date) => Promise<void>;
 const PUSH_CHANNELS = ['apns', 'webhook'] as const;
 
 /* One row for each Bot, with its newest session. SQLite takes the other columns from the row that has the MAX. `botOf` in alerts.ts must agree. */
@@ -206,11 +206,17 @@ export class Notifications {
     for (const channel of PUSH_CHANNELS) {
       const device = this.#devices.get(id);
       const alert = device?.waiting.find((other) => other.entry === entry)?.alert;
-      if (!device || !alert || isSilent(device, alert) || this.#closing.signal.aborted) break;
+      if (!device || !alert || this.#closing.signal.aborted) break;
+      if (this.#isSettled(alert)) {
+        this.#devices.dropWaiting(id, (other) => other.entry === entry);
+        break;
+      }
+      const at = new Date();
+      if (isSilent(device, alert, at)) break;
       const send = this.#senders(device)[channel];
       if (!send) continue;
       try {
-        await send(messageOf(alert, device.showPreview), this.#closing.signal);
+        await send(messageOf(alert, device.showPreview), this.#closing.signal, at);
       } catch (error) {
         this.#logger.error('a notification could not be sent over this channel', { channel, error: errorMessage(error) });
         if (error instanceof DeadToken && device.apnsToken) this.#devices.forgetToken(id, device.apnsToken);
@@ -225,9 +231,9 @@ export class Notifications {
   #senders({ apnsToken, webhook, quietHours }: Device): Partial<Record<Channel, Send>> {
     const apns = this.#apns;
     /* Apple keeps a push for a phone that is off. It must not arrive once quiet hours begin. */
-    const expiresAt = () => new Date(Date.now() + (quietHours ? minutesUntilQuiet(quietHours, new Date()) : DAY_MINUTES) * 60_000);
+    const expiresAt = (at: Date) => quietHours ? nextQuietStart(quietHours, at) : new Date(at.getTime() + DAY_MINUTES * 60_000);
     return {
-      ...(apns && apnsToken && { apns: (message: Message, signal: AbortSignal) => apns.send(apnsToken, message, expiresAt(), signal) }),
+      ...(apns && apnsToken && { apns: (message: Message, signal: AbortSignal, at: Date) => apns.send(apnsToken, message, expiresAt(at), signal) }),
       ...(webhook && { webhook: (message: Message, signal: AbortSignal) => sendToWebhook(webhook, message, signal) }),
     };
   }

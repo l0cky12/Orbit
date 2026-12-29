@@ -830,6 +830,7 @@ class X11:
             self._sync()
         finally:
             self._release_all()
+            self._restore_scratch()
 
     def _check_window_keys(self, act: _Action) -> None:
         if act.kind == "key":
@@ -1022,13 +1023,24 @@ class X11:
         if not down and keycode in self._held_keys:
             self._held_keys.remove(keycode)
 
+    def _resolve_keys(self, keysyms: Iterable[int]) -> Iterable[tuple[int, bool]]:
+        # Window input must fail before the first event. Desktop input may reuse
+        # a temporary keycode, so resolve it one key at a time.
+        keys = map(self._resolve, keysyms)
+        return list(keys) if self._target is not None else keys
+
+    def _shift_code(self) -> int:
+        shift = self._lookup(XK.string_to_keysym("Shift_L")) or self._lookup(XK.string_to_keysym("Shift_R"))
+        if shift is None:
+            raise X11Error("Shift is not on the keyboard map")
+        return shift[0]
+
     def _chord(self, names: list[str]) -> None:
         masks = self._modifier_masks()
-        shift_code = self._lookup(XK.string_to_keysym("Shift_L"))[0]
+        shift_code = self._shift_code()
         has_shift = any(n in _SHIFT for n in names)
         state, pressed = 0, []
-        for name in names:
-            keycode, shift = self._resolve(keysym_of(name))
+        for keycode, shift in self._resolve_keys(keysym_of(name) for name in names):
             if shift and not has_shift:
                 self._key(shift_code, True, state)
                 pressed.append(shift_code)
@@ -1040,15 +1052,14 @@ class X11:
         for keycode in reversed(pressed):
             self._key(keycode, False, state)
             state &= ~masks.get(keycode, 0)
-        self._restore_scratch()
 
     def _type(self, text: str) -> None:
-        shift_code = self._lookup(XK.string_to_keysym("Shift_L"))[0]
+        shift_code = self._shift_code()
         shift_mask = self._modifier_masks().get(shift_code, 0)
         lock = self.root.query_pointer().mask & X.LockMask
-        for ch in text:
+        keys = self._resolve_keys(_text_keysym(ch) for ch in text)
+        for ch, (keycode, shift) in zip(text, keys):
             self._check()
-            keycode, shift = self._resolve(_text_keysym(ch))
             if lock and ch.isascii() and ch.isalpha():
                 shift = not shift
             if shift:
@@ -1071,6 +1082,7 @@ class X11:
 
     def _map_scratch(self, keysym: int) -> int:
         """Temporarily put `keysym` on an unused keycode (desktop scope only)."""
+        self._check()
         info = self.d.display.info
         if self._scratch is None:
             for kc in range(info.max_keycode, info.min_keycode - 1, -1):

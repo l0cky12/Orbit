@@ -31,7 +31,7 @@ type Props = {
 
 export function Composer({ chat, text, onChangeText, model, status, canSend, saved, isSaveFailing, onSend, onPickModel }: Props) {
   const theme = useTheme();
-  const isReady = canSend && text.trim() !== '';
+  const isReady = canSend && chat.canSubmit(text);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dictation] = useState(() => speech && createDictation(speech));
   const { voice } = useStore(dictation?.store ?? noSpeech);

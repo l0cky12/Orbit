@@ -45,6 +45,8 @@ export class CliRunner {
   readonly #home: string;
   readonly #directory: string;
   readonly #folders: string[];
+  readonly #closing = new AbortController();
+  readonly #running = new Set<Promise<CommandResult>>();
 
   constructor(home: string, folders = usualFolders()) {
     this.#home = home;
@@ -67,25 +69,36 @@ export class CliRunner {
   }
 
   async run(program: string, args: string[], { env: added = {}, feed = (input) => void input.end(), ...options }: RunOptions): Promise<CommandResult> {
+    this.#closing.signal.throwIfAborted();
     const file = this.find(program);
     if (file === null) throw new Error(`cannot find ${program}: install it, or add its folder to the PATH of the daemon`);
     const passedOn = Object.fromEntries(Object.entries(process.env).filter(([name]) => PASSED_ON.test(name)));
     if (process.platform === 'win32') passedOn.USERPROFILE = added.HOME ?? homedir();
     const env = { ...passedOn, PATH: this.#folders.join(delimiter), BROWSER: 'true', ...added, ...ownerEnv(this.#home, 'cli') };
     const command = process.platform === 'win32' && extname(file).toLowerCase() !== '.exe' ? { file: process.execPath, args: [file, ...args] } : { file, args };
-    return runProcess({ ...command, cwd: this.#directory, env, inputFd: 0, feed, captureBytes: CAPTURE_BYTES, ...options });
+    const signal = AbortSignal.any([options.signal, this.#closing.signal]);
+    const running = runProcess({ ...command, cwd: this.#directory, env, inputFd: 0, feed, captureBytes: CAPTURE_BYTES, ...options, signal });
+    this.#running.add(running);
+    try {
+      return await running;
+    } finally {
+      this.#running.delete(running);
+    }
   }
 
-  /** A stop does not wait until each call has removed its own folder. What Windows still holds open goes at the next start. */
-  close(): void {
+  /** Prepared editors and those that already answered can still hold the working directory open on Windows. */
+  async close(): Promise<void> {
+    this.#closing.abort();
+    await Promise.allSettled(this.#running);
     try {
-      rmSync(this.#directory, { recursive: true, force: true });
+      rmSync(this.#directory, { recursive: true, force: true, maxRetries: 3 });
     } catch {
       // The rest of the stop must still run.
     }
   }
 
   async withFolder<T>(use: (folder: string) => Promise<T>): Promise<T> {
+    this.#closing.signal.throwIfAborted();
     const folder = mkdtempSync(join(this.#directory, 'call-'));
     try {
       return await use(folder);

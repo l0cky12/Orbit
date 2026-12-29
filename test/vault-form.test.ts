@@ -134,15 +134,18 @@ describe.concurrent('a Vault form', () => {
     expect(await saved('EXAMPLE_KEY')).toBeNull();
   });
 
-  it('saves once when it is submitted twice, together or later, and never replaces the value', async ({ expect }) => {
+  it.for([
+    [API_KEY, 'another-dummy-value'],
+    ['another-dummy-value', API_KEY],
+  ])('saves only the winning submission when %s is submitted first', async (values, { expect }) => {
     const { home, saved } = await homeWithKeychain();
     const { api } = await startInProcess(home);
     const { session, submit, dismiss } = await ask(api, call(VAULT_FORM_TOOL, KEY));
-    const together = await Promise.all([submit({ api_key: API_KEY }), submit({ api_key: 'another-dummy-value' })]);
-    expect(together.map(({ result }) => result)).toContain('saved');
+    const together = await Promise.all(values.map((api_key) => submit({ api_key })));
+    expect(together.map(({ result }) => result).sort()).toEqual(['already_saved', 'saved']);
+    const winner = values[together.findIndex(({ result }) => result === 'saved')];
     await session.settled();
-    const [[, winner] = []] = (await saved('EXAMPLE_KEY')) ?? [];
-    expect([API_KEY, 'another-dummy-value']).toContain(winner);
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', winner]]);
     expect(await submit({ api_key: 'a-third-dummy-value' })).toEqual({ result: 'already_saved' });
     await expect(dismiss()).rejects.toThrow(/already saved/);
     expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', winner]]);

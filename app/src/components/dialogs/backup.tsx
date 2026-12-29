@@ -4,7 +4,7 @@ import {
   countMessages, previewImport, readImport, type ImportedConversation, type ImportedCopy, type ImportState,
 } from "../../core/import";
 import type { World } from "../../core/types";
-import { saveFile } from "../../ui/actions";
+import { saveTransfer } from "./export-parts";
 import { addCopies, currentCopies, followCopies, MAX_COPIES_MB, removeCopy, useCopies } from "../../ui/imports";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { core, currentBot, useWorld } from "../../ui/session";
@@ -38,18 +38,18 @@ function SaveSection() {
   const bot = world.bots.find(({ id }) => id === chosen) ?? world.bots[0];
 
   const saveWorkspace = () => {
-    const file = exportWorkspace(core.snapshot());
-    if (file) saveFile(file);
+    const file = exportWorkspace(core.snapshot(), new Date(), MAX_COPIES_MB);
+    if (file) saveTransfer(file);
   };
   const saveConversation = () => {
     if (!bot) return;
-    const file = format === "html" ? exportHtml(core.snapshot(), bot.id) : exportConversation(core.snapshot(), bot.id, format);
-    if (file) saveFile(file);
+    const file = format === "html" ? exportHtml(core.snapshot(), bot.id) : exportConversation(core.snapshot(), bot.id, format, new Date(), MAX_COPIES_MB);
+    if (file) saveTransfer(file);
   };
 
   return (
     <Section title="Save">
-      <Row label="Every conversation" note={`${counted(world.bots.length, "conversation")} in one JSON file, without routine runs and shared files`}>
+      <Row label="Every conversation" note={`${counted(world.bots.length, "conversation")} in JSON, without routine runs and shared files`}>
         <button className="pill is-quiet" data-action="save-workspace" disabled={missing.length > 0 || !bot} onClick={saveWorkspace}>
           Save backup
         </button>

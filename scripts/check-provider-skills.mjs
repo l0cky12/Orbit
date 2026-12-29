@@ -63,24 +63,40 @@ async function start() {
     cwd: home, stdio: ['ignore', 'ignore', 'pipe'],
     env: { PATH: process.env.PATH, HOME: home, AGENTD_HOME: agentd, LANG: 'C.UTF-8', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS },
   });
-  let log = '';
-  child.stderr.on('data', (chunk) => (log += chunk));
-  const deadline = Date.now() + 60_000;
-  while (!log.includes('"daemon started"')) {
-    if (child.exitCode !== null || Date.now() > deadline) throw new Error(`agentd did not start: ${log}`);
-    await sleep(20);
+  const closed = new Promise(done => child.once('close', done));
+  let stopping;
+  const stop = () => stopping ??= (async () => {
+    const force = setTimeout(() => child.kill('SIGKILL'), 2_000);
+    try {
+      child.kill('SIGTERM');
+      await closed;
+    } finally {
+      clearTimeout(force);
+    }
+  })();
+  let failure;
+  child.once('error', error => { failure = error; });
+  try {
+    let log = '';
+    child.stderr.on('data', (chunk) => (log += chunk));
+    const deadline = Date.now() + 60_000;
+    while (!log.includes('"daemon started"')) {
+      if (failure) throw failure;
+      if (child.exitCode !== null || child.signalCode !== null || Date.now() > deadline) throw new Error(`agentd did not start: ${log}`);
+      await sleep(20);
+    }
+    const { url } = JSON.parse(readFileSync(join(agentd, 'endpoint.json'), 'utf8'));
+    const authorization = `Bearer ${readFileSync(join(agentd, 'token'), 'utf8').trim()}`;
+    api = async (method, path, body) => {
+      const answer = await fetch(url + path, { method, headers: { authorization, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+      const json = await answer.json();
+      return answer.ok ? json : { status: answer.status, ...json };
+    };
+    return stop;
+  } catch (error) {
+    await stop();
+    throw error;
   }
-  const { url } = JSON.parse(readFileSync(join(agentd, 'endpoint.json'), 'utf8'));
-  const authorization = `Bearer ${readFileSync(join(agentd, 'token'), 'utf8').trim()}`;
-  api = async (method, path, body) => {
-    const answer = await fetch(url + path, { method, headers: { authorization, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-    const json = await answer.json();
-    return answer.ok ? json : { status: answer.status, ...json };
-  };
-  return () => new Promise((done) => {
-    child.once('exit', done);
-    child.kill('SIGTERM');
-  });
 }
 
 /** A new chat with the fake model, which runs the tool calls that the message names. */
@@ -107,22 +123,23 @@ async function compare(when) {
   return listed;
 }
 
-mkdirSync(agentd, { mode: 0o700 });
-writeFileSync(join(agentd, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, outputLimitBytes: 1_000_000 }));
-for (const folder of new Set(FOLDERS.flatMap(([, folders]) => folders))) {
-  if (source && existsSync(join(source, folder))) cpSync(join(source, folder), join(home, folder), { recursive: true, dereference: true });
-}
-install('.claude/skills', 'check-claude', 'From Claude Code.');
-install('.codex/skills', 'check-codex', 'From Codex.');
-install('.grok/skills', 'check-grok', 'From Grok.');
-install('.config/opencode/skills', 'check-opencode', 'From OpenCode.');
-install('.claude/skills', 'check-both', 'The copy of Claude Code.');
-install('.codex/skills', 'check-both', 'The copy of Codex.');
-install('.claude/skills', 'check-mine', 'Only for the user.', 'name: Mine\ndescription: Not for a model\ndisable-model-invocation: true');
-install('.claude/skills', 'check-broken', 'Longer than agentd reads. '.repeat(6_000));
-
-let stop = await start();
+let stop;
 try {
+  mkdirSync(agentd, { mode: 0o700 });
+  writeFileSync(join(agentd, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, outputLimitBytes: 1_000_000 }));
+  for (const folder of new Set(FOLDERS.flatMap(([, folders]) => folders))) {
+    if (source && existsSync(join(source, folder))) cpSync(join(source, folder), join(home, folder), { recursive: true, dereference: true });
+  }
+  install('.claude/skills', 'check-claude', 'From Claude Code.');
+  install('.codex/skills', 'check-codex', 'From Codex.');
+  install('.grok/skills', 'check-grok', 'From Grok.');
+  install('.config/opencode/skills', 'check-opencode', 'From OpenCode.');
+  install('.claude/skills', 'check-both', 'The copy of Claude Code.');
+  install('.codex/skills', 'check-both', 'The copy of Codex.');
+  install('.claude/skills', 'check-mine', 'Only for the user.', 'name: Mine\ndescription: Not for a model\ndisable-model-invocation: true');
+  install('.claude/skills', 'check-broken', 'Longer than agentd reads. '.repeat(6_000));
+
+  stop = await start();
   const first = await compare('at the start');
   check('a skill that only Grok has needs no approval', first.has('check-grok'));
   check('a skill with disable-model-invocation is left out', !first.has('check-mine'));
@@ -142,8 +159,11 @@ try {
   stop = await start();
   await compare('after a restart');
 } finally {
-  await stop();
-  rmSync(home, { recursive: true, force: true });
+  try {
+    await stop?.();
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 console.log(problems.length ? `${problems.length} checks failed` : 'everything matches');
 process.exitCode = problems.length ? 1 : 0;

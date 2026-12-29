@@ -27,7 +27,7 @@
       const at = Math.max(0, text.toLowerCase().indexOf(needle) - 24);
       return { group: "Messages", label: (at ? "…" : "") + text.slice(at, at + 90), note: b.name, bot: b, run: () => {
         Orbit.select(b.id);
-        Orbit.set({ find: { query: query.trim(), index: 0, moved: true } });
+        Orbit.set({ find: { query: query.trim(), messageId: m.id, index: 0, moved: true } });
       } };
     }));
     const files = bots.flatMap((b) => (library[b.id] || []).filter((f) => hit(f.name)).map((f) => ({ group: "Library", label: f.name, note: b.name, icon: "page", run: () => Orbit.openFile(f) })));

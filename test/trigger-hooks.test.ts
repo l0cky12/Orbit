@@ -1,6 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { once } from 'node:events';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { json } from 'node:stream/consumers';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
@@ -29,13 +32,41 @@ const github = (secret: string, body: string, event = 'push') => ({ 'x-github-ev
 function deliver(url: string, body: string | Buffer, headers: Record<string, string> = {}, host = 'box.tailnet.ts.net'): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const sent = request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers, host } }, (response) => {
-      let text = '';
-      response.on('data', (chunk: Buffer) => (text += chunk.toString())).on('end', () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }));
+      const status = response.statusCode ?? 0;
+      void json(response.setEncoding('utf8')).then(
+        (body) => resolve({ status, body }),
+        (cause: unknown) => reject(new Error(`Cannot read webhook response (HTTP ${status})`, { cause })),
+      );
     });
     sent.on('error', reject);
     sent.end(body);
   });
 }
+
+it('reads a split UTF-8 webhook response and rejects empty, malformed or interrupted replies', async ({ expect }) => {
+  const server = createServer((request, response) => {
+    request.resume();
+    response.statusCode = 202;
+    if (request.url === '/empty') return response.end();
+    if (request.url === '/invalid') return response.end('{');
+    if (request.url === '/truncated') {
+      response.writeHead(202, { 'content-length': 100 });
+      return response.write('{}', () => response.destroy());
+    }
+    const payload = Buffer.from('{"message":"café"}');
+    const split = payload.indexOf('é') + 1;
+    response.write(payload.subarray(0, split), () => response.end(payload.subarray(split)));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const path of ['empty', 'invalid', 'truncated']) await expect(deliver(`${url}/${path}`, '{}')).rejects.toThrow('HTTP 202');
+    expect(await deliver(url, '{}')).toEqual({ status: 202, body: { message: 'café' } });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
 
 async function start({ signing = 'standard', prompt = 'say hello', config = {} }: { signing?: string; prompt?: string; config?: Record<string, unknown> } = {}) {
   const home = makeHome(config);

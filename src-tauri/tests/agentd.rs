@@ -81,8 +81,12 @@ impl Shell {
     }
 
     fn watch_run(&self, run: &Run) -> Conversation {
+        self.watch_session(&run.session_id)
+    }
+
+    fn watch_session(&self, session: &str) -> Conversation {
         let (sender, updates) = mpsc::unbounded_channel();
-        let (client, session) = (self.client.clone(), run.session_id.clone());
+        let (client, session) = (self.client.clone(), session.to_owned());
         tokio::spawn(async move { follow_run(&client, &session, |update| drop(sender.send(update))).await });
         Conversation { updates, events: Vec::new() }
     }
@@ -396,7 +400,12 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     let queued = json!({"id": "next", "text": "Count the seats"});
     let next = FollowUpAction::Enqueue { id: "next".into(), text: "Count the seats".into(), selection: None };
     let answer = shell.client.chat_follow_ups("pip", Some(&session), next).await.unwrap().unwrap();
-    assert_eq!(answer["messages"], json!([queued]));
+    let reviewed = |answer: &Value| {
+        let revision = answer["messages"][0]["revision"].as_str().unwrap();
+        assert!(!revision.is_empty());
+        json!({"id": "next", "text": "Count the seats", "revision": revision})
+    };
+    assert_eq!(answer["messages"], json!([reviewed(&answer)]));
     assert!(matches!(shell.client.forget("pip").await, Err(ApiError::Queued(bot)) if bot == "pip"));
     assert!(matches!(shell.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
     assert!(shell.client.sessions.get("ada").is_some());
@@ -408,7 +417,16 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     assert_eq!(again.follow("pip").until("waiting_approval").await["callId"], waiting["callId"]);
     let path = format!("{url}/v1/sessions/{session}/follow-ups");
     let held = again.client.chat_follow_ups("pip", None, FollowUpAction::Read).await.unwrap().unwrap();
-    assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [queued]}));
+    assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [reviewed(&held)]}));
+    let edit = |text: &str| FollowUpAction::Edit {
+        id: "next".into(),
+        text: text.into(),
+        revision: held["messages"][0]["revision"].as_str().unwrap().into(),
+    };
+    let changed = again.client.chat_follow_ups("pip", Some(&session), edit("Count the rows")).await.unwrap().unwrap();
+    assert_eq!(changed["messages"][0]["text"], "Count the rows");
+    let stale = again.client.chat_follow_ups("pip", Some(&session), edit("Count the tables")).await;
+    assert!(matches!(stale, Err(ApiError::Busy(_))));
     assert!(matches!(again.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
     again.client.forget("ada").await.unwrap();
     let cancel = FollowUpAction::Cancel { id: "next".into() };
@@ -492,8 +510,21 @@ async fn forgetting_a_bot_clears_its_conversation() {
     chat.until("turn_ended").await;
     shell.client.forget("pip").await.unwrap();
     while chat.next().await != Update::Cleared {}
-    assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
+    assert_eq!(timeout(SOON, chat.updates.recv()).await.unwrap(), None);
+    assert!(matches!(shell.client.open_session("pip", "Pip").await, Err(ApiError::Missing(_))));
+    assert_eq!(shell.client.sessions.get("pip"), None);
     shell.quit().await;
+}
+
+#[tokio::test]
+async fn a_stale_session_cannot_restart_a_removed_bot_subscription() {
+    let home = home();
+    let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+    sessions.forget("pip").unwrap();
+    sessions.set("pip", "stale").unwrap();
+    let (_link, linked) = watch::channel(Link::Connecting);
+    let client = Client::new(linked, sessions);
+    timeout(SOON, follow(&client, "pip", |update| panic!("unexpected update: {update:?}"))).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -513,8 +544,7 @@ async fn forgetting_a_bot_stops_its_work() {
     shell.client.forget_all(vec![]).await.unwrap();
     for (bot, held) in [("pip", pip), ("quill", quill)] {
         assert_eq!(shell.client.sessions.get(bot), None);
-        shell.client.sessions.set(bot, &held).unwrap();
-        assert_eq!(shell.follow(bot).until("turn_ended").await["status"], "cancelled");
+        assert_eq!(shell.watch_session(&held).until("turn_ended").await["status"], "cancelled");
     }
     shell.quit().await;
 }
@@ -540,8 +570,8 @@ async fn offline_removal_keeps_the_chat_and_cleans_up_old_forgotten_work_later()
 
     let mut second = Shell::start(home.path(), Some(daemon()));
     second.connected().await;
-    second.client.sessions.set("pip", &held).unwrap();
-    assert_eq!(second.follow("pip").until("turn_ended").await["status"], "cancelled");
+    assert_eq!(second.watch_session(&held).until("turn_ended").await["status"], "cancelled");
+    assert_eq!(second.client.sessions.get("pip"), None);
     second.quit().await;
 }
 

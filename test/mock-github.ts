@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -24,7 +25,7 @@ export class MockGitHub {
       const whole = mock.answers[url.pathname] ?? [];
       const part = Array.isArray(whole) ? whole.slice((page - 1) * size, page * size) : whole;
       const answer = JSON.stringify(mock.refusal ?? (url.pathname.endsWith('/actions/runs') ? { workflow_runs: part } : part));
-      const etag = `"${Buffer.from(answer).toString('base64url').slice(0, 2_000)}"`;
+      const etag = `"${createHash('sha256').update(answer).digest('base64url')}"`;
       const isKnown = mock.refusal === null && request.headers['if-none-match'] === etag;
       const status = request.headers.authorization !== `Bearer ${GITHUB_TOKEN}` ? 401 : (mock.refusal?.status ?? (isKnown ? 304 : 200));
       mock.requests.push({ path: `${url.pathname}${url.search}`, status });

@@ -56,7 +56,7 @@ const Fly = z.object({
   FLY_API_ORIGIN: Origin.default('https://api.machines.dev'),
   FLY_ORG: Label,
   FLY_REGION: Label.default('iad'),
-  FLY_MEMORY_MB: z.coerce.number().int().multipleOf(256).default(2_048),
+  FLY_MEMORY_MB: z.coerce.number().int().positive().multipleOf(256).default(2_048),
   FLY_VOLUME_GB: z.coerce.number().int().min(1).default(10),
 });
 

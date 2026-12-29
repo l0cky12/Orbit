@@ -48,7 +48,11 @@ impl Resident {
         let library = library_of(program).ok_or("The speech library is not next to its program")?;
         let mut command = child(&env::current_exe().map_err(plain)?);
         command.arg(MODE).arg(library).args(options).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut worker = Worker::start(command.spawn().map_err(plain)?).await?;
+        Self::start(command.spawn().map_err(plain)?).await
+    }
+
+    async fn start(child: Child) -> Answer<Self> {
+        let mut worker = Worker::start(child).await?;
         let (send, mut requests) = mpsc::channel::<Request>(4);
         let task = tokio::spawn(async move {
             while let Some((sound, answer)) = requests.recv().await {
@@ -167,7 +171,7 @@ fn run(library: &Path, options: &[OsString]) -> Answer {
 }
 
 #[cfg_attr(windows, allow(dead_code))]
-fn serve(hear: &dyn Fn(&[u8]) -> String, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
+fn serve(hear: &dyn Fn(&[u8]) -> Answer<String>, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     output.write_all(&[READY])?;
     output.flush()?;
     loop {
@@ -182,7 +186,8 @@ fn serve(hear: &dyn Fn(&[u8]) -> String, input: &mut impl Read, output: &mut imp
         }
         let mut sound = vec![0; size];
         input.read_exact(&mut sound)?;
-        let text = hear(&sound);
+        // A failed recognition must close the pipe without writing a zero-length (silence) frame.
+        let text = hear(&sound).map_err(io::Error::other)?;
         output.write_all(&(text.len() as u32).to_le_bytes())?;
         output.write_all(text.as_bytes())?;
         output.flush()?;
@@ -201,7 +206,7 @@ mod tests {
             input.extend(sound);
         }
         let mut output = vec![];
-        serve(&|sound| format!("{} bytes", sound.len()), &mut input.as_slice(), &mut output).unwrap();
+        serve(&|sound| Ok(format!("{} bytes", sound.len())), &mut input.as_slice(), &mut output).unwrap();
         assert_eq!(output, [&[READY][..], &[7, 0, 0, 0], b"4 bytes", &[7, 0, 0, 0], b"8 bytes"].concat());
     }
 

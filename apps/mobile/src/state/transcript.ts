@@ -29,7 +29,7 @@ export type Call = {
   endedAt: number | null;
 };
 export type Entry =
-  | { kind: 'user'; id: string; turnId: string; text: string; at: number }
+  | { kind: 'user'; id: string; turnId: string; replyable?: boolean; text: string; at: number }
   | { kind: 'assistant'; id: string; turnId?: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
   | { kind: 'teammate'; id: string; name: string; text: string; at: number }
@@ -37,7 +37,8 @@ export type Entry =
   | QuestionEntry;
 
 type Active = ChatActivity & { text: string };
-export type Transcript = { active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+type Outcome = Extract<AgentEvent, { kind: 'turn_ended' }>['status'];
+export type Transcript = { outcomes: ReadonlyMap<string, Outcome>; active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
 
 function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 'teammateReceipt'> {
   const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
@@ -48,13 +49,15 @@ function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 
   return { title, icon };
 }
 
-export const emptyTranscript: Transcript = { entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
+export const emptyTranscript: Transcript = { outcomes: new Map(), entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
 
 export function addEvents(before: Transcript, events: readonly AgentEvent[]): Transcript {
   const fresh = events.filter(({ seq }) => seq > before.lastSeq);
   if (fresh.length === 0) return before;
   const entries = [...before.entries];
   let active = [...(before.active ?? [])];
+  let outcomes: Map<string, Outcome> | undefined;
+  const finish = (id: string, outcome: Outcome) => (outcomes ??= new Map(before.outcomes)).set(id, outcome);
   let { turnId, title, lastSeq, selection } = before;
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
@@ -75,8 +78,9 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         break;
       case 'chat_pending':
       case 'turn_started': {
-        if (event.kind === 'chat_pending' && event.notice) {
-          entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at },
+        if (event.kind === 'chat_pending' && event.notice !== undefined) {
+          finish(event.turnId, 'completed');
+          entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at, replyable: false },
             { kind: 'assistant', id: `notice${event.seq}`, text: event.notice, model: '', at });
           break;
         }
@@ -150,6 +154,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
       case 'chat_cancel':
       case 'call_result':
       case 'turn_ended':
+        finish(event.turnId, event.kind === 'chat_cancel' ? 'cancelled' : event.status);
         active = active.filter(item => item.turnId !== event.turnId);
         turnId = active.at(-1)?.turnId ?? null;
         if (event.kind === 'chat_cancel' || event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, text: 'Stopped', tone: 'quiet' });
@@ -163,7 +168,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
     }
     placeQuestionCard(entries, event);
   }
-  return { entries, turnId, title, lastSeq, selection, ...(active.length && { active }) };
+  return { entries, outcomes: outcomes ?? before.outcomes, turnId, title, lastSeq, selection, ...(active.length && { active }) };
 }
 
 export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.filter((entry): entry is Call => entry.kind === 'call');

@@ -33,6 +33,9 @@ export interface Provider {
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+// Small cuts to reusable history can cost more than reading the same prefix from cache.
+export const MIN_CONTEXT_SAVING = 2_000;
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
 export type ApiKey = { name: string; value: string };
@@ -72,23 +75,36 @@ function failureFrom(host: string, key: ApiKey | undefined, status: number | und
   return status === 400 || status === 413 ? new RequestRejected(clean) : new Error(clean);
 }
 
-async function* eventData(body: ReadableStream<Uint8Array>, lost: (error: unknown) => never): AsyncGenerator<string> {
+async function* eventLines(body: ReadableStream<Uint8Array>, lost: (error: unknown) => never): AsyncGenerator<string> {
   let unfinished = '';
+  let endedWithCR = false;
   try {
     for await (const text of body.pipeThrough(new TextDecoderStream())) {
-      const lines = (unfinished + text).split('\n');
+      // A CRLF pair split across two chunks is still a single line ending.
+      const chunk = endedWithCR && text.startsWith('\n') ? text.slice(1) : text;
+      endedWithCR = text.endsWith('\r');
+      const lines = (unfinished + chunk).split(/\r\n|[\r\n]/);
       unfinished = lines.pop() ?? '';
-      yield* lines.flatMap(dataOf);
+      yield* lines;
     }
   } catch (error) {
     lost(error);
   }
-  yield* dataOf(unfinished);
+  if (unfinished) yield unfinished;
+  yield ''; // Some providers close without a final blank line.
 }
 
-function dataOf(line: string): string[] {
-  const data = line.startsWith('data:') ? line.slice('data:'.length).trim() : '';
-  return data === '' ? [] : [data];
+async function* eventData(body: ReadableStream<Uint8Array>, lost: (error: unknown) => never): AsyncGenerator<string> {
+  const fields: string[] = [];
+  for await (const line of eventLines(body, lost)) {
+    if (line === '') {
+      const data = fields.join('\n').trim();
+      fields.length = 0;
+      if (data) yield data;
+    } else if (line === 'data' || line.startsWith('data:')) {
+      fields.push(line.slice('data:'.length).replace(/^ /, ''));
+    }
+  }
 }
 
 const lostIn =

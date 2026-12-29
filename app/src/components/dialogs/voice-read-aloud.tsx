@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { packs, recommendedPack, storageOf, type VoicePack } from "../../core/voice/local-speech";
+import type { Hardware } from "../../core/voice/recommend";
 import type { HostedSpeech } from "../../core/voice/read-aloud";
 import { CATALOG, defaultVoice, hostedOf, isSourceReady, packOf, sourceNames, voiceModelOf, VOICE_SOURCES, type VoiceSource } from "../../core/voice/voices";
 import { createStore, useStore } from "../../lib/store";
@@ -197,9 +198,6 @@ export function ReadAloudSettings() {
         window.addEventListener("focus", findVoices);
     return () => window.removeEventListener("focus", findVoices);
   }, []);
-  const recommended = hardware && recommendedPack(hardware);
-  const noPacks = !isNative || (hardware?.arch !== undefined && !["x86_64", "aarch64"].includes(hardware.arch));
-  const shown = VOICE_SOURCES.filter((source) => (isNative || source === "system") && !(noPacks && packOf(source)));
   return (
     <>
       <Section>
@@ -214,11 +212,20 @@ export function ReadAloudSettings() {
         </Row>
         {isNative && <Preview />}
       </Section>
-      <Section title="Voice models">
-        {shown.map((source) => <ModelRow key={source} source={source} recommended={source === recommended} arch={hardware?.arch} />)}
-        {isNative && noPacks && <Row label="Offline voices are unavailable" note="Downloads support Linux on x86-64 and ARM64.">{null}</Row>}
-      </Section>
+      <ReadAloudModels hardware={hardware} />
       <p className="voice-hint">The model in use gives new Bots their first voice. Bots that you already have keep theirs. Choose the voice of a Bot in its side panel.</p>
     </>
+  );
+}
+
+export function ReadAloudModels({ hardware }: { hardware: Hardware | null }) {
+  const available = isNative && hardware?.offlineVoices;
+  const recommended = available && recommendedPack(hardware);
+  const shown = VOICE_SOURCES.filter((source) => (isNative || source === "system") && (available || !packOf(source)));
+  return (
+    <Section title="Voice models">
+      {shown.map((source) => <ModelRow key={source} source={source} recommended={source === recommended} arch={hardware?.arch} />)}
+      {isNative && hardware && !available && <Row label="Offline voices are unavailable" note="Downloads support Linux on x86-64 and ARM64.">{null}</Row>}
+    </Section>
   );
 }

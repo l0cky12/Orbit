@@ -14,6 +14,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
+- **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - **Open at login** in the settings, which starts Skydocked in the tray
@@ -63,7 +64,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - Calls answer with the first sentence while the Bot writes the rest, and stay out of the chat. A finished call leaves one line with its length and a report, which the Bot also uses for later messages and calls
-- Work that you ask for on a call goes on after you hang up. The chat shows that the Bot is still busy, with a **Stop** button, and then gets the full result in writing. The same holds when the connection drops, the window closes or Skydocked restarts
+- Work that you ask for on a call goes on after you hang up. The chat shows that the Bot is still busy, with a **Stop** button, and then gets the full result as a message that search finds, and a notification tells you. The same holds when the connection drops, the window closes or Skydocked restarts
 - A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
 - Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
 - Hands-free calls in a Bot’s chat, with interruptions, a labelled **Mute** button (Ctrl D) that also works while the call connects, and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
@@ -89,12 +90,15 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Daemon and command line
 
 - Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
+- Less text sent twice: a page that a Bot reads again sends only what changed, and a skill you pick again is not repeated. A search with the wrong letter case shows the likely lines instead of a long file, and Bots can add up a spreadsheet column without reading every cell
+- Quoted edits such as `In notes.md change "Friday" to "Monday"` finish in about half the time. Bots change one exact match in a file instead of writing the whole file again
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
+- **Add a custom app** opens a form inside **Apps**, and Skydocked finds out by itself whether a server needs a browser sign-in
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])

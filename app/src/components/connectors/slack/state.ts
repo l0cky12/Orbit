@@ -3,6 +3,7 @@ import type { SlackOverview } from "../../../core/slack/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
+import { coalescePoll } from "../../../ui/polled";
 import { slack, type SlackClient } from "./client";
 
 const SETTLING_POLL_MS = 1_000;
@@ -35,12 +36,14 @@ export async function changeSlack(run: (client: SlackClient) => Promise<unknown>
 
 export const changeSlackOrTell = (run: (client: SlackClient) => Promise<unknown>) => void changeSlack(run).catch((error: unknown) => toast(troubleOf(error)));
 
+const pollOverview = coalescePoll(refresh);
+
 export function useSlack(poll = true): Shown {
   const pause = useStore(shown, ({ overview }) => (overview?.workspaces.some(({ state }) => state === "connecting") ? SETTLING_POLL_MS : IDLE_POLL_MS));
   useEffect(() => {
     if (!poll) return;
-    void refresh();
-    const polls = window.setInterval(() => void refresh(), pause);
+    pollOverview();
+    const polls = window.setInterval(pollOverview, pause);
     return () => clearInterval(polls);
   }, [pause, poll]);
   return useStore(shown, (value) => value);

@@ -2,7 +2,7 @@
 // The website reads nightly.json from one release of its public repository, in the format of its releases.json.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, globSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,7 +29,7 @@ export function outdated(assets, { releases }) {
 }
 
 function publish(folder) {
-  if (!process.env.GH_TOKEN) return console.log('::warning title=Not on the website::Add the secret SITE_RELEASE_TOKEN, as docs/nightly.md describes.');
+  if (!process.env.GH_TOKEN) throw new Error('Not on the website. Add the secret SITE_RELEASE_TOKEN as docs/nightly.md describes.');
   const gh = (...args) => execFileSync('gh', ['release', ...args, '--repo', SITE], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
   const [installer, ...others] = globSync(`${folder}/**/*-setup.exe`);
   if (!installer || others.length) throw new Error(`${folder} must hold one installer`);
@@ -42,16 +42,25 @@ function publish(folder) {
   const published = assets.includes(MANIFEST) ? JSON.parse(gh('download', TAG, '--pattern', MANIFEST, '--output', '-')).releases : [];
 
   const manifest = manifestOf(basename(installer), readFileSync(installer), published);
-  const [{ version, files: [{ name }] }] = manifest.releases;
-  const staged = mkdtempSync(join(tmpdir(), 'nightly-'));
-  copyFileSync(installer, join(staged, name));
-  writeFileSync(join(staged, MANIFEST), JSON.stringify(manifest, null, 2));
+  const [{ version, files: [{ name, sha256 }] }] = manifest.releases;
+  const current = published[0];
+  if (assets.includes(name) && current?.version === version && current.files.some(file => file.name === name && file.sha256 === sha256)) {
+    console.log(`Already published ${version}`);
+  } else {
+    const staged = mkdtempSync(join(tmpdir(), 'nightly-'));
+    try {
+      copyFileSync(installer, join(staged, name));
+      writeFileSync(join(staged, MANIFEST), JSON.stringify(manifest, null, 2));
 
-  // The manifest goes last, so the website never offers an installer that is not there yet.
-  gh('upload', TAG, join(staged, name), '--clobber');
-  gh('upload', TAG, join(staged, MANIFEST), '--clobber');
+      // The manifest goes last, so the website never offers an installer that is not there yet.
+      gh('upload', TAG, join(staged, name), '--clobber');
+      gh('upload', TAG, join(staged, MANIFEST), '--clobber');
+      console.log(`Published ${version}`);
+    } finally {
+      rmSync(staged, { recursive: true, force: true });
+    }
+  }
   for (const old of outdated(assets, manifest)) gh('delete-asset', TAG, old, '--yes');
-  console.log(`Published ${version}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) publish(process.argv[2]);

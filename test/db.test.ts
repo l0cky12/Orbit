@@ -10,7 +10,7 @@ import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinis
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 13;
+const CURRENT = 14;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 

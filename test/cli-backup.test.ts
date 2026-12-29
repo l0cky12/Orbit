@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, it } from 'vitest';
-import { checksumOf, type Header, type RestoreOutcome } from '../src/cli-backup.js';
+import { describe, it, vi } from 'vitest';
+import { checksumOf, createBackup, restore, type Header, type RestoreOutcome } from '../src/cli-backup.js';
 import type { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
 import type { Memory } from '../src/memory.js';
 import type { Routine } from '../src/routines/routines.js';
 import type { Skill, SkillList } from '../src/skills/skills.js';
@@ -119,8 +120,54 @@ describe('agentctl backup', () => {
     expect(stderr).toContain('agentd.sqlite does not exist, so there is nothing to back up');
   });
 
+  it('refuses oversized encoded skills before writing a backup', ({ expect }) => {
+    const home = makeHome();
+    openDatabase(join(home.path, 'agentd.sqlite')).close();
+    const asset = join(home.path, 'skills', 'asset');
+    mkdirSync(dirname(asset));
+    writeFileSync(asset, '');
+    truncateSync(asset, 200 << 20);
+    const target = join(scratch(), 'large.backup');
+    expect(() => createBackup(home.path, target)).toThrow('header exceeds 256 MiB');
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('retries short writes and verifies the completed database bytes', ({ expect }) => {
+    const home = makeHome();
+    openDatabase(join(home.path, 'agentd.sqlite')).close();
+    const target = join(scratch(), 'short.backup');
+    const write = fs.writeSync;
+    const spy = vi.spyOn(fs, 'writeSync');
+    try {
+      spy.mockImplementationOnce(write).mockImplementationOnce((fd, data) => {
+        if (!Buffer.isBuffer(data)) throw new Error('Expected database bytes');
+        return write(fd, data.subarray(0, -1));
+      });
+      createBackup(home.path, target);
+      expect(restore(home.path, target, { dryRun: true }).state).toBe('checked');
+
+      const cut = join(scratch(), 'cut.backup');
+      spy.mockImplementationOnce(write).mockImplementationOnce((fd, data) => {
+        if (!Buffer.isBuffer(data)) throw new Error('Expected database bytes');
+        return write(fd, data.subarray(0, -1)) + 1;
+      });
+      expect(() => createBackup(home.path, cut)).toThrow('cut off');
+      expect(existsSync(cut)).toBe(false);
+
+      const stalled = join(scratch(), 'stalled.backup');
+      spy.mockReturnValueOnce(0);
+      expect(() => createBackup(home.path, stalled)).toThrow('disk space');
+      expect(existsSync(stalled)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('refuses --dry-run, which only restore takes', async ({ expect }) => {
-    const { code, stderr } = await runCli(makeHome(), 'skill', 'remove', 'release-notes', '--dry-run');
+    const { home } = await sharedBackup();
+    const target = join(scratch(), 'forbidden.backup');
+    const { code, stderr } = await runCli(home, 'backup', target, '--dry-run');
+    expect(existsSync(target)).toBe(false);
     expect(code).toBe(1);
     expect(stderr).toBe('agentctl: only agentctl restore takes --dry-run\n');
   });
@@ -270,10 +317,44 @@ describe('agentctl restore', () => {
     expect(existsSync(join(target.path, 'skills'))).toBe(true);
   });
 
-  it.for(['../outside.txt', '/tmp/agentctl-outside.txt', 'release-notes/../../outside.txt', 'release-notes\\..\\..\\outside.txt', 'release-notes//SKILL.md'])('refuses the skill path %s, and writes nothing', async (path, { expect }) => {
+  it('leaves the original database and skills in place after a partial skill write and disk full', async ({ expect }) => {
+    const { file } = await sharedBackup();
+    const home = makeHome();
+    openDatabase(join(home.path, 'agentd.sqlite')).close();
+    const before = fingerprint(home);
+    const skill = join(home.path, 'skills', 'original');
+    mkdirSync(dirname(skill));
+    writeFileSync(skill, 'keep');
+    const write = fs.writeSync;
+    const firstSkill = Buffer.from(readBackup(file).header.skills[0]?.data ?? '', 'base64');
+    const spy = vi.spyOn(fs, 'writeSync').mockImplementation((fd, data) => {
+      if (!Buffer.isBuffer(data)) throw new Error('Expected backup bytes');
+      if (!data.equals(firstSkill)) return write(fd, data);
+      spy.mockImplementationOnce(() => { throw new Error('disk full'); });
+      return write(fd, data.subarray(0, 1));
+    });
+    try {
+      expect(() => restore(home.path, file, { dryRun: false })).toThrow('disk full');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fingerprint(home)).toBe(before);
+    expect(readFileSync(skill, 'utf8')).toBe('keep');
+    expect(readdirSync(home.path).filter((name) => name.startsWith('.restore-'))).toEqual([]);
+  });
+
+  it.for(['../outside.txt', 'absolute', 'release-notes/../../outside.txt', 'release-notes\\..\\..\\outside.txt', 'release-notes//SKILL.md'])('refuses the skill path %s, and writes nothing', async (given, { expect }) => {
     const { file: good } = await sharedBackup();
+    const folder = makeHome();
+    const target = { ...folder, path: join(folder.path, 'home') };
+    mkdirSync(target.path, { mode: 0o700 });
+    const absolute = join(folder.path, 'absolute.txt');
+    const path = given === 'absolute' ? absolute : given;
+    const sentinels = [join(folder.path, 'outside.txt'), absolute];
+    for (const outside of sentinels) writeFileSync(outside, 'untouched');
+    const contents = () => sentinels.map((outside) => readFileSync(outside, 'utf8'));
+    const original = contents();
     const file = rewrite(good, ({ header }) => void header.skills.push({ path, data: Buffer.from('escaped').toString('base64') }), { seal: true });
-    const target = makeHome();
     const before = readdirSync(target.path);
     const problem = `the skill file ${JSON.stringify(path)} does not have a plain path inside the skills folder`;
     expect((await dryRun(target, file)).outcome).toEqual({ state: 'invalid', file, problem });
@@ -281,7 +362,7 @@ describe('agentctl restore', () => {
     expect(code).toBe(1);
     expect(stdout).toBe(`${file} is not a valid backup, so agentctl changed nothing: ${problem}\n`);
     expect(readdirSync(target.path).filter((name) => name !== 'lock.sqlite')).toEqual(before);
-    for (const outside of [join(dirname(target.path), 'outside.txt'), '/tmp/agentctl-outside.txt']) expect(existsSync(outside)).toBe(false);
+    expect(contents()).toEqual(original);
   });
 
   it('completes its flags in bash', async ({ expect }) => {

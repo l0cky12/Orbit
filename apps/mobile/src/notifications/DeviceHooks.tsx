@@ -43,6 +43,8 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
   const router = useRouter();
   const path = usePathname();
   const response = useLastNotificationResponse();
+  const deferred = useRef(new Set<string>());
+  const retry = useRef({ after: 0, delay: POLL_MS });
   const announced = useRef<string | null>(null);
 
   useEffect(() => setOpenPath(path), [path]);
@@ -58,14 +60,16 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
   }, [response]);
 
   const takeRequests = useEffectEvent(async (isNew: boolean) => {
-    if (isEmptying || !isCurrent(client)) return;
+    if (isEmptying || !isCurrent(client) || (!isNew && Date.now() < retry.current.after)) return;
     isEmptying = true;
     try {
       const api = notificationsApi(client);
       const { unsent, selection } = connection;
       const isUnsent = (chat: string) => chat in unsent.store.get().byChat;
-      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats: chatsFor(client), isUnsent, selection });
+      if (isNew) deferred.current.clear();
+      const { sent, waiting } = await emptyInbox({ deferred: deferred.current, inbox, client, findBot: (id) => findChat(api, 'bot', id), chats: chatsFor(client), isUnsent, selection });
       if (!isCurrent(client)) return;
+      retry.current = { after: 0, delay: POLL_MS };
       if (sent !== null) {
         const target = pathOf({ kind: 'chat', id: sent });
         /* A chat that is already on the screen does not show a message that another copy of it could not send. */
@@ -76,8 +80,23 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
       announced.current = waiting;
     } catch (error) {
       if (!isCurrent(client)) return;
-      if (error instanceof InboxProblem) Alert.alert('Could not send it to Skydocked', error.message);
-      else if (isNew) Alert.alert('Could not send it to Skydocked', `${problemText(error)} Skydocked tries again while the app is open.`);
+      if (error instanceof InboxProblem) {
+        const { file } = error;
+        if (!file) return Alert.alert('Could not send it to Skydocked', error.message);
+        deferred.current.add(file);
+        Alert.alert('Could not send the image', error.message, [
+          { text: 'Keep for later', style: 'cancel' },
+          { text: 'Discard request', style: 'destructive', onPress: () => {
+            if (!isCurrent(client)) return;
+            inbox.remove(file);
+            deferred.current.delete(file);
+          } },
+        ]);
+      } else {
+        const delay = Math.min(300_000, retry.current.delay * 2);
+        retry.current = { after: Date.now() + delay, delay };
+        if (isNew) Alert.alert('Could not send it to Skydocked', `${problemText(error)} Skydocked tries again while the app is open.`);
+      }
     } finally {
       isEmptying = false;
     }

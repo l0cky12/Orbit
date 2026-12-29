@@ -185,14 +185,16 @@ test("an answer is shown at once, and nothing else counts until it is saved", as
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
-test("an answer that was saved just before Skydocked closed is not asked for again", async () => {
+test("an answer that was saved just before Skydocked closed is not asked for again", { timeout: 2_000 }, async () => {
   const disk = computer();
+  const saved = Promise.withResolvers();
   const savedThenClosed = async (fact) => {
     await disk.memory.addMemory(fact);
+    saved.resolve();
     return new Promise(() => {});
   };
   void (await launch(disk, { isNew: true, addMemory: savedThenClosed })).answer(ANSWERS[0]);
-  while ((await factsIn(disk)).length < 1) await Promise.resolve();
+  await saved.promise;
 
   const reopened = await launch(disk);
   assert.equal(reopened.get().question, 1);

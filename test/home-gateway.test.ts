@@ -82,7 +82,7 @@ it('keeps accounts separate and persists only expiring device hashes across rest
   }
 });
 
-it('ends only the revoked stream, keeps the other device live and closes all on shutdown', async ({ expect }) => {
+it('ends only the revoked stream, keeps the other device live and closes all on shutdown', async ({ expect, onTestFinished }) => {
   const home = makeHome();
   const { daemon, api } = await startInProcess(home);
   await initHome(home.path, email, password, 0);
@@ -92,19 +92,42 @@ it('ends only the revoked stream, keeps the other device live and closes all on 
   const second = await signIn(url);
   expect(first.token).not.toBe(second.token);
   const watch = async (token: string) => {
-    const response = await call(url, token, '/v1/stream');
+    const signal = AbortSignal.timeout(5000);
+    const response = await fetch(url + '/v1/stream', { headers: auth(token), signal });
+    const reader = response.body!.getReader();
+    onTestFinished(() => reader.cancel().catch(() => {}));
     expect(response.headers.get('content-type')).toBe('text/event-stream');
-    return response.body!.getReader();
+    return {
+      async expectDisconnected() {
+        await expect(reader.read()).rejects.toThrow();
+        signal.throwIfAborted();
+      },
+      async nextEvent() {
+        const decoder = new TextDecoder();
+        let buffered = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error('the stream ended before the event');
+          buffered += decoder.decode(value, { stream: true });
+          const frames = buffered.split('\n\n');
+          buffered = frames.pop() ?? '';
+          for (const frame of frames) {
+            const data = frame.split('\n').find((line) => line.startsWith('data: '));
+            if (data) return JSON.parse(data.slice(6)) as { sessionId: string };
+          }
+        }
+      },
+    };
   };
   const one = await watch(first.token);
   const two = await watch(second.token);
   expect(await (await call(url, first.token, '/v1/home/session', 'DELETE')).json()).toEqual({ ok: true });
-  await expect(one.read()).rejects.toThrow();
+  await one.expectDisconnected();
   expect((await call(url, first.token, '/v1/health')).status).toBe(401);
   const created = await api.call<{ id: string }>('POST', '/v1/sessions', { title: 'remote work' });
-  expect(new TextDecoder().decode((await two.read()).value)).toContain(created.id);
+  expect((await two.nextEvent()).sessionId).toBe(created.id);
   gateway.close();
-  await expect(two.read()).rejects.toThrow();
+  await two.expectDisconnected();
   const next = await start(home, daemon);
   expect((await call(next.url, first.token, '/v1/health')).status).toBe(401);
   expect((await call(next.url, second.token, '/v1/health')).status).toBe(200);

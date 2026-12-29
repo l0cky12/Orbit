@@ -28,7 +28,7 @@ function AddMemory({ onAdded }: { onAdded: () => void }) {
     try {
       await client.addMemory(text.trim());
       haptics.good();
-      setText('');
+      setText(current => current === text ? '' : current);
       setState('idle');
       onAdded();
     } catch (error) {
@@ -110,7 +110,7 @@ export default function MemoryTab() {
     <Screen title="Memory" resource={resource}>
       <AddMemory onAdded={() => void reload()} />
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      {data && data.length > 4 && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
+      {data && (data.length > 4 || query !== '') && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
       {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Skydocked uses these facts in every new chat." />}
       {present.length > 1 && <CategoryPicker options={[{ value: null, label: 'All' }, ...present.map((value) => ({ value, label: CATEGORY_NAMES[value] }))]} value={category} onPick={setPicked} />}
       {data && data.length > 0 && shown?.length === 0 && <Label color="textSoft">No memory matches.</Label>}

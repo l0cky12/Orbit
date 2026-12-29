@@ -14,8 +14,11 @@ const host = parseHostAddress(process.env.ORBIT_BOX_TEST_HOST ?? '');
 
 /** Needs a real Docker host with the box image: `ORBIT_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/boxes-live.test.ts` */
 describe.skipIf(host === null)('a real Docker host', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'orbit-box-'));
-  afterAll(() => rm(folder, { recursive: true, force: true }));
+  let folder: string;
+  beforeAll(() => {
+    folder = mkdtempSync(join(tmpdir(), 'orbit-box-'));
+    return () => rm(folder, { recursive: true, force: true });
+  });
   const connect = () => {
     if (!host) throw new Error('set ORBIT_BOX_TEST_HOST');
     return new DockerHostProvider(new DockerHost(host, folder));

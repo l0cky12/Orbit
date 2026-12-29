@@ -9,7 +9,7 @@ import type { Item, NoteItem, TextItem, ToolItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
 import { build } from "../../ui/build";
-import { core, useWorld } from "../../ui/session";
+import { core, native, useWorld } from "../../ui/session";
 import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
@@ -27,6 +27,7 @@ import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
+import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -186,7 +187,7 @@ function MessageActions({ item, botId }: { item: Said; botId: string }) {
   return (
     <div className="msg-actions">
       <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)} />
-      <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)} />
+      {canReply(item, !!native) && <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)} />}
       {item.kind === "text" && item.from === "bot" && <ReplyActions item={item} />}
       <button
         data-action="message-menu"

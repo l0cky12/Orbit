@@ -113,7 +113,10 @@ it('keeps the open question of a room when the workspace moves to Skydocked Home
   expect((await readRoom(api, room.id)).cards).toEqual([]);
 });
 
-it('takes the answer to a question after its turn was stopped', async ({ expect }) => {
+it.for([
+  [{ state: 'answered', answers: [{ questionId: 'choice', optionIds: ['yes'] }] }, 'You asked: "Private question"\nI picked: "Yes"'],
+  [{ state: 'dismissed' }, 'I dismissed your card without an answer.\nYou asked: "Private question"'],
+] as const)('resumes a stopped turn with a question card settled as %j', async ([settlement, message], { expect }) => {
   class AskAndWrite extends FakeProvider {
     override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
       const reply = await super.complete(request, signal);
@@ -124,12 +127,17 @@ it('takes the answer to a question after its turn was stopped', async ({ expect 
       ] };
     }
   }
-  const { api } = await startInProcess(makeHome(), new AskAndWrite());
+  const provider = new AskAndWrite();
+  const { api } = await startInProcess(makeHome(), provider);
   const chat = await Session.create(api);
   expect((await chat.send('hello')).status).toBe('waiting_approval');
   await api.stopTurn(chat.id);
   const path = `/v1/sessions/${chat.id}/question-cards`;
   expect(await api.call('GET', path)).toMatchObject({ cards: [{ callId: 'ask', state: 'pending' }] });
-  expect(await api.call('POST', `${path}/ask`, { state: 'dismissed' })).toMatchObject({ result: 'settled' });
+  const resumed = provider.requests.length;
+  expect(await api.call('POST', `${path}/ask`, settlement)).toMatchObject({ result: 'settled' });
   expect((await chat.settled()).lastTurn?.status).toBe('completed');
+  expect(await api.call('GET', path)).toMatchObject({ cards: [{ callId: 'ask', ...settlement }] });
+  const block = provider.requests[resumed]?.messages.at(-1)?.content.at(-1);
+  expect(block?.type === 'text' && block.text.split('</context>\n\n')[1]).toBe(message);
 });
