@@ -53,7 +53,7 @@ describe('local Google Meet notes', () => {
     const meeting = notes();
     meeting.add([caption(1, 'I will send it by noon. Can Sam review it?')]);
     const provider = new Cast(() => 'Summary');
-    await meeting.ask(provider, null, new AbortController().signal);
+    await meeting.ask(provider, { name: 'Sam', question: null }, new AbortController().signal);
     expect(JSON.parse(provider.scenes[0]!.heard).captions).toBe('Jo: I will send it by noon.\nJo: Can Sam review it?');
     expect(meeting.transcript()).toBe('Jo: I will send it by noon. Can Sam review it?');
   });
@@ -64,7 +64,7 @@ describe('local Google Meet notes', () => {
     meeting.add(lines);
     expect(meeting.excerpts()).toContain('option 98.');
     const provider = new Cast(() => 'Summary');
-    await meeting.ask(provider, null, new AbortController().signal);
+    await meeting.ask(provider, { name: 'Sam', question: null }, new AbortController().signal);
     const { captions } = JSON.parse(provider.scenes[0]!.heard);
     expect(captions.length).toBeLessThanOrEqual(32_000);
     expect(captions).toContain('option 0.');

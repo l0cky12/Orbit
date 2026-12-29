@@ -148,7 +148,7 @@ export class Meeting {
     else if (model) {
       const signal = AbortSignal.any([this.#summary.signal, AbortSignal.timeout(SUMMARY_MS)]);
       try {
-        const summary = await untilAborted(signal, this.#notes.ask(model(), null, signal));
+        const summary = await untilAborted(signal, this.#notes.ask(model(), { name: join.name, question: null }, signal));
         return { notes: summary, summary: true, notice: withChat(notice) };
       } catch {
         if (!this.#summary.signal.aborted) {
