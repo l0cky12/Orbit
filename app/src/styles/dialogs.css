@@ -314,6 +314,13 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .row-draft { color: var(--accent); font-weight: 600; }
 
 .dialog-local-voices { width: min(580px, 94vw); }
+.dialog-call-report { width: min(520px, 94vw); }
+.call-report { max-height: min(60vh, 560px); padding: 0 24px 24px; overflow-wrap: anywhere; }
+.call-report > p { margin: 0; color: var(--text-soft); }
+.call-report h4 { margin: 18px 0 6px; font-weight: var(--weight-strong); }
+.call-report h4:first-child { margin-top: 0; }
+.call-report ul, .call-report ol { margin: 0; padding-left: 18px; list-style: disc; color: var(--text-soft); }
+.call-report li + li { margin-top: 4px; }
 .voice-library { padding: 0 18px 18px; }
 .voice-library p { margin: 0 0 14px; color: var(--text-soft); }
 

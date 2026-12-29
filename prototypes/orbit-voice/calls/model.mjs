@@ -24,7 +24,7 @@ createServer(async (request, response) => {
   const heard = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
   const said = heard.split('</context>').at(-1).trim();
   log({ step: 'asked', said: said.slice(0, 200), bytes: body.length });
-  const answer = messages[0].content.startsWith('You write the report of a voice call') ? 'Facts\n- The gate code is 4719.\n- The party is on Friday.\n\nCorrections\n- Friday replaced Thursday.\n\nOpen questions\n- Order the cake.\n\nWhere we left off\n- Packing for a walk with Pepper.' : (ANSWERS.find(([words]) => words.test(said))?.[1] ?? 'Sorry, say that again?');
+  const answer = messages[0].content.startsWith('You write the report of a voice call') ? '## Facts\n- The gate code is 4719.\n- The party is on Friday.\n\n## Corrections\n- Friday replaced Thursday.\n\n## Open questions\n- Order the cake.\n\n## Where we left off\n- Packing for a walk with Pepper.' : (ANSWERS.find(([words]) => words.test(said))?.[1] ?? 'Sorry, say that again?');
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (choice) => response.write(`data: ${JSON.stringify({ model: 'fixture', choices: [choice] })}\n\n`);
   await wait(Number(TTFT_MS));
