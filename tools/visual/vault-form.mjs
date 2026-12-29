@@ -38,9 +38,10 @@ function desktopShell(form) {
   const push = (kind, more) => send({ index: sent++, message: { kind, ...more } });
   const say = (...events) => push("events", { events: events.map((event) => ({ seq: ++seq, at: "2026-11-01T09:00:00.000Z", callId: "call-1", ...event })) });
   const answers = {
+    chat_reminders: () => ({ items: [] }),
+    claim_reminders: () => ({ bots: [] }),
     home_status: () => ({ kind: 'local' }),
     load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
-    chat_reminders: () => ({ items: [] }),
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: true, notifications: null, hyprland: null, openAtLogin: false }),
     follow({ updates }) {
       send = callbacks.get(updates.id);

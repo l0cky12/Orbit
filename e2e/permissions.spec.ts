@@ -108,7 +108,7 @@ test.describe("Permissions settings", () => {
     await expect(page.getByText("Tailscale", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+m");
-    const marketplace = page.getByRole("dialog", { name: "Connect apps" });
+    const marketplace = page.getByRole("dialog", { name: "Apps" });
     await marketplace.getByRole("combobox").fill("Tailscale");
     await marketplace.getByRole("button", { name: "Connect Tailscale" }).click();
     const connector = page.getByRole("dialog", { name: "Tailscale", exact: true });

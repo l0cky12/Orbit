@@ -7,7 +7,7 @@ import { client } from "./client";
 import { openConnector, openGitHubPage } from "./ConnectorDialog";
 import { Secret } from "./Secret";
 import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
-import { oauthOf, readLines, readPairs, TAILNET } from "./words";
+import { LEGACY_WORKSPACE, oauthOf, readLines, readPairs, TAILNET } from "./words";
 
 async function addAndOpen(connector: NewConnector, closeForm = true) {
   const added = await change((client) => client.add(connector));
@@ -252,6 +252,7 @@ function CustomForm() {
 const CLASS_NAME = "dialog-small dialog-connector";
 
 export function openPreset(preset: Preset) {
+  if (preset.id === LEGACY_WORKSPACE) return;
   if (preset.id === "github") {
     const current = connectorNow(preset.id);
     if (current) return openConnector(current.name);

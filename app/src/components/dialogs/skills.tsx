@@ -104,7 +104,7 @@ function Editor({ skill, onClose }: EditorProps) {
 }
 
 export const matchesObsidian = (query: string) =>
-  matchesCatalog(query, "Obsidian", "Markdown", "Bases", "JSON Canvas", "Defuddle", "Knap", "Headless", "CLI");
+  matchesCatalog(query, "Obsidian", "skills for notes", "Markdown", "Bases", "JSON Canvas", "Defuddle", "Knap", "Headless", "CLI");
 
 function SkillRows({ onOpen, query }: { onOpen: (skill: Skill) => void; query: string }) {
   const { list, trouble } = useSkills();
@@ -164,7 +164,7 @@ export function Skills({ skillSlug, query }: { skillSlug?: string | undefined; q
     if (!target) return;
     const timer = setTimeout(() => {
       const row = target.row && root.current?.querySelector<HTMLElement>(target.row);
-      // A palette result can already be visible while Connect apps refreshes the list.
+      // A palette result can already be visible while Apps refreshes the list.
       if (target.row && !row && loading) return;
       const button = row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
       (button || root.current)?.focus({ focusVisible: true });

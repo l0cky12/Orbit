@@ -297,22 +297,21 @@ Changes to who can use a pack, a provider skill or an Obsidian skill refresh the
 
 ### Skill packs and bot templates
 
-Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) through your GitHub connection. Your GitHub account needs read access to the repository. If you signed in with the GitHub App, include the catalog in its repository selection under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents. A catalog refresh reads the index, which includes template instructions and skill descriptions.
+Connect apps reads public GitHub catalogs without a GitHub connection. Private repositories, including the [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) while it is private, require a GitHub connection with read access. If you signed in with the GitHub App, include the catalog under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents.
 
-1. Search for a pack such as `P-Stack` in Connect apps. Choose Skills to narrow the results without clearing your search. Select Download to review a pack.
-2. Choose Preview to read a skill before deciding. Preview fetches that file without saving it or giving any Bot access.
-3. Start with all skills and all Bots selected, or choose a subset of each. All Bots includes future Bots. Picking individual Bots limits access to their IDs, even if another Bot has the same name.
-4. Choose Approve & download. The daemon checks the selected Markdown files against the reviewed index and saves them together in the workspace database. It leaves your own files and provider folders alone. It runs no installer or script.
+1. Search for a pack such as `P-Stack` in Connect apps and open its details.
+2. Choose Read skill to inspect the Markdown. The first five skills appear by default. Choose Show more to see the rest.
+3. Choose Connect to make the whole pack available to all current and future Bots. The daemon checks each Markdown file against the reviewed catalog and saves the pack in one transaction.
 
 A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
 
-Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+Read skill shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
 
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
-Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To change access or remove a download, select Manage on the pack, even offline.
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To read or uninstall a downloaded pack, open its details. You can do this offline.
 
-When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
+When Review update appears, your Bots keep the approved copy until you approve a replacement. Choose Decline update to return to the installed copy, or Approve update to connect the new version for all Bots. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
 
 For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
 

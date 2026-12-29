@@ -13,6 +13,17 @@ function toEnd(el: Element, behavior: ScrollBehavior) {
   void el.scrollTo({ top: el.scrollHeight, behavior: params.frozen ? "instant" : behavior });
 }
 
+const isNearEnd = (el: Element) => el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+
+/** Whether the open chat follows its end. Only one chat is open at a time. */
+let pinned = true;
+
+/** Its scroll event comes a frame later. A chat that grows before that would go back to its end. */
+export function jumpBy(el: Element, top: number) {
+  el.scrollBy({ top, behavior: "instant" });
+  pinned = isNearEnd(el);
+}
+
 interface Shown {
   botId: string;
   items: readonly Item[];
@@ -27,7 +38,6 @@ const onlyFoldsChanged = (before: readonly Item[], now: readonly Item[]) =>
   before !== now && before.length === now.length && now.every((item, i) => item === before[i] || foldOf(item) !== foldOf(before[i]));
 
 export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
-  const pinned = useRef(true);
   const last = useRef<Shown>(null);
 
   useLayoutEffect(() => {
@@ -36,7 +46,7 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     const before = last.current;
     last.current = { botId, items, ready, status, dockKey };
     if (before?.botId !== botId || before.ready !== ready) {
-      pinned.current = true;
+      pinned = true;
       return toEnd(el, "instant");
     }
     const known = new Set(before.items.map(({ id }) => id));
@@ -45,18 +55,18 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     const mine = newest !== undefined && "from" in newest && newest.from === "user";
     if (onlyFoldsChanged(before.items, items)) return;
     const newStatus = before.status !== status;
-    if (pinned.current && (!added || newStatus)) toEnd(el, "instant");
-    else if (added && (pinned.current || mine)) toEnd(el, "smooth");
+    if (pinned && (!added || newStatus)) toEnd(el, "instant");
+    else if (added && (pinned || mine)) toEnd(el, "smooth");
   }, [botId, items, ready, status, dockKey]);
 
   useEffect(() => {
     const el = scroller();
     if (!el) return;
     const onScroll = () => {
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+      pinned = isNearEnd(el);
     };
     const resized = new ResizeObserver(() => {
-      const atEnd = pinned.current;
+      const atEnd = pinned;
       fitComposer();
       if (atEnd) toEnd(el, "instant");
     });

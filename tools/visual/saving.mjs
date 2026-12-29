@@ -681,13 +681,13 @@ check("the order of the Library survives a reload", async (t) => {
 });
 const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
 const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
-const PRESETS = ["custom", "github", "google-workspace", "vercel", "tailscale"];
-check("Connect apps lists Google and the connectors, and Settings has the installed skills", async (t) => {
+const PRESETS = ["github", "tailscale", "vercel"];
+check("Apps lists Google and the connectors, and Settings has the installed skills", async (t) => {
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
   await t.see(OPEN_DIALOG, "Tailscale");
-  equal(await servicesShown(t), ["gmail", "calendar", "sheets", "docs", "sites", "drive", "tasks", "slides", "contacts"], "Google services");
-  equal(await presetsShown(t), PRESETS, "presets");
+  equal((await servicesShown(t)).sort(), ["calendar", "contacts", "docs", "drive", "gmail", "sheets", "sites", "slides", "tasks"], "Google services");
+  equal((await presetsShown(t)).sort(), PRESETS, "presets");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await t.key(",", { ctrl: true });
@@ -695,7 +695,7 @@ check("Connect apps lists Google and the connectors, and Settings has the instal
   equal(await has(t, '[data-page="connectors"]'), false, "Connectors page in Settings");
   equal(await has(t, '[data-page="skills"]'), true, "Skills page in Settings");
 });
-check("the search in Connect apps filters Google and the connectors", async (t) => {
+check("the search in Apps filters Google and the connectors", async (t) => {
   await t.act("open-apps");
   await t.see(OPEN_DIALOG, "Google Sites");
   await t.type("sheets");
@@ -709,20 +709,14 @@ check("the search in Connect apps filters Google and the connectors", async (t) 
   await t.type("zzzz");
   await t.see(OPEN_DIALOG, "No apps match that search.");
 });
-check("the search in Connect apps finds a connected app by the name of its service", async (t) => {
+check("the search in Apps finds Gmail by its connected account", async (t) => {
   await t.act("open-apps");
-  await t.until(`document.querySelector('dialog[open] [data-preset="google-workspace"]')`);
-  await t.click(`${OPEN_DIALOG} [data-preset="google-workspace"]`);
-  await fill(t, "clientId", "sample-id");
-  await fill(t, "clientSecret", "sample-secret");
-  await t.click(`.dialog-connector [type="submit"]`);
-  await t.until(`document.querySelector("dialog[open] .connector-page")`);
-  await t.key("Escape");
-  await t.gone(".connector-page");
+  await connectGmail(t);
+  await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
-  await t.type("google workspace");
-  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
-  equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
+  await t.type("ana@example.com");
+  await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
+  equal(await servicesShown(t), ["gmail"], "Google services for the connected account");
 });
 async function connectGmail(t) {
   await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
@@ -730,7 +724,7 @@ async function connectGmail(t) {
   await t.see(OPEN_DIALOG, "Share Google data with");
   await t.click(`${OPEN_DIALOG}:has([data-sharing-consent]) [type="submit"]`);
 }
-check("the search in Connect apps keeps a Google sign-in that is not finished", async (t) => {
+check("the search in Apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
   await t.act("open-apps");
@@ -743,9 +737,9 @@ check("the search in Connect apps keeps a Google sign-in that is not finished", 
   await t.click(`${OPEN_DIALOG} [data-google-cancel]`);
   await t.until(`!document.querySelector("dialog[open] [data-google-service]")`);
 });
-check("a Google account signs in and is removed in Connect apps", async (t) => {
+check("a Google account signs in and is removed in Apps", async (t) => {
   await t.key("k", { ctrl: true });
-  await t.see(OPEN_DIALOG, "Connect apps");
+  await t.see(OPEN_DIALOG, "Apps");
   await t.type("connectors");
   await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
   await t.key("Enter");
@@ -1510,7 +1504,8 @@ async function openProviders(t) {
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
 async function openSkills(t) {
   await t.act("open-apps");
-  await press(t, '[data-category="Skills"]');
+  await press(t, '[data-action="app-categories"]');
+  await t.pick("Skills");
   await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
 }
 async function fillSkill(t, fields) {
@@ -1521,7 +1516,7 @@ async function fillSkill(t, fields) {
 }
 const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
 
-check("Connect apps creates, edits and deletes a skill", async (t) => {
+check("Apps creates, edits and deletes a skill", async (t) => {
   await openSkills(t);
   await t.act("new-skill");
   await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
@@ -1628,7 +1623,7 @@ check("the skill picker fits a narrow window", async (t) => {
   equal(await skillPickerFits(t), true, "the picker above the composer");
 }, { width: 380, height: 420 });
 
-check("Connect apps shows where a skill comes from, and Escape goes back to it", async (t) => {
+check("Apps shows where a skill comes from, and Escape goes back to it", async (t) => {
   await openSkills(t);
   await t.see(".skills .setting-row", "skills/weekly-report/SKILL.md");
   await press(t, '[data-skill="weekly-report"]');
@@ -1704,7 +1699,7 @@ check("the Skills page finds a new skill by itself, and its search opens a skill
   await t.see(".skill-row dl", "From Grok");
 });
 
-check("the Skills page says when your own skill is used, and never offers a provider skill in Connect apps", async (t) => {
+check("the Skills page says when your own skill is used, and never offers a provider skill in Apps", async (t) => {
   await openSkillSettings(t);
   await searchSkills(t, "meeting-notes");
   await press(t, '[data-skill="meeting-notes"]');
@@ -1712,8 +1707,8 @@ check("the Skills page says when your own skill is used, and never offers a prov
   await t.key("Escape");
   await t.gone("dialog[open]");
   await openSkills(t);
-  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills in Connect apps");
-  equal(await t.evaluate(`/waiting for your approval|release notes/i.test(document.querySelector(".dialog-apps").innerText)`), false, "a provider skill in Connect apps");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills in Apps");
+  equal(await t.evaluate(`/waiting for your approval|release notes/i.test(document.querySelector(".dialog-apps").innerText)`), false, "a provider skill in Apps");
 });
 
 for (const width of [380, 1100]) check(`the Skills page fits a window of ${width}px`, async (t) => {
@@ -1743,7 +1738,7 @@ async function openPalette(t, text) {
   await t.type(text);
 }
 
-check("the palette finds a skill and shows it in Connect apps", async (t) => {
+check("the palette finds a skill and shows it in Apps", async (t) => {
   await openPalette(t, "weekly rep");
   await t.see(".palette-row[aria-selected=true]", "Weekly report");
   await t.key("Enter");
@@ -1761,7 +1756,7 @@ check("the palette shows a provider skill in Settings, and an Obsidian skill on 
   await t.gone("dialog[open]");
   await t.act("open-apps");
   await press(t, '[aria-label="Connect Obsidian"]');
-  await t.until(`document.querySelector('.dialog-app-detail .switch[aria-label="knap"]')`);
+  await t.until(`document.querySelector('.apps-detail-page .switch[aria-label="knap"]')`);
   await t.key("Escape");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2069,9 +2064,10 @@ function standInShell() {
   const callbacks = new Map();
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const answers = {
+    chat_reminders: () => ({ items: [] }),
+    claim_reminders: () => ({ bots: [] }),
     home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
-    chat_reminders: () => ({ items: [] }),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
       cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", problem: null, signedIn: true, login: null, methods: ["browser"], install: { command: "install claude", run: null }, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
@@ -2179,10 +2175,11 @@ async function answerSkills(t, how, value) {
 const NO_ANSWER = { message: "agentd did not answer" };
 const BROKEN = { folder: "Bad Name", problem: "the folder has no SKILL.md" };
 
-check("Connect apps says when skills load, cannot be read or are missing", async (t) => {
+check("Apps says when skills load, cannot be read or are missing", async (t) => {
   await openHeldSkills(t);
   await t.key("M", { ctrl: true, shift: true });
-  await press(t, '[data-category="Skills"]');
+  await press(t, '[data-action="app-categories"]');
+  await t.pick("Skills");
   await t.see('.skills [role="status"]', "Loading skills");
   await answerSkills(t, "reject", NO_ANSWER);
   await t.see('.skills [role="alert"]', "agentd did not answer");

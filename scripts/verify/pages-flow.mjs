@@ -46,6 +46,7 @@ function installShell() {
       if (command === 'follow') return void follow(args);
       if (command === 'home_status') return { kind: 'local' };
       if (command === 'chat_reminders') return { items: [] };
+      if (command === 'claim_reminders') return { bots: [] };
       if (command === 'load_documents') return { onboarding_completed: JSON.stringify({ version: 1, value: true }) };
       if (command === 'desktop_status') return { agentd: { state: 'connected', url: '' }, shortcut: { state: 'off' }, trayShown: true, notifications: null, hyprland: null, openAtLogin: false };
       return ['open_page', 'export_page', 'share_page'].includes(command) ? post(command, args) : null;

@@ -341,7 +341,8 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string; replyTo?: string }) =>
     invoke<void>("send_message", message),
-  reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] }>("chat_reminders", { botId, action }),
+  /** Null comes from a shell that does not know the command. */
+  reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] } | null>("chat_reminders", { botId, action }),
   reminderChoices: (botId: string, source: ReadSource) => invoke<Choices>("chat_reminders", { botId, action: { kind: "choices", source } }),
   claimReminders: () => invoke<{ bots: string[]; delay?: number }>("claim_reminders"),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
@@ -506,6 +507,7 @@ export const shell = {
   setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
   startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
+  renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 

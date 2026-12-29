@@ -28,6 +28,7 @@ export type Tool = {
   owner?: object;
   readOnly?: boolean;
   approvalReason: string;
+  prepare?(input: unknown): unknown;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };

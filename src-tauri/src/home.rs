@@ -298,7 +298,19 @@ impl Connection {
                     () = self.watch_account(endpoint.clone(), &device.account.id) => {}
                     () = async {
                         #[cfg(unix)]
-                        crate::home_route::serve(endpoint).await;
+                        {
+                            // Start routing only after account verification. Drop active routes if the link changes.
+                            let mut link = self.client.link();
+                            loop {
+                                if link.wait_for(|state| matches!(state, Link::Connected(_))).await.is_err() {
+                                    break;
+                                }
+                                tokio::select! {
+                                    () = crate::home_route::serve(endpoint.clone()) => break,
+                                    _ = link.changed() => {}
+                                }
+                            }
+                        }
                         #[cfg(windows)]
                         std::future::pending::<()>().await;
                     } => {}

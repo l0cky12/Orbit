@@ -129,30 +129,9 @@ Select **Connect** next to the service you want. Review the requested permission
 
 The new Google Sites has no public API, and the old Sites API works only with classic Sites. Skydocked finds sites as files in Google Drive. A Bot can see their names, addresses, owners, and last changes. It cannot read or change the content of a page, and it cannot create or publish a site.
 
-## Gmail, Drive, and Calendar through the servers of Google
+## Existing Google Workspace connectors
 
-Use these servers if you need access to file contents through Drive. The built-in Drive tools only read file metadata.
-
-This older connector needs its own web client. Enter its client ID and secret in the form.
-You can use one client for all three apps. Each app is its own connector, with its own sign-in.
-
-1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.
-2. Turn on the API and the MCP service of each app that you want:
-
-   | App | API | MCP service |
-   | --- | --- | --- |
-   | Gmail | `gmail.googleapis.com` | `gmailmcp.googleapis.com` |
-   | Drive | `drive.googleapis.com` | `drivemcp.googleapis.com` |
-   | Calendar | `calendar-json.googleapis.com` | `calendarmcp.googleapis.com` |
-
-3. Set up the consent screen. If its audience is **External**, add your own account as a test user.
-4. Under **Data Access**, add the scopes that [Google lists](https://developers.google.com/workspace/guides/configure-mcp-servers) for each app. Leave out `gmail.settings.basic`, which Skydocked does not ask for.
-5. Create an OAuth client of the type **Web application**, and select **Use this client for an AI-powered agent**. Without that option, Google refuses the requests with `invalid token`.
-6. In Skydocked, select **Connect** next to Google Workspace. Copy the redirect address from the form to the authorized redirect URIs of the client.
-7. Choose the app, paste the client ID and the client secret, and select **Connect**.
-8. Sign in on the page that opens in your browser. If the browser cannot return to Skydocked, paste the address of the last page into Skydocked.
-
-The redirect address contains the port of `agentd`, which is 7717 unless you change `port`. If you change it, add the new address to the client.
+To manage an existing Google Workspace connection, find its Gmail, Drive, or Calendar entry under **Apps > Connected** and select **Manage**. For new connections, choose the individual Google app in Apps.
 
 ## Slack
 

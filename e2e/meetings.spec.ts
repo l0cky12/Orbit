@@ -146,7 +146,7 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   await panel.getByRole("button", { name: "Cancel join" }).click();
   const remove = async () => {
     await panel.getByRole("button", { name: "Remove profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Remove Google profile?" });
+    const dialog = page.getByRole("dialog", { name: "Remove Google profile?" }).and(page.locator("dialog[open]"));
     await dialog.getByRole("button", { name: "Remove profile" }).click();
     // A closed dialog leaves the accessibility tree before its exit animation ends.
     await expect(page.locator('dialog[aria-label="Remove Google profile?"]')).toHaveCount(0);

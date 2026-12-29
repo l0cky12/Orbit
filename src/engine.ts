@@ -638,10 +638,29 @@ export class Engine {
     const content: AssistantBlock[] = reply.stopReason !== 'refusal' && kept.some((block) => block.type === 'text' || isToolUse(block)) ? kept : [];
     const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model, provider, ...googleMark(google) };
     if (calls.length > 0) {
-      const reviews = await this.#reviews(sessionId, turn, calls, events, signal, google);
+      // Resolve account names before review so the reviewer and the tool see the same destination.
+      const prepared = calls.map(block => {
+        const { tool, rule } = this.#gate(block.name, block.input, turn.origin);
+        if (!tool?.prepare || rule === 'deny' || turn.voiceCall === 'offline' || this.#sharing.refused(turn.selection, turn.voiceCall)) return { block };
+        try {
+          return { block: { ...block, input: tool.prepare(block.input) } };
+        } catch (error) {
+          return { block, error: errorMessage(error) };
+        }
+      });
+      const ready = prepared.flatMap(item => item.error === undefined ? [item.block] : []);
+      const reviews = await this.#reviews(sessionId, turn, ready, events, signal, google);
       const admitted: EventBody[] = [message];
-      for (const [index, block] of calls.entries()) {
-        const bodies = this.#admitCall(turn, block, reviews[index]);
+      let index = 0;
+      for (const { block, error } of prepared) {
+        if (error !== undefined) {
+          admitted.push(
+            { kind: 'tool_call', turnId, callId: block.id, tool: block.name, input: block.input, access: 'rejected' },
+            { kind: 'tool_result', turnId, callId: block.id, status: 'error', output: `Not run: ${error}` },
+          );
+          continue;
+        }
+        const bodies = this.#admitCall(turn, block, reviews[index++]);
         const call = bodies[0];
         if (call?.kind === 'tool_call' && this.#workspace && (block.name === 'write_file' || block.name === 'read_file')) {
           const path = (block.input as {path?:unknown} | null)?.path;
