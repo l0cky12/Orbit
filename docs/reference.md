@@ -41,7 +41,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
-| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
@@ -369,7 +369,7 @@ A box is a Debian 13 computer with `agentd` and a desktop, which runs in your ow
 | | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
 |---|---|---|
 | You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
-| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Runs on | One Machine with a 10 GB volume. The form starts with 2 GB of memory, because Chromium with six open pages ran out of memory with 1 GB. | One Debian 13 server with Docker |
 | Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
 | When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
 | Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
@@ -378,7 +378,7 @@ The daemon keeps the cloud tokens, and a key for each box, in the Secret Service
 Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
 The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
 
-The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. It tells you whether the image is missing or private, or whether the registry is busy or down. In the second case, try again in a few minutes. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.

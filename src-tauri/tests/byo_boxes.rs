@@ -7,7 +7,7 @@ fn cloud(status: &Value) -> Value {
     json!({
         "id": "fly", "label": "Fly.io", "tokenUrl": "https://fly.io/tokens", "tokenHelp": "Create a token", "needsTailscaleKey": false,
         "wakesOnConnect": true, "stoppedCost": "No compute cost", "priceNote": "It sleeps", "connectHelp": "Wait a minute", "regions": [{ "id": "iad", "label": "Ashburn, US" }],
-        "sizes": [{ "id": "1x-1gb", "label": "1 GB", "price": "$6.70 a month" }], "status": status,
+        "sizes": [{ "id": "1x-1gb", "label": "1 GB", "price": "$6.70 a month" }, { "id": "2x-2gb", "label": "2 GB", "price": "$13.39 a month", "recommended": true }], "status": status,
     })
 }
 

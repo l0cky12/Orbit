@@ -24,7 +24,7 @@ export interface Cloud {
   readonly priceNote: string;
   readonly connectHelp: string;
   readonly regions: readonly Choice[];
-  readonly sizes: readonly (Choice & { readonly price: string })[];
+  readonly sizes: readonly (Choice & { readonly price: string; readonly recommended?: true })[];
   readonly status:
     | { readonly state: "no_token" }
     | { readonly state: "ready"; readonly boxes: readonly CloudBox[] }

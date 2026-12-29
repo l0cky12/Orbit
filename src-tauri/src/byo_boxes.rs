@@ -40,6 +40,8 @@ struct Size {
     id: String,
     label: String,
     price: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recommended: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

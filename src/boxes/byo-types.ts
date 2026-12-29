@@ -64,7 +64,8 @@ export type Cloud = {
   priceNote: string;
   connectHelp: string;
   regions: Choice[];
-  sizes: (Choice & { price: string })[];
+  /** The first one costs the least. The form starts with the recommended one. */
+  sizes: (Choice & { price: string; recommended?: true })[];
 };
 
 export const CLOUDS: Record<CloudId, Cloud> = {
@@ -89,7 +90,8 @@ export const CLOUDS: Record<CloudId, Cloud> = {
     ],
     sizes: [
       { id: '1x-1gb', label: '1 shared CPU, 1 GB', price: '$0.009 an hour awake, at most $6.70 a month, plus $1.50 for the disk' },
-      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk' },
+      /* With 1 GB, Linux ended tabs of Chromium when six pages were open. */
+      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk', recommended: true },
     ],
   },
   hetzner: {
