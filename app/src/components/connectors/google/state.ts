@@ -40,15 +40,14 @@ function showSharing(asked: Promise<GoogleSharing>): Promise<void> {
 let starting: Promise<void> | null = null;
 const refresh = () => starting ?? Promise.all([show(google.overview()), showSharing(google.sharing())]).then(() => undefined);
 
-/** Reads who may receive Google data right now. Rejects when agentd cannot say, so nothing is assumed. */
-export async function readSharing(): Promise<GoogleSharing> {
-  const asked = google.sharing();
-  void showSharing(asked);
-  return asked;
+export function sharingOnConnect({ sharing, sharingTrouble }: Shown) {
+  const recipient = sharing?.recipients.find(r => r.id === sharing.shareOnConnect);
+  return {
+    waiting: !sharing && !sharingTrouble,
+    shareWith: recipient?.id,
+    note: recipient && `Connecting a Google app lets ${recipient.label} use data from all your Google accounts, including past results, for chats and routines. Stop sharing anytime in Apps.`,
+  };
 }
-
-export const chosenRecipient = ({ recipients, defaultId }: GoogleSharing): GoogleRecipient | undefined =>
-  recipients.find(({ id }) => id === defaultId);
 
 async function putSharing(recipient: string, allowed: boolean): Promise<void> {
   routineSuggestions?.invalidate();
@@ -60,11 +59,12 @@ async function putSharing(recipient: string, allowed: boolean): Promise<void> {
 }
 
 /** `consented` is what the person read. A changed or missing provider fails instead of granting someone else. */
-export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "label">, options?: { requireDefault: boolean; active(): boolean }): Promise<void> {
-  const sharing = await readSharing();
-  if (options && !options.active()) return;
+export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "label">): Promise<void> {
+  const asked = google.sharing();
+  void showSharing(asked);
+  const sharing = await asked;
   const current = sharing.recipients.find(({ id }) => id === consented.id);
-  if ((options?.requireDefault && sharing.defaultId !== consented.id) || current?.label !== consented.label) throw new Error("The AI provider changed while you were reading this. Nothing was shared. Close this and try again.");
+  if (current?.label !== consented.label) throw new Error("The AI provider changed. Check the provider in Apps and try again.");
   if (!current.allowed) await putSharing(consented.id, true);
 }
 
@@ -81,14 +81,14 @@ export async function renameGoogleAccount(account: string, nickname: string): Pr
   await show(Promise.resolve(overview));
 }
 
-export function signIn(service: GoogleServiceId, account?: string) {
+export function signIn(service: GoogleServiceId, account?: string, shareWith?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;
   routineSuggestions?.invalidate();
   const attempt = crypto.getRandomValues(new Uint32Array(4)).join("-");
   const login: GoogleLogin = { service, attempt, account: account ?? null, state: "pending", url: null, error: null };
   shown.set({ overview: { ...overview, login } });
-  const request = google.startLogin(service, attempt, account).catch((error: unknown) => {
+  const request = google.startLogin(service, attempt, account, shareWith).catch((error: unknown) => {
     toast(troubleOf(error));
     return google.overview().catch(() => overview);
   });

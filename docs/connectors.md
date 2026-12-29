@@ -81,10 +81,11 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 ### Connect Google apps
 
-1. Open **Apps**. Select **Connect** next to a Google app. Each app has its own button.
-2. Check the provider name and what it can receive. **Cancel** leaves your choices unchanged. **Allow** saves permission for this provider immediately, even if you later cancel in the browser. Skydocked skips this step if you already approved the default provider.
-3. Choose a Google account in your browser. Review the permissions and approve access.
-4. Return to Skydocked. Check that **Connected** appears next to the right email address in the app you chose.
+1. Open **Apps**. Check which AI provider appears beside the Google app, then select **Connect**.
+2. Choose a Google account in your browser. Review the permissions and approve access.
+3. Return to Skydocked. Check that **Connected** appears next to the right email address.
+
+A successful sign-in enables sharing with the named default AI provider if you haven’t made a choice for it yet. Cancelling or failing sign-in leaves sharing unchanged. If no provider is named, signing in won’t grant a new provider access.
 
 If you only need one app, start there. You can add more later. When you connect another Google app, choose a saved account or sign in with another one. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
@@ -101,7 +102,7 @@ To remove every account from one app, open it and choose **Uninstall**. All loca
 
 ### Choose who receives Google data
 
-In **Apps**, under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. For each one, choose **Allow** or **Stop sharing** and review the confirmation. Existing Google connections start with sharing off.
+In **Apps**, under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. Choose **Allow** to enable a provider immediately. Choose **Stop sharing** and confirm to keep it off, even when you reconnect or add an account. Only **Allow** turns it back on. Updating Skydocked alone does not change sharing.
 
 Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 

@@ -23,7 +23,7 @@ const GUIDANCE = /Google data and AI in Apps/;
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
 const asks = (name: string, input: unknown) => sse(callPart(0, 'call_recorded', name, JSON.stringify(input)), delta({}, 'tool_calls'), '[DONE]');
 
-type Overview = { recipients: Array<{ id: string; label: string; allowed: boolean }>; defaultId: string | null };
+type Overview = { shareOnConnect?: string; recipients: Array<{ id: string; label: string; allowed: boolean }>; defaultId: string | null };
 
 /** A real OpenAI-compatible provider on this computer records every request, and the default provider is the built-in fake unless `asDefault`. */
 async function rig({ asDefault = false, config = {}, responders = [said('Received.')] }: { asDefault?: boolean; config?: Record<string, unknown>; responders?: Responder[] } = {}) {
@@ -56,8 +56,8 @@ async function rig({ asDefault = false, config = {}, responders = [said('Receive
       }
       ({ daemon, api } = await start());
     },
-    async connect() {
-      const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail' });
+    async connect(shareWith?: string) {
+      const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail', shareWith });
       const response = await fetch(login.url);
       if (!response.ok) throw new Error(await response.text());
     },
@@ -120,11 +120,50 @@ describe('the Google sharing settings', () => {
     expect(listed.recipients.find(({ label }) => label.includes(fakeDefault.model.host))?.allowed).toBe(false);
   });
 
+  it('grants only the displayed default after a successful Google callback and respects Stop sharing across restarts', async ({ expect }) => {
+    const { api, recorderId, overview, connect, session, ask, allow, restart } = await rig({ asDefault: true });
+    const shareWith = await recorderId();
+    expect((await overview()).shareOnConnect).toBe(shareWith);
+    const begin = () => api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'calendar', shareWith });
+    const grants = async () => (await overview()).recipients.filter(r => r.allowed).map(r => r.id);
+    await begin();
+    await api.call('POST', '/v1/google/login/cancel', {});
+    expect(await grants()).toEqual([]);
+    const { login } = await begin();
+    expect(await grants()).toEqual([]);
+    expect((await fetch(login.url)).ok).toBe(true);
+    expect(await grants()).toEqual([shareWith]);
+    expect((await ask(await session(), 'Hello')).received.join('')).toContain(ANA.email);
+
+    await allow(false);
+    await restart();
+    expect((await overview()).shareOnConnect).toBeUndefined();
+    await connect(shareWith);
+    expect(await grants()).toEqual([]);
+  });
+
+  it('does not grant a different provider, a refused login or a decision withdrawn during sign-in', async ({ expect }) => {
+    const { api, google, recorderId, overview, connect, allow } = await rig({ asDefault: true });
+    const shareWith = await recorderId();
+    const other = (await overview()).recipients.find(r => r.id !== shareWith)!;
+    await connect(other.id);
+    expect((await overview()).recipients.some(r => r.allowed)).toBe(false);
+    google.unticked = ['gmail.compose'];
+    await expect(connect(shareWith)).rejects.toThrow();
+    expect((await overview()).shareOnConnect).toBe(shareWith);
+    google.unticked = [];
+    const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail', shareWith });
+    await allow(false);
+    expect((await fetch(login.url)).ok).toBe(true);
+    expect((await overview()).recipients.some(r => r.allowed)).toBe(false);
+  });
+
   it('keeps access off when saving a new permission fails', async ({ expect }) => {
-    const { home, connect, session, ask, allow, overview, recorderId } = await rig({ asDefault: true });
-    await connect();
+    const { api, home, connect, session, ask, allow, overview, recorderId } = await rig({ asDefault: true });
     const recipient = await recorderId();
     mkdirSync(join(home.path, 'google-sharing.json.new'));
+    await connect(recipient);
+    expect(await api.call('GET', '/v1/google')).toMatchObject({ login: null });
     await expect(allow(true)).rejects.toThrow(/^500/);
     expect((await overview()).recipients.find(({ id }) => id === recipient)?.allowed).toBe(false);
     const { received } = await ask(await session(), 'Hello');

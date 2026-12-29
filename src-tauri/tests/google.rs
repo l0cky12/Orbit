@@ -26,11 +26,11 @@ async fn each_action_asks_its_own_route() {
     .await;
     let client = &daemon.client;
     assert_eq!(serde_json::to_value(client.google().await.unwrap()).unwrap(), overview(PAGE));
-    client.start_google_login("gmail", None, "first").await.unwrap();
-    let waiting = client.start_google_login("gmail", Some("1002"), "second").await.unwrap();
+    client.start_google_login("gmail", None, "first", Some("claude")).await.unwrap();
+    let waiting = client.start_google_login("gmail", Some("1002"), "second", None).await.unwrap();
     assert_eq!(waiting.sign_in_url(), Some(PAGE));
     client.cancel_google_login(Some("second")).await.unwrap();
-    client.start_google_login("drive", None, "third").await.unwrap();
+    client.start_google_login("drive", None, "third", None).await.unwrap();
     client.rename_google_account("1002", "work").await.unwrap();
     client.set_google_default("gmail", "1002").await.unwrap();
     client.set_google_default("drive", "1001").await.unwrap();
@@ -38,7 +38,7 @@ async fn each_action_asks_its_own_route() {
     client.uninstall_google_app("gmail").await.unwrap();
     let expected = [
         ("GET /v1/google", Value::Null),
-        ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
+        ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first", "shareWith": "claude" })),
         ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second" })),
         ("POST /v1/google/login/cancel", json!({ "attempt": "second" })),
         ("POST /v1/google/login", json!({ "service": "drive", "attempt": "third" })),
@@ -68,10 +68,14 @@ async fn no_token_and_no_unsafe_page_reaches_the_window() {
 }
 
 fn sharing(allowed: bool) -> Value {
-    json!({
+    let mut result = json!({
         "recipients": [{ "id": "claude", "label": "Claude (Anthropic)", "allowed": allowed }, { "id": "codex", "label": "Codex (OpenAI)", "allowed": false }],
         "defaultId": "claude",
-    })
+    });
+    if !allowed {
+        result["shareOnConnect"] = json!("claude");
+    }
+    result
 }
 
 #[tokio::test(flavor = "multi_thread")]

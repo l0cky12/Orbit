@@ -16,8 +16,7 @@ const { sampleGoogle } = await load("/src/components/connectors/google/sample.ts
 const { GoogleAvailability, GoogleServiceRow } = await load("/src/components/connectors/google/GoogleSection.tsx");
 const { cancelSignIn, changeGoogle, signIn } = await load("/src/components/connectors/google/state.ts");
 const { allowSharing, stopSharing } = await load("/src/components/connectors/google/state.ts");
-const { askToShare, connectGoogle, GoogleSharingCard } = await load("/src/components/connectors/google/Sharing.tsx");
-const { overlays } = await load("/src/ui/overlay-state.ts");
+const { GoogleSharingCard } = await load("/src/components/connectors/google/Sharing.tsx");
 const { withAccount } = await load("/src/components/routines/events/accounts.ts");
 
 const ana = { id: "1001", email: "ana@example.com", problem: null };
@@ -25,7 +24,7 @@ const bo = { id: "1002", email: "bo@example.com", problem: "Google ended this si
 const service = (id, label, accounts = []) => ({ id, label, description: `About ${label}`, accounts });
 const overview = (more = {}) => ({ configured: true, services: [service("gmail", "Gmail", [ana, bo]), service("docs", "Google Docs", [ana]), service("sites", "Google Sites")], login: null, ...more });
 const cardsOf = ({ configured, services, login }) => Object.fromEntries(services.map(service => [
-  service.id, renderToStaticMarkup(createElement(GoogleServiceRow, { service, login, configured: service.configured ?? configured })),
+  service.id, renderToStaticMarkup(createElement(GoogleServiceRow, { service, login, sharing: { waiting: false }, configured: service.configured ?? configured })),
 ]));
 const count = (text, part) => text.split(part).length - 1;
 
@@ -120,7 +119,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
     (url) => opened.push(url),
   );
   await client.overview();
-  await client.startLogin("gmail", "first");
+  await client.startLogin("gmail", "first", undefined, "claude");
   await client.startLogin("gmail", "second", "1002");
   await client.cancelLogin("second");
   await client.startLogin("tasks", "third");
@@ -130,7 +129,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
   await client.remove("gmail", "1002");
   assert.deepEqual(calls, [
     ["GET", "/v1/google", undefined],
-    ["POST", "/v1/google/login", { service: "gmail", attempt: "first" }],
+    ["POST", "/v1/google/login", { service: "gmail", attempt: "first", shareWith: "claude" }],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "second", account: "1002" }],
     ["POST", "/v1/google/login/cancel", { attempt: "second" }],
     ["POST", "/v1/google/login", { service: "tasks", attempt: "third" }],
@@ -177,68 +176,11 @@ const codex = { id: "codex", label: "Codex (OpenAI)", allowed: false };
 const sharingOf = (allowed, defaultId = "claude") => ({ recipients: [claude(allowed), codex], defaultId });
 const sharingCard = (sharing, trouble = null) => renderToStaticMarkup(createElement(GoogleSharingCard, { sharing, trouble }));
 
-/** Opens Connect apps' state and mocks the two things that must not happen without a yes. */
-async function gate(t, answer) {
-  const puts = t.mock.method(google, "setSharing", async (id, allowed) => sharingOf(allowed));
-  const starts = t.mock.method(google, "startLogin", async () => overview());
-  t.mock.method(google, "sharing", answer);
-  await changeGoogle((client) => client.overview());
-  overlays.set({ dialogs: [], toast: null });
-  return { puts, starts };
-}
-
-test("an approved provider connects without a question", async (t) => {
-  const { puts, starts } = await gate(t, async () => sharingOf(true));
-  await connectGoogle("gmail");
-  assert.equal(starts.mock.callCount(), 1);
-  assert.equal(puts.mock.callCount(), 0);
-  assert.equal(overlays.get().dialogs.length, 0);
-  await cancelSignIn({ attempt: starts.mock.calls[0].arguments[1] });
-});
-
-test("without approval the sign-in waits for a consent that names the provider, and nothing is shared yet", async (t) => {
-  const { puts, starts } = await gate(t, async () => sharingOf(false));
-  await connectGoogle("gmail");
-  assert.equal(starts.mock.callCount(), 0);
-  assert.equal(puts.mock.callCount(), 0);
-  const [dialog] = overlays.get().dialogs;
-  assert.equal(dialog.title, "Share Google data with Claude (Anthropic)?");
-  const text = renderToStaticMarkup(dialog.body);
-  assert.match(text, /separate from Google sign-in/);
-  assert.match(text, /email addresses and contacts, mail and drafts, documents/);
-  assert.match(text, /calendar event and task details/);
-  assert.match(text, /routines/);
-  assert.match(text, /past chat results/);
-  assert.match(text, /rule out training shared models/);
-  assert.match(text, /Stop sharing in Apps/);
-  assert.match(text, /href="https:\/\/www\.skydocked\.com\/privacy#sharing"/);
-  assert.match(text, /Allow Claude \(Anthropic\) and continue to Google/);
-  assert.match(text, />Cancel</);
-});
-
-test("an answer that is missing, failed or names no provider never starts a sign-in or a grant", async (t) => {
-  for (const answer of [async () => { throw new Error("agentd is down"); }, async () => sharingOf(true, null), async () => ({ recipients: [], defaultId: null })]) {
-    const { puts, starts } = await gate(t, answer);
-    await connectGoogle("gmail", "1001");
-    assert.equal(starts.mock.callCount(), 0);
-    assert.equal(puts.mock.callCount(), 0);
-    assert.equal(overlays.get().dialogs.length, 0);
-    assert.ok(overlays.get().toast.text.length > 0);
-    t.mock.restoreAll();
-  }
-});
-
-test("cancelling during a recheck or changing the default stops the grant before sign-in", async (t) => {
-  const { puts } = await gate(t, async () => sharingOf(false, "codex"));
-  await allowSharing(codex, { requireDefault: true, active: () => false });
-  await assert.rejects(allowSharing(claude(false), { requireDefault: true, active: () => true }), /changed while you were reading/);
-  assert.equal(puts.mock.callCount(), 0);
-});
-
 test("a grant needs the same provider the person read about, and is checked in the answer", async (t) => {
-  const { puts } = await gate(t, async () => sharingOf(false));
-  await assert.rejects(allowSharing({ id: "claude", label: "Claude (old name)" }), /changed while you were reading/);
-  await assert.rejects(allowSharing({ id: "gone", label: "Gone" }), /changed while you were reading/);
+  t.mock.method(google, "sharing", async () => sharingOf(false));
+  const puts = t.mock.method(google, "setSharing", async () => sharingOf(true));
+  await assert.rejects(allowSharing({ id: "claude", label: "Claude (old name)" }), /provider changed/);
+  await assert.rejects(allowSharing({ id: "gone", label: "Gone" }), /provider changed/);
   assert.equal(puts.mock.callCount(), 0);
   await allowSharing({ id: "claude", label: "Claude (Anthropic)" });
   assert.deepEqual(puts.mock.calls.map((call) => call.arguments), [["claude", true]]);
@@ -249,7 +191,8 @@ test("a grant needs the same provider the person read about, and is checked in t
 });
 
 test("an already approved provider is not written again", async (t) => {
-  const { puts } = await gate(t, async () => sharingOf(true));
+  t.mock.method(google, "sharing", async () => sharingOf(true));
+  const puts = t.mock.method(google, "setSharing", async () => sharingOf(true));
   await allowSharing({ id: "claude", label: "Claude (Anthropic)" });
   assert.equal(puts.mock.callCount(), 0);
 });
@@ -262,7 +205,7 @@ test("Connect apps shows each provider's exact label, state and the action that 
   assert.match(markup, /data-sharing-chosen/);
   assert.match(markup, /data-sharing-state="off">Not sharing/);
   assert.match(markup, /data-google-sharing-allow="codex"[^>]*aria-label="Allow sharing Google data with Codex \(OpenAI\)"/);
-  assert.match(markup, /Separate from signing in to Google/);
+  assert.match(markup, /all connected Google accounts, including past results/);
 });
 
 test("when agentd cannot say, the card says so and offers no switch", () => {
@@ -295,12 +238,4 @@ test("the simulated client starts with nothing shared, and grants and revokes on
   assert.equal(granted.defaultId, "claude");
   assert.equal((await client.setSharing("codex", false)).recipients[1].allowed, false);
   await assert.rejects(client.setSharing("nobody", true));
-});
-
-test("an offer to share opens one dialog per request", () => {
-  overlays.set({ dialogs: [] });
-  askToShare({ id: "codex", label: "Codex (OpenAI)" });
-  const [dialog] = overlays.get().dialogs;
-  assert.match(renderToStaticMarkup(dialog.body), /Allow sharing with Codex \(OpenAI\)/);
-  assert.doesNotMatch(renderToStaticMarkup(dialog.body), /continue to Google/);
 });

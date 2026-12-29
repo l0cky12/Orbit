@@ -32,7 +32,7 @@ const recipients: readonly GoogleRecipient[] = [
 /** Simulated like the rest of the browser build: nobody signs in, and each new account is the next fictional person. */
 export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly string[] } = {}): GoogleClient {
   let state: GoogleOverview = { configured: true, services, login: null };
-  let sharing: GoogleSharing = { recipients: recipients.map((each) => ({ ...each, allowed: allowed.includes(each.id) })), defaultId: "claude" };
+  let sharing: GoogleSharing = { recipients: recipients.map((each) => ({ ...each, allowed: allowed.includes(each.id) })), defaultId: "claude", shareOnConnect: allowed.includes("claude") ? undefined : "claude" };
   const setAccounts = (service: GoogleServiceId, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
     state = { ...state, services: state.services.map((each) => (each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
   };
@@ -41,10 +41,10 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
     sharing: async () => sharing,
     async setSharing(recipient, allowed) {
       if (!sharing.recipients.some(({ id }) => id === recipient)) throw new Error("That AI provider is not set up here.");
-      sharing = { ...sharing, recipients: sharing.recipients.map((each) => (each.id === recipient ? { ...each, allowed } : each)) };
+      sharing = { ...sharing, shareOnConnect: recipient === sharing.defaultId ? undefined : sharing.shareOnConnect, recipients: sharing.recipients.map((each) => (each.id === recipient ? { ...each, allowed } : each)) };
       return sharing;
     },
-    async startLogin(service, attempt, account) {
+    async startLogin(service, attempt, account, shareWith) {
       if (state.login?.state === "pending") throw new Error("Finish or cancel the current Google sign-in first.");
       const login = { service, attempt, account: account ?? null, state: "pending", url: null, error: null } as const;
       state = { ...state, login };
@@ -58,6 +58,7 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
           const next = nextAccount(state.services);
           setAccounts(service, (accounts) => accounts.some(({ id }) => id === next.id) ? accounts : [...accounts, next]);
         }
+        if (shareWith && shareWith === sharing.shareOnConnect) void this.setSharing(shareWith, true);
         state = { ...state, login: null };
       }, signInMs);
       return state;

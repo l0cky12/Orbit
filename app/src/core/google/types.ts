@@ -36,6 +36,8 @@ export interface GoogleRecipient {
 export interface GoogleSharing {
   readonly recipients: readonly GoogleRecipient[];
   readonly defaultId: string | null;
+  /** Only offered for a default provider with no saved decision. */
+  readonly shareOnConnect?: string | undefined;
 }
 
 export interface GoogleOverview {

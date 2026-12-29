@@ -112,7 +112,7 @@ export class GoogleSharing implements GoogleGate {
     this.#recipients = deps.recipients;
     const current = new Set(deps.recipients.recipients().list.map(({ id }) => id));
     const saved = Object.entries(this.#read());
-    this.#decisions = new Map(saved.filter(([id]) => current.has(id)));
+    this.#decisions = new Map(saved.filter(([id, allowed]) => !allowed || current.has(id)));
     if (this.#decisions.size !== saved.length) this.#write();
     const { db } = deps;
     createTables(db);
@@ -142,7 +142,13 @@ export class GoogleSharing implements GoogleGate {
 
   overview() {
     const { list, defaultId } = this.#recipients.recipients();
-    return { recipients: list.map(({ id, label }) => ({ id, label, allowed: this.#decisions.get(id) === true })), defaultId };
+    const shareOnConnect = defaultId && !this.#decisions.has(defaultId) ? defaultId : undefined;
+    return { shareOnConnect, recipients: list.map(({ id, label }) => ({ id, label, allowed: this.#decisions.get(id) === true })), defaultId };
+  }
+
+  afterSignIn(recipient: string) {
+    // A saved no, including one made while the browser was open, wins over Connect.
+    if (this.overview().shareOnConnect === recipient) this.change({ recipient, allowed: true });
   }
 
   change({ recipient, allowed }: z.infer<typeof SharingChange>) {
@@ -186,7 +192,8 @@ export class GoogleSharing implements GoogleGate {
     try {
       return Saved.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).decisions;
     } catch {
-      return {};
+      // An unreadable decision could be a Stop sharing. Require manual approval.
+      return Object.fromEntries(this.#recipients.recipients().list.map(({ id }) => [id, false]));
     }
   }
 

@@ -9,7 +9,7 @@ export interface GoogleClient {
   sharing(): Promise<GoogleSharing>;
   setSharing(recipient: string, allowed: boolean): Promise<GoogleSharing>;
   /** Also opens the sign-in page in the browser of the user. */
-  startLogin(service: GoogleServiceId, attempt: string, account?: string): Promise<GoogleOverview>;
+  startLogin(service: GoogleServiceId, attempt: string, account?: string, shareWith?: string): Promise<GoogleOverview>;
   cancelLogin(attempt?: string): Promise<GoogleOverview>;
   rename(account: string, nickname: string): Promise<GoogleOverview>;
   setDefault(service: GoogleServiceId, account: string): Promise<GoogleOverview>;
@@ -42,8 +42,8 @@ export function agentdGoogle(send?: typeof fetch, open = openPage): GoogleClient
     overview: () => call("GET", ""),
     sharing: () => call("GET", "/sharing"),
     setSharing: (recipient, allowed) => call("PUT", "/sharing", { recipient, allowed }),
-    async startLogin(service, attempt, account) {
-      const started = await call<GoogleOverview>("POST", "/login", { service, attempt, account });
+    async startLogin(service, attempt, account, shareWith) {
+      const started = await call<GoogleOverview>("POST", "/login", { service, attempt, account, shareWith });
       if (started.login?.url) open(started.login.url);
       return started;
     },
