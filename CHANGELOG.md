@@ -98,6 +98,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Edit Markdown skills in Connect apps or with `agentctl skill`. Pick one for a message with Use a skill in the chat.
 - Search private catalogs in Connect apps. Choose the skills to download and the Bots that can use them. Each update waits for your approval.
 - Edit a template’s name, instructions and avatar before you create a Bot.
+- Add Email Inbox Manager, Overheard, Projects Manager, Researchy and Tradbot from the template website.
 - The skills that you installed for Claude Code, Codex, Grok and OpenCode work for every Bot without an approval, also after an update. **Settings > Skills** sorts them into Work, Personal and Other, and turns a category or a skill off or limits it to some Bots. A skill that you rejected before stays off. Use `agentctl skill on` and `agentctl skill off` in place of `approve` and `reject`
 - Obsidian in Connect apps has a page of its own with **Connect**, one switch for all of its skills, and one for each
 - With many skills, a Bot sees the name of each one and a short summary, in place of only the first ones
