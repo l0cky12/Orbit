@@ -74,8 +74,8 @@ export async function request({ origin, dispatcher }: Server, path: string, meth
   return text ? JSON.parse(text) : null;
 }
 
-export async function waitForJob(done: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 600_000;
+export async function waitForJob(done: () => Promise<boolean>, withinMs = 600_000): Promise<void> {
+  const deadline = Date.now() + withinMs;
   while (!await done()) {
     if (Date.now() > deadline) throw new BoxError('engine_failed', 'The VM server job is still pending. Check its status before retrying.');
     await sleep(1000);
