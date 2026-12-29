@@ -77,6 +77,8 @@ pub struct DraftCard {
     pub unconfirmed: bool,
     pub sent_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_up: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slack_workspaces: Option<Vec<DraftWorkspace>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slack_delivery: Option<SlackDelivery>,
@@ -88,6 +90,11 @@ struct Answer {
 }
 
 impl Client {
+    pub async fn follow_up_draft_card(&self, id: &str, action: serde_json::Value) -> Result<DraftCard, ApiError> {
+        let path = path_of(&["draft-cards", id, "follow-up"]);
+        Ok(understood::<Answer>(self.call_within(SENT_WITHIN, Method::POST, &path, Some(action)).await?)?.card)
+    }
+
     pub async fn draft_card(&self, id: &str) -> Result<DraftCard, ApiError> {
         let _turn = IN_ORDER.lock().await;
         Ok(understood::<Answer>(self.call(Method::GET, &path_of(&["draft-cards", id]), None).await?)?.card)

@@ -216,7 +216,6 @@ describe.concurrent('connecting', () => {
     const mock = await MockHttpMcp.start();
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
-    // Writes on one server are serialized. A safe read can discover the lost session during a write.
     await patch(api, 'notes', { safe: { read_note: true } });
     const [first, second] = [await Session.create(api), await Session.create(api)];
     let answer = () => {};
@@ -227,6 +226,7 @@ describe.concurrent('connecting', () => {
       await until('the first call to arrive', () => mock.calls.length === 1);
       mock.loseSession();
       mock.callGate = Promise.resolve();
+      // Only a safe read can run alongside a pending write on the same server.
       await second.send(call('mcp__notes__read_note', {}));
       expect(await second.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
     } finally {

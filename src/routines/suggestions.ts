@@ -19,7 +19,7 @@ type Connection = NonNullable<ReturnType<GoogleApps['connection']>>;
 type Cron = Extract<TimedSchedule, { kind: 'cron' }>;
 type ReviewedRead = ReadSource & { connection: Pick<Connection, 'id' | 'generation'>; timezone: string; approval: Approval; route: string };
 export type ReadEvidence = ReadRequest & { connection: Connection; consent: string; at: number };
-type Live = ReadEvidence & { botId: string; callSeq: number; expires: number };
+type Live = ReadEvidence & { requested: boolean; botId: string; callSeq: number; expires: number };
 type ReadDetails = ReturnType<typeof showRead>;
 type Offer = ReadDetails & { id: string; kind: Kind; title: string; prompt: string; schedule: Cron; expiresAt: string };
 type ReadAccess =
@@ -126,33 +126,37 @@ export class RoutineSuggestions {
     const index = events.findLastIndex((event) => event.kind === 'turn_started');
     const started = events[index];
     if (started?.kind !== 'turn_started' || started.turnId !== turn.turnId || !started.userStarted || started.from || started.card || started.assisted
-      || started.seq <= Number(read.consent.split(':', 1)[0]) || !askedFor(started.text, read.service)) return;
+      || started.seq <= Number(read.consent.split(':', 1)[0])) return;
     const suffix = events.slice(index + 1);
     if (suffix.some((event) => event.kind === 'turn_steered')) return;
     const [call] = turn.calls;
     const original = suffix.find((event) => event.kind === 'tool_call' && event.callId === call?.callId);
     if (!call?.finished || !original || !this.#owns(turn.scope, sessionId) || !isDeepStrictEqual(this.#google.connection(read.service, read.email), read.connection)) return;
-    this.#live.set(digest(sessionId, turn.turnId), { ...read, botId: turn.scope, callSeq: original.seq, expires: now + FRESH });
+    this.#live.set(digest(sessionId, turn.turnId), { ...read, requested: askedFor(started.text, read.service), botId: turn.scope, callSeq: original.seq, expires: now + FRESH });
     if (this.#live.size > RECENT_LIMIT) {
       const oldest = this.#live.keys().next().value;
       if (oldest) this.#live.delete(oldest);
     }
   }
 
-  offer(sessionId: string, { botId, turnId, timezone }: { botId: string; turnId: string; timezone: string }, now = Date.now()): Offer | null {
+  offer(sessionId: string, { botId, turnId, timezone, count }: { botId: string; turnId: string; timezone: string; count?: boolean | undefined }, now = Date.now()) {
+    const none = { suggestion: null };
     const turn = digest(sessionId, turnId);
     const read = this.#live.get(turn);
-    if (!read || read.botId !== botId || read.expires <= now || !this.#owns(botId, sessionId)) return null;
+    if (!read || read.botId !== botId || read.expires <= now || !this.#owns(botId, sessionId)) return none;
     const slot = localSlot(read.at, timezone);
-    if (slot.day !== localSlot(now, timezone).day || (read.range && !isToday(read.range, slot.day, timezone))) return null;
+    if (slot.day !== localSlot(now, timezone).day || (read.range && !isToday(read.range, slot.day, timezone))) return none;
+    if (this.#consent() !== read.consent || !isDeepStrictEqual(this.#google.connection(read.service, read.email), read.connection)) return none;
+    // A successful read alone does not establish intent. Keep only the short-lived evidence until a click.
+    if (!read.requested && !count) return { ...none, eligible: true };
     const result = this.#db.transaction(() => {
-      if (this.#consent() !== read.consent || !isDeepStrictEqual(this.#google.connection(read.service, read.email), read.connection)) return null;
+      if (this.#consent() !== read.consent) return;
       const account = digest(read.connection.id);
       const match = matchKey(read, read.connection);
       const recipe = digest(match, botId, timezone, read.connection.generation);
       const recorded = this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_reads VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(turn, account, read.service, recipe, slot.day, slot.minute, Math.floor(read.at / 60_000) * 60_000);
-      if (!recorded.changes) return null;
+      if (!recorded.changes) return;
       if (this.#db.prepare('SELECT 1 FROM routine_suggestion_days WHERE account = ? AND (day = ? OR until > ?) LIMIT 1').get(account, slot.day, now)) return null;
       const route = this.#providers.routineRoute();
       const approval = this.#approval(read.service);
@@ -160,7 +164,8 @@ export class RoutineSuggestions {
       const repeat = repeatCron(slot, (day, firstMinute, lastMinute) => this.#db.prepare<[string, number, number, number, number], number>(`
         SELECT DISTINCT minute FROM routine_suggestion_reads
         WHERE recipe = ? AND day = ? AND minute BETWEEN ? AND ? AND at >= ?
-      `).pluck().all(recipe, day, firstMinute, lastMinute, now - HISTORY));
+      `).pluck().all(recipe, day, firstMinute, lastMinute, now - HISTORY), !read.requested);
+      if (!repeat && !read.requested) return null;
       const kind = repeat ? 'repeat' : 'starter';
       const dismissal = kind === 'repeat' ? digest(kind, match, botId) : digest(kind, account, read.service);
       if (this.#db.prepare('SELECT 1 FROM routine_suggestion_dismissals WHERE key = ?').get(dismissal)
@@ -179,7 +184,7 @@ export class RoutineSuggestions {
       return showOffer(row, read, route, repeat ?? STARTER_CRON[read.service]);
     }).immediate();
     this.#live.delete(turn);
-    return result;
+    return result === undefined ? none : { suggestion: result, ...(count && { counted: true }) };
   }
 
   dismiss(sessionId: string, id: string, now = Date.now()): { dismissed: true } {
@@ -195,10 +200,11 @@ export class RoutineSuggestions {
     return this.#db.transaction(() => {
       const row = this.#open(sessionId, id, now);
       if (row.bot !== digest(draft.botId) || !this.#owns(draft.botId, sessionId)) throw new HttpError(409, 'This suggestion belongs to a different Bot.');
-      const original = this.#db.prepare<[number, string], { name: string; input: string }>(`
+      const original = this.#db.prepare<[number, string, string], { name: string; input: string }>(`
         SELECT json_extract(body, '$.tool') AS name, body -> '$.input' AS input
-        FROM events WHERE seq = ? AND session_id = ? AND kind = 'tool_call'
-      `).get(row.call_seq, sessionId);
+        FROM events WHERE seq = ? AND kind = 'tool_call'
+          AND (session_id = ? OR session_id IN (SELECT session_id FROM chat_tasks WHERE parent = ?))
+      `).get(row.call_seq, sessionId, sessionId);
       const read = original && readRequest(original.name, JSON.parse(original.input) as unknown);
       if (!read || read.service !== row.service) throw new HttpError(409, 'This suggestion has no matching Google read.');
       const connection = this.#google.connection(read.service, read.email);

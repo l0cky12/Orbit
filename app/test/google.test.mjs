@@ -7,6 +7,7 @@ import { load } from "./vite.mjs";
 globalThis.location = new URL("http://orbit.test/");
 globalThis.requestAnimationFrame = setImmediate;
 globalThis.window = globalThis;
+globalThis.open = () => null;
 globalThis.document = { body: {}, querySelectorAll: () => [], getElementById: () => ({}), addEventListener() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 
@@ -123,6 +124,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
   await client.startLogin("gmail", "second", "1002");
   await client.cancelLogin("second");
   await client.startLogin("tasks", "third");
+  await client.rename("1002", "work");
   await client.setDefault("gmail", "1002");
   await client.setDefault("tasks", "1001");
   await client.remove("gmail", "1002");
@@ -132,11 +134,23 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
     ["POST", "/v1/google/login", { service: "gmail", attempt: "second", account: "1002" }],
     ["POST", "/v1/google/login/cancel", { attempt: "second" }],
     ["POST", "/v1/google/login", { service: "tasks", attempt: "third" }],
+    ["PUT", "/v1/google/accounts/1002/nickname", { nickname: "work" }],
     ["PUT", "/v1/google/gmail/default", { account: "1002" }],
     ["PUT", "/v1/google/tasks/default", { account: "1001" }],
     ["DELETE", "/v1/google/gmail/accounts/1002", undefined],
   ]);
   assert.deepEqual(opened, [page, page, page]);
+});
+
+test("a blocked browser still leaves the sign-in link available for retry or cancellation", async (t) => {
+  const pending = overview({ login: { service: "gmail", attempt: "blocked", state: "pending", account: null, error: null, url: "https://accounts.google.com/oauth" } });
+  t.mock.method(window, "open", () => null);
+  const client = agentdGoogle(async (path) => Response.json(path.endsWith("/cancel") ? overview() : pending));
+  await assert.rejects(client.startLogin("gmail", "blocked"), /Could not open your browser/);
+  const { gmail } = cardsOf(await client.overview());
+  assert.match(gmail, /href="https:\/\/accounts\.google\.com\/oauth"/);
+  assert.match(gmail, /data-google-cancel/);
+  assert.equal((await client.cancelLogin("blocked")).login, null);
 });
 
 test("new Gmail routines use the selected default and existing routines keep their own account", async () => {
@@ -196,7 +210,7 @@ test("without approval the sign-in waits for a consent that names the provider, 
   assert.match(text, /routines/);
   assert.match(text, /past chat results/);
   assert.match(text, /rule out training shared models/);
-  assert.match(text, /Stop sharing in Apps/);
+  assert.match(text, /Stop sharing in Settings &gt; Permissions/);
   assert.match(text, /href="https:\/\/www\.skydocked\.com\/privacy#sharing"/);
   assert.match(text, /Allow Claude \(Anthropic\) and continue to Google/);
   assert.match(text, />Cancel</);
@@ -240,7 +254,7 @@ test("an already approved provider is not written again", async (t) => {
   assert.equal(puts.mock.callCount(), 0);
 });
 
-test("Connect apps shows each provider's exact label, state and the action that changes it", () => {
+test("Settings shows each provider's exact label, state and the action that changes it", () => {
   const markup = sharingCard(sharingOf(true));
   assert.match(markup, />Claude \(Anthropic\)</);
   assert.match(markup, /data-sharing-state="allowed">Sharing/);

@@ -31,7 +31,14 @@ export interface SuggestionSettings {
   readonly enabled: boolean;
 }
 
+export interface Suggested {
+  readonly suggestion: RoutineOffer | null;
+  readonly eligible: boolean;
+  readonly counted: boolean;
+}
+
 export interface SuggestionTurn {
+  readonly count?: true;
   readonly botId: string;
   readonly sessionId: string;
   readonly turnId: string;

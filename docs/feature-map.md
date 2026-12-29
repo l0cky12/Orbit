@@ -62,6 +62,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
+| Check for conflicts and confirm a Google Calendar event or time change | `POST /v1/sessions/:id/calendar/:callId` | `npx vitest run test/google.test.ts -t "can keep an overlap once"` |
+| Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
 | An approval survives a restart | `agentd` | `npx vitest run test/crash-recovery.test.ts -t "keeps waiting for an approval it was waiting for, and runs the call once"` |
@@ -159,6 +161,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Connect several Google accounts to each service, and remove them | `GET /v1/google`, `POST /v1/google/login`, `DELETE /v1/google/:service/accounts/:account`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
 | Connect one or all Google apps with Skydocked’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
+| Rename a Google account across apps | `PUT /v1/google/accounts/:account/nickname` | `npx vitest run test/google.test.ts -t "persists identity nicknames"` |
+| Uninstall one Google app for every local account | `DELETE /v1/google/:service` | `npx vitest run test/google.test.ts -t "uninstalls every Gmail account"` |
 | Choose a default account for each Google app and keep it across restarts | `PUT /v1/google/:service/default` | `npx vitest run test/google.test.ts` |
 | One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "goes on to a sign-in for every service when Google does not merge the scopes"` |
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
@@ -312,6 +316,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Start a routine on GitHub activity or new mail, without a public address | `POST /v1/routines` | `npx vitest run test/trigger-pollers.test.ts` |
 | Filter events, drop repeats, and cap the runs | `POST /v1/routines` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts` |
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
+| See routine failures and acknowledge skipped matches without running them | `GET /v1/routines/:id`, `POST /v1/routines/:id/review-skipped` | `npx vitest run test/trigger-hooks.test.ts -t "reviews skipped matches"`, `npx vitest run test/trigger-pollers.test.ts -t "offers immediate repair"` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
 | A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
@@ -392,6 +397,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
 | Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| Check a sent Gmail thread for replies and review a follow-up before sending | `POST /v1/draft-cards/:id/follow-up` | `npx vitest run test/draft-send.test.ts -t "withdraws a reviewed offer"`, `npx vitest run test/draft-send.test.ts -t "requires the reviewed account"` |
 | Review the Slack destination and keep a receipt for the edited message | `POST /v1/draft-cards/:id/review`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "posts the reviewed edit once to the selected workspace and keeps the receipt"` |
 | A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
 | Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |

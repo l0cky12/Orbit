@@ -68,7 +68,7 @@ it('connects each service with the packaged client, refreshes after restart, and
   await first.daemon.stop();
 
   const again = await boot();
-  for (const service of (await again.overview()).services) expect(service.accounts).toEqual([{ id: ANA.sub, email: ANA.email, problem: null }]);
+  for (const service of (await again.overview()).services) expect(service.accounts).toEqual([{ id: ANA.sub, email: ANA.email, nickname: 'default', problem: null }]);
   google.answers = {
     'GET /calendar/users/me/calendarList': { items: [{ id: 'work', summary: 'Meetings' }] },
     'GET /sheets/spreadsheets/s1': { properties: { title: 'Budget' } },

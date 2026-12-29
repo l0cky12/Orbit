@@ -73,14 +73,20 @@ describe('signing in to Google', () => {
     expect(await overview(api)).toMatchObject({ configured: true, login: null });
     expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
 
+    google.mergesScopes = true;
     await connect(api, 'calendar', ANA.sub);
-    expect(google.authorizations.at(-1)?.get('login_hint')).toBe(ANA.email);
+    const calendar = google.authorizations.at(-1);
+    const requested = calendar?.get('scope')?.split(' ');
+    expect(covers(requested, 'calendar')).toBe(true);
+    expect(covers(requested, 'gmail')).toBe(false);
+    expect(calendar?.get('login_hint')).toBe(ANA.email);
     expect(google.authorizations.at(-1)?.has('prompt')).toBe(false);
   });
 
   it('visits Google once for each app that names the connected account', async ({ expect }) => {
     const { api, google } = await start();
     await connect(api, 'gmail');
+    google.mergesScopes = true;
     const view = await connectEvery(api, ANA.sub);
     for (const { id } of view.services) expect(emailsOf(view, id)).toEqual([ANA.email]);
     const [, ...later] = google.authorizations;
@@ -138,6 +144,21 @@ describe('signing in to Google', () => {
     expect((await fetch(first.login?.url ?? '')).status).toBe(400);
     expect((await fetch(second.login?.url ?? '')).status).toBe(200);
     expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
+  });
+
+  it('expires a sign-in and allows a retry after a late callback', async ({ expect }) => {
+    const { api, daemon } = await start();
+    const first = await startLogin(api, 'gmail');
+    const state = new URL(first).searchParams.get('state');
+    const now = Date.now;
+    const time = vi.spyOn(Date, 'now').mockImplementation(() => now() + 16 * MINUTE);
+    try {
+      expect((await overview(api)).login).toMatchObject({ state: 'failed', error: 'The sign-in took too long. Start it again.' });
+      expect((await fetch(`${daemon.url}/callback?code=late&state=${state}`)).status).toBe(400);
+    } finally {
+      time.mockRestore();
+    }
+    expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([ANA.email]);
   });
 
   it('answers an older app that still asks for every service with a client error', async ({ expect }) => {
@@ -340,7 +361,7 @@ describe('several accounts', () => {
   it.for([
     { service: 'gmail', toolName: 'search_messages', input: { query: 'lunch' } },
     { service: 'calendar', toolName: 'list_calendars', input: {} },
-  ] as const)('tells the model the $service default but requires an explicit email', async ({ service, toolName, input }, { expect }) => {
+  ] as const)('uses the $service default and names it in the approval', async ({ service, toolName, input }, { expect }) => {
     const { api, google, provider } = await start();
     await connect(api, service);
     google.user = BO;
@@ -348,15 +369,64 @@ describe('several accounts', () => {
     await api.call('PUT', `/v1/google/${service}/default`, { account: BO.sub });
     const session = await Session.create(api);
     const tool = `mcp__orbit-${service}__${toolName}`;
-    await session.send(call(tool, input));
+    google.answers = { 'GET /gmail/users/me/messages': {}, 'GET /calendar/users/me/calendarList': {} };
+    const waiting = await session.send(call(tool, input));
+    expect(waiting.approvals).toMatchObject([{ input: { account: BO.email } }]);
     const schema = provider.requests[0]?.tools.find(({ name }) => name === tool)?.inputSchema;
-    expect(schema).toMatchObject({
-      required: expect.arrayContaining(['account']),
-      properties: { account: { description: expect.stringContaining(BO.email) } },
-    });
+    expect(schema).toMatchObject({ properties: { account: { description: expect.stringContaining(BO.email) } } });
+    expect((schema as { required?: string[] }).required ?? []).not.toContain('account');
+    await api.call('PUT', `/v1/google/${service}/default`, { account: ANA.sub });
     await session.approveAll();
-    expect((await session.results())[0]?.status).toBe('error');
-    expect(google.requests).toEqual([]);
+    expect((await session.results())[0]?.status).toBe('ok');
+    expect(google.requests[0]?.email).toBe(BO.email);
+  });
+
+  it('persists identity nicknames and asks before a missing or unavailable selection', async ({ expect }) => {
+    const { api, daemon, home, google } = await start();
+    google.mergesScopes = true;
+    await connect(api, 'gmail');
+    await connect(api, 'calendar', ANA.sub);
+    google.user = BO;
+    await connect(api, 'gmail');
+    const rename = (api: ApiClient, id: string, nickname: string) =>
+      api.call<Overview>('PUT', `/v1/google/accounts/${id}/nickname`, { nickname });
+    expect(accountsOf(await overview(api), 'gmail')[0]).toMatchObject({ id: ANA.sub, nickname: 'default' });
+    await expect(rename(api, BO.sub, '   ')).rejects.toThrow();
+    await rename(api, BO.sub, ' Work ');
+    await daemon.stop();
+
+    const again = await boot(home, google);
+    const tool = 'mcp__orbit-gmail__search_messages';
+    google.answers = { 'GET /gmail/users/me/messages': {} };
+    const use = async (account?: string, send = false) => {
+      const session = await Session.create(again.api);
+      const command = send ? 'mcp__orbit-gmail__send_message' : tool;
+      const input = send ? { to: ['recipient@example.com'], subject: 'Lunch', body: 'See you then.' } : { query: 'lunch' };
+      const view = await session.send(call(command, { ...input, ...(account !== undefined && { account }) }));
+      return { session, view };
+    };
+    for (const [wanted, email] of [[undefined, ANA.email], ['work', BO.email]] as const) {
+      const { session, view } = await use(wanted);
+      expect(view.approvals).toMatchObject([{ input: { account: email } }]);
+      await session.approveAll();
+      await session.results();
+      expect(google.requests.at(-1)?.email).toBe(email);
+    }
+
+    await expect(rename(again.api, ANA.sub, 'WORK')).rejects.toThrow(/already uses/);
+    const renamed = await rename(again.api, ANA.sub, 'personal');
+    expect(accountsOf(renamed, 'calendar')).toMatchObject([{ id: ANA.sub, nickname: 'personal' }]);
+    const count = google.requests.length;
+    for (const wanted of ['missing', 'unknown@example.com']) {
+      const { session, view } = await use(wanted, true);
+      expect(view.approvals).toEqual([]);
+      expect((await session.results())[0]?.output).toContain('Ask the user');
+    }
+    await again.api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
+    const { session, view } = await use(ANA.email);
+    expect(view.approvals).toEqual([]);
+    expect((await session.results())[0]?.output).toContain('unavailable for Gmail');
+    expect(google.requests).toHaveLength(count);
   });
 
   it('lists the accounts of each service on their own, and removes them one by one', async ({ expect }) => {
@@ -380,6 +450,36 @@ describe('several accounts', () => {
     expect(google.revoked).toEqual([token]);
     expect(await vault.list()).toEqual([`google-refresh-token:${ANA.sub}`]);
     await expect(api.call('DELETE', `/v1/google/calendar/accounts/${BO.sub}`)).rejects.toThrow(/no such account/);
+  });
+
+  it('uninstalls every Gmail account, cancels pending Gmail sign-in, and preserves Calendar across restart', async ({ expect }) => {
+    const { api, daemon, home, google, vault } = await start();
+    await connect(api, 'gmail');
+    await connect(api, 'calendar', ANA.sub);
+    google.user = BO;
+    await connect(api, 'gmail');
+    const groups = { 'mcp__orbit-gmail:reads': 'ask', 'mcp__orbit-calendar:reads': 'allow' };
+    const permissions = await api.call<Record<string, unknown>>('GET', '/v1/permissions');
+    await api.call('PUT', '/v1/permissions', { ...permissions, groups });
+    const pending = await startLogin(api, 'gmail', BO.sub);
+
+    const view = await api.call<Overview>('DELETE', '/v1/google/gmail');
+    expect(view.login).toBeNull();
+    expect(emailsOf(view, 'gmail')).toEqual([]);
+    expect(emailsOf(view, 'calendar')).toEqual([ANA.email]);
+    expect((await fetch(pending)).ok).toBe(false);
+    expect(await vault.list()).toEqual([`google-refresh-token:${ANA.sub}`]);
+    await daemon.stop();
+
+    const restarted = (await boot(home, google)).api;
+    expect(await restarted.call('GET', '/v1/permissions')).toMatchObject({ groups });
+    const tools = await restarted.call<{ tools: { name: string }[] }>('GET', '/v1/tools');
+    expect(tools.tools.some(({ name }) => name.startsWith('mcp__orbit-gmail__'))).toBe(false);
+    google.answers['GET /calendar/users/me/calendarList'] = { items: [] };
+    const session = await Session.create(restarted);
+    await session.send(call('mcp__orbit-calendar__list_calendars', { account: ANA.email }));
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('ok');
   });
 
   it('asks before each call, and sends it as the account that the call names', async ({ expect }) => {
@@ -475,6 +575,7 @@ describe('a sign-in that ends', () => {
     expect(google.refreshes).toHaveLength(asked);
 
     google.refusal = null;
+    google.refreshTokens = 'with consent';
     const fixed = await connect(restarted, 'sites', ANA.sub);
     expect(google.authorizations.at(-1)?.get('prompt')).toBe('consent');
     for (const service of ['docs', 'sites'] as const) expect(accountsOf(fixed, service)).toEqual([{ ...accountsOf(view, service)[0], problem: null }]);
@@ -608,13 +709,20 @@ describe('renewing tokens', () => {
 
   it('carries a legacy Gmail choice forward when saving a different service default', async ({ expect }) => {
     const { home, make } = await setUp();
-    const accounts = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
+    const boEmail = `bo@${'a'.repeat(62)}.example.com`;
+    const accounts = [ANA, { ...BO, email: boEmail }].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
     const path = join(home.path, 'google-accounts.json');
     const original = JSON.stringify({ accounts, gmailDefault: BO.sub });
     writeFileSync(path, original);
     const loaded = make();
     expect(readFileSync(path, 'utf8')).toBe(original);
-    expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
+    expect(loaded.using('gmail')[0]).toMatchObject({ id: BO.sub, email: boEmail, nickname: 'default' });
+    expect(loaded.get(ANA.sub)?.nickname).toBe(ANA.email);
+    expect(loaded.select('gmail', 'default').id).toBe(BO.sub);
+    expect(loaded.select('gmail', '   ').id).toBe(BO.sub);
+    writeFileSync(path, JSON.stringify({ accounts: accounts.map(account => ({ ...account, nickname: 'work' })) }));
+    expect(() => make().select('gmail', 'WORK')).toThrow(/matches several/);
+    writeFileSync(path, original);
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
     const connection = loaded.get(ANA.sub)?.connections?.calendar;
     const gmailConnection = loaded.get(ANA.sub)?.connections?.gmail;
@@ -622,7 +730,7 @@ describe('renewing tokens', () => {
     expect(gmailConnection).toEqual(expect.any(String));
     expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
     expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
-    expect(make().using('gmail')[0]?.email).toBe(BO.email);
+    expect(make().using('gmail')[0]?.email).toBe(boEmail);
     expect(make().get(ANA.sub)?.connections).toEqual({ calendar: connection, gmail: gmailConnection });
   });
 
@@ -639,5 +747,141 @@ describe('renewing tokens', () => {
     const { make, home } = await setUp();
     writeFileSync(join(home.path, 'google-accounts.json'), '{');
     expect(make).toThrow(/google-accounts\.json is not valid/);
+  });
+});
+
+describe('checking and confirming a Calendar change', () => {
+  const create = 'mcp__orbit-calendar__create_event';
+  const update = 'mcp__orbit-calendar__update_event';
+  const path = '/calendar/calendars/primary/events';
+  const slot = { start: '2026-11-01T06:00:00Z', end: '2026-11-01T07:00:00Z' };
+  const draft = { title: 'Lesson', ...slot, attendees: [BO.email] };
+  const page = { timeZone: 'America/New_York', items: [] };
+  const busy = { id: 'busy', status: 'confirmed', summary: 'Private visit', start: { dateTime: slot.start }, end: { dateTime: slot.end } };
+  type Preview = { token: string; overlaps: unknown[]; guests: string[]; alternative: typeof slot };
+
+  async function pending(tool = create, input: object = draft) {
+    const { google, api } = await start();
+    await connect(api, 'calendar');
+    await api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
+    google.answers[`GET ${path}`] = page;
+    google.answers[`POST ${path}`] = { id: 'created' };
+    const session = await Session.create(api);
+    const { approvals } = await session.send(call(tool, { account: ANA.email, ...input }));
+    const id = approvals[0]?.callId;
+    if (!id) throw new Error('Calendar write escaped review.');
+    const review = (body: unknown = {}) => api.call<Preview>('POST', `/v1/sessions/${session.id}/calendar/${id}`, body);
+    return { google, api, session, review, id };
+  }
+
+  it('requires a private check even with Allow and invalidates a taken alternative on dispatch', async ({ expect }) => {
+    const { google, session, review, id } = await pending();
+    await expect(session.decide(id, 'approve')).rejects.toThrow(/availability/);
+    expect(google.requests).toEqual([]);
+    google.answers[`GET ${path}`] = { ...page, nextPageToken: 'more' };
+    google.answers[`GET ${path}?pageToken=more`] = { ...page, items: [busy] };
+    const first = await review();
+    expect(JSON.stringify(first)).not.toContain('Private visit');
+    expect(first.overlaps).toHaveLength(1);
+    expect(first.guests).toEqual([BO.email]);
+    expect(first.alternative).toEqual({ start: '2026-11-01T07:00:00.000Z', end: '2026-11-01T08:00:00.000Z' });
+    const next = await review({ slot: first.alternative });
+    expect(next.overlaps).toEqual([]);
+    await expect(review({ token: first.token })).rejects.toThrow(/expired/);
+    google.answers[`GET ${path}?pageToken=more`] = { ...page, items: [{ ...busy, start: { dateTime: slot.end }, end: { dateTime: '2026-11-01T08:00:00Z' } }] };
+    await review({ token: next.token });
+    await session.settled();
+    expect(google.requests.every(r => r.method === 'GET')).toBe(true);
+    expect(await session.results()).toMatchObject([{ status: 'denied', output: expect.stringContaining('Nothing was saved') }]);
+  });
+
+  it('can keep an overlap once and rechecks the selected calendar before notifying guests', async ({ expect }) => {
+    const { google, session, review } = await pending();
+    google.answers['GET /calendar/calendars/family/events'] = { ...page, items: [busy, busy] };
+    const checked = await review({ calendars: ['family'] });
+    expect(checked.overlaps).toHaveLength(1);
+    await review({ token: checked.token });
+    await session.settled();
+    await expect(review({ token: checked.token })).rejects.toThrow(/expired/);
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET', 'GET', 'GET', 'POST']);
+    expect(google.requests.at(-1)?.query.get('sendUpdates')).toBe('all');
+  });
+
+  it('fails closed on a missing page, then honors revoked read access and cancellation', async ({ expect }) => {
+    const { api, session, review, google } = await pending();
+    google.answers[`GET ${path}`] = { ...page, nextPageToken: 'more' };
+    await expect(review()).rejects.toThrow(/all events on primary/);
+    await api.call('PUT', '/v1/tools/mcp__orbit-calendar__list_events/rule', { rule: 'deny' });
+    await expect(review()).rejects.toThrow(/permissions/);
+    await session.decideNext('deny');
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET']);
+  });
+
+  it('resolves partial edits, skips only the edited instance and rejects a changed original', async ({ expect }) => {
+    const { google, session, review } = await pending(update, { eventId: 'busy', end: '2026-11-01T08:00:00Z' });
+    const original = { ...busy, etag: 'one', attendees: [{ email: BO.email }] };
+    google.answers[`GET ${path}/busy`] = { ...original, recurrence: ['RRULE:FREQ=DAILY'] };
+    await expect(review()).rejects.toThrow(/one occurrence/);
+    google.answers[`GET ${path}/busy`] = original;
+    google.answers[`GET ${path}`] = { ...page, items: [busy, { ...busy, id: 'free', transparency: 'transparent' }, { id: 'gone', status: 'cancelled' }] };
+    const checked = await review();
+    expect(checked.overlaps).toEqual([]);
+    expect(checked.guests).toEqual([BO.email]);
+    google.answers[`GET ${path}/busy`] = { ...original, etag: 'two' };
+    await review({ token: checked.token });
+    await session.settled();
+    expect(google.requests.every(r => r.method === 'GET')).toBe(true);
+  });
+
+  it('confirms an edited slot, preserves omitted guests, and sends a conditional patch exactly once', async ({ expect }) => {
+    const { google, session, review } = await pending(update, { eventId: 'busy', start: '2026-11-01T06:15:00Z', location: 'School' });
+    google.answers[`GET ${path}/busy`] = { ...busy, etag: '"v1"', attendees: [{ email: BO.email }] };
+    google.answers[`PATCH ${path}/busy`] = { id: 'busy' };
+    const moved = { start: '2026-11-01T14:30:00+05:45', end: '2026-11-01T15:00:00+05:45' };
+    const checked = await review({ slot: moved });
+    expect(checked).toMatchObject({ guests: [BO.email], ...moved });
+    await review({ token: checked.token });
+    await session.settled();
+    expect(google.requests.filter(r => r.method === 'PATCH')).toMatchObject([{
+      ifMatch: '"v1"', path: `${path}/busy`, body: { location: 'School', start: { dateTime: moved.start }, end: { dateTime: moved.end } },
+    }]);
+    expect(google.requests.at(-1)?.body).not.toHaveProperty('attendees');
+  });
+
+  it('expires after five minutes and invalidates a review after reconnecting the same email', async ({ expect }) => {
+    const { google, api, session, review } = await pending();
+    const first = await review();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * MINUTE);
+    try {
+      await expect(review({ token: first.token })).rejects.toThrow(/expired/);
+    } finally {
+      clock.mockRestore();
+    }
+    const second = await review();
+    await api.call('DELETE', `/v1/google/calendar/accounts/${ANA.sub}`);
+    await connect(api, 'calendar');
+    await expect(review({ token: second.token })).rejects.toThrow(/expired/);
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET']);
+    await session.decideNext('deny');
+  });
+
+  it('requires offsets on a repeated hour before reading anything', async ({ expect }) => {
+    const { google, session, review } = await pending(create, { ...draft, start: '2026-11-01T01:30:00' });
+    await expect(review()).rejects.toThrow(/offset/);
+    expect(google.requests).toEqual([]);
+    const resolved = await review({ slot: { start: '2026-11-01T01:30:00-05:00', end: '2026-11-01T02:00:00-05:00' } });
+    expect(resolved.overlaps).toEqual([]);
+    await session.decideNext('deny');
+    expect(google.requests.map(r => r.method)).toEqual(['GET']);
+  });
+
+  it('uses a 25-hour all-day interval across a repeated hour and respects an adjacent booking', async ({ expect }) => {
+    const { google, session, review } = await pending(create, { ...draft, start: '2026-11-01', end: '2026-11-02' });
+    google.answers[`GET ${path}`] = { ...page, items: [
+      { ...busy, start: { dateTime: '2026-11-02T04:30:00Z' }, end: { dateTime: '2026-11-02T05:00:00Z' } },
+      { ...busy, id: 'next', start: { dateTime: '2026-11-02T05:00:00Z' }, end: { dateTime: '2026-11-02T06:00:00Z' } },
+    ] };
+    expect((await review()).overlaps).toHaveLength(1);
+    await session.decideNext('deny');
   });
 });

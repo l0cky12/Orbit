@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { GoogleLogin, GoogleOverview, GoogleRecipient, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
+import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleRecipient, GoogleService, GoogleServiceId, GoogleSharing } from "../../../core/google/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
@@ -54,7 +54,7 @@ async function putSharing(recipient: string, allowed: boolean): Promise<void> {
   routineSuggestions?.invalidate();
   const sharing = await google.setSharing(recipient, allowed);
   if (sharing.recipients.find(({ id }) => id === recipient)?.allowed !== allowed) {
-    throw new Error("Skydocked could not confirm the change. Check sharing in Apps.");
+    throw new Error("Skydocked could not confirm the change. Check sharing in Settings > Permissions.");
   }
   await showSharing(Promise.resolve(sharing));
 }
@@ -70,11 +70,15 @@ export async function allowSharing(consented: Pick<GoogleRecipient, "id" | "labe
 
 export const stopSharing = (recipient: string) => putSharing(recipient, false);
 
-/** The one account that works in Skydocked. Google skips its account picker for a named account and asks for the added permissions in one visit. */
-export function onlyAccount(): string | undefined {
-  const accounts = shown.get().overview?.services.flatMap((service) => service.accounts) ?? [];
-  const working = new Set(accounts.filter(({ problem }) => !problem).map(({ id }) => id));
-  return working.size === 1 ? [...working][0] : undefined;
+export function otherAccounts(service: GoogleService): GoogleAccount[] {
+  const connected = new Set(service.accounts.map(({ id }) => id));
+  const accounts = shown.get().overview?.services.flatMap((each) => each.accounts) ?? [];
+  return [...new Map(accounts.filter(({ id }) => !connected.has(id)).map((account) => [account.id, account])).values()];
+}
+
+export async function renameGoogleAccount(account: string, nickname: string): Promise<void> {
+  const overview = await google.rename(account, nickname);
+  await show(Promise.resolve(overview));
 }
 
 export function signIn(service: GoogleServiceId, account?: string) {
@@ -102,6 +106,16 @@ export function cancelSignIn(login: GoogleLogin) {
     // Shown now, because a poll can overtake the refresh that follows and leave the cancelled sign-in on the page.
     if (isShown()) await show(Promise.resolve(cancelled));
   });
+}
+
+export async function uninstallGoogle(service: GoogleServiceId): Promise<void> {
+  routineSuggestions?.invalidate();
+  try {
+    await starting;
+    await google.uninstall(service);
+  } finally {
+    await refresh();
+  }
 }
 
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {

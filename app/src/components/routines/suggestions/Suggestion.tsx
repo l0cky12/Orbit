@@ -57,7 +57,7 @@ export function RoutineSuggestion({ shown }: { shown: ShownOffer }) {
       <div className="routine-suggestion-copy">
         <div role="status">
           <p className="routine-suggestion-plan">{SUMMARY[offer.service]} · {whenText(offer.schedule)}</p>
-          {offer.kind === "repeat" && <p>{REASON[offer.service].repeat}</p>}
+          {offer.kind === "repeat" && <p>{REASON[offer.service].repeat} Want to repeat this check?</p>}
         </div>
         <div className="routine-suggestion-actions">
           <button className="pill is-quiet" onClick={review} disabled={working}>Review routine</button>
@@ -84,7 +84,11 @@ function Review({ shown }: { shown: ShownOffer }) {
       review={{
         current: current === shown,
         offer: shown.offer,
-        details: <><p>{REASON[shown.offer.service][shown.offer.kind]}</p><ReadDetails read={shown.offer} /></>,
+        details: <>
+          <p>{REASON[shown.offer.service][shown.offer.kind]}</p>
+          {shown.offer.kind === "repeat" && <p>Pick your workdays under Chosen days or use Interval for a rotating schedule.</p>}
+          <ReadDetails read={shown.offer} />
+        </>,
         create: (draft) => suggestions.create(shown, draft),
       }}
     />

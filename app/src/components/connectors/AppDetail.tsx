@@ -56,9 +56,20 @@ export function AppDetailPage({ label, body, back }: { label: string; body: Reac
       event.preventDefault();
       back();
     };
+    // A confirmed uninstall can remove the button that held focus. Escape then
+    // reaches the native dialog as a cancel event without a keydown inside it.
+    const cancel = (event: Event) => {
+      if (event.target !== dialog || event.defaultPrevented || menuOpen()) return;
+      event.preventDefault();
+      back();
+    };
     button.current?.focus();
     dialog?.addEventListener("keydown", escape);
-    return () => dialog?.removeEventListener("keydown", escape);
+    dialog?.addEventListener("cancel", cancel);
+    return () => {
+      dialog?.removeEventListener("keydown", escape);
+      dialog?.removeEventListener("cancel", cancel);
+    };
   }, [back]);
   return (
     <section className="apps-detail-page" aria-label={label}>

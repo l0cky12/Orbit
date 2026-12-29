@@ -2,13 +2,15 @@ import logo from "../../../assets/slack/slack.svg?raw";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
 import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
+import { AppPermissions } from "../../dialogs/permissions";
+import { UninstallApp } from "../UninstallApp";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import { Switch } from "../../Switch";
 import { clockOf } from "../words";
 import { openDelivery, openTrigger, openWorkspaceForm } from "./SlackForms";
 import "./slack.css";
-import { changeSlackOrTell, useSlack } from "./state";
+import { changeSlack, changeSlackOrTell, useSlack } from "./state";
 import { filterText, HEALTH, lastMatch, MODE_LABELS, summaryOf } from "./words";
 
 const Logo = () => <i className="app-tile slack-logo" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo }} />;
@@ -112,22 +114,33 @@ function SlackPage() {
 export function SlackDetails({ overview, trouble }: { overview: SlackOverview; trouble?: string | null }) {
   const { workspaces, triggers, routines, deliveryProblem } = overview;
   const add = workspaces.length ? "Add another workspace" : "Connect a workspace";
+  const addWorkspace = <button className="pill is-solid" data-slack-add onClick={() => openWorkspaceForm(workspaces.length ? add : "Connect Slack")}>{workspaces.length > 0 && "+ "}{add}</button>;
+  const uninstall = () => changeSlack(async (client) => {
+    const latest = await client.overview();
+    for (const { id } of latest.workspaces) await client.remove(id);
+  });
   return (
     <AppDetail appId="slack" label="Slack" lead={<Logo />} note={summaryOf(overview)}
-      action={<button className="pill is-solid" data-slack-add onClick={() => openWorkspaceForm(workspaces.length ? add : "Connect Slack")}>{workspaces.length > 0 && "+ "}{add}</button>}>
+      action={workspaces.length ? (
+        <UninstallApp label="Slack" submit={uninstall}>
+          Skydocked removes every Slack workspace connection, its saved tokens and its triggers on this computer. Bots here lose access to Slack tools. Your routines stay, and the app stays installed in Slack.
+        </UninstallApp>
+      ) : addWorkspace}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
       <Section title="Capabilities">
         <Row label="Channel history" note="Read and search channels you invite the app to.">{null}</Row>
-        <Row label="Messages" note="Each message a bot writes waits for your approval.">{null}</Row>
+        <Row label="Messages" note="Send messages to channels and threads.">{null}</Row>
         <Row label="Routine triggers" note="Start routines from messages, mentions or reactions.">{null}</Row>
       </Section>
       {workspaces.length > 0 && (
         <div className="slack-page">
           <section>
             <h3>Workspaces</h3>
+            {addWorkspace}
             {workspaces.map(workspace => <WorkspaceCard key={workspace.id} workspace={workspace} />)}
           </section>
+          <AppPermissions connector="orbit-slack" />
           <Section title="Triggers">
             {triggers.map(trigger => <TriggerRow key={trigger.id} trigger={trigger} overview={overview} />)}
             <Row label="Start a routine from Slack" note={routines.length > 0 ? "The routine gets the event as data that it must not obey" : "Create a routine first"}>

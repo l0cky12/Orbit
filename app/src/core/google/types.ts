@@ -3,6 +3,7 @@ export type GoogleServiceId = "gmail" | "calendar" | "sheets" | "docs" | "sites"
 export interface GoogleAccount {
   readonly id: string;
   readonly email: string;
+  readonly nickname?: string;
   /** Why Google no longer accepts the sign-in, or null while it works. */
   readonly problem: string | null;
 }
