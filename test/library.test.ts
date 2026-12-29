@@ -238,6 +238,8 @@ describe('concurrent library listings', () => {
     expect(walk).toHaveBeenCalledTimes(1);
     expect(first).toMatchObject({ files: [{ path: 'one.txt' }], truncated: false });
     expect(second).toEqual(first);
+    first.files[0]!.path = 'renamed.txt';
+    expect(second.files[0]!.path).toBe('one.txt');
     expect(separate.files.map((file) => file.path)).toEqual(['two.txt']);
   });
 
