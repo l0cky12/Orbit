@@ -12,6 +12,8 @@ import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDeta
 import { closeDialog, openDialog } from "../../../ui/overlay-state";
 import { Icon } from "../../Icon";
 import { ask, Field, SubmitForm, textIn } from "../../dialogs/form";
+import { AppPermissions } from "../../dialogs/permissions";
+import { GoogleUninstall } from "./Uninstall";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { connectGoogle } from "./Sharing";
@@ -184,11 +186,11 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
     </>
   );
   if (detail) return (
-    <AppDetail appId={`google:${id}`} label={label} note={description} lead={lead} action={connect}>
+    <AppDetail appId={`google:${id}`} label={label} note={description} lead={lead} action={accounts.length ? <GoogleUninstall service={service} /> : connect}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section title="Permissions">
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
-        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Apps.">{null}</Row>
+        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Settings > Permissions.">{null}</Row>
       </Section>
       {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
@@ -197,6 +199,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
           <div className="setting-card">{accountRows}</div>
         </section>
       )}
+      {accounts.length > 0 && <AppPermissions connector={`orbit-${id}`} />}
     </AppDetail>
   );
   return (

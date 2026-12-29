@@ -210,7 +210,7 @@ test("without approval the sign-in waits for a consent that names the provider, 
   assert.match(text, /routines/);
   assert.match(text, /past chat results/);
   assert.match(text, /rule out training shared models/);
-  assert.match(text, /Stop sharing in Apps/);
+  assert.match(text, /Stop sharing in Settings &gt; Permissions/);
   assert.match(text, /href="https:\/\/www\.skydocked\.com\/privacy#sharing"/);
   assert.match(text, /Allow Claude \(Anthropic\) and continue to Google/);
   assert.match(text, />Cancel</);
@@ -254,7 +254,7 @@ test("an already approved provider is not written again", async (t) => {
   assert.equal(puts.mock.callCount(), 0);
 });
 
-test("Connect apps shows each provider's exact label, state and the action that changes it", () => {
+test("Settings shows each provider's exact label, state and the action that changes it", () => {
   const markup = sharingCard(sharingOf(true));
   assert.match(markup, />Claude \(Anthropic\)</);
   assert.match(markup, /data-sharing-state="allowed">Sharing/);

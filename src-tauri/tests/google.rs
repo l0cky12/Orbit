@@ -19,6 +19,7 @@ const PAGE: &str = "https://accounts.google.com/o/oauth2/v2/auth?state=x";
 #[tokio::test(flavor = "multi_thread")]
 async fn each_action_asks_its_own_route() {
     let daemon = Daemon::answering(|line| match line {
+        "DELETE /v1/google/gmail" => (200, overview(PAGE)),
         line if line.starts_with("DELETE") => (200, json!({ "removed": true })),
         _ => (200, overview(PAGE)),
     })
@@ -34,6 +35,7 @@ async fn each_action_asks_its_own_route() {
     client.set_google_default("gmail", "1002").await.unwrap();
     client.set_google_default("drive", "1001").await.unwrap();
     client.remove_google_account("gmail", "1002").await.unwrap();
+    client.uninstall_google_app("gmail").await.unwrap();
     let expected = [
         ("GET /v1/google", Value::Null),
         ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
@@ -44,6 +46,7 @@ async fn each_action_asks_its_own_route() {
         ("PUT /v1/google/gmail/default", json!({ "account": "1002" })),
         ("PUT /v1/google/drive/default", json!({ "account": "1001" })),
         ("DELETE /v1/google/gmail/accounts/1002", Value::Null),
+        ("DELETE /v1/google/gmail", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
 }
