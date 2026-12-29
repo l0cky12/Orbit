@@ -344,6 +344,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Ask a Bot to create a new Bot with its own chat | `create_bot`, bot list | `npx vitest run test/create-bot.test.ts`, `node --test app/test/created-bots.test.mjs` |
 | A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
 | A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |
 | A crash delivers nothing twice | `agentd` | `npx vitest run test/multi-agent-crash.test.ts` |

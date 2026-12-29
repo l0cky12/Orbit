@@ -4,6 +4,13 @@ import type { Secrets } from '../secrets.js';
 import { defineTool, type BuiltInTool, type ToolOutput } from '../tools.js';
 import type { Orchestrator } from './orchestrator.js';
 
+const BotDesign = z.strictObject({
+  name: z.string().trim().min(1).max(40).regex(/^[^\r\n\0]+$/),
+  about: z.string().trim().min(1).max(400).regex(/^[^\0]+$/),
+  instructions: z.string().trim().min(1).max(4000).regex(/^[^\0]+$/),
+});
+export type BotDesign = z.infer<typeof BotDesign>;
+
 const Text = z.string().trim().min(1).max(20_000);
 const Bot = z.string().min(1).max(200).describe('The id or the name of a Bot. list_teammates shows them.');
 const Worker = z.string().min(1).max(100).describe('The id that spawn_subagent returned');
@@ -11,6 +18,17 @@ const Worker = z.string().min(1).max(100).describe('The id that spawn_subagent r
 export function orchestrationTools(team: Orchestrator, { outputLimitBytes, secrets }: { outputLimitBytes: number; secrets: Secrets }): BuiltInTool[] {
   const ok = (output: string): ToolOutput => ({ status: 'ok', output: renderText(output, outputLimitBytes, secrets) });
   return [
+    defineTool({
+      name: 'create_bot',
+      description: 'Create a permanent Skydocked bot with its own chat. Use only when the user explicitly asks to create a bot, including after a draft. For ideas, drafts or review only, do not call this tool. Supply a short name, a one-sentence description and complete instructions. This does not connect apps, schedule work or send messages.',
+      schema: BotDesign,
+      access: 'needs_approval',
+      approvalReason: 'adds a bot with saved instructions',
+      check: (design) => {
+        if (secrets.mentionedIn(design).length) throw new Error('Leave saved secrets out of bot designs.');
+      },
+      run: async (design, { sessionId }) => ok(team.createBot(sessionId, design)),
+    }),
     defineTool({
       name: 'list_teammates',
       description: "List the user's other Bots with their ids.",

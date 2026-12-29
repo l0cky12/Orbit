@@ -94,6 +94,20 @@ async fn a_sync_gives_each_bot_a_session_once_and_sends_them() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bot_created_in_chat_keeps_its_session_when_the_desktop_accepts_it() {
+    let daemon = Daemon::answering(|line| match line {
+        "PUT /v1/agents" => (200, json!({ "created": [{ "id": "mail", "sessionId": "mail-chat" }] })),
+        _ => (404, json!({})),
+    })
+    .await;
+    daemon.client.sessions.set("pip", "pip-chat").unwrap();
+    daemon.client.multi_agent(action(bots(&["pip"]))).await.unwrap();
+    daemon.client.multi_agent(action(bots(&["pip", "mail"]))).await.unwrap();
+    let asked = daemon.asked();
+    assert_eq!(asked[1].1["agents"][1]["sessionId"], "mail-chat");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_agentd_forgot_is_replaced_instead_of_failing_every_sync() {
     let (made, puts) = (AtomicUsize::new(1), AtomicUsize::new(0));
     let daemon = Daemon::answering(move |line| match line {

@@ -139,6 +139,12 @@ export const routineSuggestions = isNative && isMainWindow && params.point === n
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
+export const botCreations = createStore({ revision: 0 });
+export function refreshCreatedBots() {
+  if (home) void home.refresh();
+  else botCreations.set({ revision: botCreations.get().revision + 1 });
+}
+
 export const native = isNative
   ? createNative({
       shell,
@@ -165,6 +171,7 @@ export const native = isNative
       },
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
+      onBotCreated: refreshCreatedBots,
       onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;

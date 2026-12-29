@@ -1,4 +1,5 @@
 import { OFFLINE_NOTE } from "../core/activity";
+import type { BotDesign } from "../core/bot-design";
 import { appsOff, freshWorld } from "../core/fresh";
 import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
 import type { Settlement } from "../core/question-card";
@@ -45,11 +46,13 @@ export interface NativeOptions {
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
   onNews(news: News): void;
+  onBotCreated?(): void;
   /** Includes stopped turns and routines. During replay, report the first batch with endings and coalesce the rest. */
   onTurnEnded(): void;
 }
 
 export interface NativeCore extends Mock {
+  addCreatedBots(bots: readonly CreatedBot[]): boolean;
   stopForMessage(botId: string, messageId: string): (() => void) | undefined;
   isWaiting(botId: string): boolean;
   settleQuestionCard(card: { botId: string; callId: string; settlement: Settlement }): Promise<void>;
@@ -63,10 +66,16 @@ export interface NativeCore extends Mock {
   resets(): number;
 }
 
+export interface CreatedBot extends BotDesign {
+  readonly id: string;
+  readonly sessionId: string;
+}
+
 interface Link {
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   readonly deciding: Set<string>;
+  readonly creating: Set<string>;
 }
 
 const LOADING = { phase: "loading" } as const;
@@ -126,7 +135,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -208,9 +217,14 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         link.chat = emptyChat;
         finishHistory(link);
         link.deciding.clear();
+        link.creating.clear();
         break;
       case "events": {
-        for (const event of update.events) if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
+        for (const event of update.events) {
+          if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
+          if (event.kind === "tool_call" && event.tool === "create_bot") link.creating.add(event.callId);
+          if (event.kind === "tool_result" && link.creating.delete(event.callId) && event.status === "ok") onBotCreated?.();
+        }
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
         if (update.events.some(({ kind }) => kind === "turn_ended")) {
@@ -242,7 +256,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
     links.set(id, link);
     start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
   }
@@ -393,6 +407,20 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     },
     resets: () => resets,
 
+    addCreatedBots(created) {
+      const world = mock.inspect();
+      let bots = world.bots;
+      const conversations = { ...world.conversations };
+      for (const { id, name, about, instructions } of created) {
+        if (deleted.has(id) || bots.some((bot) => bot.id === id)) continue;
+        bots = withNewBot(bots, freshBot(id, { name, about, instructions, color: "blue", shape: "pebble" }));
+        conversations[id] = [];
+      }
+      if (bots === world.bots) return false;
+      mock.replace({ bots, conversations });
+      followAll();
+      return true;
+    },
     createBot(look) {
       const bot = freshBot(`bot-${crypto.randomUUID()}`, look);
       const { bots, conversations } = mock.inspect();

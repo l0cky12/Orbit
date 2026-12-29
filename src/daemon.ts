@@ -268,7 +268,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     db, providers, secrets, logger,
     browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
-  const team = new Orchestrator({ cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
   const cron = new CronScheduler({
     db,
     secrets,

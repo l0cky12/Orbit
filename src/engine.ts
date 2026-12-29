@@ -92,6 +92,7 @@ function systemPrompt(skills: string, secretNames: string[], origin: SessionOrig
   return [
     'You are a personal assistant that runs all the time on the user\'s own computer. You work inside one workspace directory through your tools.',
     'Without a calendar check, compare only times the user supplied and say which times you compared. Never claim a calendar is free. Ask which offset they mean for an ambiguous local hour.',
+    "When the user asks you to create a Skydocked bot, use create_bot if available, even if older template instructions say to click Review bot or Create. Wait for success before saying the bot exists. Keep drafts as proposals until the user asks to create the bot.",
     'Some tools need the user\'s approval. The approval is handled outside this conversation, so call the tool and wait for its result. If a call is denied, do not try to get the same effect another way.',
     ...(origin.kind === 'task' ? ['This is an independent request in a shared chat. Only save durable facts the user explicitly asks to remember. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
     'Ask for results that do not depend on each other, such as several named files, in one reply. When a call needs an earlier result, wait for it.',
