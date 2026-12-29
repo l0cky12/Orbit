@@ -8,12 +8,13 @@ import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import { forgetCursor } from '../triggers/cursors.js';
 import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers/event.js';
+import { routineHealth, type RoutineHealth } from './health.js';
 import { firstRun, slotsAt, type Schedule, type TimedSchedule } from './schedule.js';
 import type { RoutineSuggestions } from './suggestions.js';
 
 type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
 type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined; changeAlerts?: boolean | undefined };
-export type Routine = RoutineDraft & { id: string; botId?: string; restrictedRead?: true; paused: boolean; changeAlerts: boolean; comparisonValue: string | null; nextRunAt: string | null; createdAt: string; updatedAt: string };
+export type Routine = RoutineDraft & { health?: RoutineHealth; id: string; botId?: string; restrictedRead?: true; paused: boolean; changeAlerts: boolean; comparisonValue: string | null; nextRunAt: string | null; createdAt: string; updatedAt: string };
 export type EventRoutine = Routine & { schedule: EventSchedule };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
@@ -68,6 +69,7 @@ export class Routines {
   readonly #suggestions: RoutineSuggestions | undefined;
   readonly #removing = new Set<string>();
   readonly #routineById;
+  readonly #health;
   readonly #historyVersion;
   readonly #historyRows;
   // Once Secrets replaces its version, the previous cache can be collected.
@@ -86,6 +88,7 @@ export class Routines {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS routine_slots ON routine_runs(routine_id, scheduled_for) WHERE scheduled_for IS NOT NULL;
     `);
+    this.#health = routineHealth(this.#db);
     this.#routineById = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`);
     this.#historyVersion = this.#db
       .prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version')
@@ -148,7 +151,8 @@ export class Routines {
     // An editor uses this timestamp as its version, even if the clock goes backwards.
     const updatedAt = new Date(Math.max(now.getTime(), Date.parse(before.updatedAt) + 1)).toISOString();
     const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, changeAlerts, nextRunAt: paused ? null : planned, updatedAt };
-    const startsAnew = before.paused !== paused || placeOf(schedule) !== placeOf(before.schedule);
+    const sourceChanged = placeOf(schedule) !== placeOf(before.schedule);
+    const startsAnew = before.paused !== paused || sourceChanged;
     this.#db.transaction(() => {
       this.#db
         .prepare(
@@ -156,7 +160,11 @@ export class Routines {
            WHERE id = @id`,
         )
         .run(toRow(after));
-      if (startsAnew) forgetCursor(this.#db, id);
+      if (startsAnew) {
+        forgetCursor(this.#db, id);
+        this.#db.prepare(`UPDATE routine_health SET checked_at = CASE WHEN ? THEN NULL ELSE checked_at END,
+          failed = 0, incident = NULL, blocked_by = NULL WHERE routine_id = ?`).run(Number(sourceChanged), id);
+      }
       if (changeAlerts !== before.changeAlerts) {
         if (changeAlerts) this.#db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)').run(id);
         else this.#db.prepare('DELETE FROM routine_alerts WHERE routine_id = ?').run(id);
@@ -164,6 +172,11 @@ export class Routines {
       }
     })();
     return this.#clean(after);
+  }
+
+  // An old review cannot clear later arrivals or undo a newer review.
+  reviewSkipped(id: string, through: number): boolean {
+    return this.#db.prepare('UPDATE routine_health SET reviewed = max(reviewed, @through) WHERE routine_id = @id AND skipped >= @through').run({ id, through }).changes > 0;
   }
 
   async remove(id: string): Promise<boolean> {
@@ -258,8 +271,15 @@ export class Routines {
   #fire(routine: Routine, nextRunAt: string, now: Date): void {
     const { due, next } = slotsAt(routine.schedule as TimedSchedule, nextRunAt, now);
     const recorded = this.#db.prepare('SELECT 1 FROM routine_runs WHERE routine_id = ? AND scheduled_for = ?').get(routine.id, due);
-    if (this.isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
-    else if (!recorded) this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
+    const [active] = this.#activeRuns(routine.id);
+    if (active) {
+      this.#db.prepare(`INSERT INTO routine_health (routine_id, blocked_by) VALUES (?, ?)
+        ON CONFLICT (routine_id) DO UPDATE SET blocked_by = excluded.blocked_by`).run(routine.id, active.sessionId);
+      this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
+    } else if (!recorded && !this.#removing.has(routine.id)) {
+      this.#db.prepare('UPDATE routine_health SET blocked_by = NULL WHERE routine_id = ?').run(routine.id);
+      this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
+    }
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
@@ -288,7 +308,8 @@ export class Routines {
     const shown = schedule.kind === 'interval' ? schedule : this.#secrets.redactDeep(schedule);
     const value = comparisonValue === null ? [] : [...redact(comparisonValue)];
     const preview = value.length > 240 ? `${value.slice(0, 239).join('')}…` : value.join('');
-    return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown, comparisonValue: preview || null };
+    const health = this.#health.get(rest.id);
+    return { ...rest, ...(health && { health }), title: redact(title), prompt: redact(prompt), schedule: shown, comparisonValue: preview || null };
   }
 
   isBusy(id: string): boolean {

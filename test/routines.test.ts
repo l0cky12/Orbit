@@ -221,9 +221,11 @@ describe('the routine clock', () => {
     routines.tick(at('10:10:00'));
     expect(slots(routine)).toEqual(['2030-01-01T10:05:00.000Z']);
     expect(logged).toContain('routine skipped a slot, because its last run is still active');
+    expect(routines.get(routine.id)?.health?.blockedBy).toBe(run.sessionId);
     await engine.stopTurn(run.sessionId, run.id);
     routines.tick(at('10:15:00'));
     expect(slots(routine)).toEqual(['2030-01-01T10:15:00.000Z', '2030-01-01T10:05:00.000Z']);
+    expect(routines.get(routine.id)?.health).toBeUndefined();
   });
 
   it('keeps the slot due when a run cannot start, and still runs the other routines', async ({ expect }) => {
