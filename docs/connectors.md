@@ -97,7 +97,7 @@ When you move chats with Google data, update Skydocked Home first. The chats kee
 
 Changing the server address requires a new choice. For OpenCode, configure a model with a service name such as `service/model`. Only that configured service can receive permission. If you select another service, Skydocked withholds Google data.
 
-Hosted voices use a separate permission for each reply you play or call you start. Choose **Offline voices** to keep playback on your computer. Text you copy into other apps or prompts can still leave this workspace.
+Hosted voices use a separate permission for each reply you play or call you start. Give the Bot a downloaded voice to keep playback on your computer. Text you copy into other apps or prompts can still leave this workspace.
 
 ### Use your own Google client
 

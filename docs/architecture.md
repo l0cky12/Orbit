@@ -346,7 +346,18 @@ These three work on text, so they do not depend on the speech engine that wrote 
 - **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. When the model fails, the draft gets the transcript as it was heard.
 - **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Offline voices skip `agentd`, as the next section explains. Quick Chat has no read aloud, because its page is not told when its window hides.
 
-On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Skydocked opens the list of offline voices.
+On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Skydocked asks for another voice for the Bot.
+
+### The voice of a Bot
+
+`app/src/core/voice/voices.ts` has the catalog: the voices of each pack and of each provider, with their real names and our own short notes. A Bot saves the source, the id and the name of its voice next to its speed. Calls and Play both read it through `voiceOfBot` in `app/src/ui/bot-voices.ts`.
+
+- **Upgrade.** Before each Bot had a voice, one choice in the settings applied to all of them. A Bot without a saved source still resolves to that choice, which Skydocked never changes again. Nothing is rewritten, so an older Skydocked can open the same data. An older Skydocked Home drops the source, and the Bot then goes back to that choice.
+- **New Bots.** They start with the first voice of the voice model in use, the setting `voiceModel`.
+- **What is offered.** The picker lists only voices whose pack is downloaded or whose key is set. For xAI and ElevenLabs it uses the list of the account, from `GET /v1/voice/voices`.
+- **When a voice goes away.** `troubleWith` says why. Play and calls then open the picker and never choose for the user.
+- **During a call.** A new voice applies to the next reply when it is on this computer or from the same service. A voice from another service is refused, because the user agreed to the first one only.
+- **Samples.** `POST /v1/voice/sample` keeps the sound of a hosted sample, so a provider charges for each voice once.
 
 ### Offline voices
 
@@ -356,7 +367,7 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 | --- | --- | --- |
 | `piper` | Piper medium | Kristin |
 | `kitten` | KittenTTS nano 0.8, 8-bit | Six of its eight. The other two speak too slowly |
-| `kokoro` | Kokoro v1.0, full precision | Five |
+| `kokoro` | Kokoro v1.0, full precision | All 28 English voices. It also has 26 in other languages, which Skydocked does not offer |
 | `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
 
 - **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what a Skydocked that ended early left there.
