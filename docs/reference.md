@@ -382,6 +382,7 @@ The daemon checks that everyone can download `byoBoxImage` before it creates any
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+If a Hetzner box starts with `run_command` unavailable, see [Recover command execution on an existing Hetzner box](hetzner-recovery.md).
 
 ## Commands
 
@@ -441,8 +442,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
-| `GET /v1/permissions` | | Returns permissions and cloud route status. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
-| `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
+| `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
+| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -519,7 +521,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
 | `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
-| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/speech` | `{provider, voice?, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, `voice` is the id that the provider gives the voice, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/sample` | `{provider, voice}` | One fixed line in the same format. The provider is asked once for each voice, and agentd keeps the sound in `voice-samples` in its home. |
+| `GET /v1/voice/voices` | | `{voices}`, with the `id` and `name` of each voice in your xAI and ElevenLabs accounts. A provider without a key or an answer is left out. |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |

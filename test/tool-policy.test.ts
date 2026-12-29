@@ -1,3 +1,4 @@
+import { enlist } from './cast.js';
 import { defaults } from '../src/permissions.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -327,4 +328,23 @@ describe('the approval history', () => {
     expect(formulas).toEqual(["'=1+1", "'+1", "'-1", "'@SUM(A1)", "'\tx", "'\uFF1D1+1"]);
     expect(toCsv([])).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n');
   });
+});
+
+it('a global block wins in Run everything and records the decision for each Bot', async ({ expect }) => {
+  const home = makeHome();
+  const { api } = await startInProcess(home);
+  const bots = await enlist(api, 'Pip', 'Quill');
+  await runEverything(api);
+  await setRule(api, 'write_file', 'deny');
+  for (const bot of Object.values(bots)) {
+    await bot.send(call('write_file', { path: 'blocked.txt', content: 'x' }));
+    expect(await bot.results()).toMatchObject([{ status: 'denied' }]);
+    expect((await bot.events()).some(event => event.kind === 'tool_started')).toBe(false);
+  }
+  expect(home.read('blocked.txt')).toBeNull();
+  const entries = await history(api);
+  expect(entries).toHaveLength(2);
+  for (const bot of Object.values(bots)) {
+    expect(entries.find(entry => entry.sessionId === bot.id)).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'rule' });
+  }
 });

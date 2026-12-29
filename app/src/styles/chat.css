@@ -457,3 +457,13 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .calendar-review input { display: block; width: 100%; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--bubble-border); border-radius: 6px; }
 .calendar-review .link-button { white-space: normal; text-align: start; }
 .calendar-review .card-actions { flex-wrap: wrap; }
+
+.pending-files button.office-open { position: static; width: auto; height: 52px; padding: 6px 34px 6px 10px; border-radius: 9px; justify-items: start; }
+.office-open span { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.office-open small { color: var(--text-faint); }
+.office-preview { display: grid; gap: 12px; padding: 18px 22px; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.office-preview input[type=search] { padding: 8px; border: 1px solid var(--dialog-border); border-radius: 8px; }
+.office-rows { max-height: 32vh; overflow: auto; }
+.office-rows label { display: flex; align-items: flex-start; gap: 10px; padding: 8px; white-space: pre-wrap; user-select: text; cursor: pointer; }
+.office-rows label:hover { background: var(--option-hover); }
+.office-preview .file-text { max-height: 18vh; }

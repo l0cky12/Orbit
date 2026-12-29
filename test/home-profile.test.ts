@@ -8,7 +8,7 @@ const bot = {
   id: 'bee', name: 'Bee', instructions: 'Keep it short', selection: null,
   profile: {
     id: 'bee', name: 'Bee', templateId: 'editor', about: 'Editor', shape: 'bean', color: 'purple', language: 'English',
-    tasks: [{ title: 'Draft', step: 'Polish', progress: 0.4 }], suggestions: [], voice: { name: 'Alice', speed: 1 },
+    tasks: [{ title: 'Draft', step: 'Polish', progress: 0.4 }], suggestions: [], voice: { name: 'Alice', speed: 1, source: 'kokoro', id: 'bf_alice' },
     computer: { state: 'awake', label: 'private-path' }, apps: { mail: true }, preview: 'private draft', unread: true, localToken: 'private-token',
   },
 };

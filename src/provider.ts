@@ -23,8 +23,11 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
+/** Only visible text deltas. The returned reply remains authoritative. */
+export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+
 export interface Provider {
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -108,8 +111,8 @@ async function send(request: ApiRequest, init: { method: string; body?: string }
 
 export const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
 
-export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Promise<T> {
-  const response = await send(request, { method: 'GET' });
+export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>, requestFetch?: typeof fetch): Promise<T> {
+  const response = await send(request, { method: 'GET' }, requestFetch);
   const reply = schema.safeParse(parseJson(await response.text().catch(lostIn(request, 'lost the connection to'))));
   if (!reply.success) throw malformed(new URL(request.url).host);
   return reply.data;

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { eventText } from "../../core/triggers/words";
 import type { Routine } from "../../core/types";
-import { troubleOf } from "../../native/bridge";
+import { isNative, troubleOf } from "../../native/bridge";
 import type { RoutineOffer, SuggestionDraft } from "../../native/routine-offer";
 import { whenText } from "../../native/schedule";
 import { build } from "../../ui/build";
@@ -13,6 +13,7 @@ import { EventBuilder } from "./events/EventBuilder";
 import { TestFilter } from "./events/TestFilter";
 import { draftOf, isSameWhen, writeDraft, type Draft } from "./schedule-draft";
 import { previewOf, previewSchedule } from "./schedule-preview";
+import { RoutineHost } from "./RoutineHost";
 import { ScheduleBuilder, SchedulePreview } from "./ScheduleBuilder";
 import { useReadAccess } from "./suggestions/ReadAccess";
 
@@ -102,7 +103,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
       submit = () => review.create(draft);
     } else {
       const updated = access?.updatedAt ? { on: false, updatedAt: access.updatedAt } : {};
-      submit = () => core.saveRoutine({ botId, routine: { on: true, ...rest, ...updated, title, ...plan, changeAlerts, ...(prompt !== undefined && { prompt }) } });
+      submit = () => core.saveRoutine({ botId, routine: { on: !fields.has("startPaused"), ...rest, ...updated, title, ...plan, changeAlerts, ...(prompt !== undefined && { prompt }) } });
     }
     const dialog = form.closest("dialog");
     submitted.current = true;
@@ -120,7 +121,7 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
   };
   return (
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}>
-      {review?.details ?? access?.details ?? (!routine && <p>{build.routines.note}</p>)}
+      {review?.details ?? access?.details ?? (!routine && !isNative && <p>{build.routines.note}</p>)}
       <Field
         label={initialPrompt === undefined ? "What should happen" : "Routine title"}
         name="title"
@@ -161,6 +162,13 @@ export function RoutineForm({ botId, routine, onSaved, review }: RoutineFormProp
             ? <p className="schedule-problem" role="status">{writtenEvent.problem}</p>
             : <TestFilter key={JSON.stringify([writtenEvent.event.source, writtenEvent.event.filter])} event={writtenEvent.event} routineId={routine?.id} />}
         </>
+      )}
+      {isNative && <RoutineHost />}
+      {isNative && !routine && !review && kind === "schedule" && (
+        <label className="routine-change-alerts">
+          <input type="checkbox" name="startPaused" />
+          Start paused so I can test with Run now before enabling the schedule
+        </label>
       )}
       <label className="routine-change-alerts">
         <input type="checkbox" name="changeAlerts" defaultChecked={routine?.changeAlerts} />

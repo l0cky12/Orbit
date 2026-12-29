@@ -1,11 +1,9 @@
 import type { WorkspaceItem } from "../../core/library/types";
-import { languages, voices } from "../../core/sample";
-import type { Bot, LibraryItem, Voice } from "../../core/types";
+import type { LibraryItem } from "../../core/types";
 import { copyText } from "../../ui/actions";
 import { openMenu, toast, type Anchor } from "../../ui/overlay-state";
-import { core, useWorld, view } from "../../ui/session";
+import { core, view } from "../../ui/session";
 import { SORT, type Sort } from "../../ui/state";
-import { Avatar, cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { askDelete, openWorkspaceFile, saveToDownloads } from "../dialogs/workspace-file";
 import { FILTERS } from "./filters";
@@ -59,55 +57,3 @@ export function openWorkspaceItemMenu(anchor: Anchor, item: WorkspaceItem) {
     { side: "end", width: 200 },
   );
 }
-
-const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
-
-function VoicePanel({ botId }: { botId: string }) {
-  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
-  if (!bot) return null;
-  const { voice } = bot;
-  const change = (patch: Partial<Voice>) => core.updateBot({ botId, patch: { voice: { ...voice, ...patch } } });
-  const last = SPEEDS.length - 1;
-  const at = SPEEDS.indexOf(voice.speed);
-  return (
-    <div className="voice-panel">
-      <label className="voice-speed">
-        <span>Speed</span>
-        <input
-          type="range"
-          min="0"
-          max={last}
-          value={at}
-          aria-label="Speed"
-          style={cssVars({ "--at": `${(at / last) * 100}%` })}
-          onChange={(event) => change({ speed: SPEEDS[event.target.valueAsNumber] ?? 1 })}
-        />
-        <output>{`${voice.speed.toFixed(1)}x`}</output>
-      </label>
-      <div className="voice-grid">
-        {voices.map(({ name, note }) => (
-          <button key={name} data-voice={name} aria-pressed={name === voice.name} onClick={() => change({ name })}>
-            <span>{name === voice.name && <Avatar bot={bot} size="16px" />}</span>
-            <b>{name}</b>
-            <small>{note}</small>
-          </button>
-        ))}
-      </div>
-      <p>Names here are placeholders. Choose the playback voice in Settings › Voice › Read aloud.</p>
-    </div>
-  );
-}
-
-export const openVoiceMenu = (anchor: Anchor, botId: string) =>
-  openMenu(anchor, [{ body: <VoicePanel botId={botId} /> }], { side: "end", width: 268 });
-
-export const openLanguageMenu = (anchor: Anchor, bot: Bot) =>
-  openMenu(
-    anchor,
-    languages.map((language) => ({
-      label: language,
-      checked: language === bot.language,
-      run: () => core.updateBot({ botId: bot.id, patch: { language } }),
-    })),
-    { side: "end", width: 160 },
-  );

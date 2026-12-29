@@ -16,7 +16,7 @@ import { isGoogleTool } from './google/services.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { FactOrigins, MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
-import { decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
+import { appBlocked, decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
 import { approvalReason, deniedByRule, type Gated } from './policy.js';
 import { isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
@@ -187,15 +187,15 @@ export class Engine {
 
   #closeDeniedApprovals(approvals: PendingApproval[]): void {
     for (const { sessionId, callId, tool } of approvals) {
-      if (this.#gate(tool, undefined, { kind: 'chat' }).rule !== 'deny') {
-        const origin = this.#log.read(sessionId, 0, 1)[0];
-        if (origin?.kind !== 'session_created' || !isRestricted(origin.origin) || !this.#restrictedProblem(origin.origin)) continue;
-      }
+      const active = fold(this.#log.read(sessionId)).turn;
+      if (!active) continue;
+      const gate = this.#gate(tool, undefined, active);
+      if (gate.rule !== 'deny' && !this.#restrictedProblem(active.origin)) continue;
       const closed = this.#log.transaction(() => {
         const { turn } = fold(this.#log.read(sessionId));
         if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return false;
         this.#holdFollowUps(sessionId);
-        this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: this.#restrictedProblem(turn.origin) ?? deniedByRule(tool) }]);
+        this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: this.#restrictedProblem(turn.origin) ?? gate.denial ?? deniedByRule(tool) }]);
         return true;
       });
       if (closed) this.#kick(sessionId);
@@ -292,9 +292,9 @@ export class Engine {
   #calendarAccess(call: Call, turn: Turn) {
     const read = 'mcp__orbit-calendar__list_events';
     return !!this.#google && !this.#sharing.refused(turn.selection, turn.voiceCall) &&
-      this.#tools.find(read)?.owner === this.#google && this.#gate(read, {}, turn.origin).rule !== 'deny' &&
+      this.#tools.find(read)?.owner === this.#google && this.#gate(read, {}, turn).rule !== 'deny' &&
       this.#tools.permissions?.groups['mcp__orbit-calendar:reads'] !== 'deny' &&
-      this.#tools.find(call.tool)?.owner === this.#google && this.#gate(call.tool, call.input, turn.origin).rule !== 'deny';
+      this.#tools.find(call.tool)?.owner === this.#google && this.#gate(call.tool, call.input, turn).rule !== 'deny';
   }
 
   #calendarCurrent(call: Call, turn: Turn, review: CalendarReview) {
@@ -458,9 +458,26 @@ export class Engine {
           }
           const conversation = buildConversation(events);
           const offline = voiceCall === 'offline';
-          const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
-          const reply = await this.#attachments.complete(provider, { ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline }, signal);
-          return this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          const sideQuestion = origin.kind === 'task' && voiceCall === 'standard';
+          const system = [
+            conversation.system,
+            ...(voiceCall ? [SPOKEN_REPLY] : []),
+            ...(offline ? [OFFLINE_NO_TOOLS] : []),
+            ...(sideQuestion ? ['Answer this separate question without tools. Speech cannot approve the other request.'] : []),
+          ].join('\n\n');
+          const root = this.#rootOrigin(turn.origin);
+          const tools = offline || sideQuestion ? [] : conversation.tools.filter(({ name }) => !this.#blocked(name, turn.scope, root));
+          const draft = origin.kind === 'chat' || origin.kind === 'task'
+            ? this.#log.draft(origin.kind === 'task' ? origin.parentSessionId : sessionId, turnId, signal) : undefined;
+          try {
+            const reply = await this.#attachments.complete(provider, {
+              ...conversation, system, tools, allowTools: !offline && !sideQuestion,
+            }, signal, draft);
+            if (sideQuestion && reply.content.some(isToolUse)) throw new Error('A spoken follow-up cannot run tools. Ask again when the current action finishes.');
+            return await this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          } finally {
+            draft?.close();
+          }
         }, undefined, origin.kind === 'task' ? events : undefined);
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -557,22 +574,22 @@ export class Engine {
    */
   #guarded(route: Route, exposed: () => void, includesGoogle = false): Provider {
     const provider = this.#providers.resolve(route.selection, route.voiceCall);
-    const complete: Provider['complete'] = async (request, signal) => {
+    const complete: Provider['complete'] = async (request, signal, listener) => {
       const refused = this.#sharing.refused(route.selection, route.voiceCall);
       const offersGoogle = request.tools.some(({ name }) => isGoogleTool(name));
       if (!refused) {
         if (offersGoogle) exposed();
         // CLI startup and alias retries can pause after the initial consent check.
-        if (provider instanceof CliProvider) return provider.complete(request, signal, () => {
+        if (provider instanceof CliProvider) return provider.complete(request, signal, { beforeSend: () => {
           const now = this.#sharing.refused(route.selection, route.voiceCall);
           if (now && (includesGoogle || offersGoogle || this.#sharing.holdsGoogleData(route.sessionId))) throw new GoogleDataWithheld(now);
-        });
-        return provider.complete(request, signal);
+        } });
+        return provider.complete(request, signal, listener);
       }
       if (includesGoogle || this.#sharing.holdsGoogleData(route.sessionId)) throw new GoogleDataWithheld(refused);
-      if (!offersGoogle) return provider.complete(request, signal);
+      if (!offersGoogle) return provider.complete(request, signal, listener);
       const tools = request.tools.filter(({ name }) => !isGoogleTool(name));
-      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal);
+      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal, listener);
     };
     // Keeps the provider's class visible, because Attachments retries a CLI that refuses images.
     return Object.create(provider, { complete: { value: complete } }) as Provider;
@@ -653,7 +670,7 @@ export class Engine {
     if (calls.length > 0) {
       // Resolve account names before review so the reviewer and the tool see the same destination.
       const prepared = calls.map(block => {
-        const { tool, rule } = this.#gate(block.name, block.input, turn.origin);
+        const { tool, rule } = this.#gate(block.name, block.input, turn);
         if (!tool?.prepare || rule === 'deny' || turn.voiceCall === 'offline' || this.#sharing.refused(turn.selection, turn.voiceCall)) return { block };
         try {
           return { block: { ...block, input: tool.prepare(block.input) } };
@@ -703,7 +720,7 @@ export class Engine {
     const refused = isGoogleTool(block.name) ? this.#sharing.refused(selection, voiceCall) : null;
     if (refused) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: googleToolRefusal(refused) }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, origin, review);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope }, review);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -742,7 +759,7 @@ export class Engine {
 
   async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal, google: boolean) {
     if (turn.voiceCall === 'offline') return [];
-    const pending = calls.map(block => this.#gate(block.name, block.input, turn.origin).pending);
+    const pending = calls.map(block => this.#gate(block.name, block.input, turn).pending);
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
     const messages = events.flatMap(event => {
@@ -768,15 +785,28 @@ export class Engine {
     }));
   }
 
-  #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #rootOrigin(origin: SessionOrigin) {
+    const parent = origin.kind === 'subagent' ? this.#log.read(origin.parentSessionId, 0, 1)[0] : undefined;
+    return parent?.kind === 'session_created' ? parent.origin : origin;
+  }
+
+  #blocked(name: string, scope: Scope, root: SessionOrigin) {
+    const settings = this.#tools.permissions ?? defaults;
+    const owner = 'botId' in root ? root.botId : undefined;
+    return appBlocked(settings, scope, name) || appBlocked(settings, owner ?? null, name);
+  }
+
+  #gate(name: string, input: unknown, { origin, scope }: Pick<Turn, 'origin' | 'scope'>, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
       ? { ...saved, reviewer: this.inheritedReviewer } : saved;
+    const root = this.#rootOrigin(origin);
+    if (this.#blocked(name, scope, root)) {
+      return { tool: null, rule: 'deny', denial: 'Not run: this Bot is blocked from using this app in Manage. Do not retry another way.' };
+    }
     const restricted = isRestricted(origin) ? this.#suggestions?.gate(origin, name, input) ?? { tool: null, rule: 'deny' as const } : undefined;
     if (restricted?.rule === 'deny') return restricted;
-    const parent = origin.kind === 'subagent' ? this.#log.read(origin.parentSessionId, 0, 1)[0] : undefined;
-    const root = parent?.kind === 'session_created' ? parent.origin : origin;
     const base = this.#tools.gate(name, root);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
     const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent' };
@@ -808,7 +838,7 @@ export class Engine {
     const route = { sessionId, selection: turn.selection, voiceCall: turn.voiceCall };
     const refused = isGoogleTool(call.tool) ? this.#sharing.refused(route.selection, route.voiceCall) : null;
     if (refused) return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', googleToolRefusal(refused));
-    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, origin, call.review);
+    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review);
     if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', denial ?? deniedByRule(call.tool));
     const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
     if (pending || (call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
@@ -823,7 +853,7 @@ export class Engine {
       if (names.length > 0) this.#secrets.used(names, fold(this.#log.read(sessionId)).title);
       const read = names.length === 0 ? this.#suggestions?.started(tool, call, turn) : null;
       const beforeSend = () => {
-        const live = this.#gate(call.tool, call.input, origin, call.review);
+        const live = this.#gate(call.tool, call.input, turn, call.review);
         if (!live.tool || live.rule === 'deny') throw new Error(live.denial ?? deniedByRule(call.tool));
         if (live.pending || (allowedByARule && live.rule !== 'allow') || (call.access === 'safe' && live.rule === 'ask')) throw new Error(NOW_NEEDS_APPROVAL);
       };

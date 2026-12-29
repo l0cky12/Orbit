@@ -55,7 +55,7 @@ function scheduleOf(when: string): TimedSchedule {
   return schedule;
 }
 
-export const newRoutine = ({ title, prompt = title, when, event, changeAlerts }: Wanted): RoutineChange => ({ title, prompt, schedule: event ?? scheduleOf(when), ...(changeAlerts && { changeAlerts }) });
+export const newRoutine = ({ title, prompt = title, when, event, on, changeAlerts }: Wanted): RoutineChange => ({ title, prompt, schedule: event ?? scheduleOf(when), ...(!on && { paused: true }), ...(changeAlerts && { changeAlerts }) });
 
 /** An event schedule is never rebuilt from its text. It is sent only when the form changed it, and a title or pause leaves it as agentd has it. */
 function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<RoutineChange, "schedule"> {

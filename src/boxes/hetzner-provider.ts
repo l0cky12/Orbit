@@ -113,6 +113,19 @@ RestartSec=15
 WantedBy=multi-user.target
 `;
 
+function serviceFiles(image: string) {
+  return [
+    { path: '/usr/local/sbin/orbit-box-create', permissions: '0755', content: createScript(image) },
+    { path: '/etc/systemd/system/orbit-box.service', permissions: '0644', content: service() },
+  ];
+}
+
+/** Offline recovery keeps the installed image, credentials, Tailscale identity and named volumes. */
+export function stageHetznerService(image: string) {
+  if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Expected the full local Docker image ID of the existing box');
+  return serviceFiles(image);
+}
+
 /** JSON is valid YAML, so no value can break out of its place. */
 function cloudInit({ image, host, token, tailscaleKey }: { image: string; host: string; token: string; tailscaleKey: string }): string {
   return `#cloud-config\n${JSON.stringify({
@@ -122,8 +135,7 @@ function cloudInit({ image, host, token, tailscaleKey }: { image: string; host: 
       { path: '/etc/orbit-box/env', permissions: '0600', content: `ORBIT_BOX_TOKEN=${token}\nORBIT_BOX_PORT=${PORT}\n` },
       { path: '/etc/orbit-box/tailscale-key', permissions: '0600', content: tailscaleKey },
       { path: '/usr/local/sbin/orbit-box-setup', permissions: '0755', content: setupScript(host) },
-      { path: '/usr/local/sbin/orbit-box-create', permissions: '0755', content: createScript(image) },
-      { path: '/etc/systemd/system/orbit-box.service', permissions: '0644', content: service() },
+      ...serviceFiles(image),
     ],
     runcmd: [
       ['systemctl', 'daemon-reload'],

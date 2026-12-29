@@ -4,6 +4,7 @@ import { AgentEvent, type Session } from '../src/api/schema';
 import { createChat, createChats, selectionOf, titleFrom } from '../src/state/chat';
 import { createUnsent } from '../src/state/connection';
 import { memoryVault } from './helpers';
+import { createCall, type Input } from '../src/voice/call';
 
 const at = '2026-01-01T00:00:00.000Z';
 const offline = () => new DaemonError('unreachable', 'offline');
@@ -71,6 +72,37 @@ test('the first message makes the conversation, and the reply arrives on its own
   say({ kind: 'turn_ended', status: 'completed', reason: '' });
   await vi.waitFor(() => expect(texts(state())).toEqual(['Plan my week\nplease', 'Sure.']));
   expect(state().transcript.turnId).toBeNull();
+});
+
+test('a call posts only recognized text and speaks its own committed reply through the chat stream', async () => {
+  const { chat, client, say, state } = open('s1');
+  await ready(state);
+  let emit: (event: Input) => void = () => {};
+  const speak = vi.fn<(text: string) => Promise<void>>(async () => {});
+  const call = createCall({
+    start: async () => 'ready',
+    speak,
+    interrupt: async () => {},
+    stop: async () => {},
+    addListener(_name, listener) {
+      emit = listener;
+      return { remove: () => { emit = () => {}; } };
+    },
+  }, async () => true, chat);
+  try {
+    await call.start();
+    for (let i = 0; i < 3; i++) emit({ kind: 'level', rms: 0.08, ms: 20, playing: false });
+    emit({ kind: 'text', text: 'Draft', final: false });
+    expect(client.post).not.toHaveBeenCalled();
+    emit({ kind: 'text', text: 'What time is it?', final: true });
+    expect(client.post.mock.calls).toStrictEqual([['s1', { turnId: 't1', text: 'What time is it?', selection: undefined }]]);
+    say({ kind: 'assistant_message', turnId: 'elsewhere', content: [{ type: 'text', text: 'Other reply' }], model: 'm' });
+    say({ kind: 'assistant_message', content: [{ type: 'text', text: 'It is noon.' }], model: 'm' });
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledExactlyOnceWith('It is noon.'));
+  } finally {
+    call.end();
+    chat.pause();
+  }
 });
 
 test('a message that did not go out can be sent again as the same turn', async () => {

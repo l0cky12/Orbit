@@ -164,7 +164,12 @@ function callLookup(items: readonly Item[], events: readonly AgentEvent[]) {
 }
 
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
-  const items = [...chat.items];
+  const drafts = new Map<string, TextItem>();
+  const items = chat.items.filter(item => {
+    if (item.kind !== "text" || !item.id.startsWith("draft:")) return true;
+    drafts.set(item.id, item);
+    return false;
+  });
   const approvalOwners = new Map(chat.approvalOwners);
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
@@ -184,6 +189,15 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     items[lookup(callId, "approval")] as ApprovalItem | undefined;
 
   for (const event of events) {
+    if (event.kind === "assistant_draft") {
+      if (!active.has(event.turnId)) continue;
+      const id = `draft:${event.turnId}`;
+      drafts.set(id, { id, kind: "text", from: "bot", md: event.text });
+      continue;
+    }
+    if (event.kind === "assistant_message" || event.kind === "turn_ended" || event.kind === "model_deferred" || event.kind === "request_rejected") {
+      drafts.delete(`draft:${event.turnId ?? turnId}`);
+    }
     const at = Date.parse(event.at);
     switch (event.kind) {
       case "chat_pending":
@@ -310,6 +324,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     lastAt = at;
   }
 
+  items.push(...drafts.values());
   const requests = [...active.values()];
   turnId = requests.at(-1)?.turnId ?? null;
   if (!turnId) return { items, turnId, status, waiting: false, lastAt };

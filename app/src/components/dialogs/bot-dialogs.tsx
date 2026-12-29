@@ -8,12 +8,11 @@ import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { chatChange, core, home, useWorld } from "../../ui/session";
+import { chatChange, core, home } from "../../ui/session";
 import { AccountSelect } from "../models/AccountSelect";
-import { Icon } from "../Icon";
+import { BotApps, saveBlocks } from "./bot-apps";
 import { RoutineForm } from "../routines/RoutineForm";
-import { Switch } from "../Switch";
-import { AreaField, ask, Field, FormButtons, textIn } from "./form";
+import { AreaField, ask, Field, FormButtons, SubmitForm, textIn } from "./form";
 import { DraftFace, LookPicker, useDraftLook, type Face } from "./look-picker";
 
 const findBot = (id: string) => core.snapshot().bots.find((bot) => bot.id === id);
@@ -102,14 +101,13 @@ function useModelChoices(current: ModelId | undefined): readonly { key: string; 
 }
 
 function Manage({ bot }: { bot: Bot }) {
-  const apps = useWorld((world) => world.apps);
-  const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
+  const [changed, setChanged] = useState<Record<string, boolean>>({});
   const [model, setModel] = useState(bot.selection ? keyOf(bot.selection) : "");
   const choices = useModelChoices(bot.selection);
   const selection = choices.find(({ key }) => key === model)?.selection;
   const [account, setAccount] = useState(bot.selection?.account ?? "");
-  const allowed = { ...bot.apps, ...changed };
-  const save = (form: FormData) =>
+  const save = async (form: FormData) => {
+    await saveBlocks(bot.id, changed);
     core.updateBot({
       botId: bot.id,
       patch: {
@@ -121,11 +119,11 @@ function Manage({ bot }: { bot: Bot }) {
           ...(bot.selection?.effort && keyOf(bot.selection) === model && { effort: bot.selection.effort }),
           ...(account && { account }),
         },
-        apps: allowed,
       },
     });
+  };
   return (
-    <form method="dialog" onSubmit={(event) => save(new FormData(event.currentTarget))}>
+    <SubmitForm confirm="Save" busyLabel="Saving…" troubleClass="fine" submit={save}>
       <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
       <label className="field">
         <span>{`What ${bot.name} does`}</span>
@@ -154,27 +152,8 @@ function Manage({ bot }: { bot: Bot }) {
         <span id="model-note">A model you pick in the chat bar comes first.</span>
       </label>
       {selection && <AccountSelect provider={selection.provider} account={account} onChange={setAccount} />}
-      <div className="field">
-        <span>Can use</span>
-        <ul className="app-switches">
-          {apps.map(({ name, icon, note, on: connected }) => {
-            const on = allowed[name] ?? connected;
-            return (
-              <li key={name}>
-                <Icon name={icon} size={16} />
-                <span>
-                  <b>{name}</b>
-                  <small>{note}</small>
-                </span>
-                <Switch type="button" on={on} label={name} data={{ "data-app": name }} onToggle={() => setChanged({ ...changed, [name]: !on })} />
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <p className="fine">These connections are fictional. Switching one on does not contact a service.</p>
-      <FormButtons confirm="Save" />
-    </form>
+      <BotApps botId={bot.id} changes={changed} change={setChanged} />
+    </SubmitForm>
   );
 }
 
