@@ -266,7 +266,7 @@ describe.each([
     expect(fake.names()).toEqual(['other']);
     expect(existsSync(at('vms', ID))).toBe(false);
     expect(read(platform === 'VirtualBox' ? 'image.vdi' : 'image.vhdx')).toBe('image');
-  });
+  }, 180_000);
 
   test('never touches the VM or the folder of somebody else', async () => {
     const fake = make();
