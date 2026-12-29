@@ -1288,19 +1288,59 @@ describe.concurrent('the connector routes', () => {
 describe.concurrent('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
-  it.sequential('offer the four services, and say which fields are secret', async ({ expect }) => {
+  it.sequential('keeps the original setup fields and lists browser presets with categories', async ({ expect }) => {
     vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
     expect(JSON.stringify(listed)).not.toContain('orbit-test');
     expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
-    expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
+    const original = ['github', 'google-workspace', 'vercel', 'tailscale'];
+    expect(listed.filter(({ id }) => original.includes(id)).map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
       ['github', []],
       ['google-workspace', ['clientSecret']],
       ['vercel', ['token']],
       ['tailscale', []],
     ]);
+    expect(new Set(listed.map(({ id }) => id)).size).toBe(listed.length);
+    expect(listed).toContainEqual(expect.objectContaining({ id: 'linear', category: 'Productivity', fields: [], cli: null }));
+    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'paypal', 'scholar-gateway', 'webflow']));
+    for (const { id, fields, cli, category } of listed.filter(({ id }) => !original.includes(id))) {
+      expect(fields).toEqual([]);
+      expect(cli).toBeNull();
+      expect(category).toBeTruthy();
+      expect(builtIn(id, {})).toMatchObject({ name: id, server: { type: 'http', url: expect.stringMatching(/^https:\/\//), auth: { type: 'oauth', ownClient: false } } });
+    }
+  });
+
+  it('can cancel, deny, and retry browser sign-in for a catalog app', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: 'oauth', publicClient: true });
+    const linear = presets.find(({ id }) => id === 'linear')!;
+    const preset: Preset = {
+      ...linear,
+      build: (values) => {
+        const built = linear.build(values);
+        if (built.server.type !== 'http') throw new Error('expected an HTTP preset');
+        return { ...built, server: { ...built.server, url: mock.url } };
+      },
+    };
+    const { api } = await startInProcess(makeHome(), undefined, { presets: [preset] });
+    await expect(add(api, { preset: 'linear', values: { token: TOKEN } })).rejects.toThrow('400');
+    expect(await add(api, { preset: 'linear', values: {} })).toMatchObject({ preset: 'linear', status: 'needs_sign_in' });
+
+    const cancelled = await callbackOf(await login(api, 'linear'));
+    await api.call('POST', '/v1/connectors/linear/login/cancel');
+    expect((await fetch(cancelled)).status).toBe(400);
+
+    const denied = new URL(await callbackOf(await login(api, 'linear')));
+    denied.searchParams.delete('code');
+    denied.searchParams.set('error', 'access_denied');
+    expect((await fetch(denied)).status).toBe(400);
+    expect((await settled(api, 'linear')).login).toMatchObject({ state: 'failed', error: expect.stringContaining('access_denied') });
+    expect(mock.issued).toEqual([]);
+
+    expect(await signIn(api, 'linear')).toMatchObject({ status: 'connected', toolCount: 3, login: null });
+    expect(mock.registrations).toBe(3);
   });
 
   it('build the server of each provider', ({ expect }) => {

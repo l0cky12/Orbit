@@ -571,7 +571,7 @@ async fn start_connector_login(
     account: Option<String>,
 ) -> Answer<Connector> {
     let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
-    if let Some(page) = started.github_sign_in_url() {
+    if let Some(page) = started.browser_sign_in_url() {
         windows::open_sign_in(page);
     }
     Ok(started)
