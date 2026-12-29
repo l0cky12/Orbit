@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DockerHost } from '../src/boxes/docker-host.js';
 import { BoxError } from '../src/boxes/types.js';
+import { dockerIn } from '../src/boxes/vm-guest.js';
 import { MachineFile, VmHostProvider, type VmDriver } from '../src/boxes/vm-provider.js';
 import { boxProviderContract } from './box-contract.js';
 import { DockerEngine } from './docker-engine.js';
@@ -136,4 +137,23 @@ describe('a host of virtual machines', () => {
     await expect(provider.provision('another')).rejects.toMatchObject({ kind: 'host_denied' });
     expect((await provider.listBoxes()).map(({ name }) => name)).toEqual(['research']);
   });
+});
+
+it.skipIf(process.platform === 'win32')('reaches a VM on the private network of a remote host through that host', async () => {
+  const folder = makeHome().path;
+  const asked = join(folder, 'asked');
+  /* Does what ssh does with a ProxyCommand: the shell runs it, with the address of the VM filled in. */
+  writeFileSync(join(folder, 'ssh'), `#!/bin/sh
+for word; do
+  case "$word" in ProxyCommand=*) exec sh -c "$(echo "\${word#ProxyCommand=}" | sed 's/%h/127.0.0.1/; s/%p/2201/')";; esac
+done
+echo "$@" > '${asked}'
+echo 'ssh: connect to host lab port 2222: No route to host' >&2
+exit 255
+`, { mode: 0o755 });
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH}`);
+  const docker = dockerIn(folder, 'orbit-1', { hostname: '127.0.0.1', port: 2201, via: 'ssh://me@lab.example:2222' });
+  await expect(docker.run(['true'], 5_000)).rejects.toMatchObject({ kind: 'host_unreachable' });
+  expect(readFileSync(asked, 'utf8').trim()).toBe('-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=6 -p 2222 -W [127.0.0.1]:2201 me@lab.example');
+  vi.unstubAllEnvs();
 });

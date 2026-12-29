@@ -9,10 +9,9 @@ import type { DockerHost } from './docker-host.js';
 import { DockerHostProvider } from './docker-provider.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
-import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData } from './vm-guest.js';
+import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
 
 type VmState = 'missing' | 'starting' | 'running' | 'stopped' | 'unhealthy';
-type Guest = { hostname: string; port: number };
 
 /** What a hypervisor does for Skydocked. `create` leaves the VM running, and `guest` throws `not_running` until it has an address. */
 export type VmDriver = {
@@ -261,7 +260,7 @@ export class VmHostProvider implements BoxProvider {
       }
     }
     const guest = await (await this.#options.driver()).guest(id);
-    const at = `${guest.hostname}:${guest.port}`;
+    const at = `${guest.via ?? ''} ${guest.hostname}:${guest.port}`;
     let inside = this.#inside.get(id);
     if (inside?.at !== at) {
       this.#leave(id);

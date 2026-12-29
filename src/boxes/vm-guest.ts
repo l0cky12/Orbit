@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { parseHostAddress } from './address.js';
 import { DockerHost } from './docker-host.js';
 import type { Platform } from './types.js';
 
@@ -12,6 +13,9 @@ export const FAILED_MARK = '/var/lib/skydocked-failed';
 const LONGEST_CONTROL_PATH = 85;
 
 const GUEST_TOOLS: Partial<Record<Platform, string>> = { hv: 'hyperv-daemons', vs: 'open-vm-tools', pve: 'qemu-guest-agent', nas: 'qemu-guest-agent' };
+
+/** Where the ssh of a VM answers. `via` is the ssh address of the host when only that host can reach the VM. */
+export type Guest = { hostname: string; port: number; via?: string };
 
 export type VmKeys = { userKey: string; hostKey: string; hostPublicKey: string };
 
@@ -68,12 +72,23 @@ ${tools === 'qemu-guest-agent' ? '  - [systemctl, start, --no-block, qemu-guest-
 `;
 }
 
+/* Windows does not search PATH for a ProxyCommand. */
+const SSH = process.platform === 'win32' ? `${(process.env.SystemRoot ?? 'C:/Windows').replaceAll('\\', '/')}/System32/OpenSSH/ssh.exe` : 'ssh';
+
+/** Signs in to the host as the user does, with their own keys. ProxyJump does not pass BatchMode on, so it could wait for a password forever. */
+function through(via: string): string {
+  const host = parseHostAddress(via);
+  if (host?.kind !== 'ssh') throw new Error(`${via} is not an ssh address`);
+  return `ProxyCommand=${SSH} -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=6 ${host.port === null ? '' : `-p ${host.port} `}-W [%h]:%p ${host.target}`;
+}
+
 /** Docker inside the VM, through ssh with the keys of this VM only. */
-export function dockerIn(home: string, id: string, { hostname, port }: { hostname: string; port: number }): DockerHost {
+export function dockerIn(home: string, id: string, { hostname, port, via }: Guest): DockerHost {
   const folder = folderOf(home, id);
   const control = join(folder, 'ssh');
   const options = [
     `IdentityFile="${join(folder, 'user')}"`, 'IdentitiesOnly=yes', 'IdentityAgent=none', `UserKnownHostsFile="${join(folder, 'known_hosts')}"`, 'GlobalKnownHostsFile=none', `HostKeyAlias=${id}`,
+    ...(via === undefined ? [] : [through(via)]),
     ...(process.platform !== 'win32' && !/[\s%$"]/.test(control) && control.length <= LONGEST_CONTROL_PATH ? ['ControlMaster=auto', 'ControlPersist=60', `ControlPath=${control}`] : ['ControlMaster=no', 'ControlPath=none']),
   ];
   return new DockerHost({ kind: 'ssh', target: `${USER}@${hostname}`, port: String(port) }, '', ['ssh', ...options.flatMap((option) => ['-o', option])]);
