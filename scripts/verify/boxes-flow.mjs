@@ -96,6 +96,12 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
   });
   await step('a new shared computer is reviewed first, and then sets itself up', async () => {
     await click('[data-action="new-computer"]');
+    await shows('.box-form [name="name"]');
+    await click('.box-form button.box-text');
+    await shows('[data-action="scan"]');
+    // A second scan would add rows late and move the buttons below them.
+    assert.equal(await tab.evaluate('document.querySelector(\'[data-action="scan"]\').disabled'), false);
+    await click('[data-action="new-computer"]');
     await fill('name', box);
     await shoot('3-new-computer');
     await submit('Review computer');

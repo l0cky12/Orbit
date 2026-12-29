@@ -186,7 +186,9 @@ function Detected({ data, item, done }: { data: Directory; item: Detection; done
   );
 }
 
-/** What agentd finds on this PC. It looks when the page opens, and again on request. */
+type Discovery = ReturnType<typeof useDiscovery>;
+
+/** What agentd finds on this PC. It looks when Boxes opens, and again on request. A row that came later would move the buttons below it. */
 function useDiscovery() {
   const [found, setFound] = useState<readonly Detection[] | null>(null);
   const [scans, setScans] = useState(0);
@@ -206,7 +208,7 @@ function useDiscovery() {
   return { found, scans, busy, trouble, scan };
 }
 
-function LocalPlatforms({ data, open, discovery, done }: Shown & { discovery: ReturnType<typeof useDiscovery>; done: Done }) {
+function LocalPlatforms({ data, open, discovery, done }: Shown & { discovery: Discovery; done: Done }) {
   const { found, scans, busy, trouble, scan } = discovery;
   const fresh = found?.filter((item) => !data.local.some((host) => platformOf(host) === item.platform && host.address === item.address));
   return (
@@ -263,10 +265,9 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
   );
 }
 
-function Hosts({ data, open, selected, select, toCloud, message, done }: Shown & {
-  selected: string; select: (host: string) => void; toCloud: () => void; message: string; done: Done;
+function Hosts({ data, open, discovery, selected, select, toCloud, message, done }: Shown & {
+  discovery: Discovery; selected: string; select: (host: string) => void; toCloud: () => void; message: string; done: Done;
 }) {
-  const discovery = useDiscovery();
   const remote = data.hosts.filter((host) => !isLocal(host));
   const host = remote.find(({ name }) => name === selected);
   const tab = (name: string, label: string, note: string, icon: ReactNode) => (
@@ -309,6 +310,7 @@ function Content({ data, toCloud }: { data: Directory; toCloud: () => void }) {
   const [page, open] = useState<Page>({ kind: "hosts" });
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
+  const discovery = useDiscovery();
   const home = (text = "", host = selected) => {
     setMessage(text);
     setSelected(host);
@@ -326,7 +328,7 @@ function Content({ data, toCloud }: { data: Directory; toCloud: () => void }) {
     case "assign": return <AssignBot flow={flow} target={page.target} />;
     case "default": return <ChangeDefault flow={flow} target={page.target} />;
     default: return (
-      <Hosts data={data} open={open} selected={selected} select={(host) => home("", host)} toCloud={toCloud} message={message}
+      <Hosts data={data} open={open} discovery={discovery} selected={selected} select={(host) => home("", host)} toCloud={toCloud} message={message}
         done={(name, platform) => home(`${platforms[platform]} attached. You can now create a computer.`, name)} />
     );
   }
