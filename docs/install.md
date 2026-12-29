@@ -104,7 +104,7 @@ The `AppImage` is one file that runs without installation. When v1.0 is on the [
 
 1. Download the `.AppImage` file, and [check your download](#check-your-download).
 
-2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands.
+2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands. To [set up a browser for your Bots](google-meet.md#set-up-the-browser), also install NSS, ALSA and xz: `nss alsa-lib xz` on Arch and Fedora, `libnss3 libasound2t64 xz-utils` on Debian and Ubuntu.
 
 3. Make the file executable, and start it.
 

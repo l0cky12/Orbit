@@ -258,7 +258,12 @@ async function programFiles(archive: string): Promise<{ stream: Readable; format
 async function unpack(archive: string, folder: string, stopping: AbortSignal): Promise<void> {
   const { stream, format } = await programFiles(archive);
   const signal = AbortSignal.any([stopping, AbortSignal.timeout(UNPACK_MS)]);
-  const tar = spawn('tar', ['--extract', format, '--no-same-owner', '--directory', folder, '--strip-components=4', './opt/google/chrome'], { stdio: ['pipe', 'ignore', 'pipe'], signal });
+  const tar = spawn('tar', ['--extract', format, '--no-same-owner', '--directory', folder, '--strip-components=4', './opt/google/chrome'], {
+    stdio: ['pipe', 'ignore', 'pipe'],
+    // An AppImage points LD_LIBRARY_PATH at its own libraries, which are not for the programs of the system.
+    env: { PATH: process.env.PATH, LC_ALL: 'C' },
+    signal,
+  });
   let complaints = '';
   tar.stderr.setEncoding('utf8').on('data', (text: string) => (complaints = (complaints + text).slice(-2_000)));
   const ended = new Promise<number | null>((resolve, reject) => tar.once('error', reject).once('close', resolve));
