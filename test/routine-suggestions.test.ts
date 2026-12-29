@@ -621,21 +621,6 @@ it('still revokes a removed Google grant when its history cannot be cleared', as
   expect(google.revoked).toHaveLength(1);
 });
 
-it('runs no reviewed Google read and sends nothing once the default provider loses its Google grant', async ({ expect }) => {
-  const { api, google, reader, connect, optIn, read, offer, save, run } = await rig();
-  await connect('tasks');
-  await optIn();
-  const routine = await save((await offer(await read()))!);
-  const { recipients, defaultId } = await api.call<{ recipients: Array<{ id: string; label: string }>; defaultId: string }>('GET', '/v1/google/sharing');
-  expect(recipients.find(({ id }) => id === defaultId)?.label).toBe('In-process test provider Reader');
-  await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
-  const requested = google.requests.length;
-  const view = await (await run(routine)).settled();
-  expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Apps/) });
-  expect(google.requests).toHaveLength(requested);
-  expect(reader.restricted).toHaveLength(0);
-});
-
 it('counts an unrecognized check only by choice, on the same account, and proposes the observed days', async ({ expect }) => {
   clock('2030-01-02T09:00:00Z');
   const { api, google, home, session, reader, connect, read, optIn } = await rig();

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider } from './provider.js';
+import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
@@ -163,11 +163,11 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
-  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
-    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, listener?.beforeSend));
+  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
   }
 
-  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {
+  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     const tool = this.#tool;
     const query = queryIn(tool, this.#runner, folder, signal);
     const problem = tool.versionProblem?.(await query(['--version']));
@@ -192,7 +192,6 @@ export class CliProvider implements Provider {
     const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
     const run = async (model: string | undefined) => {
       const args = tool.turnArgs({ ...files, plainText, image, model, effort: this.#effort });
-      beforeSend?.();
       // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
       const env = { ...tool.isolate?.(folder), ...(plainText && { CLAUDE_CODE_MAX_RETRIES: '0' }) };
       const result = await this.#runner.run(tool.program, args, { env, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });

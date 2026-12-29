@@ -53,11 +53,7 @@ export function orchestrationTools(team: Orchestrator, { outputLimitBytes, secre
       description: 'Read what another Bot and the user said lately, without telling that Bot. Tool arguments, tool output and credentials are left out.',
       schema: z.strictObject({ agent: Bot, limit: z.number().int().min(1).max(100).default(30).describe('How many entries, counted from the newest') }),
       access: 'safe',
-      run: async ({ agent, limit }, { sessionId, factOrigins }) => {
-        const output = team.readTranscript(sessionId, agent, limit);
-        const google = factOrigins?.isGoogle(team.roster.resolve(agent).sessionId);
-        return { ...ok(output), ...(google && { google: true as const }) };
-      },
+      run: async ({ agent, limit }, { sessionId }) => ok(team.readTranscript(sessionId, agent, limit)),
     }),
     defineTool({
       name: 'spawn_subagent',
