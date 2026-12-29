@@ -103,6 +103,7 @@ describe('voice calls', () => {
 
     expect(await chat.events()).toMatchObject([{ kind: 'session_created' }]);
     expect(filesWith(home, PHRASE)).toEqual(['call-words.sqlite']);
+    expect(await api.call('GET', '/v1/search?query=walrus')).toEqual({ hits: [], total: 0 });
     expect((await chat.view()).status).toBe('idle');
     await call.end();
     await call.written();
@@ -111,7 +112,7 @@ describe('voice calls', () => {
 
     expect(filesWith(home, 'Can you hear me?')).toEqual([]);
     expect(readFileSync(join(home.path, 'call-words.sqlite')).includes(PHRASE)).toBe(false);
-    expect(await api.call('GET', `/v1/search?q=walrus`).catch(() => ({ hits: [] }))).toMatchObject({ hits: [] });
+    expect(await api.call('GET', '/v1/search?query=walrus')).toEqual({ hits: [], total: 0 });
     expect(await api.call('POST', `${push}/collect`, {})).toEqual({ waiting: [] });
     expect((await api.call<{ sessions: unknown[] }>('GET', '/v1/sessions')).sessions).toHaveLength(1);
     ear.hangUp();
