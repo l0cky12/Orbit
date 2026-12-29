@@ -7,9 +7,19 @@ import { AppDetail, type OpenAppDetail } from "../connectors/AppDetail";
 import { ask } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Icon } from "../Icon";
+import lauren from "../../assets/marketplace/lauren-tan.jpg";
+import matt from "../../assets/marketplace/matt-pocock.jpg";
 import "./packs.css";
 
-export function PackMark({ id }: { id: string }) {
+const portraits = new Map([
+  ["l0cky12/Orbal-market/pstack", lauren],
+  ["l0cky12/Orbal-market/matt-pocock", matt],
+]);
+
+export function PackMark({ entry }: { entry: PackEntry }) {
+  const { repository, pack: { id } } = entry;
+  const portrait = portraits.get(`${repository}/${id}`);
+  if (portrait) return <img className="app-tile" src={portrait} alt="" />;
   return (
     <i className="app-tile pack-mark" data-mark={id} aria-hidden="true">
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
@@ -98,7 +108,7 @@ function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
     : null;
 
   return (
-    <AppDetail label={pack.name} note={pack.description} lead={<PackMark id={pack.id} />}
+    <AppDetail label={pack.name} note={pack.description} lead={<PackMark entry={entry} />}
       action={action ?? (download && <button className="pill is-quiet" disabled={busy} onClick={uninstall}>
         {busy ? "Uninstalling…" : "Uninstall"}
       </button>)}>

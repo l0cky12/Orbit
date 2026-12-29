@@ -4,13 +4,26 @@ import { Row, Section } from "../dialogs/setting-rows";
 import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
 import { openCustom, openPreset } from "./ConnectorForm";
+import { GoogleTile } from "./google/GoogleSection";
 import { UninstallApp } from "./UninstallApp";
 import { change, useOverview } from "./state";
-import { iconOf, LEGACY_WORKSPACE, noteOf, titleOf } from "./words";
+import { LEGACY_WORKSPACE, noteOf, titleOf } from "./words";
 
-export const Tile = ({ preset }: { preset: string | null }) => (
-  <i className="app-tile"><Icon name={iconOf(preset)} size={19} /></i>
-);
+const logos = import.meta.glob<string>("../../assets/marketplace/*.{svg,png}", {
+  eager: true, import: "default",
+});
+
+export function Tile({ preset, name }: { preset: string | null; name?: string }) {
+  if (preset === LEGACY_WORKSPACE) {
+    const service = name?.replace(/^google-/, "");
+    if (service === "gmail" || service === "drive" || service === "calendar") return <GoogleTile id={service} />;
+  }
+  const path = `../../assets/marketplace/${preset}`;
+  const logo = logos[`${path}.svg`] ?? logos[`${path}.png`];
+  return logo
+    ? <i className="app-tile brand-tile"><img src={logo} alt="" /></i>
+    : <i className="app-tile"><Icon name="terminal" size={19} /></i>;
+}
 
 export const OWN_SERVER = { label: "Your own server", note: "Any MCP server, on this computer or at a web address" };
 
@@ -58,7 +71,7 @@ export function ConnectorDetail({ presetId, name }: { presetId: string | null; n
       for (const connector of latest.connectors.filter(matchesApp)) await client.remove(connector.name);
     });
     return (
-      <AppDetail preset={preset} label={label} lead={<Tile preset={presetId} />} note={preset?.description ?? "Custom MCP server"}
+      <AppDetail preset={preset} label={label} lead={<Tile preset={presetId} name={current.name} />} note={preset?.description ?? "Custom MCP server"}
         action={presetId === LEGACY_WORKSPACE
           ? <button className="pill is-solid" onClick={() => openConnector(current.name)}>Manage</button>
           : (

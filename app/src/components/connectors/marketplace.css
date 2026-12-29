@@ -101,7 +101,8 @@
 .apps-grid .setting-row:has(.app-tile) :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps-grid .setting-row .pill { font-size: .9em; height: 2em; padding-inline: .78em; }
 .apps-grid .app-tile { width: var(--tile); height: var(--tile); border-radius: 28%; background: var(--chip); }
-.apps-grid .google-service .app-tile, .app-suggestions .google-tile, .apps-grid .slack-logo, .apps-stack i:not(:has(.icon)) { background: white; }
+.app-tile:is(.brand-tile, .google-tile, .slack-logo) { background: white; }
+.brand-tile img { width: 66%; height: 66%; object-fit: contain; }
 .apps-grid .app-tile svg:not(.icon) { width: 62%; height: 62%; }
 .apps-demo { text-align: center; padding: 4px; font-size: 12px; color: var(--secondary); }
 @media (max-width: 780px) {

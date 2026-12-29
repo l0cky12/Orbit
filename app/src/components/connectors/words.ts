@@ -1,11 +1,6 @@
 import type { Connector, Preset, ServerView, TailnetAccount } from "../../core/connectors/types";
-import type { IconName } from "../../lib/icon-paths";
 
 export const LEGACY_WORKSPACE = "google-workspace";
-
-const PRESET_ICONS: Readonly<Record<string, IconName>> = { github: "folderPlus", [LEGACY_WORKSPACE]: "mail", vercel: "globe", tailscale: "tailscale" };
-
-export const iconOf = (preset: string | null): IconName => (preset && PRESET_ICONS[preset]) || "terminal";
 
 export const oauthOf = (server: ServerView) => (server.type === "http" && server.auth.type === "oauth" ? server.auth : null);
 
