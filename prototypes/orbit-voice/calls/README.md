@@ -25,3 +25,20 @@ VOICE_PACK=piper ./run whole moonshine-tiny whole.py
 | [compare](compare) | Before and after, in alternating blocks of the builds in `baseline` and `after` |
 
 `compare` prints the load of the computer before each block. Work on another project slows recognition and the voice a lot.
+
+## Results, December 28, 2026
+
+An Intel Core Ultra 7 155U without a graphics card, 20 turns for each build after the first turn of each call, in two alternating blocks. The load was 6 to 9 on 14 threads. Seconds, median / p95. The [raw timings](results) include the first turns.
+
+| | Moonshine Tiny and Piper, before | after | Parakeet v3 and Kokoro, before | after |
+|---|---:|---:|---:|---:|
+| **Last word to first sound** | 2.31 / 4.44 | **1.15 / 1.28** | 5.87 / 6.47 | **2.75 / 3.70** |
+| Pause, recognition, dispatch | 1.23 / 2.83 | 0.26 / 0.28 | 3.28 / 3.77 | 0.29 / 0.51 |
+| First text of the stand-in model | 0.40 / 0.40 | 0.40 / 0.40 | 0.40 / 0.40 | 0.40 / 0.40 |
+| First text to first sound | 0.73 / 1.15 | 0.51 / 0.62 | 2.25 / 2.47 | 2.00 / 2.82 |
+
+The aim was a median under one second. The fast setup misses it by 0.15 s. The pause and recognition take 0.26 s, and the model is assumed to take 0.40 s. The rest is the first sentence being written, spoken by Piper and buffered. With Kokoro, making the first sentence takes most of the wait on this processor.
+
+Not measured: a real chat model, a hosted voice, a realtime speech service, a real microphone and a real speaker.
+
+In 15 sentences with a pause of 0.2 to 0.7 s inside, the Bot never talked over the caller and got the whole sentence. An interruption silenced the voice in under 0.05 s.
