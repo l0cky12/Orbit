@@ -133,6 +133,9 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # Skydocked does not use appindicator. The Tauri CLI needs it, because it reads the tray-icon feature of the Windows dependencies on Linux too.
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf xauth xvfb
+      - name: Install playback plugins for the Preview AppImage
+        if: needs.plan.outputs.sha
+        run: sudo apt-get install --yes --no-install-recommends gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
       - run: npm ci && npm run build && npm run build:tailnet && npm prune --omit=dev --ignore-scripts
         env:
           ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
@@ -197,7 +200,8 @@ jobs:
           mkdir -p ../artifacts/packages
           if [[ -n "$VERSION" ]]; then
             test -n "$PUBLIC_KEY"
-            config=$(jq --arg version "$VERSION" --arg key "$PUBLIC_KEY" '.version = $version | .plugins.updater.pubkey = $key' <<< "$PACKAGE_FILES")
+            config=$(jq --arg version "$VERSION" --arg key "$PUBLIC_KEY" \
+              '.version = $version | .plugins.updater.pubkey = $key | .bundle.linux.appimage.bundleMediaFramework = true' <<< "$PACKAGE_FILES")
             npm run tauri -- build --no-sign --bundles appimage --config "$config" -- --locked
             mv ../src-tauri/target/release/bundle/appimage/*.AppImage "../artifacts/packages/Skydocked-$VERSION-x86_64.AppImage"
           else
@@ -222,6 +226,19 @@ jobs:
           test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/google/desktop-client.json"
           if [[ "$PREVIEW" ]]; then
             test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/mcp/github-app.json"
+            # Test only the shipped plugins. The runner's own plugins could hide a broken package.
+            (
+              export APPDIR="$RUNNER_TEMP/squashfs-root"
+              export LD_LIBRARY_PATH="$APPDIR/usr/lib"
+              export GST_REGISTRY="$RUNNER_TEMP/preview-registry.bin"
+              # shellcheck disable=SC1091
+              source "$APPDIR/apprun-hooks/linuxdeploy-plugin-gstreamer.sh"
+              test "$GST_PLUGIN_SYSTEM_PATH_1_0" = "$APPDIR/usr/lib/gstreamer-1.0"
+              for element in appsrc autoaudiosink pulsesink; do
+                gst-inspect-1.0 "$element" > /dev/null
+              done
+              timeout 15 gst-launch-1.0 -q audiotestsrc num-buffers=1 volume=0 ! audioconvert ! audioresample ! appsink wait-on-eos=false
+            )
             test "$("$RUNNER_TEMP/squashfs-root/AppRun" --verify-preview)" = "$VERSION $PUBLIC_KEY"
           fi
           ORBIT_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
