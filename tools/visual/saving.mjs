@@ -2071,6 +2071,7 @@ function standInShell() {
   const answers = {
     home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
+    chat_reminders: () => ({ items: [] }),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
       cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", problem: null, signedIn: true, login: null, methods: ["browser"], install: { command: "install claude", run: null }, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
