@@ -9,18 +9,28 @@ const offline = () => home?.status.get().state === "offline";
 export function RoutineHost() {
   const reachable = useIsReachable();
   const disconnected = useSyncExternalStore(home?.status.subscribe ?? noSync, offline, offline);
-  const connected = reachable && !disconnected;
   const { overview, checkedAt, checking, trouble } = useProviders();
   const shared = mode.kind === "home" ? mode : null;
   useEffect(() => {
-    if (connected) void providers.load();
-  }, [connected]);
+    if (!reachable) return;
+    const check = () => void providers.load();
+    check();
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    window.addEventListener("offline", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+      window.removeEventListener("offline", check);
+    };
+  }, [reachable]);
   const provider = overview?.configured;
   return (
     <div className="routine-paused routine-host">
       <strong>{shared ? `Skydocked Home · ${shared.account.email} · ${shared.server}` : "This computer"}</strong>
       <p role="status">
-        {!connected ? "Disconnected · Details may be stale" : trouble ? "Check failed · Details may be stale" : checking || !checkedAt ? "Checking…" : "Connected"}
+        {!reachable ? "Disconnected · Details may be stale" : trouble ? "Check failed · Details may be stale" : checking || !checkedAt ? "Checking…" : "Connected"}
+        {disconnected && " · Home profile may be stale"}
         {checkedAt && ` · Last host check ${new Date(checkedAt).toLocaleString()}`}
         {" · Provider: "}{provider ? [provider.provider, provider.model].filter(Boolean).join(" / ") : "Unknown"}
       </p>

@@ -106,7 +106,7 @@ export function SchedulePreview({ preview, isKept, isPaused }: PreviewProps) {
       <Label variant="strong">{summary}</Label>
       {isPaused ? (
         <Label variant="small" color="textSoft">
-          This routine is paused. It runs again after you turn on Run on schedule.
+          The schedule stays paused until you turn on automatic checks.
         </Label>
       ) : (
         <>

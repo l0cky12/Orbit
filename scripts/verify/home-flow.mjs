@@ -158,11 +158,18 @@ async function pairPhone(server, email) {
   const { tsImport } = await import('tsx/esm/api');
   const { createConnection } = await tsImport('../../apps/mobile/src/state/connection.ts', import.meta.url);
   const { memoryVault, randomBytes } = await tsImport('../../apps/mobile/test/helpers.ts', import.meta.url);
-  const phone = createConnection({ vault: memoryVault(), fetch, randomBytes });
+  const network = { offline: false };
+  const phone = createConnection({
+    vault: memoryVault(), randomBytes,
+    async fetch(url, init) {
+      if (network.offline) throw new TypeError('Phone offline');
+      return fetch(url, init);
+    },
+  });
   await phone.signIn(server, email, password);
   const { current } = phone.store.get();
   assert.equal(current.status, 'connected');
-  return { phone, client: current.client };
+  return { phone, client: current.client, network };
 }
 
 async function checkPhoneResult(client, run, marker) {
@@ -222,6 +229,7 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
+  const realSlot = process.env.ORBIT_HOME_TEST_REAL_SLOT === '1';
   const marker = 'overnight-' + crypto.randomUUID();
   let chat, plan, event, previous;
   await step('desktop moves its chat, memory, task and routines, then shuts down', async () => {
@@ -232,7 +240,7 @@ async function roundTrip(context, cloud) {
     chat = (await local.call('POST', '/v1/sessions', {})).id;
     await send(local, chat, 'Desknotes');
     await local.call('POST', '/v1/memories', { text: 'Friday workshop' });
-    plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: `${marker}\nrecall ${marker}`, schedule: { kind: 'interval', everySeconds: 86400 } });
+    plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: `${marker}\nrecall ${marker}`, schedule: { kind: 'interval', everySeconds: realSlot ? 60 : 86400 } });
     event = await local.call('POST', '/v1/routines', { title: 'On delivery', prompt: 'Review', schedule: { kind: 'event', source: { kind: 'webhook' } } });
     const path = '/v1/routines/' + event.id;
     previous = await local.call('POST', path + '/run');
@@ -253,14 +261,26 @@ async function roundTrip(context, cloud) {
   });
   const history = '/v1/routines/' + plan.id + '/runs';
   const mobile = process.env.ORBIT_HOME_TEST_MOBILE === '1' && await step('pair the iPhone client before the slot', () => pairPhone(cloud.server, email));
-  const due = new Date(Date.now() - 1000).toISOString();
-  const scheduled = await step('the scheduled slot runs once with both computers off', async () => {
+  if (mobile) {
+    assert.equal((await mobile.client.overview()).configured.provider, 'fake');
+    assert.deepEqual(await mobile.client.runs(plan.id), []);
+    mobile.network.offline = true;
+    await assert.rejects(mobile.client.runs(plan.id));
+    assert.equal(mobile.phone.store.get().reach.status, 'offline');
+  }
+  const due = realSlot ? plan.nextRunAt : new Date(Date.now() - 1000).toISOString();
+  if (realSlot) {
+    assert.ok(Date.parse(due) > Date.now());
+    await delay(Date.parse(due) - Date.now());
+  } else {
     const db = new Database(join(box.agent.home, 'agentd.sqlite'));
     try {
       db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(due, plan.id);
     } finally {
       db.close();
     }
+  }
+  const scheduled = await step('Home runs the scheduled slot once with the desktop daemon stopped', async () => {
     await until('scheduled run', async () => (await box.agent.client.call('GET', history)).runs[0]?.outcome === 'completed');
     const { runs } = await box.agent.client.call('GET', history);
     assert.equal(runs.length, 1);
@@ -268,7 +288,12 @@ async function roundTrip(context, cloud) {
     assert.equal(runs[0].reply, marker);
     return runs[0];
   });
-  if (mobile) await step(`phone reads ${marker} due ${due}, started ${scheduled.startedAt}`, () => checkPhoneResult(mobile.client, scheduled, marker));
+  if (mobile) await step(`phone reconnects at ${new Date().toISOString()} for ${marker} run ${scheduled.id} due ${due}, started ${scheduled.startedAt}`, async () => {
+    assert.equal(mobile.phone.store.get().reach.status, 'offline');
+    mobile.network.offline = false;
+    await checkPhoneResult(mobile.client, scheduled, marker);
+    assert.equal(mobile.phone.store.get().reach.status, 'online');
+  });
   const second = await step('a fresh laptop reads the same work and saves an edit', async () => {
     const { api } = await device(laptop, email);
     const saved = await api.call('GET', profile);

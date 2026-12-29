@@ -62,7 +62,10 @@ function desktop(options) {
       globalThis.publishRoutineRuns([]);
     },
     update_routine: () => { throw "This routine changed on another device. Reopen it to see the latest version."; },
-    provider_overview: () => options.overview ?? { configured: { provider: "fake" }, cli: [] },
+    provider_overview: () => {
+      if (failure()) throw failure();
+      return options.overview ?? { configured: { provider: "fake" }, cli: [] };
+    },
     list_dictionary: () => [],
     connector_overview: () => ({ connectors: [] }),
     get_permissions: () => ({ mode: "auto", askFirst: [], neverAsk: [], neverAllow: [], computer: "auto", groups: {}, routeThroughComputer: false, routeActive: false, certs: [], cloud: false }),
@@ -111,6 +114,19 @@ check("a local schedule warns about sleep and offers a paused test before creati
   await t.type("Morning check");
   await t.click(".dialog-routine [type=submit]");
   await t.until("calls.some(c => c.command === 'create_routine' && c.args.routine.paused === true)");
+}, { query: "theme=dark" });
+
+check("an open routine rechecks Home on focus and keeps the last successful check through an outage", async (t) => {
+  await launch(t, true);
+  await t.act("add-routine");
+  const status = ".dialog-routine .routine-host [role=status]";
+  await t.see(status, "Connected · Last host check");
+  const before = await t.evaluate(`document.querySelector('${status}').innerText`);
+  await t.evaluate("sessionStorage.setItem('fail', 'Skydocked Home is offline.'); window.dispatchEvent(new Event('focus'))");
+  await t.see(status, "Details may be stale");
+  await t.see(status, before.slice(before.indexOf("Last host check")));
+  await t.evaluate("sessionStorage.removeItem('fail'); window.dispatchEvent(new Event('online'))");
+  await t.see(status, "Connected · Last host check");
 }, { query: "theme=dark" });
 
 check("event routines move paused and offer a timed schedule instead of a disconnected trigger", async (t) => {
