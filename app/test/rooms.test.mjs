@@ -65,6 +65,7 @@ test("a turn of the user is still the user's", () => {
 
 test("each tool of the Bots has a readable title", () => {
   const titles = [
+    ["create_bot", { name: "Pip" }, "Create bot Pip"],
     ["list_teammates", {}, "List teammates"],
     ["send_to_agent", { to: "Pip", message: "hi" }, "Message Pip"],
     ["read_transcript", { agent: "Pip" }, "Read the chat of Pip"],

@@ -4,9 +4,9 @@ import type { Selection } from "../core/providers/types";
 import { createStore, type Store } from "../lib/store";
 import { currentChoice, providers } from "../ui/models";
 import { toast } from "../ui/overlay-state";
-import { chatChange, core, native, view } from "../ui/session";
+import { botCreations, chatChange, core, native, saveNow, view } from "../ui/session";
 import { shell, troubleOf, type DesktopStatus } from "./bridge";
-import { instructionsOf } from "./core";
+import { instructionsOf, type CreatedBot } from "./core";
 
 interface RosterBot {
   readonly id: string;
@@ -47,6 +47,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
   let failed = "";
   let told = false;
   let looked = false;
+  let saveBeforeSync = false;
   const send = async () => {
     if (core.snapshot().phase !== "ready" || get().status?.agentd.state !== "connected") return;
     if (view.get().prefs.picksModel && !providers.get().overview && !looked) {
@@ -54,14 +55,21 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
       await providers.load();
     }
     if (chatChange.get().pending) return;
+    if (saveBeforeSync) {
+      if (!await saveNow()) return;
+      saveBeforeSync = false;
+      if (chatChange.get().pending) return;
+    }
     const bots = rosterOf();
     const resets = resetsNow();
-    const text = JSON.stringify({ bots, resets });
+    const text = JSON.stringify({ bots, resets, creations: botCreations.get().revision });
     if (text === sent || text === failed) return;
     try {
-      await shell.multiAgent({ kind: "syncAgents", bots });
+      const reply = await shell.multiAgent<{ created?: CreatedBot[] }>({ kind: "syncAgents", bots });
       sent = text;
-      if (resets === resetsNow()) registeredBots.set({ ids: new Set(bots.map(({ id }) => id)), resets });
+      if (resets !== resetsNow()) return;
+      registeredBots.set({ ids: new Set(bots.map(({ id }) => id)), resets });
+      if (reply?.created?.length && native?.addCreatedBots(reply.created)) saveBeforeSync = true;
       told = false;
     } catch (error) {
       failed = text;
@@ -76,7 +84,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
     if (registeredBots.get().resets !== resets) registeredBots.set({ ids: new Set(), resets });
     last = last.then(send);
   };
-  for (const source of [core, view, providers, chatChange]) source.subscribe(sync);
+  for (const source of [core, view, providers, chatChange, botCreations]) source.subscribe(sync);
   subscribe(() => {
     failed = "";
     looked = false;

@@ -12,7 +12,6 @@ const sameName = (one: string, other: string) => one.trim().toLowerCase() === ot
 
 export const personaOf = ({ id, instructions }: Agent): Persona => ({ id, instructions });
 
-/** The Bots, which belong to the desktop app. It sends the whole list whenever one changes. */
 export class Roster {
   readonly #db: Db;
   readonly #secrets: Secrets;
@@ -51,10 +50,34 @@ export class Roster {
     throw new Refused('missing', `there is no Bot ${JSON.stringify(wanted)}. The Bots are: ${known}`);
   }
 
-  replace(agents: Agent[]): void {
+  addLocal(bot: Agent): void {
+    this.#db.prepare(`INSERT INTO agents (id, name, about, instructions, selection, session_id, position)
+      VALUES (?, ?, ?, ?, NULL, ?, (SELECT count(*) FROM agents))`).run(bot.id, bot.name, bot.about, bot.instructions, bot.sessionId);
+    this.#db.prepare('INSERT INTO pending_desktop_bots VALUES (?)').run(bot.id);
+  }
+
+  hasPending(): boolean {
+    return !!this.#db.prepare('SELECT 1 FROM pending_desktop_bots LIMIT 1').get();
+  }
+
+  pending(desktop: Agent[]): Agent[] {
+    const rows = this.#db.prepare<[], Row>(`
+      SELECT ${COLUMNS}, about FROM agents JOIN pending_desktop_bots USING (id)
+      WHERE NOT EXISTS (SELECT 1 FROM retired_chat_queues WHERE owner = 'local' AND session_id = agents.session_id)
+      ORDER BY position
+    `).all();
+    if (!rows.length) return [];
+    const sessions = JSON.stringify(desktop.map(bot => bot.sessionId));
+    const reset = !this.#db.prepare('SELECT 1 FROM agents WHERE session_id IN (SELECT value FROM json_each(?)) LIMIT 1').get(sessions);
+    if (reset) return [];
+    return rows.filter(row => !desktop.some(bot => bot.id === row.id)).map(row => this.#toAgent(row));
+  }
+
+  replace(agents: Agent[], pending: Agent[]): void {
     if (new Set(agents.map(({ id }) => id)).size < agents.length || new Set(agents.map(({ sessionId }) => sessionId)).size < agents.length) {
       throw new Refused('invalid', 'each Bot needs its own id and its own session');
     }
+    this.#db.prepare('DELETE FROM pending_desktop_bots WHERE id NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify(pending.map(bot => bot.id)));
     this.#db.prepare('DELETE FROM agents').run();
     const insert = this.#db.prepare('INSERT INTO agents (id, name, about, instructions, selection, session_id, position) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const [position, { id, name, about = '', instructions, selection, sessionId }] of agents.entries()) {

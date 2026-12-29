@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import { addRoutes, HttpError, ok } from '../http.js';
 import type { Orchestrator } from '../multi-agent/orchestrator.js';
 import type { Agent } from '../multi-agent/roster.js';
 import { Refused } from '../multi-agent/schema.js';
+import type { BotDesign } from '../multi-agent/tools.js';
 import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
 
@@ -84,6 +86,31 @@ export class HomeProfile {
       byBot: Object.fromEntries(bots.map(({ id, sessionId }) => [id, sessionId])),
       botByRoutine: Object.fromEntries(owners.map(({ routine_id, bot_id }) => [routine_id, bot_id])),
     };
+  }
+
+  createBot(design: BotDesign): string {
+    const { db, team, engine, secrets } = this.#deps;
+    return db.transaction(() => {
+      const { name, about, instructions } = secrets.redactDeep(design);
+      const bots = team.roster.list();
+      if (bots.length >= 200) throw new Error('The Bot list is full.');
+      if (bots.some(bot => bot.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error('A Bot with that name already exists. Ask the user before choosing a different name.');
+      }
+      const id = `bot-${randomUUID()}`;
+      const bot = { id, name, instructions, selection: null };
+      if (this.shared()) {
+        const current = this.read();
+        const profile = {
+          about, instructions, shape: 'pebble', color: 'blue', language: 'Auto-detect', voice: { name: '', speed: 1 },
+          tasks: [], suggestions: [{ icon: 'clock', label: 'Create a routine' }],
+        };
+        this.save(current.revision, this.bots.parse([...current.bots, { ...bot, profile }]));
+      } else {
+        team.roster.addLocal({ ...bot, about, sessionId: engine.createSession(name) });
+      }
+      return id;
+    }).immediate();
   }
 
   save(revision: number, requested: Bot[]) {

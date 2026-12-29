@@ -79,6 +79,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Sign in to ${oneLine(fieldOf(input, "site"))} with your saved login`, app: "globe" };
     case "browser_screenshot":
       return { title: "Take a picture of the open web page", app: "globe" };
+    case "create_bot":
+      return { title: `Create bot ${oneLine(fieldOf(input, "name"))}`, app: "bot" };
     case "list_teammates":
       return { title: "List teammates", app: "people" };
     case "send_to_agent": {
