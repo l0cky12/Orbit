@@ -528,6 +528,7 @@ The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake
 | `src/boxes/vm-provider.ts` | `VmHostProvider`, which makes a VM for each box, runs one container in it, and reaches it through `ssh` |
 | `src/boxes/vm-guest.ts` | The keys of a VM, and what the VM does at its first start |
 | `src/boxes/desktop-vm*.ts`, `src/boxes/server-vm*.ts` | One `VmDriver` for each hypervisor |
+| `src/boxes/server-vm-tls.ts` | Trusts one certificate that the user confirmed, and no other |
 | `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json`, and who may use which box |
 | `src/boxes/placement.ts` | Which Bot uses which box, in `box-placement.json` |
 | `src/boxes/bot-computers.ts` | Sends the calls of a Bot to its box |

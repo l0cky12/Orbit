@@ -188,8 +188,8 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 |---|---|
 | `GET /v1/boxes` | Lists each host with its status and its boxes |
 | `GET /v1/boxes/discovery` | Lists Docker, VirtualBox and Hyper-V on this computer |
-| `POST /v1/boxes/hosts/check` | Tries a host and saves nothing |
-| `POST /v1/boxes/hosts` | Attaches a host from `{name, address, platform?, settings?, token?}`, after it has answered |
+| `POST /v1/boxes/hosts/check` | Tries a host, saves nothing, and returns `{certificate}`: the SHA-256 fingerprint of a certificate that no authority signed, or `null`. With a fingerprint, the token was not sent yet. |
+| `POST /v1/boxes/hosts` | Attaches a host from `{name, address, platform?, settings?, token?}`, after it has answered. `settings.certificate` is the fingerprint to trust. The same name, platform and address again replaces the token, the settings and the certificate. |
 | `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its containers keep running. Refused while a Bot uses it, or while Skydocked has VMs on it. |
 | `POST /v1/boxes/hosts/:host/provision` | Begins to set up a box from `{name, bot, isPrivate}`, with its image or VM, and answers at once. `bot` can be `null`. |
 | `GET /v1/boxes/placement` | Returns the default box, the box of each Bot, and the private boxes |

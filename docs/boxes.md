@@ -11,6 +11,8 @@ A host is the software that runs the boxes. Skydocked looks for Docker, VirtualB
 
 1. Select **Add host**, and choose the platform.
 2. Type a name and the address. Proxmox VE, TrueNAS and VMware vSphere also need an API token or a password, which Skydocked keeps in the keychain of this computer.
+   If the server uses a certificate that it made itself, Skydocked shows the fingerprint before it sends the token. Compare it with the one on the server, then select **Trust this server**.
+   To use a new token or a new certificate later, add the host again with the same name, platform and address.
 3. Select **Check connection**, then **Save host**.
 
 | Host | A box is | Address |

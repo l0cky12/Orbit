@@ -145,9 +145,7 @@
 .boxes-page .box-panel > .box-fact { margin-top: 0; }
 .box-advanced > summary { width: fit-content; border-radius: 6px; color: var(--box-ink, var(--accent)); font-size: var(--label-size); font-weight: var(--weight-medium); cursor: pointer; }
 
-.dialog-boxes .box-field small { display: block; padding: 5px 14.5px 0; color: var(--text-soft); font-size: var(--small-size); line-height: 16px; }
-.dialog-boxes form > .box-field, .dialog-boxes .box-advanced, .dialog-boxes .box-advanced .box-field, .dialog-boxes .field + .field { margin-top: 12px; }
-.dialog-boxes .box-advanced > summary { margin-left: 14.5px; }
+.dialog-boxes .field + .field { margin-top: 12px; }
 .dialog-boxes > :is(p, .box-connect) { padding: 0 17px 17px; }
 .box-connect { display: grid; justify-items: start; gap: 12px; }
 .box-connect .field { width: 100%; }

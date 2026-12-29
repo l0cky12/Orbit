@@ -200,6 +200,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Give a phone the address of a box | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npx vitest run test/boxes.test.ts -t "publishes a box to the host alone unless the host names its Tailscale address"` |
 | Find Docker, VirtualBox and Hyper-V on this computer | `GET /v1/boxes/discovery` | `npm run verify:live -- boxes` |
 | Try a host before it is saved | `POST /v1/boxes/hosts/check` | `npm run verify:live -- boxes` |
+| Trust the certificate of a home server | `POST /v1/boxes/hosts/check` | `npx vitest run test/server-vm.test.ts -t "sends no secret to a server with an unknown certificate, and accepts exactly the one that the user trusted"` |
+| Replace the token of a host | `POST /v1/boxes/hosts` | `npx vitest run test/bot-computers.test.ts -t "keeps the token in the keychain only, and takes a new one when the same host is added again"` |
 | Set up a computer with its image, and see why that failed | `POST /v1/boxes/hosts/:host/provision` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "setting up a computer in Docker"` |
 | Make a VM for a computer, and go on after a restart | `POST /v1/boxes/hosts/:host/provision` | `npx vitest run test/vm-provider.test.ts` |
 | Choose the default computer, and the computer of a Bot | `GET /v1/boxes/placement`, `PUT /v1/boxes/placement/default`, `PUT /v1/boxes/placement/bots/:bot` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "who may use a computer"` |
