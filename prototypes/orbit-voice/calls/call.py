@@ -110,8 +110,9 @@ def begin(ready=3):
     until("the chat to open", lambda: is_blue(BUTTON))
     time.sleep(1)
     click(CALL)
-    until("the question before the call", lambda: min(pixel((660, 494))) > 200)
-    click(START)
+    if not os.environ.get("OFFLINE_MODEL"):
+        until("the question before the call", lambda: min(pixel((660, 494))) > 200)
+        click(START)
     until("the call to start", lambda: pixel(BUTTON)[0] > 150)
     time.sleep(ready)
     shot("call")

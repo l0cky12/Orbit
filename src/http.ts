@@ -53,7 +53,7 @@ import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import { setTrustedCAs, trustedCAs, TrustedCAInputError } from './trusted-ca.js';
 import type { ToolRegistry } from './tools.js';
-import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
+import { OFFLINE_ASSISTANT, offlineCallSystem, OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
@@ -811,7 +811,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
           const deadline = AbortSignal.timeout(VOICE_PREFLIGHT_MS);
           try {
             const reply = await provider.complete({
-              system: 'This is a voice call readiness check.', tools: [], allowTools: false,
+              system: offlineCallSystem(OFFLINE_ASSISTANT), tools: [], allowTools: false,
               messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with only the word ready.' }] }],
             }, AbortSignal.any([request.signal, deadline]));
             if (reply.stopReason !== 'end_turn' || !reply.content.some((block) => block.type === 'text' && block.text.trim())) {

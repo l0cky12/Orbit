@@ -223,7 +223,7 @@ export class VoiceCalls {
   /** The visible text of a call as the model writes it. */
   onText(sessionId: string, turnId: string, text: string): void {
     const { callId, line } = this.#lineOf(sessionId) ?? {};
-    if (callId && line?.turnId === turnId) this.#say(callId, turnId, line.sentences.add(text));
+    if (callId && line?.turnId === turnId) this.#say(callId, turnId, line.sentences.add(text, this.#live.get(callId)?.mode));
   }
 
   /** What the Bot knows of the calls of a chat: each report, or the words themselves while the report is not there. */
@@ -279,7 +279,7 @@ export class VoiceCalls {
     await Promise.all(this.#writing.values());
   }
 
-  #sentences = () => new Sentences((text) => this.#deps.secrets.redact(text));
+  #sentences = () => new Sentences((text) => this.#deps.secrets.redactCut(text).clean);
 
   #line = (sessionId: string): Line => ({ sessionId, turnId: null, sentences: this.#sentences(), seen: 0, waiting: new Set(), acting: new Set() });
 

@@ -25,6 +25,10 @@ export PULSE_SERVER=unix:$HOME/run/pulse/native
 trap 'kill $(jobs -pr) 2>/dev/null || true' EXIT
 [[ $(audio pactl list short sources | cut -f2) == test-output.monitor ]] || { echo "no private speaker"; audio pactl list short sources; cat "$HOME"/*.log; exit 1; }
 audio parec --device=test-output.monitor --format=s16le --rate=24000 --channels=1 --latency-msec=10 --raw | python3 "$HERE/../desktop/monitor.py" >"$HOME/times" &
-node "$HERE/model.mjs" &
+if [[ ${OFFLINE_MODEL:-fixture} == fixture ]]; then
+  node "$HERE/model.mjs" &
+else
+  OLLAMA_HOST=127.0.0.1:19675 OLLAMA_NO_CLOUD=1 ollama serve >"$HOME/ollama.log" 2>&1 &
+fi
 PATH="$HOME/bin" "$ORBIT_BIN" >"$HOME/app.log" 2>&1 &
 python3 "$HERE/$SCENARIO" $CALL_ARGS

@@ -118,6 +118,21 @@ describe('voice calls', () => {
     ear.hangUp();
   });
 
+  it('holds a secret split across sentences without delaying the safe sentence before it', async () => {
+    const cast = new Cast((scene) => {
+      scene.write('Ready. Purple lantern. Next');
+      return 'Ready. Purple lantern. Next word.';
+    });
+    const { api, daemon } = await startInProcess(makeHome({}, { PHRASE: 'Purple lantern. Next word' }), cast);
+    const call = await begin(api, await Session.create(api));
+    const ear = listen(daemon, call.callId);
+    await call.say('What is the phrase?');
+    await call.done(ear);
+    expect(ear.updates[0]).toMatchObject({ kind: 'say', text: 'Ready. ' });
+    expect(ear.said()).toBe('Ready. [redacted:PHRASE].');
+    ear.hangUp();
+  });
+
   it('knows the chat during a call, and the call in later messages and calls', async () => {
     const REPORT = 'Facts\n- The party is on Friday.\nCorrections\n- Friday replaced Thursday.\nOpen questions\n- Order the cake.';
     const cast = new Cast((scene) => (isReport(scene) ? REPORT : 'Noted.'));
@@ -453,9 +468,15 @@ describe('voice calls', () => {
     await until('the end of the call', async () => (await Ember!.events()).some(({ kind }) => kind === 'call_ended'));
   });
 
-  it('keeps an offline call and its report on this computer, without tools', async () => {
+  it('streams offline sentences before the reply ends and keeps the call and report local without tools', async () => {
     const answer = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
-    const local = await startServer((response) => (local.received.at(-1)?.url === '/api/show' ? failing(200, { capabilities: ['completion'] }) : answer('Facts\n- Bring a towel.'))(response));
+    const info = failing(200, { capabilities: ['completion'] });
+    const held = gate();
+    const local = await startServer(info, (response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(`data: ${JSON.stringify(delta({ content: 'Bring a towel. It' }))}\n\n`);
+      void held.opened.then(() => response.end(`data: ${JSON.stringify(delta({ content: ' might rain.' }, 'stop'))}\n\ndata: [DONE]\n\n`));
+    }, info, answer('Facts\n- Bring a towel.'));
     const cloud = await startServer(answer('no'));
     const home = makeHome(
       { provider: { kind: 'openai', model: 'default', baseURL: cloud.url }, providers: [{ kind: 'ollama', baseURL: local.url.replace('127.0.0.1', 'localhost'), model: 'local-model' }] },
@@ -469,8 +490,14 @@ describe('voice calls', () => {
     const call = await begin(api, chat, { voiceCall: 'offline', selection: { provider: 'ollama', model: 'chosen:8b' } });
     const ear = listen(daemon, call.callId);
     await call.say('What should I pack?');
+    try {
+      await until('the first offline sentence', () => ear.said() !== '');
+      expect(ear.said()).toBe('Bring a towel. ');
+    } finally {
+      held.open();
+    }
     await call.done(ear);
-    expect(ear.said()).toContain('Bring a towel.');
+    expect(ear.said()).toBe('Bring a towel. It might rain.');
     await call.end();
     await call.written();
     const asked = local.received.filter(({ url }) => url === '/v1/chat/completions');
@@ -561,6 +588,23 @@ describe('sentences of a reply that is still written', () => {
   it('gives a sentence as soon as the next one begins', () => {
     expect(cutting('Sure. It is 3.5 miles, says Dr. Green. Ready?')).toEqual({ parts: ['Sure. ', 'It is 3.5 miles, says Dr. Green. '], rest: 'Ready?' });
     expect(cutting('1. Milk\n2. Eggs')).toEqual({ parts: ['1. Milk\n'], rest: '2. Eggs' });
+  });
+
+  it('starts offline speech at one substantial pause and keeps the rest together', () => {
+    const sentences = new Sentences((text) => text);
+    expect(sentences.add('Sure, pack a leash,', 'offline')).toEqual([]);
+    expect(sentences.add(' a towel, and some water. Then', 'offline')).toEqual(['Sure, pack a leash, ', 'a towel, and some water. ']);
+    expect(sentences.finish('Sure, pack a leash, a towel, and some water. Then go.')).toBe('Then go.');
+    expect(sentences.add('Sure, pack a leash, a towel', 'standard')).toEqual([]);
+    expect(sentences.add(',\nwater', 'standard')).toEqual(['Sure, pack a leash, a towel,\n']);
+  });
+
+  it('keeps partial secrets and Markdown intact at offline pauses', () => {
+    const secrets = new Secrets({ PHRASE: 'purple lantern, next word' });
+    for (const text of ['It was purple lantern, next', 'Visit [the main site, then', 'Use the command `run, then']) {
+      const sentences = new Sentences((part) => secrets.redactCut(part).clean);
+      expect(sentences.add(text, 'offline')).toEqual([]);
+    }
   });
 
   it('holds back code until it is closed', () => {

@@ -18,16 +18,17 @@ createServer(async (request, response) => {
   if (request.method === 'GET') return response.writeHead(200, { 'content-type': 'application/json' }).end('{"data":[]}');
   let body = '';
   for await (const chunk of request) body += chunk;
+  if (request.url === '/api/show') return response.writeHead(200, { 'content-type': 'application/json' }).end('{"capabilities":["completion"]}');
   const { messages } = JSON.parse(body);
   writeFileSync(`${process.env.HOME}/last-request.json`, body);
   const last = messages.at(-1);
   const heard = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
-  const said = heard.split('</context>').at(-1).trim();
+  const said = heard.replace(/^\[\d\d:\d\d:\d\d\] /, '').split('</context>').at(-1).trim();
   log({ step: 'asked', said: said.slice(0, 200), bytes: body.length });
   const answer = messages[0].content.startsWith('You write the report of a voice call') ? '## Facts\n- The gate code is 4719.\n- The party is on Friday.\n\n## Corrections\n- Friday replaced Thursday.\n\n## Open questions\n- Order the cake.\n\n## Where we left off\n- Packing for a walk with Pepper.' : (ANSWERS.find(([words]) => words.test(said))?.[1] ?? 'Sorry, say that again?');
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (choice) => response.write(`data: ${JSON.stringify({ model: 'fixture', choices: [choice] })}\n\n`);
-  await wait(Number(TTFT_MS));
+  if (heard !== 'Reply with only the word ready.') await wait(Number(TTFT_MS));
   log({ step: 'first' });
   const tokens = answer.match(/\s*\S{1,5}/g) ?? [];
   for (const [at, content] of tokens.entries()) {

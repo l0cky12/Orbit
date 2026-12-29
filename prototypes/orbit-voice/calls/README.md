@@ -2,7 +2,7 @@
 
 These scripts run the built app on a private display, with a private audio server and a network that has only loopback. The caller is a recording. The answer is timed in the sound that the app plays, so the numbers include every buffer up to the speaker, and leave out a real microphone, a real speaker and Bluetooth.
 
-The chat model is a stand-in, [model.mjs](model.mjs), which waits 400 ms and then writes 80 tokens each second. Those two numbers are assumptions about a hosted model. Everything else is the real thing: detection, recognition, the daemon, the voice and playback.
+By default the chat model is a stand-in, [model.mjs](model.mjs), which waits 400 ms and then writes 80 chunks each second. Those two numbers are assumptions about a hosted model. Detection, recognition, the daemon, the voice and playback all run in the app.
 
 ## Run it
 
@@ -25,6 +25,52 @@ VOICE_PACK=piper ./run whole moonshine-tiny whole.py
 | [compare](compare) | Before and after, in alternating blocks of the builds in `baseline` and `after` |
 
 `compare` prints the load of the computer before each block. Work on another project slows recognition and the voice a lot.
+
+## Offline calls
+
+Use `OFFLINE_MODEL=fixture` to time the offline Ollama route with the same replies on both builds. This example makes the model wait ten seconds for the first text and then send four chunks per second. The timer starts at the caller's last word, after the readiness check.
+
+```sh
+OFFLINE_MODEL=fixture TTFT_MS=10000 TOKENS_PER_S=4 VOICE_PACK=kokoro ./run slow moonshine-tiny turns.py 5
+```
+
+For real inference, put `ollama` on the path and point `OLLAMA_MODELS` at a directory with the model already installed. The test runs its own server with only loopback networking. It reports end-to-end time only, since the model timestamps come from the stand-in.
+
+```sh
+OLLAMA_MODELS="$HOME/.ollama/models" OFFLINE_MODEL=qwen2.5:1.5b VOICE_PACK=kokoro ./run local parakeet-v3 turns.py 5
+```
+
+### Five-second target, December 29, 2026
+
+Qwen2.5 1.5B through Ollama 0.40.26, Parakeet v3 and Kokoro on the same Intel Core Ultra 7 155U. Each row starts a new call with the same recordings. Times are seconds from the last voiced sample to the first audible reply, including the first question after connection. The Bot recalled Pepper in each run.
+
+| Build | First turn | Pack | Name | Rain | Dry paws | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Earlier PR build (`04e5103e`) | 5.80 | 5.24 | 3.86 | 4.26 | 5.99 | 5.24 |
+| Reuse instructions and speak the first phrase | 4.01 | 4.63 | 3.51 | 5.54 | 4.27 | 4.27 |
+| Plus shorter timestamps, prototype | 3.99 | 3.34 | 3.03 | 4.15 | 3.78 | 3.78 |
+| Final build | 4.51 | 4.22 | 3.27 | 2.66 | 3.28 | 3.28 |
+
+The model processed 93 new prompt tokens on the first question, down from 205. Preparing the shared instructions moved some work into connection. Ollama's readiness request took 2.92 s on the final run and 1.90 s on the earlier build. Shortening repeated timestamps saved 28 tokens on each follow-up. Both date and time zone remain in the first message and reappear when either changes.
+
+The timer stops when speech starts. The longest pause within an answer in the final run was 1.06 s, after “If it starts raining,” while Kokoro prepared the rest. The model chooses its words on each run, and CPU load varies. The earlier PR build also measured 8.28 s in the separate run below. Longer answers, busy CPUs and providers that wait for the entire response can exceed five seconds.
+
+### Earlier offline results, December 29, 2026
+
+Seconds from the caller's last voiced sample to the first sound at the virtual speaker on an Intel Core Ultra 7 155U. Each row includes the first turn after connection. The desktop shell was the same debug build throughout. The original daemon was built from `0e1d16c4`.
+
+| Model and voice | First turn | Pack | Name | Rain | Dry paws | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Qwen2.5 1.5B and Kokoro | 8.78 | 5.18 | 3.89 | 8.28 | 9.99 | 8.28 |
+| Slow fixture and Kokoro, original daemon | 13.26 | 16.71 | 15.51 | 17.16 | 17.34 | 16.71 |
+| Slow fixture and Kokoro, streaming | 16.58 | 15.78 | 13.17 | 15.15 | 17.85 | 15.78 |
+| Slow fixture and Piper, streaming | 13.56 | 13.49 | 12.05 | 13.43 | — | 13.46 |
+
+Qwen ran through Ollama 0.40.26 with Parakeet v3 and recalled the dog's name. All five answers were single sentences. The slow fixture used Moonshine Tiny and two-sentence answers to exercise streaming. On the name question, Kokoro started speaking 1.10 seconds before the fixture finished sending text and Piper started 2.22 seconds early.
+
+In the Piper run, Moonshine heard “drain her paws” instead of “dry her paws”. The fixture asked for a repeat at 11.99 seconds. The Piper median excludes that turn.
+
+CPU load varied across runs, with other builds active during the streaming replay. The 15-second target depends on both generation and speech synthesis. A model that takes ten seconds to start leaves less than five seconds for recognition, the first sentence and playback.
 
 ## Results, December 28, 2026
 

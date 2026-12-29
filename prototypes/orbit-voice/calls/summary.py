@@ -17,5 +17,7 @@ for build in ("before", "after"):
     rest = [row for run in runs for row in run[1:]]
     print(f"{build}: first turns {', '.join(f'{run[0]["wait"]:.2f}' for run in runs)} s, then {len(rest)} turns")
     for key, name in STAGES:
+        if key not in runs[0][0]:
+            continue
         values = [row[key] for row in rest]
         print(f"  {name:32} median {statistics.median(values):5.2f}  p95 {p95(values):5.2f}")

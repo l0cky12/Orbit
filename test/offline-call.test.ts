@@ -3,6 +3,8 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { SessionView } from '../src/engine.js';
+import type { AgentEvent } from '../src/events.js';
+import { buildConversation } from '../src/session.js';
 import { enlist, gate, turnsOf, turnWith } from './cast.js';
 import { call, makeHome, mcpProcesses, root, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 import { callPart, delta, failing, sse, startServer, type Responder } from './model-server.js';
@@ -17,6 +19,22 @@ const preflight = '/v1/voice/preflight';
 const wire = (body: Record<string, unknown>) => body.messages as { role: string; content: string }[];
 
 describe('offline voice calls', () => {
+  it('shortens repeated clocks without losing a day change, time zone or interruption', ({ expect }) => {
+    const day = 'Current time: Tue Dec 29 2026';
+    const tomorrow = 'Current time: Wed Dec 30 2026';
+    const contexts = [
+      `${day} 23:59:45 GMT-0600`, `${day} 23:59:55 GMT-0600`, `${tomorrow} 00:00:01 GMT-0600`,
+      `${tomorrow} 01:00:05 GMT-0500`, `${tomorrow} 01:00:12 GMT-0500\n\nThe user interrupted your last answer.`,
+    ];
+    const turns = contexts.map((context, seq): AgentEvent => ({
+      kind: 'turn_started', sessionId: 'call', seq: seq + 1, at: '', turnId: String(seq), voiceCall: 'offline', context, text: 'Go on.',
+    }));
+    const segment: AgentEvent = { kind: 'segment_started', sessionId: 'call', seq: 0, at: '', system: '', tools: [], offline: true, summary: null };
+    const full = (context: string) => ({ type: 'text', text: `<context>\n${context}\n</context>\n\nGo on.` });
+    expect(buildConversation([segment, ...turns]).messages[0]?.content).toEqual(contexts.map((context, i) => i === 1 ? { type: 'text', text: '[23:59:55] Go on.' } : full(context)));
+    expect(buildConversation([{ ...segment, summary: { text: 'Earlier', through: 1 } }, ...turns]).messages[0]?.content[1]).toEqual(full(contexts[1]!));
+  });
+
   it('preflights the selected model and keeps the Bot and chat across call and regular turns', async ({ expect }) => {
     const local = await startServer(info, ready, info, ready, info, ready, ready);
     const cloud = await startServer(ready);
@@ -60,11 +78,15 @@ describe('offline voice calls', () => {
       ['/v1/chat/completions', 'chosen:8b'],
     ]);
     const [probe, firstCall, secondCall, regular] = local.received.filter(({ url }) => url === '/v1/chat/completions').map(({ body }) => body);
-    expect(probe).toBeDefined();
+    if (!probe) throw new Error('missing readiness check');
+    const prefix = wire(probe)[0]?.content ?? '';
+    expect(prefix).toContain('one or two short sentences');
+    expect(prefix).toContain('Never ask for secrets');
     expect(JSON.stringify(probe)).not.toMatch(/Chief|First call message/);
     if (!firstCall || !secondCall || !regular) throw new Error('missing chat requests');
     for (const call of [firstCall, secondCall]) {
       expect(call).not.toHaveProperty('tools');
+      expect(wire(call)[0]?.content.startsWith(prefix)).toBe(true);
       expect(wire(call)[0]?.content).toContain('one or two short sentences');
       expect(wire(call)[0]?.content).toContain('Tools are unavailable');
       expect(wire(call)[0]?.content).toContain('Never ask for secrets');
