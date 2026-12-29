@@ -16,8 +16,8 @@ interface Typed extends Slash {
 
 function whyEmpty({ skills: usable, broken }: SkillList, query: string) {
   if (usable.length > 0) return `No skills match “${query}”.`;
-  if (broken.length > 0) return "None of your skills can be used. Open Skills in Connect apps to check your files.";
-  return "There are no skills yet. Open Skills in Connect apps to add one for this bot.";
+  if (broken.length > 0) return "None of your skills can be used. Open Skills in Apps to check your files.";
+  return "There are no skills yet. Open Skills under Apps to add one for this bot.";
 }
 
 export function useSlashMenu(botId: string, draft: string) {

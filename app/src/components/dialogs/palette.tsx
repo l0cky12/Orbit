@@ -42,7 +42,7 @@ const command = (label: string, face: IconName, run: () => void, hint = ""): Res
 const COMMANDS: readonly Result[] = [
   command("Create Bot", "plus", () => openCreateBot(), "Ctrl N"),
   { ...command("Create section", "folderPlus", () => askNewSection()), keywords: "group sidebar" },
-  { ...command("Connect apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
+  { ...command("Apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
   { ...command("Manage skills", "page", () => openSkills()), keywords: "packs download" },
   command("Keyboard shortcuts", "keyboard", openShortcuts, "Ctrl /"),
   command("Toggle sidebar", "columns", toggleSidebar, "Ctrl B"),

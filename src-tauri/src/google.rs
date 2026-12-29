@@ -34,6 +34,8 @@ struct Service {
 struct Account {
     id: String,
     email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nickname: Option<String>,
     problem: Option<String>,
 }
 
@@ -100,6 +102,12 @@ impl Client {
     pub async fn cancel_google_login(&self, attempt: Option<&str>) -> Result<GoogleOverview, ApiError> {
         let body = attempt.map_or_else(|| json!({}), |id| json!({ "attempt": id }));
         understood(self.call(Method::POST, "/v1/google/login/cancel", Some(body)).await?)
+    }
+
+    pub async fn rename_google_account(&self, account: &str, nickname: &str) -> Result<GoogleOverview, ApiError> {
+        understood(
+            self.call(Method::PUT, &path_of(&["google", "accounts", account, "nickname"]), Some(json!({ "nickname": nickname }))).await?,
+        )
     }
 
     pub async fn set_google_default(&self, service: &str, account: &str) -> Result<GoogleOverview, ApiError> {

@@ -133,6 +133,7 @@ const COMMANDS: &[&str] = &[
     "remove_kokoro",
     "remove_slack_trigger",
     "remove_slack_workspace",
+    "rename_google_account",
     "reset_conversations",
     "restore_vault",
     "review_draft_card",

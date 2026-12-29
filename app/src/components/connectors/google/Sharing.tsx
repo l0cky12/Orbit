@@ -32,7 +32,7 @@ function Consent({ recipient: { id, label }, intro, confirm, then }: { recipient
         <li><b>Which accounts</b>All built-in Google apps and accounts in this workspace, including ones you add later.</li>
         <li><b>What it is for</b>To answer questions and run routines, Skydocked may send past chat results and new data, even while you’re away.</li>
         <li><b>Training</b>Only allow providers whose terms and settings rule out training shared models on your Google data.</li>
-        <li><b>Your control</b>Stop sharing in Connect apps. Each provider needs separate permission.</li>
+        <li><b>Your control</b>Stop sharing in Apps. Each provider needs separate permission.</li>
       </ul>
       <p><PrivacyLink /></p>
     </SubmitForm>

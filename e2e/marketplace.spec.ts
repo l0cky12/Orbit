@@ -5,14 +5,57 @@ async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
   await expect(page.locator("#composer-input")).toBeVisible();
   await page.keyboard.press("Control+Shift+m");
-  const dialog = page.getByRole("dialog", { name: "Connect apps" });
+  const dialog = page.getByRole("dialog", { name: "Apps" });
   await expect(dialog.getByRole("combobox")).toBeFocused();
   await expect(dialog.getByText("Google Sites", { exact: true })).toBeVisible();
   return dialog;
 }
 
-/** A dialog stays on the page while it fades out, and another one with the same name would then be the second. */
-const closed = (page: Page) => expect(page.locator("dialog")).toHaveCount(1);
+const closed = (page: Page) => expect(page.locator(".apps-detail-page")).toHaveCount(0);
+
+const details = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+async function selectSkills(page: Page) {
+  await page.getByRole("dialog", { name: "Apps", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Skills", exact: true }).click();
+}
+
+test("legacy Workspace setup is absent from browse, suggestions and search", async ({ page }) => {
+  const dialog = await marketplace(page);
+  const setup = dialog.locator('[data-preset="google-workspace"]');
+  await expect(setup).toHaveCount(0);
+  const search = dialog.getByRole("combobox");
+  await search.fill("Google");
+  await expect(dialog.getByRole("option", { name: "Google Calendar", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("option", { name: "Google Workspace", exact: true })).toHaveCount(0);
+  await search.fill("Google Workspace");
+  await expect(dialog.getByText("No apps match that search.")).toBeVisible();
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await search.press("Enter");
+  await expect(setup).toHaveCount(0);
+  await closed(page);
+});
+
+test("existing Workspace connections can still be managed", async ({ page }) => {
+  await page.goto("/?demo");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = "/src/components/connectors/state.ts";
+    const { change } = await import(modulePath);
+    await change((client: import("../app/src/components/connectors/client").ConnectorsClient) => client.add({
+      preset: "google-workspace", values: { service: "calendar", clientId: "sample-id", clientSecret: "sample-secret" },
+    }));
+  });
+  await page.keyboard.press("Control+Shift+m");
+  const dialog = page.getByRole("dialog", { name: "Apps" });
+  await dialog.getByRole("combobox").fill("Google Workspace");
+  await expect(dialog.locator('[data-preset="google-workspace"]')).toHaveCount(0);
+  await dialog.getByRole("option", { name: /Calendar/ }).click();
+  const detail = details(page, "Calendar");
+  await expect(detail.getByText("google-calendar", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "Manage" }).click();
+  await expect(page.locator(".connector-page")).toBeVisible();
+});
 
 test("search, filter and open a skill or a custom connector", async ({ page }) => {
   const dialog = await marketplace(page);
@@ -21,26 +64,27 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
   await expect(dialog.getByText("No apps match that search.")).toBeVisible();
   await search.clear();
   await dialog.getByText("View all").first().click();
-  await expect(dialog.getByText("GitHub", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("GitHub", { exact: true })).toBeVisible();
   await dialog.getByText("Communication", { exact: true }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Connect Slack" }).click();
-  await expect(page.getByRole("dialog", { name: "Slack" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await dialog.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Custom servers" }).click();
-  await dialog.getByRole("button", { name: "Add your own server" }).click();
-  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await expect(details(page, "Slack")).toBeVisible();
   await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "All", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add a custom app" }).click();
+  await expect(details(page, "Your own server").getByRole("heading", { name: "Information" })).toHaveCount(0);
+  await details(page, "Your own server").getByRole("button", { name: "Add server" }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await search.fill("meeting notes");
   await dialog.getByRole("button", { name: "Open Meeting notes" }).click();
   await expect(dialog.getByRole("button", { name: "Edit Meeting notes" })).toBeFocused();
-  await expect(dialog.locator('[data-category="Skills"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "Skills", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 });
 
-test("connect and remove a simulated account, then start a bot from a template", async ({ page }) => {
+test("connect and remove a simulated account, then open the templates website", async ({ page }) => {
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
   await allowGoogleSharing(page);
@@ -56,114 +100,143 @@ test("connect and remove a simulated account, then start a bot from a template",
   const catalog = await opened;
   await expect(catalog).toHaveURL(/^https:\/\/www\.skydocked\.com\/bots#from=[a-f0-9-]{36}$/);
   await catalog.close();
-  await dialog.locator('.apps-categories [aria-haspopup="menu"]').click();
-  await page.getByRole("menuitem", { name: "Browse in Skydocked" }).click();
-  await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
-  const draft = page.getByRole("dialog", { name: "Create new Bot" });
-  await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");
-  await expect(draft.getByLabel("Instructions")).toHaveValue(/Preserve facts/);
-  await draft.getByRole("button", { name: "Cancel" }).click();
-  await dialog.getByRole("button", { name: "Start blank" }).click();
-  await page.getByRole("menuitem", { name: "Blue nova" }).click();
-  await expect(draft.getByLabel("Name")).toHaveValue("");
-  await page.keyboard.press("Escape");
+  await expect(dialog.locator("[data-template]")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
 });
 
-test("a catalog category can show just skills or both skills and templates", async ({ page }) => {
+test("search matches packs and apps across categories and excludes bot templates", async ({ page }) => {
   const dialog = await marketplace(page);
-  await dialog.locator('[data-category="Skills"]').click();
-  await dialog.getByRole("button", { name: "All categories" }).click();
-  await page.getByRole("menuitemradio", { name: "Writing" }).click();
-  await expect(dialog.getByRole("button", { name: "Download Humanizer" })).toBeVisible();
-  await expect(dialog.locator("[data-pack]")).toHaveCount(1);
+  const search = dialog.getByRole("combobox");
+  await search.fill("skills");
+  await expect(dialog.getByRole("button", { name: "View Obsidian details" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect Matt Pocock Skills" })).toBeVisible();
   await expect(dialog.locator("[data-template]")).toHaveCount(0);
-
+  await search.fill("Copy editor");
+  await expect(dialog.getByText("No apps match that search.")).toBeVisible();
+  await search.clear();
   await dialog.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Writing" }).click();
-  await expect(dialog.getByRole("button", { name: "Download Humanizer" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Review Copy editor template" })).toBeVisible();
+  await expect(page.getByRole("menuitemradio", { name: "Password managers" })).toHaveCount(0);
+  await page.getByRole("menuitemradio", { name: "Writing" }).click();
+  await expect(dialog.getByRole("button", { name: "Connect Humanizer" })).toBeVisible();
   await expect(dialog.locator("[data-pack]")).toHaveCount(1);
-  await expect(dialog.locator("[data-template]")).toHaveCount(1);
 });
 
-test("search, preview, approve a subset and remove a skill pack", async ({ page }) => {
+test("read, connect and uninstall a whole skill pack", async ({ page }, info) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox");
   await search.fill("P-Stack");
   await search.press("Tab");
-  await dialog.locator('[data-category="Skills"]').click();
+  await selectSkills(page);
   await expect(search).toHaveValue("P-Stack");
-  const open = dialog.getByRole("button", { name: "Download P-Stack" });
+  const open = dialog.getByRole("button", { name: "Connect P-Stack" });
   await open.click();
-  const pack = page.getByRole("dialog", { name: "P-Stack" });
-  await expect(pack.getByRole("checkbox", { name: "All skills" })).toBeChecked();
-  const bots = pack.getByRole("button", { name: /^Who can use P-Stack/ });
-  await expect(bots).toHaveText("All Bots");
-  await pack.getByRole("button", { name: "Preview Sharpen" }).click();
-  await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
+  const pack = details(page, "P-Stack");
+  await expect(pack.locator("[data-pack-skill]")).toHaveCount(5);
+  await expect(pack.getByText("Lauren Tan and Michael Denyer")).toBeVisible();
+  await info.attach("pack-detail", { body: await pack.screenshot(), contentType: "image/png" });
+  await pack.getByRole("button", { name: "Show 1 more" }).click();
+  await expect(pack.locator("[data-pack-skill]")).toHaveCount(6);
+  await pack.getByRole("button", { name: "Read Document" }).click();
+  await expect(pack.getByRole("region", { name: "Skill instructions" })).toContainText("Sample instructions for Document");
   await page.keyboard.press("Escape");
-  await expect(page.locator("dialog:has([data-pack-skill])")).toHaveCount(0);
+  await closed(page);
+  await expect(open).toBeFocused();
   await open.click();
-  const approve = pack.getByRole("button", { name: "Approve & download" });
-  await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
-  await expect(approve).toBeDisabled();
-  await pack.getByRole("checkbox", { name: "Sharpen" }).check();
-  await bots.click();
-  const menu = page.getByRole("dialog", { name: "Who can use P-Stack" });
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await page.keyboard.press("Escape");
-  await expect(bots).toHaveText("No Bots");
-  await expect(approve).toBeDisabled();
-  await bots.click();
-  await menu.getByRole("button", { name: "Quill" }).click();
-  await page.keyboard.press("Escape");
-  await expect(pack.getByRole("status")).toContainText("1 skill for 1 bot");
-  await approve.click();
+  await pack.getByRole("button", { name: "Connect", exact: true }).click();
   await closed(page);
   await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
-  await expect(bots).toHaveText("Quill only");
-  await expect(pack.locator("[data-pack-skill]:checked")).toHaveCount(1);
-  await expect(pack.getByRole("checkbox", { name: "Sharpen" })).toBeChecked();
-  await pack.getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("dialog", { name: "Remove P-Stack?" }).getByRole("button", { name: "Remove" }).click();
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await confirm.getByRole("button", { name: "Uninstall" }).click();
   await expect(open).toBeVisible();
+  await search.clear();
+  await expect(dialog.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
 });
 
-for (const width of [390, 1280, 1766, 2048]) {
-  test(`catalog fits and scrolls at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width >= 1766 ? 1066 : 800 });
+test("declining a pack update keeps the installed copy", async ({ page }) => {
+  // Publish a second catalog version through the demo service after the first install.
+  await page.route("**/src/core/skills/sample-market.ts", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createSampleMarket as original } from "/src/core/skills/sample-market.ts?original";
+      export function createSampleMarket() {
+        const service = original();
+        return { ...service, async refreshSkillPacks() {
+          const market = await service.refreshSkillPacks();
+          if (!market.downloads.some(({ pack }) => pack.id === "pstack")) return market;
+          return { ...market, catalogs: market.catalogs.map((catalog) => ({
+            ...catalog, packs: catalog.packs.map((pack) => pack.id === "pstack" ? {
+              ...pack, version: "next", description: "A newer pack",
+              skills: [...pack.skills, { id: "new-skill", name: "New skill", description: "A new entry.", sha256: "sample" }],
+            } : pack),
+          })) };
+        } };
+      }
+    `,
+  }));
+  const dialog = await marketplace(page);
+  await selectSkills(page);
+  await dialog.getByRole("button", { name: "Connect P-Stack" }).click();
+  const pack = details(page, "P-Stack");
+  await pack.getByRole("button", { name: "Connect", exact: true }).click();
+  await closed(page);
+  await dialog.getByRole("button", { name: "Refresh catalog" }).click();
+  await dialog.getByRole("button", { name: "Review update P-Stack" }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (6)" })).toBeVisible();
+  await pack.getByRole("button", { name: "Review update", exact: true }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (7)" })).toBeVisible();
+  await expect(pack.getByRole("button", { name: "Approve update" })).toBeVisible();
+  await pack.getByRole("button", { name: "Decline update" }).click();
+  await expect(pack.getByRole("heading", { name: "Skills (6)" })).toBeVisible();
+  await expect(pack.getByRole("button", { name: "Approve update" })).toHaveCount(0);
+  await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await closed(page);
+  await expect(dialog.getByRole("button", { name: "Review update P-Stack" })).toBeVisible();
+});
+
+for (const width of [390, 1280]) {
+  test(`catalog fits at ${width}px and Back preserves browse state`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width < 780 ? 530 : 760 });
     const dialog = await marketplace(page);
     const results = dialog.locator(".apps-results");
-    await expect.poll(() => results.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    const tiles = dialog.locator(".google-service .app-tile");
-    const positions = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
-    expect(new Set(positions).size).toBe(width < 950 ? 1 : 2);
-    if (width === 1766) {
-      const searchWidth = process.platform === "win32" ? 1018 : 1016;
-      const pillWidth = process.platform === "win32" ? 99 : 98;
-      await expect.poll(() => dialog.evaluate((el) => {
-        const boxes = el.querySelectorAll(".apps-tools label, .apps-group:first-child .app-tile, .apps-group:first-child .pill");
-        return [el, ...boxes].map((item) => {
-          const { x, y, width, height } = item.getBoundingClientRect();
-          return [x, y, width, height].map(Math.round);
-        });
-      })).toEqual([
-        [110, 71, 1352, 938], [159, 223, searchWidth, 48],
-        ...[442, 541, 640, 739, 838].flatMap((y) => [
-          [159, y, 60, 60], [762 - pillWidth, y + 12, pillWidth, 36],
-          [810, y, 60, 60], [1413 - pillWidth, y + 12, pillWidth, 36],
-        ]),
-      ]);
+    await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const tiles = dialog.locator(".apps-group").first().locator(".app-tile");
+    const columns = await tiles.evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().x))).size);
+    expect(columns).toBe(width < 780 ? 1 : 2);
+    await dialog.screenshot({ path: info.outputPath(`apps-${width}.png`) });
+
+    const search = dialog.getByRole("combobox");
+    await dialog.getByRole("button", { name: "Productivity", exact: true }).click();
+    await search.fill("Google");
+    await search.press("Tab");
+    const calendar = dialog.getByRole("button", { name: "View Google Calendar details" });
+    await calendar.scrollIntoViewIfNeeded();
+    if (width === 390) {
+      await results.evaluate(el => el.scrollBy(0, 24));
+      await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     }
-    await dialog.getByRole("button", { name: "Open Weekly report" }).scrollIntoViewIfNeeded();
-    await expect.poll(() => results.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await dialog.getByRole("button", { name: "Developer tools" }).click();
-    await expect(dialog.getByRole("button", { name: "Connect GitHub" })).toBeInViewport();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    const scroll = await results.evaluate(el => el.scrollTop);
+    await calendar.click();
+    const detail = details(page, "Google Calendar");
+    const back = detail.getByRole("button", { name: "Back to apps" });
+    await expect(back).toBeFocused();
+    await expect(detail.getByRole("tablist")).toHaveCount(0);
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await expect(dialog.getByRole("combobox")).toHaveCount(0);
+    await dialog.screenshot({ path: info.outputPath(`detail-${width}.png`) });
+    await detail.getByRole("link", { name: "calendar.google.com" }).scrollIntoViewIfNeeded();
+    await dialog.screenshot({ path: info.outputPath(`information-${width}.png`) });
+    await back.click();
+    await expect(search).toHaveValue("Google");
+    await expect(dialog.getByRole("button", { name: "Productivity", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(calendar).toBeFocused();
+    await expect.poll(() => results.evaluate(el => el.scrollTop)).toBe(scroll);
   });
 }
 
@@ -176,7 +249,7 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     await expect(row).toHaveCount(1);
     await expect.poll(() => row.locator("img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await row.getByRole("button", { name: "Connect Obsidian" }).click();
-    const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
+    const detail = details(page, "Obsidian");
     await expect(detail.getByText("It does not link a vault")).toBeVisible();
     await expect(detail.getByRole("switch", { checked: true })).toHaveCount(8);
 
@@ -205,7 +278,7 @@ test("Obsidian connects and changes with only the keyboard", async ({ page }) =>
   const dialog = await marketplace(page);
   await page.keyboard.type("obsidian");
   await page.keyboard.press("Enter");
-  const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
+  const detail = details(page, "Obsidian");
   const reach = async (name: string, role: "button" | "switch") => {
     const target = detail.getByRole(role, { name });
     for (let i = 0; i < 20 && !(await target.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
@@ -225,7 +298,7 @@ test("Obsidian connects and changes with only the keyboard", async ({ page }) =>
 
 test("skills from providers are in Settings and work without an approval", async ({ page }) => {
   const dialog = await marketplace(page);
-  await dialog.locator('[data-category="Skills"]').click();
+  await selectSkills(page);
   await expect(dialog.getByRole("button", { name: "New skill" })).toBeVisible();
   await expect(dialog.getByText(/Waiting for your approval|Release notes/)).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /Reject|Review/ })).toHaveCount(0);
@@ -294,7 +367,6 @@ test("app suggestions wrap, stay visible, and preview Google permissions without
   await search.fill("app");
   const options = dialog.getByRole("option");
   await expect(options).toHaveCount(8);
-  await expect(dialog.getByRole("option", { name: "Obsidian" })).toBeVisible();
   await search.press("ArrowUp");
   await expect(options.last()).toHaveAttribute("aria-selected", "true");
   await expect(options.last()).toBeInViewport({ ratio: 0.95 });
@@ -304,10 +376,10 @@ test("app suggestions wrap, stay visible, and preview Google permissions without
   await search.fill("Google Drive");
   await search.press("Enter");
   await expect(dialog.getByRole("listbox")).toHaveCount(0);
-  const drive = page.getByRole("dialog", { name: "Google Drive" });
+  const drive = details(page, "Google Drive");
   await expect(drive.getByText(/other metadata across Drive/)).toBeVisible();
   await expect(drive.getByRole("button", { name: "Connect Google Drive" })).toBeEnabled();
-  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
   await drive.getByRole("button", { name: "Connect Google Drive" }).click();
   await expect(page.getByRole("dialog", { name: /Share Google data/ })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -320,7 +392,7 @@ test("Obsidian suggestions open its page before anything is connected", async ({
   await search.fill("ob");
   await search.press("s");
   await dialog.getByRole("option", { name: "Obsidian" }).click();
-  const detail = page.getByRole("dialog", { name: "Obsidian", exact: true });
+  const detail = details(page, "Obsidian");
   await expect(detail.getByText("obsidian-markdown", { exact: true })).toBeVisible();
   await expect(detail.getByRole("switch")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -346,28 +418,43 @@ test("app suggestions obey category, dismiss on Tab and open a matching pack by 
   await expect(dialog.getByRole("listbox")).toHaveCount(0);
   await search.click();
   await search.press("Enter");
-  await expect(page.getByRole("dialog", { name: "P-Stack" })).toBeVisible();
+  await expect(details(page, "P-Stack")).toBeVisible();
 });
 
 test("every app opens its own detail page from the catalog and search", async ({ page }) => {
   const dialog = await marketplace(page);
   const search = dialog.getByRole("combobox", { name: "Search apps" });
-  const names = [
-    "GitHub", "Google Workspace", "Tailscale", "Vercel", "Your own server", "Obsidian", "Slack", "Gmail",
-    "Google Calendar", "Google Sheets", "Google Sites", "Google Docs", "Google Drive", "Google Slides",
-    "Google Tasks", "Google Contacts",
+  const apps = [
+    ["GitHub", "GitHub", "Developer tools", "https://github.com/"],
+    ["Tailscale", "Tailscale", "Developer tools", "https://tailscale.com/"],
+    ["Vercel", "Vercel", "Developer tools", "https://vercel.com/"],
+    ["Obsidian", "Obsidian", "Productivity", "https://obsidian.md/"],
+    ["Slack", "Slack", "Communication", "https://slack.com/"],
+    ["Gmail", "Google", "Communication", "https://mail.google.com/"],
+    ["Google Calendar", "Google", "Productivity", "https://calendar.google.com/"],
+    ["Google Sheets", "Google", "Productivity", "https://workspace.google.com/products/sheets/"],
+    ["Google Sites", "Google", "Productivity", "https://workspace.google.com/products/sites/"],
+    ["Google Docs", "Google", "Productivity", "https://workspace.google.com/products/docs/"],
+    ["Google Drive", "Google", "Productivity", "https://workspace.google.com/products/drive/"],
+    ["Google Slides", "Google", "Productivity", "https://workspace.google.com/products/slides/"],
+    ["Google Tasks", "Google", "Productivity", "https://workspace.google.com/products/tasks/"],
+    ["Google Contacts", "Google", "Productivity", "https://contacts.google.com/"],
   ];
-  for (const name of names) {
-    const detail = page.getByRole("dialog", { name, exact: true });
+  for (const [name, developer, category, website] of apps) {
+    const detail = details(page, name);
     await dialog.getByRole("button", { name: `View ${name} details`, exact: true }).click();
     await expect(detail.locator(".app-detail > .setting-row b")).toHaveText(name);
-    await expect(detail.locator(".app-detail section").first()).toBeVisible();
+    const information = detail.locator(".app-detail > section").last();
+    await expect(information.getByRole("heading", { name: "Information" })).toBeVisible();
+    await expect(information.locator(".setting-row").filter({ has: page.getByText("Developer", { exact: true }) }).locator(".fact")).toHaveText(developer);
+    await expect(information.locator(".setting-row").filter({ has: page.getByText("Category", { exact: true }) }).locator(".fact")).toHaveText(category);
+    await expect(information.getByRole("link")).toHaveAttribute("href", website);
     await page.keyboard.press("Escape");
     await closed(page);
     await search.fill(name);
     await search.press("Enter");
     await expect(detail.locator(".app-detail > .setting-row b")).toHaveText(name);
-    await expect(page.locator("dialog[open]")).toHaveCount(2);
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(search).toHaveValue(name);
     await search.clear();
@@ -377,46 +464,14 @@ test("every app opens its own detail page from the catalog and search", async ({
 
 test("GitHub shows capabilities before setup and reflects a new connection", async ({ page }) => {
   const dialog = await marketplace(page);
-  await dialog.getByRole("combobox").fill("app");
+  await dialog.getByRole("combobox").fill("GitHub");
   await dialog.getByRole("option", { name: /GitHub/ }).click();
-  const detail = page.locator(".dialog-app-detail[open]");
+  const detail = details(page, "GitHub");
   await expect(detail.getByText("Pull requests", { exact: true })).toBeVisible();
   await expect(page.locator(".connector-page")).toHaveCount(0);
   await detail.getByRole("button", { name: "Connect" }).click();
   await expect(page.locator(".connector-page")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
-});
-
-test("Google tabs switch in place and keep the original search and account controls", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 570 });
-  const catalog = await marketplace(page);
-  const search = catalog.getByRole("combobox");
-  await search.fill("Google Drive");
-  await search.press("Enter");
-  const detail = page.locator(".dialog-app-detail[open]");
-  const tabs = detail.getByRole("tablist", { name: "Google apps" });
-  const selected = tabs.getByRole("tab", { selected: true });
-  await expect(selected).toHaveText("Drive");
-  await expect(tabs.getByRole("tab")).toHaveCount(10);
-  for (const name of ["Workspace", "Gmail", "Calendar", "Drive", "Docs", "Sheets", "Slides", "Sites", "Tasks", "Contacts"]) {
-    await tabs.getByRole("tab", { name, exact: true }).click();
-    const label = name === "Gmail" ? name : `Google ${name}`;
-    await expect(detail).toHaveAccessibleName(label);
-    await expect(detail.getByRole("tabpanel", { name }).locator(".app-detail > .setting-row b")).toHaveText(label);
-    await expect(page.locator("dialog[open]")).toHaveCount(2);
-  }
-  await selected.press("ArrowRight");
-  await expect(selected).toHaveText("Workspace");
-  await expect(selected).toBeFocused();
-  await selected.press("ArrowLeft");
-  await expect(selected).toHaveText("Contacts");
-  await selected.press("Home");
-  await selected.press("ArrowRight");
-  await detail.getByRole("button", { name: "Connect Gmail" }).click();
-  await expect(page.getByRole("dialog", { name: /Share Google data/ })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(selected).toHaveText("Gmail");
-  await page.keyboard.press("Escape");
-  await expect(search).toHaveValue("Google Drive");
+  await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
 });

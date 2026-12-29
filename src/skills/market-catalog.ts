@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 import { z } from 'zod';
 import { CatalogRepository } from '../config.js';
+import { guarded, sendWithoutRedirect, withTimeLimit } from '../mcp/fetch.js';
 import { SignInNeeded } from '../mcp/oauth.js';
 import type { GitHubApi } from '../triggers/github.js';
 import { parseInstalledSkill, parseSkill, SkillError, SkillSlug } from './skill-file.js';
@@ -53,6 +54,8 @@ export const Preview = z.strictObject({ repository: CatalogRepository, packId: S
 const GitHubFile = z.object({ type: z.literal('file'), encoding: z.literal('base64'), content: z.string().max(750_000) });
 const invalid = (message: string) => new SkillError('invalid', message);
 type Session = Pick<GitHubApi, 'get' | 'current'>;
+type CatalogRead = { catalog: Catalog; session: Session | undefined };
+const unavailable = () => invalid('Could not reach the catalog. Check your connection and try again.');
 const changedAccount = 'Your GitHub connection changed. Refresh the catalog to continue.';
 
 function catalogError(error: unknown, home: boolean) {
@@ -62,7 +65,7 @@ function catalogError(error: unknown, home: boolean) {
     return invalid('Connect GitHub to browse private skill packs and bot templates.');
   }
   if (/GitHub answered 40[34]/.test(message)) return invalid('GitHub could not open this file. Check that your account and the GitHub app can read the private catalog.');
-  return invalid('Could not reach the catalog. Check your connection and try again.');
+  return unavailable();
 }
 
 /** Cached files must also match the metadata the user just reviewed. */
@@ -75,51 +78,58 @@ export function checkedSource(data: string, item: CatalogItem) {
   return data;
 }
 
+function decodeFile(bytes: Uint8Array, limit: number) {
+  if (bytes.byteLength > limit) throw invalid('The catalog file is too large.');
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    if (!text.includes('\0')) return text;
+  } catch {
+    // The same message covers invalid UTF-8 and binary content.
+  }
+  throw invalid('The catalog file must be UTF-8 text.');
+}
+
 /** A catalog can name files within its own pack. It cannot supply a host, a branch or an arbitrary download path. */
 export class MarketCatalogs {
   readonly #github: () => Session;
+  readonly #fetch: typeof fetch;
   readonly #repositories: string[];
   readonly #home: boolean;
-  #session: Session | undefined;
-  #catalogs: Catalog[] = [];
+  #catalogs: CatalogRead[] = [];
   #problems: { repository: string; message: string }[] = [];
   #latest = 0;
 
-  constructor(github: () => Session, additional: string[] = [], { home = false } = {}) {
+  constructor(github: () => Session, additional: string[] = [], { home = false, fetch: send = (...args) => fetch(...args) }: {
+    home?: boolean;
+    fetch?: typeof fetch;
+  } = {}) {
     this.#github = github;
+    this.#fetch = send;
     this.#home = home;
     this.#repositories = [OFFICIAL_CATALOG, ...additional.map((repo) => CatalogRepository.parse(repo))]
       .filter((repo, index, all) => all.findIndex((other) => other.toLowerCase() === repo.toLowerCase()) === index);
   }
 
   get snapshot() {
-    if (this.#session && !this.#session.current()) {
-      return { catalogs: [], problems: this.#repositories.map((repository) => ({ repository, message: changedAccount })) };
+    const catalogs: Catalog[] = [];
+    const problems = [...this.#problems];
+    for (const { catalog, session } of this.#catalogs) {
+      if (session && !session.current()) problems.push({ repository: catalog.repository, message: changedAccount });
+      else catalogs.push(catalog);
     }
-    return { catalogs: this.#catalogs, problems: this.#problems };
+    return { catalogs, problems };
   }
 
   async refresh(signal: AbortSignal) {
     signal.throwIfAborted();
     const request = ++this.#latest;
-    let api: Session;
-    try {
-      api = this.#github();
-    } catch (error) {
-      const { message } = catalogError(error, this.#home);
-      this.#session = undefined;
-      this.#catalogs = [];
-      this.#problems = this.#repositories.map((repository) => ({ repository, message }));
-      return;
-    }
-    const results = await Promise.allSettled(this.#repositories.map((repository) => this.#catalog(api, repository, signal)));
+    const results = await Promise.allSettled(this.#repositories.map((repository) => this.#catalog(repository, signal)));
     if (request !== this.#latest || signal.aborted) return;
-    this.#session = api;
     this.#catalogs = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
     this.#problems = results.flatMap((result, index) => {
       const repository = this.#repositories[index];
       if (result.status === 'fulfilled' || !repository) return [];
-      const message = result.reason instanceof SkillError ? result.reason.message : 'Could not refresh this catalog. Check your GitHub connection and try again.';
+      const message = result.reason instanceof SkillError ? result.reason.message : unavailable().message;
       return [{ repository, message }];
     });
   }
@@ -131,36 +141,62 @@ export class MarketCatalogs {
   }
 
   async read(repository: string, pack: PackInfo, item: CatalogItem, signal: AbortSignal): Promise<string> {
-    if (!this.#session?.current()) throw invalid(changedAccount);
-    const data = await this.#file(this.#session, repository, `packs/${pack.id}/${item.id}/SKILL.md`, 131_072, signal);
+    const entry = this.#catalogs.find(({ catalog }) => catalog.repository === repository);
+    if (!entry?.catalog.packs.some(({ id, version }) => id === pack.id && version === pack.version)) throw new SkillError('exists', 'The catalog changed. Refresh and review the pack again.');
+    const path = `packs/${pack.id}/${item.id}/SKILL.md`;
+    const data = entry.session
+      ? await this.#privateFile(entry.session, repository, path, 131_072, signal)
+      : await this.#publicFile(repository, path, 131_072, signal).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw error instanceof SkillError ? error : unavailable();
+      });
+    if (data === undefined) throw invalid('This catalog file is unavailable. Refresh and review the pack again.');
     return checkedSource(data, item);
   }
 
-  async #catalog(api: Session, repository: string, signal: AbortSignal): Promise<Catalog> {
-    const data = await this.#file(api, repository, 'catalog.json', 524_288, signal);
+  async #catalog(repository: string, signal: AbortSignal): Promise<CatalogRead> {
+    let publicFailed = false;
+    let data = await this.#publicFile(repository, 'catalog.json', 524_288, signal).catch((error: unknown) => {
+      // A public transport failure must not block a working private connection.
+      if (error instanceof SkillError) throw error;
+      signal.throwIfAborted();
+      publicFailed = true;
+      return undefined;
+    });
+    let session: Session | undefined;
+    if (data === undefined) {
+      try {
+        session = this.#github();
+      } catch (error) {
+        throw publicFailed ? unavailable() : catalogError(error, this.#home);
+      }
+      data = await this.#privateFile(session, repository, 'catalog.json', 524_288, signal);
+    }
     try {
       const { packs, templates } = Index.parse(JSON.parse(data));
-      return { repository, templates, packs: packs.map((pack) => ({ ...pack, version: hash('sha256', JSON.stringify(pack)) })) };
+      return { session, catalog: { repository, templates, packs: packs.map((pack) => ({ ...pack, version: hash('sha256', JSON.stringify(pack)) })) } };
     } catch {
       throw invalid('The catalog index is invalid. Ask its maintainer to check catalog.json.');
     }
   }
 
-  async #file(api: Session, repository: string, path: string, limit: number, signal: AbortSignal) {
-    if (!this.#repositories.includes(repository)) throw invalid('Unknown skill catalog.');
-    // A GitHub session can last for days. Keep only indexes in the ETag cache, never previewed Markdown.
+  async #publicFile(repository: string, path: string, limit: number, signal: AbortSignal) {
+    const response = await sendWithoutRedirect(this.#fetch, `https://raw.githubusercontent.com/${repository}/HEAD/${path}`, withTimeLimit({ signal }, 5_000));
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 404) return undefined;
+      throw new Error(`Public catalog answered ${response.status}`);
+    }
+    return decodeFile(new Uint8Array(await guarded(response).arrayBuffer()), limit);
+  }
+
+  async #privateFile(api: Session, repository: string, path: string, limit: number, signal: AbortSignal) {
+    if (!api.current()) throw invalid(changedAccount);
+    // Keep only indexes in the private session's ETag cache.
     const file = await api.get(`/repos/${repository}/contents/${path}`, GitHubFile, signal, { cache: path === 'catalog.json' }).catch((error: unknown) => {
       throw api.current() ? catalogError(error, this.#home) : invalid(changedAccount);
     });
     if (!api.current()) throw invalid(changedAccount);
-    const bytes = Buffer.from(file.content, 'base64');
-    if (bytes.length > limit) throw invalid('The catalog file is too large.');
-    try {
-      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-      if (!text.includes('\0')) return text;
-    } catch {
-      // The same message covers invalid UTF-8 and binary content.
-    }
-    throw invalid('The catalog file must be UTF-8 text.');
+    return decodeFile(Buffer.from(file.content, 'base64'), limit);
   }
 }

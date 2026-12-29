@@ -79,11 +79,17 @@ export function sendWithFiles(botId: string, draft: string) {
     if (files.length && !draft.trim()) toast("Type an answer first. The files stay here until the questions are done.");
     return sendMessage(draft);
   }
+  // Separate sends can return to the composer together after a failed provider lookup.
+  if (files.length > MAX_FILES) return toast(`Remove files before sending. A message can have up to ${MAX_FILES} files.`);
   sendMessage(messageWith(draft, files), {
-    draft,
     isUnchanged: () => pendingFor(botId) === files,
     onSent: () => setPending(botId, []),
-    onReturned: () => files.length && setPending(botId, [...files, ...pendingFor(botId)]),
+    restoreDraft: () => {
+      // The user may have attached more files during the provider lookup.
+      const newer = pendingFor(botId);
+      if (files.length) setPending(botId, [...files, ...newer]);
+      return draft;
+    },
   });
 }
 

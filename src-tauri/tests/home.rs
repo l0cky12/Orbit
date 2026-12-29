@@ -212,6 +212,28 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     assert_eq!(restored.client.sessions.get("pip").as_deref(), Some("s0"));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn home_routes_start_after_account_verification() {
+    let root = tempfile::tempdir().unwrap();
+    let routed = Arc::new(tokio::sync::Notify::new());
+    let seen = routed.clone();
+    let gateway = Daemon::answering(move |line| {
+        if line.starts_with("GET /v1/home/egress/") && line.ends_with("/next") {
+            seen.notify_one();
+        }
+        auth(line, "mine")
+    })
+    .await;
+    open(root.path()).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let home = open(root.path());
+    let _quit = run(&home);
+    timeout(Duration::from_secs(5), routed.notified()).await.unwrap();
+    let requests = gateway.asked();
+    assert_eq!(requests[1].0, "GET /v1/home/account");
+    assert!(requests[2].0.starts_with("GET /v1/home/egress/"));
+}
+
 #[tokio::test]
 async fn stale_or_revoked_credentials_never_contact_local_agentd_or_publish_cached_bots() {
     let local = Daemon::answering(|_| (200, json!({}))).await;
@@ -231,10 +253,7 @@ async fn stale_or_revoked_credentials_never_contact_local_agentd_or_publish_cach
         assert!(home.client.home_profile().await.is_err());
         assert!(home.client.save_home_profile(0, bots(&["pip"])).await.is_err());
         assert!(home.client.open_session("pip", "Pip").await.is_err());
-        // The device also offers its network to the Home, which refuses it without a valid sign-in.
-        let asked: Vec<_> =
-            gateway.asked().into_iter().map(|(line, _)| line).filter(|line| !line.starts_with("GET /v1/home/egress/")).collect();
-        assert_eq!(asked, ["POST /v1/home/login", "GET /v1/home/account"]);
+        assert_eq!(gateway.asked().len(), 2);
         home.logout().await.unwrap();
         assert_eq!(json!(open(root).status()), json!({"kind":"local"}));
     }

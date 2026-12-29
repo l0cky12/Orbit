@@ -113,10 +113,17 @@ describe('a Slack trigger', () => {
     const db = new Database(join(home.path, 'slack.sqlite'));
     db.prepare('UPDATE inbox SET at = ? WHERE id = (SELECT MIN(id) FROM inbox)').run(new Date(Date.now() - 2 * 60 * 60_000).toISOString());
     db.close();
+    const release = slack.hold('users.info');
     const again = await boot(home, slack);
-    const problem = await until('both reasons', async () => {
-      const now = (await overview(again.api)).workspaces[0]?.problem;
-      return now?.includes('Events wait') && now;
+    const readProblem = async () => (await overview(again.api)).workspaces[0]?.problem;
+    try {
+      expect(await until('the expired event warning', readProblem)).toContain('were dropped (1).');
+    } finally {
+      release();
+    }
+    const problem = await until('the failed Slack lookup', async () => {
+      const warning = await readProblem();
+      return warning?.includes('Events wait until Slack answers again.') && warning;
     });
     expect(problem).toMatch(/were dropped \(1\)\. Events wait until Slack answers again\./);
   });

@@ -139,6 +139,7 @@
     "allow-remove-kokoro",
     "allow-remove-slack-trigger",
     "allow-remove-slack-workspace",
+    "allow-rename-google-account",
     "allow-reset-conversations",
     "allow-restore-vault",
     "allow-review-draft-card",

@@ -4,7 +4,7 @@ import { allowGoogleSharing, CLAUDE, openApp } from "./helpers";
 const CODEX = "Codex (OpenAI)";
 const PRIVACY = "https://www.skydocked.com/privacy#sharing";
 const consentFor = (page: Page, label = CLAUDE) => page.getByRole("dialog", { name: `Share Google data with ${label}?` });
-const apps = (page: Page) => page.getByRole("dialog", { name: "Connect apps" });
+const apps = (page: Page) => page.getByRole("dialog", { name: "Apps" });
 const card = (page: Page) => apps(page).locator("[data-google-sharing]");
 const row = (page: Page, label: string) => card(page).locator(".setting-row").filter({ has: page.getByText(label, { exact: true }) });
 
@@ -54,7 +54,11 @@ test.describe("simulated app", () => {
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(row(page, CLAUDE).locator("[data-sharing-chosen]")).toBeVisible();
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Not sharing");
+    const search = apps(page).getByRole("combobox");
+    await search.fill("Google Calendar");
     await calendar.getByRole("button", { name: "Connect Google Calendar" }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
+    await search.clear();
     await expect(consentFor(page)).toHaveCount(0);
     await expect(calendar.getByText("Connecting...")).toBeVisible();
     await expect(calendar.getByText("ana@example.com · Default")).toBeVisible();
@@ -106,7 +110,7 @@ test.describe("simulated app", () => {
     await expect(docs.getByText("Connected", { exact: true })).toHaveCount(1);
   });
 
-  test("another provider can be approved from Connect apps without touching the chosen one", async ({ page }) => {
+  test("another provider can be approved from Apps without touching the chosen one", async ({ page }) => {
     await openApps(page);
     await card(page).getByRole("button", { name: `Allow sharing Google data with ${CODEX}` }).click();
     const consent = consentFor(page, CODEX);
@@ -240,10 +244,11 @@ test.describe("agentd", () => {
     expect(writes.map(([method, path]) => `${method} ${path}`)).toEqual(["POST /v1/google/login"]);
   });
 
-  test("a second app goes straight to the connected account, and another account is one click away", async ({ page }, info) => {
+  test("a second app offers the connected account and lets the user switch", async ({ page }, info) => {
     const { writes } = await daemon(page, { allowed: true });
     const tasks = apps(page).locator('[data-google-service="tasks"]');
     await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
     const other = tasks.getByRole("button", { name: "Use another account" });
     await expect(other).toBeVisible();
     await page.setViewportSize({ width: 390, height: 800 });
@@ -264,6 +269,7 @@ test.describe("agentd", () => {
     const { writes } = await daemon(page, { allowed: true, slowAfterCancel: true });
     const tasks = apps(page).locator('[data-google-service="tasks"]');
     await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
     await tasks.getByRole("button", { name: "Use another account" }).click();
     await expect.poll(() => writes.length).toBe(3);
     expect(writes[2]).toEqual(["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]);
@@ -276,6 +282,7 @@ test.describe("agentd", () => {
     const answered = page.waitForResponse("**/v1/google/login/cancel");
     await apps(page).getByRole("button", { name: "Cancel", exact: true }).click();
     await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(tasks.getByText("Connecting...")).toBeVisible();
     await answered;
     await page.waitForTimeout(500);
@@ -287,6 +294,7 @@ test.describe("agentd", () => {
     const { writes } = await daemon(page, { allowed: true, refusesKnown: true });
     const tasks = apps(page).locator('[data-google-service="tasks"]');
     await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
     await expect(tasks.getByRole("alert")).toHaveText("The administrator blocks this access.");
     await tasks.getByRole("button", { name: "Use another account" }).click();
     await expect(tasks.getByText("Connecting...")).toBeVisible();
@@ -294,11 +302,12 @@ test.describe("agentd", () => {
     expect(writes.at(-1)).toEqual(["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]);
   });
 
-  test("Connect on an app's own page also goes straight to the connected account", async ({ page }) => {
+  test("Connect on an app's own page can reuse a connected account", async ({ page }) => {
     const { writes } = await daemon(page, { allowed: true });
     await apps(page).getByRole("button", { name: "View Google Tasks details" }).click();
-    const detail = page.getByRole("dialog", { name: "Google Tasks" });
+    const detail = page.getByRole("region", { name: "Google Tasks" });
     await detail.getByRole("button", { name: "Connect Google Tasks" }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
     await expect(detail.getByRole("button", { name: "Use another account" })).toBeVisible();
     expect(writes).toEqual([["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String), account: "1001" }]]);
   });
@@ -307,9 +316,11 @@ test.describe("agentd", () => {
     ["two accounts work", { others: [{ id: "1002", email: "bo@example.com", problem: null }] }],
     ["the only account is signed out", { signedOut: true }],
   ] as const) {
-    test(`Google asks which account to use when ${name}`, async ({ page }) => {
+    test(`the account picker offers another sign-in when ${name}`, async ({ page }) => {
       const { writes } = await daemon(page, { allowed: true, ...setup, others: "others" in setup ? [...setup.others] : [] });
       await apps(page).getByRole("button", { name: "Connect Google Tasks" }).click();
+      await expect(page.getByRole("button", { name: "Use ana@example.com" })).toBeVisible();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(apps(page).getByText("Connecting...").first()).toBeVisible();
       expect(writes).toEqual([["POST", "/v1/google/login", { service: "tasks", attempt: expect.any(String) }]]);
     });
