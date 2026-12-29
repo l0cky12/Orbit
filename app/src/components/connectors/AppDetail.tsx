@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
-import { openDialog } from "../../ui/overlay-state";
-import { Row } from "../dialogs/setting-rows";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { menuOpen, openDialog } from "../../ui/overlay-state";
+import { Fact, Row, Section } from "../dialogs/setting-rows";
+import { appInformation } from "./app-information";
 
 interface AppInfo {
   label: string;
@@ -12,7 +13,7 @@ interface AppInfo {
 export function AppRow({ label, note, lead, open, children }: AppInfo & { open: () => void }) {
   return (
     <div className="setting-row">
-      <button className="app-summary" aria-label={`View ${label} details`} aria-haspopup="dialog" onClick={open}>
+      <button className="app-summary" aria-label={`View ${label} details`} onClick={open}>
         {lead}
         <span><b>{label}</b><small>{note}</small></span>
       </button>
@@ -21,14 +22,54 @@ export function AppRow({ label, note, lead, open, children }: AppInfo & { open: 
   );
 }
 
-export function AppDetail({ label, note, lead, action, children }: AppInfo & { action: ReactNode }) {
+export function AppDetail({ appId, label, note, lead, action, children }: AppInfo & { appId?: string | null; action: ReactNode }) {
+  const info = appId ? appInformation.get(appId) : undefined;
   return (
     <div className="app-detail scrolls">
       <Row label={label} note={note} lead={lead}>{action}</Row>
       {children}
+      {info && (
+        <Section title="Information">
+          <Fact label="Developer" value={info.developer} />
+          <Fact label="Category" value={info.category} />
+          <Row label="Website">
+            <a href={info.website} target="_blank" rel="noreferrer">{new URL(info.website).hostname}</a>
+          </Row>
+        </Section>
+      )}
     </div>
   );
 }
 
 export const openAppDetail = (label: string, body: ReactNode) =>
   openDialog({ label, className: "dialog-wide dialog-app-detail", body });
+
+export type OpenAppDetail = (label: string, body: ReactNode) => void;
+
+export function AppDetailPage({ label, body, back }: { label: string; body: ReactNode; back: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const dialog = button.current?.closest("dialog");
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || menuOpen()) return;
+      event.preventDefault();
+      back();
+    };
+    button.current?.focus();
+    dialog?.addEventListener("keydown", escape);
+    return () => dialog?.removeEventListener("keydown", escape);
+  }, [back]);
+  return (
+    <section className="apps-detail-page" aria-label={label}>
+      <header>
+        <button ref={button} aria-label="Back to apps" onClick={back}>
+          <svg className="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <h2>{label}</h2>
+      </header>
+      <div className="apps-detail-body scrolls">{body}</div>
+    </section>
+  );
+}

@@ -10,7 +10,7 @@ import { ConnectorProblem } from '../mcp/connectors.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { GoogleAccounts, type GoogleAccount, type ReadRenewals } from './accounts.js';
+import { GoogleAccounts, Nickname, type GoogleAccount, type ReadRenewals } from './accounts.js';
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { needsCalendarCheck } from './calendar.js';
@@ -26,6 +26,7 @@ export const CALLBACK_PATH = '/callback';
 
 /** Apps before the separate Connect buttons can still ask for `all`. */
 export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+export const GoogleNickname = z.strictObject({ nickname: Nickname });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
@@ -129,7 +130,7 @@ export class GoogleApps {
         label: SERVICES[id].label,
         configured: this.#google !== null,
         description: SERVICES[id].description,
-        accounts: (accounts?.using(id) ?? []).map(({ id: account, email, ended }) => ({ id: account, email, problem: ended === null ? null : describeEnd(ended) })),
+        accounts: (accounts?.using(id) ?? []).map(({ id: account, email, nickname, ended }) => ({ id: account, email, nickname, problem: ended === null ? null : describeEnd(ended) })),
       })),
       login: this.#loginView(),
     };
@@ -143,7 +144,7 @@ export class GoogleApps {
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
-      scopes: scopesOf([...(known?.services ?? []), service]),
+      scopes: scopesOf([service]),
       consent: known ? known.ended !== null : accounts.isEmpty,
       loginHint: known?.email ?? null,
       isLast: false,
@@ -173,6 +174,7 @@ export class GoogleApps {
       const signIn = await oauth.exchange(code, verifier, this.#redirectUrl);
       if (login.account !== null && login.account !== signIn.id) throw new Error(`You signed in as ${signIn.email}, which is a different account. Nothing changed.`);
       if (this.#login !== login) throw new Error('This sign-in was replaced or cancelled.');
+      if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
       login.isSaving = true;
       const missing = await accounts.accept(signIn, login.service).finally(() => (login.isSaving = false));
       if (missing === null) {
@@ -249,6 +251,28 @@ export class GoogleApps {
     };
   }
 
+  #selectAccount(service: ServiceId, wanted?: string): GoogleAccount {
+    return this.#ready().accounts.select(service, wanted);
+  }
+
+  draftAddress(wanted?: string): string {
+    if (wanted === undefined && !this.#google?.accounts.using('gmail').length) return '';
+    return this.#selectAccount('gmail', wanted).email;
+  }
+
+  async rename(account: string, nickname: string) {
+    const { accounts } = this.#ready();
+    const email = accounts.get(account)?.email;
+    if (email && z.email().safeParse(nickname).success && nickname.toLowerCase() !== email.toLowerCase()) {
+      throw new ConnectorProblem('invalid', 'Use a nickname or the email address of this account.');
+    }
+    const saved = await accounts.rename(account, nickname);
+    if (saved === 'duplicate') throw new ConnectorProblem('invalid', 'Another Google account already uses that nickname.');
+    if (!saved) throw new ConnectorProblem('missing', 'there is no such Google account');
+    this.#offerTools();
+    return this.overview();
+  }
+
   setDefault(service: ServiceId, account: string) {
     if (!this.#ready().accounts.setDefault(service, account)) throw new ConnectorProblem('missing', `there is no such ${labelOf(service)} account`);
     this.#offerTools();
@@ -296,7 +320,7 @@ export class GoogleApps {
     const login = this.#login;
     if (login === null) return null;
     const { service, account, attempt } = login;
-    const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
+    const error = login.error ?? (!login.isSaving && Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
     return { service, account, attempt, state: error === null ? 'pending' : 'failed', url: error === null ? (login.step?.url ?? null) : null, error };
   }
 
@@ -304,29 +328,35 @@ export class GoogleApps {
     for (const service of ServiceId.options) {
       const name = serverNameOf(service);
       const accounts = this.#ready().accounts.using(service);
-      const emails = accounts.map(({ email }) => email).join(' ');
-      if (emails === (this.#offered.get(service) ?? '')) continue;
-      this.#offered.set(service, emails);
+      const listing = accounts.length ? JSON.stringify(accounts.map(({ id, email, nickname }) => [id, email, nickname])) : '';
+      if (listing === (this.#offered.get(service) ?? '')) continue;
+      this.#offered.set(service, listing);
       if (this.#isTaken(name)) {
         this.#log.error('another MCP server has a name that Skydocked needs for Google, so the tools of this service are left out', { server: name });
         continue;
       }
       if (accounts.length === 0) this.#mcp.remove(name);
-      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, owner: this, open: () => this.#serve(service, accounts) });
+      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, owner: this, prepare: (input) => this.#prepareCall(service, input), open: () => this.#serve(service, accounts) });
     }
   }
 
-  /** Each call names its account, so an approval always shows whose data the call reaches. */
+  #prepareCall(service: ServiceId, input: Record<string, unknown>) {
+    const wanted = z.string().optional().parse(input.account);
+    const { email } = this.#selectAccount(service, wanted);
+    return { ...input, account: email };
+  }
+
+  /** Each approval names the email resolved when the call arrived. */
   #serve(service: ServiceId, offered: GoogleAccount[]): Transport {
     const mcp = new McpServer({ name: serverNameOf(service), version: '0.1.0' });
-    const emails = offered.map(({ email }) => email);
-    const hint = `Use ${emails[0]} by default unless the user specifies another ${labelOf(service)} account.`;
-    const account = z.enum(emails).describe(hint);
+    const choices = offered.map(({ email, nickname }) => JSON.stringify({ nickname, email })).join(', ');
+    const hint = `Leave account out when the user hasn't named one. The default for ${labelOf(service)} is ${offered[0]?.email}. If the user names an account, pass their nickname or email as stated. Ask the user if the account cannot be resolved. Accounts: ${choices}.`;
+    const account = z.string().optional().describe(hint);
     for (const { name, description, readOnly, input, run } of TOOLS[service]) {
       mcp.registerTool(name, { description, inputSchema: input.extend({ account }), annotations: { readOnlyHint: readOnly } }, async ({ account: email, ...values }, { signal }) => {
         if (service === 'calendar' && needsCalendarCheck(name, values)) throw new Error('Check availability and confirm this change in chat.');
         const used = this.#ready().accounts.using(service).find((each) => each.email === email);
-        if (!used) throw new Error(`${String(email)} is no longer connected to ${labelOf(service)}`);
+        if (!used || used.ended !== null) throw new Error(`${String(email)} is unavailable for ${labelOf(service)}. Ask the user which account to use.`);
         return { content: [{ type: 'text', text: JSON.stringify(await run(values, this.#requests(used, signal))) }] };
       });
     }

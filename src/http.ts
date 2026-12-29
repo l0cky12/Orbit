@@ -27,7 +27,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { CalendarOptions } from './google/calendar.js';
-import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { homeRouteFor } from './home-route.js';
@@ -596,6 +596,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
+    ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
     ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],

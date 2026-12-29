@@ -216,6 +216,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         chat_reminders,
         claim_reminders,
         set_routine_suggestion_settings,
+        rename_google_account,
         set_google_default,
         set_google_sharing,
         set_obsidian_skills,
@@ -635,13 +636,16 @@ client_commands! {
 async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
     let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
-        windows::open_sign_in(page);
+        windows::open_google_sign_in(page)
+            .await
+            .map_err(|_| ApiError::Refused("Could not open your browser. Select Open the page to try again, or cancel sign-in.".into()))?;
     }
     Ok(started)
 }
 
 client_commands! {
     cancel_google_login(attempt: Option<String>) -> Answer<GoogleOverview> => cancel_google_login(attempt.as_deref());
+    rename_google_account(account: String, nickname: String) -> Answer<GoogleOverview> => rename_google_account(&account, &nickname);
     set_google_default(service: String, account: String) -> Answer<GoogleOverview> => set_google_default(&service, &account);
     remove_google_account(service: String, account: String) -> Answer => remove_google_account(&service, &account);
     slack_overview() -> Answer<SlackOverview> => slack();
