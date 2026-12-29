@@ -127,7 +127,7 @@
       { label: "More", icon: "more", sub: [
         { label: "Keyboard shortcuts", icon: "keyboard", run: () => Orbit.openShortcuts() },
         { label: "Hidden Bots", icon: "eyeOff", run: showHidden },
-        { label: `About ${Orbit.config.name}`, icon: "star", run: () => Orbit.openAbout() },
+        { label: `About ${Orbit.config.name}`, icon: "skydocked", run: () => Orbit.openAbout() },
       ] },
       "-",
       { label: "Theme", icon: "moon", sub: ["system", "light", "dark"].map((id) => ({

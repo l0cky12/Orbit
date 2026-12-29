@@ -3,6 +3,7 @@ import { useStore } from "../../lib/store";
 import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
 import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
+import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
 import type { SettingsPage } from "./settings";
@@ -96,7 +97,7 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
   return (
     <>
       <Section title="Skydocked Home">
-        <Row label={mode.account.email} note={`Skydocked Cloud, ${domainOf(mode.server)}`}>
+        <Row lead={<Icon name="skydocked" size={24} />} label={mode.account.email} note={`Skydocked Cloud, ${domainOf(mode.server)}`}>
           <button className="pill" onClick={confirm}>Sign out</button>
         </Row>
       </Section>

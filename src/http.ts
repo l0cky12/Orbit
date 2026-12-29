@@ -1057,7 +1057,9 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
     'content-security-policy': "default-src 'none'",
     'referrer-policy': 'no-referrer',
   });
-  response.end(`<!doctype html><title>Skydocked</title><p>${text}</p>`);
+  response.end(`<!doctype html><title>Skydocked</title>
+<svg width="40" height="40" viewBox="0 0 100 100" role="img" aria-label="Skydocked"><path fill="#583ddd" d="M75 13.75A44 44 0 1 0 94 50V27L78 39Q69 36 60 39L43 28V51Q43 62 54 68C26 73 20 49 31 32Q44 14 75 13.75Z"/></svg>
+<p>${text}</p>`);
 }
 
 export function createApi(deps: ApiDeps): Server {

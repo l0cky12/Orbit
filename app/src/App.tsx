@@ -46,6 +46,7 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
 function Empty() {
   if (mode.kind === "error") return (
     <div className="loading home-empty" role="alert">
+      <span className="skydocked-mark" aria-hidden="true" />
       <p>Skydocked could not check your account. {mode.message}</p>
       <button className="pill" onClick={() => location.reload()}>Try again</button>
     </div>
@@ -61,6 +62,7 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
     <div className="loading home-empty">
       {state === "loading" ? <Loading label="Opening Skydocked Home" /> : (
         <>
+          <span className="skydocked-mark" aria-hidden="true" />
           <p>{sync.loaded() ? "No bots in this home" : "Skydocked could not load your bots."}</p>
           {sync.empty() && (
             <p>To bring existing work here, leave this Home empty. On the original computer, sign in and choose “Move this installation”.</p>

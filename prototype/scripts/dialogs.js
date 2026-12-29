@@ -124,7 +124,7 @@
       className: "dialog-small dialog-share", title: `Share ${bot.name}`,
       html: `<p>Anyone you add can read this conversation and ask ${escape(bot.name)} for things.</p>
         <form class="share-add">${field("", "who", "", 'placeholder="Name or email" aria-label="Name or email"')}<button class="pill is-solid">Add</button></form>
-        <ul class="people"><li><span class="initials">${escape(account.initials)}</span><b>${escape(account.name)}</b><small>Owner</small></li></ul>
+        <ul class="people"><li><span class="skydocked-mark" aria-hidden="true"></span><b>${escape(account.name)}</b><small>Owner</small></li></ul>
         <p class="fine">Sharing is simulated. No invitation is sent.</p>`,
       onOpen(el) {
         el.querySelector("form").addEventListener("submit", (e) => {
@@ -245,10 +245,9 @@
 
   Orbit.openAbout = () => Orbit.dialog({
     className: "dialog-about", label: `About ${Orbit.config.name}`,
-    html: `${avatar({ id: "about", shape: "pebble", color: "white" }, { size: "72px", track: true })}<h2>${escape(Orbit.config.name)}</h2>
+    html: `<h2 class="skydocked-signature" aria-label="${escape(Orbit.config.name)}"></h2>
       <p>Visual prototype, milestone 1</p><button class="pill is-quiet" data-action="copy-version">Copy version info</button>
       <p class="fine">Every Bot, reply, file and app here is simulated.<br>Set in Inter, under the SIL Open Font License.</p>`,
-    onOpen: (el) => Orbit.trackPointer(el),
   });
   actions["copy-version"] = () => Orbit.copy(`${Orbit.config.name} visual prototype, milestone 1`, "Copied version info");
   actions["open-update"] = () => Orbit.toast("Updates arrive with the packaged app");

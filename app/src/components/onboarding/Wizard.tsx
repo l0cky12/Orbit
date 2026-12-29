@@ -189,7 +189,7 @@ export function Wizard({ onDemo, onDone }: { onDemo: () => void; onDone: () => v
   return (
     <div className="onboarding" data-step={step}>
       <header>
-        <h2 ref={heading} tabIndex={-1}>{title}</h2>
+        <h2 ref={heading} tabIndex={-1}><span className="skydocked-mark" aria-hidden="true" />{title}</h2>
         <p>{text}</p>
         {step === "connect" && build.desktopSettings && mode.kind === "local" && (
           <p>

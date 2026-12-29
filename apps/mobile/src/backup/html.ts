@@ -14,6 +14,16 @@ const STYLE = `
 body { max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; background: light-dark(#fff, #121212); color: light-dark(#1c1c1c, #f5f5f5); font: 15px/23px system-ui, sans-serif; overflow-wrap: anywhere; }
 h1 { margin: 0; font-size: 26px; line-height: 34px; }
 header { margin-bottom: 28px; }
+header p::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin-right: 4px;
+  background: light-dark(#583ddd, #b7a8ff);
+  clip-path: path("M12 2.2A7.04 7.04 0 1 0 15.04 8V4L12.48 6Q11.04 5.44 9.44 6L7 4.16V8Q7 10 8.8 11C4.16 12 3.2 7.84 4.96 5.12Q7.04 2.24 12 2.2Z");
+}
 h2, h3, p, ul, pre, blockquote { margin: 0; }
 header p, .status, .aside, h2 { color: var(--soft); font-size: 13px; }
 h2 { font-weight: 600; }
