@@ -30,7 +30,7 @@ export function boxProviderContract(connect: () => Promise<BoxProvider>): void {
     const box = await provider.createBox({ name });
     expect(box).toMatchObject({ name, state: expect.stringMatching(/^(starting|running)$/) });
     await becomes(provider, name, 'running');
-    expect(await provider.listBoxes()).toContainEqual({ ...box, state: 'running' });
+    expect(await provider.listBoxes()).toContainEqual({ name, state: 'running' });
   });
 
   it('refuses a second box with the same name', async () => {

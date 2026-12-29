@@ -1,0 +1,232 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HostView } from '../src/boxes/hosts.js';
+import type { Box, Placement } from '../src/boxes/types.js';
+import { ApiClient } from '../src/client.js';
+import { enlist, type Bots } from './cast.js';
+import { DockerEngine } from './docker-engine.js';
+import { call, makeHome, onFileFinished, runEverything, Session, startInProcess, until, type Home } from './helpers.js';
+
+afterEach(() => void vi.unstubAllEnvs());
+
+async function startEngine(): Promise<DockerEngine> {
+  const engine = await DockerEngine.start();
+  onFileFinished(engine.close);
+  return engine;
+}
+
+const isFree = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const server = createServer();
+    server.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
+
+/** Another agentd listens where the engine says the box is, with the token of that box. */
+async function wake(engine: DockerEngine, box: string): Promise<Home> {
+  const found = [...engine.containers.values()].find(({ name }) => name === `orbit-box-${box}`);
+  if (!found) throw new Error(`no container for ${box}`);
+  const read = (name: string) => found.spec.Env.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
+  const port = Number(read('ORBIT_BOX_PORT'));
+  const home = makeHome({ port });
+  writeFileSync(join(home.path, 'token'), read('ORBIT_BOX_TOKEN'), { mode: 0o600 });
+  vi.stubEnv('ORBIT_BOX_PORT', String(port));
+  vi.stubEnv('ORBIT_RUN', home.path);
+  await startInProcess(home);
+  vi.unstubAllEnvs();
+  return home;
+}
+
+async function start({ mayRun = true } = {}) {
+  const engine = await startEngine();
+  for (let port = 7720; port <= 7819; port++) if (!(await isFree(port))) engine.busyPorts.add(String(port));
+  const home = makeHome();
+  const { api, daemon } = await startInProcess(home);
+  const bots = await enlist(api, 'Ada', 'Ben');
+  if (mayRun) await runEverything(api);
+  await api.call('POST', '/v1/boxes/hosts', { name: 'here', address: engine.address });
+  return { engine, home, api, daemon, bots };
+}
+
+const boxesOf = async (api: ApiClient) => (await api.call<{ hosts: HostView[] }>('GET', '/v1/boxes')).hosts[0]?.boxes ?? [];
+const settled = (api: ApiClient, name: string) => until(`${name} to be set up`, async () => (await boxesOf(api)).find((box) => box.name === name && box.state !== 'starting'));
+const provision = async (api: ApiClient, name: string, more: { bot?: string; isPrivate?: boolean } = {}) => {
+  await api.call('POST', '/v1/boxes/hosts/here/provision', { name, bot: null, isPrivate: false, ...more });
+  return settled(api, name);
+};
+const assign = (api: ApiClient, bot: string, box: string | null) => api.call('PUT', `/v1/boxes/placement/bots/${bot}`, { target: box && { host: 'here', box } });
+const placementOf = async (api: ApiClient) => (await api.call<{ placement: Placement }>('GET', '/v1/boxes/placement')).placement;
+const bot = (bots: Bots, name: string) => bots[name] as Session;
+const lastOf = async (session: Session) => (await session.results()).at(-1);
+
+describe('the computer of a Bot', () => {
+  it('runs its file tools there and nowhere else, and shares the files with a Bot on the same one', async () => {
+    const { engine, home, api, bots } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const guest = await wake(engine, 'team');
+    await bot(bots, 'Ada').send(call('write_file', { path: 'plan.txt', content: 'nine' }));
+    expect(await lastOf(bot(bots, 'Ada'))).toMatchObject({ status: 'ok' });
+    expect(guest.read('plan.txt')).toBe('nine');
+    expect(home.read('plan.txt')).toBeNull();
+
+    await bot(bots, 'Ben').send(call('read_file', { path: 'plan.txt' }));
+    expect(await lastOf(bot(bots, 'Ben'))).toMatchObject({ status: 'error' });
+    await assign(api, 'bot-ben', 'team');
+    await bot(bots, 'Ben').send(call('read_file', { path: 'plan.txt' }));
+    expect((await lastOf(bot(bots, 'Ben')))?.output).toContain('nine');
+  });
+
+  it('names the computer in the approval, and refuses the call when the Bot moved before the answer', async () => {
+    const { engine, home, api, bots } = await start({ mayRun: false });
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const guest = await wake(engine, 'team');
+    const ada = bot(bots, 'Ada');
+    const view = await ada.send(call('write_file', { path: 'a.txt', content: 'x' }));
+    expect(view.approvals[0]?.reason).toContain('on the computer team');
+    await assign(api, 'bot-ada', null);
+    await ada.decideNext('approve');
+    expect(await lastOf(ada)).toMatchObject({ status: 'error', output: expect.stringContaining('another computer now') as string });
+    expect([guest.read('a.txt'), home.read('a.txt')]).toEqual([null, null]);
+  });
+
+  it('fails the call when the computer is off, and never runs it here', async () => {
+    const { home, api, bots } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const ada = bot(bots, 'Ada');
+    await ada.send(call('write_file', { path: 'a.txt', content: 'x' }));
+    expect(await lastOf(ada)).toMatchObject({ status: 'error', output: expect.stringContaining('does not answer') as string });
+    await api.call('POST', '/v1/boxes/hosts/here/boxes/team/stop');
+    await ada.send(call('write_file', { path: 'a.txt', content: 'x' }));
+    expect(await lastOf(ada)).toMatchObject({ status: 'error', output: expect.stringContaining('stopped') as string });
+    expect(home.read('a.txt')).toBeNull();
+  });
+
+  it('does not overwrite a file that changed there after the Bot read it', async () => {
+    const { engine, api, bots } = await start({ mayRun: false });
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const guest = await wake(engine, 'team');
+    writeFileSync(guest.file('notes.txt'), 'one');
+    const ada = bot(bots, 'Ada');
+    await ada.send([call('read_file', { path: 'notes.txt' }), call('write_file', { path: 'notes.txt', content: 'two' })].join('\n'));
+    writeFileSync(guest.file('notes.txt'), 'changed by Ben');
+    await ada.approveAll();
+    expect(await lastOf(ada)).toMatchObject({ status: 'error', output: expect.stringContaining('changed since') as string });
+    expect(guest.read('notes.txt')).toBe('changed by Ben');
+  });
+
+  it('gets the files that the user sent in the chat', async () => {
+    const { engine, api, bots } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const guest = await wake(engine, 'team');
+    const { path } = await api.call<{ path: string }>('POST', '/v1/attachments', { name: 'list.txt', data: Buffer.from('milk').toString('base64') });
+    const ada = bot(bots, 'Ada');
+    await ada.send(`Attached file: ${path} (text/plain, 1 KB)\n${call('read_file', { path })}`);
+    expect((await lastOf(ada))?.output).toContain('milk');
+    expect(guest.read(path)).toBe('milk');
+  });
+
+  it('gets a saved login for the sign-in only, and the conversation never shows it', async () => {
+    const { engine, api, bots } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    await wake(engine, 'team');
+    await api.call('PUT', '/v1/browser/logins/shop.example.com', { username: 'ada', password: 'hunter2-hunter2' });
+    const bodies: string[] = [];
+    const request = ApiClient.prototype.request;
+    const spy = vi.spyOn(ApiClient.prototype, 'request').mockImplementation(function (this: ApiClient, path, options, beforeSend) {
+      if (path === '/v1/box/calls') bodies.push(String(options?.body));
+      return request.call(this, path, options, beforeSend);
+    });
+    const ada = bot(bots, 'Ada');
+    await ada.send([call('browser_read', {}), call('browser_sign_in', { site: 'shop.example.com', password: { element: 1, label: 'Password' } })].join('\n'));
+    await ada.approveAll();
+    spy.mockRestore();
+    expect(bodies.map((body) => body.includes('hunter2-hunter2'))).toEqual([false, true]);
+    expect(JSON.stringify(await ada.events())).not.toContain('hunter2-hunter2');
+  });
+});
+
+describe('who may use a computer', () => {
+  it('keeps a private computer for one Bot, and gives each Bot one at most', async () => {
+    const { api } = await start();
+    expect(await provision(api, 'mine', { bot: 'bot-ada', isPrivate: true })).toMatchObject({ privateBot: 'bot-ada' });
+    await expect(assign(api, 'bot-ben', 'mine')).rejects.toThrow('private to another Bot');
+    await expect(api.call('PUT', '/v1/boxes/placement/default', { target: { host: 'here', box: 'mine' } })).rejects.toThrow('private to one Bot');
+    await expect(provision(api, 'second', { bot: 'bot-ada', isPrivate: true })).rejects.toThrow('has a private computer already');
+    await expect(provision(api, 'nobody', { isPrivate: true })).rejects.toThrow('400');
+    await expect(assign(api, 'bot-gone', 'mine')).rejects.toThrow('no such Bot');
+  });
+
+  it('follows the default without a choice of its own, and remembers both after a restart', async () => {
+    const { engine, home, api, daemon, bots } = await start();
+    await provision(api, 'team');
+    await provision(api, 'mine', { bot: 'bot-ben', isPrivate: true });
+    await api.call('PUT', '/v1/boxes/placement/default', { target: { host: 'here', box: 'team' } });
+    const guest = await wake(engine, 'team');
+    await bot(bots, 'Ada').send(call('write_file', { path: 'a.txt', content: 'x' }));
+    expect(guest.read('a.txt')).toBe('x');
+    const before = await placementOf(api);
+    await daemon.stop();
+    const again = await startInProcess(home);
+    expect(await placementOf(again.api)).toEqual(before);
+    expect(before).toMatchObject({ defaultBox: { box: 'team' }, assignments: [{ bot: 'bot-ben' }], privateBoxes: [{ bot: 'bot-ben' }] });
+  });
+
+  it('does not delete a computer that is in use, nor detach its host', async () => {
+    const { engine, api } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    await expect(api.call('DELETE', '/v1/boxes/hosts/here/boxes/team')).rejects.toThrow('a Bot uses team');
+    await expect(api.call('DELETE', '/v1/boxes/hosts/here')).rejects.toThrow('a Bot uses team');
+    await assign(api, 'bot-ada', null);
+    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    expect(engine.containers.size + engine.volumes.size).toBe(0);
+    await api.call('DELETE', '/v1/boxes/hosts/here');
+    expect(await placementOf(api)).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
+  });
+});
+
+describe('setting up a computer in Docker', () => {
+  const failed = (box: Box | undefined | false) => (box ? box.detail : undefined);
+
+  it('downloads the image when the host has none, or has one from before Bots could use it', async () => {
+    const { engine, api } = await start();
+    engine.imageLabels = {};
+    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+    expect(await provision(api, 'team')).toMatchObject({ state: 'running' });
+    expect(engine.asked.some((line) => line.endsWith('/images/create'))).toBe(true);
+  });
+
+  it('shows why a setup failed, and lets the user delete it while the Bot still has it', async () => {
+    const { engine, api } = await start();
+    engine.failing.add('POST /containers/create?name=');
+    const box = await provision(api, 'team', { bot: 'bot-ada' });
+    expect(box).toMatchObject({ state: 'unhealthy', lost: true });
+    expect(failed(box)).toContain('failed on purpose');
+    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    expect((await placementOf(api)).assignments).toEqual([]);
+    expect(await boxesOf(api)).toEqual([]);
+  });
+
+  it('makes no container after the user deleted the computer during its setup', async () => {
+    const { engine, api } = await start();
+    engine.hasImage = false;
+    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    engine.before = (request) => (request.endsWith('/images/create') ? held : Promise.resolve());
+    await api.call('POST', '/v1/boxes/hosts/here/provision', { name: 'team', bot: null, isPrivate: false });
+    await until('the download', async () => (await boxesOf(api))[0]?.detail?.startsWith('Downloading'));
+    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    release();
+    await until('the end of the download', () => engine.asked.some((line) => line.endsWith('/tag')));
+    expect(await boxesOf(api)).toEqual([]);
+    expect(engine.containers.size).toBe(0);
+  });
+});
+
+it('a computer that nobody can open serves no Bot', async () => {
+  const home = makeHome();
+  const { api } = await startInProcess(home);
+  await expect(api.call('POST', '/v1/box/calls', {})).rejects.toThrow('404');
+  expect(existsSync(home.file('bot-browsers'))).toBe(false);
+});

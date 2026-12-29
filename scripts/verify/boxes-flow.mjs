@@ -113,6 +113,9 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await shows(`[data-computer="${box}"] [data-bot]`);
     bot = await tab.evaluate(`document.querySelector('[data-computer="${box}"] [data-bot]').dataset.bot`);
     assert.deepEqual((await placement()).defaultBox, target);
+    // The desktop app tells agentd its Bots. A page in a browser does not.
+    const { id: sessionId } = await agent.http('POST', '/v1/sessions', {});
+    await agent.http('PUT', '/v1/agents', { agents: [{ id: bot, name: 'Verify', instructions: 'Help.', sessionId }] });
   });
   await step('Connect gives a desktop link on this computer that does not hold the token', async () => {
     await click(`[data-connect="${box}"]`);
@@ -199,13 +202,16 @@ export const boxesFlow = daemonFlow({
       const desktop = await browser.page({ width: 1440, height: 900 });
       await desktop.open(link);
       await until('the desktop to appear', () => desktop.evaluate('document.documentElement.classList.contains("noVNC_connected")'));
-      await desktop.wait(1_500);
+      await desktop.wait(6_000);
       writeFileSync(join(folder, '7-desktop.png'), await desktop.screenshot());
     };
     try {
       const tab = await browser.page({ width: 1536, height: 912 });
       await tab.open(`${page.url}/?agentd&theme=dark`);
-      await useTab(tab, { agent, step, folder, address: engine.address, openDesktop });
+      await useTab(tab, { agent, step, folder, address: engine.address, openDesktop }).catch(async (error) => {
+        writeFileSync(join(folder, 'failed.png'), await tab.screenshot());
+        throw error;
+      });
     } finally {
       await browser.close();
       page.close();

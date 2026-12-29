@@ -28,6 +28,11 @@ export class DockerEngine {
   oldestApi = 41;
   labels: string[] = [];
   hasImage = true;
+  /** An image from before Bots could work in a box has no label. */
+  imageLabels: Record<string, string> = { 'orbit.tools': '1' };
+  /** The image that the engine can pull, and the labels that it has. */
+  published: { name: string; labels: Record<string, string> } | null = null;
+  isPulled = false;
   defaultMasks = ['/proc/kcore', '/proc/scsi', '/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'];
   nextHealth: Container['health'] = 'healthy';
   broken: string | null = null;
@@ -88,7 +93,18 @@ export class DockerEngine {
     if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
 
     if (path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
-    if (kind === 'images') return this.hasImage ? [200, {}] : refuse(404, 'No such image');
+    if (path === '/images/create') {
+      this.isPulled = this.published !== null && `${url.searchParams.get('fromImage')}:${url.searchParams.get('tag')}` === this.published.name;
+      return this.isPulled ? [200, null] : refuse(404, 'pull access denied');
+    }
+    if (kind === 'images' && this.published && path.startsWith(`/images/${this.published.name}/`)) {
+      if (!this.isPulled) return refuse(404, 'No such image');
+      if (method === 'GET') return [200, { Config: { Labels: this.published.labels } }];
+      this.hasImage = true;
+      this.imageLabels = this.published.labels;
+      return [201, null];
+    }
+    if (kind === 'images') return this.hasImage && path === '/images/orbit-box:debian13/json' ? [200, { Config: { Labels: this.imageLabels } }] : refuse(404, 'No such image');
     if (path === '/networks/create') {
       const { Name } = body as { Name: string };
       if (this.networks.has(Name)) return refuse(409, 'network already exists');

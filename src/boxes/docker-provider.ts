@@ -109,9 +109,16 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async listBoxes(): Promise<Box[]> {
-    const made = (await this.#rows()).map(boxOf);
+    const made = (await this.#rows()).map((row) => this.#view(row));
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
     return [...made, ...pending].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** A container that was only just made is not a box that the user stopped. */
+  #view(row: Row): Box {
+    const box = boxOf(row);
+    const setup = this.#setups.get(box.name)?.box;
+    return setup?.state === 'starting' && box.state === 'stopped' ? setup : box;
   }
 
   async provision(name: string, privateBot?: string): Promise<Box> {
@@ -199,7 +206,7 @@ export class DockerHostProvider implements BoxProvider {
 
   async status(name: string): Promise<Box> {
     const [row] = await this.#rows(name);
-    if (row) return boxOf(row);
+    if (row) return this.#view(row);
     const pending = this.#setups.get(name);
     if (!pending) throw missing(name);
     return pending.box;

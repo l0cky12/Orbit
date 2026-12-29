@@ -12,7 +12,9 @@ COPY scripts/build-go.mjs ./scripts/
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY scripts/package-gmail.mjs scripts/package-github.mjs ./scripts/
-RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
+RUN npm run build && chmod +x dist/cli.js
+# npm prune renames each folder it deletes, and Docker copies a folder of an earlier layer to rename it. That took nine minutes, and this takes seconds.
+RUN npm ci --omit=dev
 COPY apps/mobile/relay ./apps/mobile/relay
 COPY packages/cloud-control-plane/src/connect-token.ts ./packages/cloud-control-plane/src/
 COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13

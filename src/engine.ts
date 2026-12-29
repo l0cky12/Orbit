@@ -404,8 +404,7 @@ export class Engine {
 
   #nextStep(sessionId: string, state: SessionState): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
-    /* A segment keeps the computer tools of its start, and each request replaces them with those of the computer in use. */
-    return nextStep(state, this.#limits, (name) => isComputerTool(name) || this.#tools.find(name) !== null, expectedTools);
+    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, expectedTools);
   }
 
   #kick(sessionId: string): void {

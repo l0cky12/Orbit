@@ -60,7 +60,8 @@ function removeStaleLock(profile: string): void {
   for (const name of readdirSync(profile)) if (name.startsWith('Singleton')) rmSync(join(profile, name), { force: true });
 }
 
-type Deps = { tools: BuiltInTool[]; browsers: BotBrowsers | null; workspace: Workspace; config: Config; secrets: Secrets };
+type BotBrowser = Pick<Browser, 'open' | 'use' | 'screenshot'>;
+type Deps = { tools: BuiltInTool[]; browsers: { of(bot: string): BotBrowser } | null; workspace: Workspace; config: Config; secrets: Secrets };
 
 const CHANGED = 'The file changed since this edit was prepared. Read it again and reconcile the changes before proposing another edit.';
 
@@ -76,11 +77,7 @@ export function botToolRoutes({ tools, browsers, workspace, config, secrets }: D
         return Promise.resolve('');
       },
     };
-    const owned = (): Pick<Browser, 'open' | 'use' | 'screenshot'> | null => {
-      const browser = browsers?.of(bot);
-      return browser ? { open: browser.open, use: browser.use, screenshot: browser.screenshot } : null;
-    };
-    const tool = own.get(name) ?? browserTools({ browser: owned(), logins: { find: () => Promise.resolve(login ?? null) }, attachments, config, secrets }).find(({ spec }) => spec.name === name);
+    const tool = own.get(name) ?? browserTools({ browser: browsers?.of(bot) ?? null, logins: { find: () => Promise.resolve(login ?? null) }, attachments, config, secrets }).find(({ spec }) => spec.name === name);
     try {
       if (!tool?.local) throw new Error(`${name} does not work on this computer`);
       if (name === 'write_file' && revision !== undefined && fileVersion(workspace, input) !== revision) {

@@ -159,7 +159,7 @@ export class VmHostProvider implements BoxProvider {
     forgetKeys(this.#options.home, machine.id);
   }
 
-  status(name: string): Promise<Box> {
+  async status(name: string): Promise<Box> {
     return this.#view(this.#named(name));
   }
 
