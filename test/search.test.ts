@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { openDatabase, type Db } from '../src/db.js';
 import { EventLog, type EventBody } from '../src/events.js';
@@ -151,6 +151,147 @@ describe('message search', () => {
     expect(find('bravo')).toEqual({ hits: [], total: 0 });
     expect(find('phrase').total).toBe(1);
     expect(texts(find('phrase'))).toEqual(['the phrase is safe']);
+  });
+});
+
+describe('repeated message search', () => {
+  it('rechecks hidden matches and titles but skips cleared message text on the next prefix', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { log, find } = open(databasePath(), secrets);
+    log.append('a', [created('Harbor'), asked('tide report'), asked('tide private-token')]);
+    secrets.hide({ TOKEN: 'private-token' });
+    const checked = vi.spyOn(secrets, 'redact');
+    expect(find('ti', ['a'], 0)).toEqual({ hits: [], total: 1 });
+    checked.mockClear();
+    expect(texts(find('tide'))).toEqual(['tide report']);
+    expect(checked).toHaveBeenCalledWith('Harbor');
+    expect(checked).toHaveBeenCalledWith('tide private-token');
+    expect(checked).not.toHaveBeenCalledWith('tide report');
+  });
+
+  it('agrees with a live scan across rotation, appends, scopes, and limits', ({ expect }) => {
+    const path = databasePath();
+    const secrets = new Secrets({});
+    const { log, find } = open(path, secrets);
+    const live = open(path, secrets);
+    log.append('a', [created('old-token'), asked('tide old-token'), asked('tide safe')]);
+    log.append('child', [{ kind: 'session_created', title: 'Task', origin: { kind: 'task', parentSessionId: 'a', original: 'work' } }, answered('tide new-token')]);
+    log.append('b', [created('Other'), asked('tide elsewhere')]);
+    function compare(total: number) {
+      expect(find('ti', ['a']).total).toBe(total);
+      for (const scope of [['a'], ['child'], ['b', 'a'], [], undefined]) {
+        for (const limit of [0, 1, 20]) {
+          const expected = live.db.transaction(() => live.find('tide', scope, limit))();
+          expect(find('tide', scope, limit)).toEqual(expected);
+        }
+      }
+    }
+    compare(3);
+    secrets.hideRotating('TOKEN', ['old-token']);
+    compare(2);
+    secrets.hideRotating('TOKEN', ['new-token']);
+    compare(1);
+    new EventLog(live.db, new Secrets({})).append('a', [asked('tide new-token'), asked('tide later')]);
+    compare(2);
+  });
+
+  it('never reuses or learns checks from a transaction that rolls back', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { db, log, find } = open(databasePath(), secrets);
+    log.append('a', [created('Harbor'), asked('tide public'), asked('tide private-token')]);
+    secrets.hide({ TOKEN: 'private-token' });
+    const before = find('tide');
+    expect(texts(before)).toEqual(['tide public']);
+    db.exec('BEGIN');
+    try {
+      db.exec("UPDATE message_index SET text = CASE rowid WHEN 2 THEN 'tide private-token' ELSE 'tide temporary' END");
+      expect(texts(find('tide'))).toEqual(['tide temporary']);
+    } finally {
+      db.exec('ROLLBACK');
+    }
+    expect(find('tide')).toEqual(before);
+  });
+
+  it.for(['local', 'external'])('rejects stale IDs after a %s index replacement', (writer, { expect }) => {
+    const path = databasePath();
+    const { db, log, find } = open(path, new Secrets({ TOKEN: 'private-token' }));
+    const other = open(path);
+    log.append('a', [created('Harbor'), asked('tide public')]);
+    expect(find('tide').total).toBe(1);
+    (writer === 'local' ? db : other.db).exec("UPDATE message_index SET text = 'tide private-token' WHERE rowid = 2");
+    expect(find('tide')).toEqual({ hits: [], total: 0 });
+  });
+
+  it('holds one snapshot if another connection commits during a search', ({ expect }) => {
+    const path = databasePath();
+    const secrets = new Secrets({ TOKEN: 'private-token' });
+    const { log, find } = open(path, secrets);
+    const other = open(path);
+    log.append('a', [created('Harbor'), asked('tide public')]);
+    const before = find('tide');
+    const rules = secrets.redactionVersion;
+    vi.spyOn(secrets, 'redactionVersion', 'get').mockImplementationOnce(() => {
+      other.db.exec("UPDATE message_index SET text = 'tide private-token' WHERE rowid = 2");
+      return rules;
+    });
+    expect(find('tide')).toEqual(before);
+    expect(find('tide')).toEqual({ hits: [], total: 0 });
+  });
+
+  it('rechecks rows if a different index replaces the original without any row writes', ({ expect }) => {
+    const { db, log, find } = open(databasePath(), new Secrets({ TOKEN: 'private-token' }));
+    log.append('a', [created('Harbor'), asked('tide public')]);
+    db.exec(`CREATE VIRTUAL TABLE incoming USING fts5(text);
+      INSERT INTO incoming(rowid, text) VALUES (2, 'tide private-token')`);
+    expect(find('tide').total).toBe(1);
+    db.exec('ALTER TABLE message_index RENAME TO original; ALTER TABLE incoming RENAME TO message_index');
+    expect(find('tide')).toEqual({ hits: [], total: 0 });
+  });
+
+  it('checks imported sequence numbers afresh, even at the same path or beyond exact JS integers', ({ expect }) => {
+    const path = databasePath();
+    const secrets = new Secrets({ TOKEN: 'private-token' });
+    const { db, log, find } = open(path, secrets);
+    log.append('a', [created('Harbor'), asked('tide public')]);
+    expect(find('tide').total).toBe(1);
+    forget(db, 'a');
+    const insert = db.prepare("INSERT INTO events(seq,session_id,kind,body,created_at) VALUES (?, 'b', ?, ?, 'now')");
+    const add = (seq: bigint, body: EventBody) => insert.run(seq, body.kind, JSON.stringify(body));
+    db.transaction(() => {
+      add(1n, created('Imported'));
+      add(2n, asked('tide private-token'));
+      add(9007199254740992n, asked('tide safe'));
+      add(9007199254740993n, asked('tide private-token'));
+    })();
+    expect(texts(find('tide'))).toEqual(['tide safe']);
+    expect(find('tide')).toEqual(open(path, secrets).find('tide'));
+  });
+
+  it('keeps live rules separate for readers sharing a connection and for different profiles', ({ expect }) => {
+    const secrets = new Secrets({ TOKEN: 'private-token' });
+    const first = open(databasePath(), secrets);
+    first.log.append('a', [created('Harbor'), asked('tide public')]);
+    expect(first.find('tide').total).toBe(1);
+    const second = open(databasePath(), secrets);
+    new EventLog(second.db, new Secrets({})).append('a', [created('Harbor'), asked('tide private-token')]);
+    expect(second.find('tide')).toEqual({ hits: [], total: 0 });
+    const unrestricted = new MessageSearch(second.db, new Secrets({}));
+    expect(unrestricted.find({ query: 'tide', limit: 1 }).total).toBe(1);
+    expect(second.find('tide')).toEqual({ hits: [], total: 0 });
+  });
+
+  it('rechecks evicted rows without changing the results', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { db, log, find } = open(databasePath(), secrets);
+    log.append('a', [created('Harbor'), asked('tide marker')]);
+    db.exec(`WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i < 50000)
+      INSERT INTO events(session_id,kind,body,created_at)
+      SELECT 'a', 'turn_started', json_object('turnId', i, 'text', 'ocean'), 'now' FROM series`);
+    const before = find('marker');
+    expect(find('ocean', undefined, 0).total).toBe(50000);
+    const checked = vi.spyOn(secrets, 'redact');
+    expect(find('marker')).toEqual(before);
+    expect(checked).toHaveBeenCalledWith('tide marker');
   });
 });
 

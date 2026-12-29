@@ -8,6 +8,7 @@ type Row = Omit<MessageHit, 'snippet'> & { marked: string; total: number };
 
 const MARK = '\u0001';
 const SNIPPET_TOKENS = 18;
+const MAX_CLEARED = 50_000;
 
 export function indexMessages(db: Db): void {
   db.exec(`
@@ -41,37 +42,86 @@ function prepareSearch(db: Db, singleSession: boolean) {
   return db.prepare<Record<string, string | number | null>, Row>(
     `WITH best AS MATERIALIZED (
        SELECT messages.seq, rank, count(*) OVER () AS total
-       FROM message_index JOIN messages ON messages.seq = message_index.rowid
+       FROM main.message_index JOIN main.messages ON messages.seq = message_index.rowid
        WHERE message_index MATCH @match ${bounds}
          AND CASE WHEN @within IS NULL OR messages.session_id IN (SELECT value FROM json_each(@within))
-                  THEN NOT has_secret(message_index.text) ELSE 0 END
+                  THEN CASE WHEN cleared_message(messages.seq) THEN 1
+                            ELSE check_message(messages.seq, message_index.text) END
+                  ELSE 0 END
        ORDER BY rank, messages.seq DESC LIMIT @limit
      )
      SELECT messages.session_id AS sessionId, messages.seq, messages.role, messages.created_at AS at, best.rank, best.total,
        snippet(message_index, 0, '${MARK}', '${MARK}', '…', ${SNIPPET_TOKENS}) AS marked,
        (SELECT json_extract(body, '$.title') FROM events WHERE session_id = messages.session_id AND kind = 'session_created') AS title
-     FROM message_index CROSS JOIN best ON message_index.rowid = best.seq
-     CROSS JOIN messages ON messages.seq = best.seq
+     FROM main.message_index CROSS JOIN best ON message_index.rowid = best.seq
+     CROSS JOIN main.messages ON messages.seq = best.seq
      WHERE message_index MATCH @match
        AND message_index.rowid BETWEEN (SELECT min(seq) FROM best) AND (SELECT max(seq) FROM best)
      ORDER BY best.rank, best.seq DESC`,
   );
 }
 
+type Version = { local: bigint; external: bigint; schema: bigint };
+const filters = new WeakMap<Db, ReturnType<typeof prepareFilter>>();
+
+// SQLite functions belong to the connection. Only the running search supplies their live rules.
+function prepareFilter(db: Db) {
+  // An index swap by ALTER TABLE changes the schema without incrementing total_changes().
+  const version = db.prepare<[], Version>(`
+    SELECT total_changes() AS local, data_version AS external, schema_version AS schema
+    FROM pragma_data_version, pragma_schema_version`).safeIntegers();
+  let cache: (Version & { rules: object; cleared: Set<number> }) | undefined;
+  let active: Secrets | undefined;
+
+  db.function('cleared_message', (seq: number) => Number(active !== undefined && cache?.rules === active.redactionVersion && cache.cleared.has(seq)));
+  db.function('check_message', (seq: number, text: unknown) => {
+    if (!active || active.redact(String(text)) !== text) return 0;
+    if (cache?.rules === active.redactionVersion && Number.isSafeInteger(seq) && seq > 0) {
+      if (cache.cleared.size >= MAX_CLEARED) cache.cleared.clear();
+      cache.cleared.add(seq);
+    }
+    return 1;
+  });
+
+  return (secrets: Secrets, committed: boolean, read: () => Row[]) => {
+    const current = committed ? version.get() : undefined;
+    const rules = secrets.redactionVersion;
+    if (!current) cache = undefined;
+    else if (cache?.rules !== rules || cache.local !== current.local || cache.external !== current.external || cache.schema !== current.schema) {
+      cache = { ...current, rules, cleared: new Set() };
+    }
+    active = secrets;
+    try {
+      return read();
+    } finally {
+      active = undefined;
+    }
+  };
+}
+
 export class MessageSearch {
   readonly #db: Db;
   readonly #secrets: Secrets;
+  readonly #filter;
+  readonly #snapshot;
   #single?: ReturnType<typeof prepareSearch>;
   #many?: ReturnType<typeof prepareSearch>;
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
-    db.function('has_secret', (text) => Number(secrets.redact(String(text)) !== text));
+    this.#filter = filters.get(db) ?? prepareFilter(db);
+    filters.set(db, this.#filter);
+    this.#snapshot = db.transaction((query: MessageQuery) => this.#find(query, true));
   }
 
   /* A match alone tells the caller what a message says, so a message with a secret in it is not found at all. */
-  find({ query, sessions, limit }: MessageQuery): { hits: MessageHit[]; total: number } {
+  find(query: MessageQuery): { hits: MessageHit[]; total: number } {
+    // Pin the version and the FTS scan to one snapshot. Caller-owned writes could still roll back.
+    return this.#db.inTransaction ? this.#find(query, false) : this.#snapshot(query);
+  }
+
+  #find({ query, sessions, limit }: MessageQuery, committed: boolean) {
     const parents = new Map(this.#db.prepare<[],{session_id:string;parent:string}>('SELECT session_id, parent FROM chat_tasks').all().map(row => [row.session_id,row.parent]));
     if (sessions && parents.size) {
       const wanted = new Set(sessions);
@@ -83,7 +133,9 @@ export class MessageSearch {
       ? (this.#single ??= prepareSearch(this.#db, true))
       : (this.#many ??= prepareSearch(this.#db, false));
     // A zero-limit caller still needs one row to read the window count.
-    const rows = statement.all({ match, limit: limit === 0 ? 1 : limit, within: sessions ? JSON.stringify(sessions) : null, session: sessions?.[0] ?? null });
+    const rows = this.#filter(this.#secrets, committed, () =>
+      statement.all({ match, limit: limit === 0 ? 1 : limit, within: sessions ? JSON.stringify(sessions) : null, session: sessions?.[0] ?? null }),
+    );
     const hits = rows.map(({ marked, title, total, ...hit }) => ({ ...hit, sessionId: parents.get(hit.sessionId) ?? hit.sessionId, title: this.#secrets.redact(title), snippet: marked.split(MARK) }));
     return { hits: limit === 0 ? [] : hits, total: rows[0]?.total ?? 0 };
   }
