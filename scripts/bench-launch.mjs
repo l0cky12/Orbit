@@ -1,0 +1,297 @@
+// Times full launches of Skydocked Nightly on Windows: from starting the program to a message that agentd accepted.
+// Node 24, from an idle desktop with no other Skydocked Nightly open. Compare two app folders, alternating:
+//   node scripts/bench-launch.mjs --app before=C:/a --app after=C:/b --profile large --runs 20 --out results.jsonl
+// An app folder holds skydocked-nightly.exe, node.exe and agentd. Profiles are synthetic and live in the --work folder.
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { parseArgs, promisify } from 'node:util';
+
+const { values: options } = parseArgs({ options: {
+  app: { type: 'string', multiple: true, default: [] },
+  profile: { type: 'string', default: 'empty' },
+  runs: { type: 'string', default: '5' },
+  work: { type: 'string', default: 'artifacts/launch' },
+  out: { type: 'string' },
+  label: { type: 'string', default: '' },
+  // A build of agentd that is not bundled. It writes the synthetic chats.
+  seed: { type: 'string', default: 'dist' },
+  // Leaves the command line AI tools out of PATH.
+  'no-cli': { type: 'boolean', default: false },
+  // Skips the untimed launch that creates the WebView2 profile. Use it for the first launch after a reboot.
+  'no-prime': { type: 'boolean', default: false },
+  'cpu-prof': { type: 'boolean', default: false },
+  // Keeps the window open this long after the message, for a video.
+  hold: { type: 'string', default: '0' },
+} });
+assert.equal(process.platform, 'win32', 'This benchmark is for Windows');
+const run = promisify(execFile);
+const program = 'skydocked-nightly.exe';
+const work = resolve(options.work);
+const LAUNCH_WITHIN = 120_000;
+const LAST_REPLY = 'The last synthetic reply of this chat.';
+const VIEW = {
+  theme: 'dark', compact: false, details: true, selected: 'chief-of-staff', tab: 'activity', sort: { by: 'Date', order: 'Descending', group: 'Time' }, drafts: {}, hiddenSuggestions: [],
+  prefs: {
+    accent: 'Bot color', density: 'cozy', language: 'Follow system', spelling: true, wordWrap: true, modifierSend: false, chatShortcut: true, login: true, voiceOnPoint: false,
+    tray: true, notify: true, sound: false, autoUpdate: true, reads: true, writes: false,
+  },
+};
+const BOTS = 24;
+const TURNS = 400;
+
+const apps = options.app.map((each) => {
+  const [name, folder] = each.split(/=(.*)/s);
+  assert(name && folder && existsSync(join(folder, program)), `--app ${each} must be name=folder with ${program}`);
+  return { name, folder: resolve(folder) };
+});
+assert(apps.length > 0, 'Name at least one --app');
+
+const freePort = () => new Promise((done) => {
+  const server = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address();
+    server.close(() => done(port));
+  });
+});
+
+/** Makes one profile per app with that app's own agentd, so both sides hold the same data in the format they expect. */
+async function makeProfile({ name, folder }) {
+  const root = join(work, `${name}-${options.profile}`);
+  const paths = { root, home: join(root, 'agentd'), data: join(root, 'data'), web: join(root, 'webview') };
+  if (existsSync(join(root, 'made'))) return { ...paths, isNew: false };
+  rmSync(root, { recursive: true, force: true });
+  for (const path of [paths.home, join(paths.data, 'documents'), paths.web]) mkdirSync(path, { recursive: true });
+  writeFileSync(join(paths.home, 'config.json'), '{"port":0,"provider":{"kind":"fake"}}');
+  writeFileSync(join(paths.data, 'documents/onboarding_completed.json'), '{"version":1,"value":true}');
+  if (options.profile === 'large') {
+    const { openDatabase } = await import(pathToFileURL(resolve(options.seed, 'db.js')));
+    const db = openDatabase(join(paths.home, 'agentd.sqlite'));
+    const insert = db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
+    const byBot = {};
+    const bots = [];
+    db.transaction(() => {
+      for (let bot = 0; bot < BOTS; bot++) {
+        const id = bot === 0 ? 'chief-of-staff' : `synthetic-${bot}`;
+        const session = (byBot[id] = `synthetic-session-${bot}`);
+        bots.push({
+          id, name: bot === 0 ? 'Chief of Staff' : `Test Bot ${bot}`, shape: 'crest', color: 'blue', preview: '', about: '', routines: [], tasks: [],
+          suggestions: [], computer: { state: 'asleep' }, voice: { name: '', speed: 1 }, language: 'Auto-detect', ...(bot === 0 && { primary: true }),
+        });
+        const add = (body, minute) => insert.run(session, body.kind, JSON.stringify(body), new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString());
+        add({ kind: 'session_created', title: 'Synthetic chat', origin: { kind: 'chat' } }, 0);
+        add({ kind: 'segment_started', system: '', tools: [], summary: null }, 0);
+        for (let turn = 0; turn < TURNS; turn++) {
+          const turnId = `synthetic-${bot}-${turn}`;
+          const text = turn === TURNS - 1 ? LAST_REPLY : `Synthetic reply ${turn}. ${'A list of made up words fills this line. '.repeat(1 + (turn % 20))}`;
+          add({ kind: 'turn_started', turnId, text: `Synthetic question ${turn} about a made up topic`, context: '' }, turn);
+          add({ kind: 'assistant_message', turnId, content: [{ type: 'text', text }], usage: { contextTokens: 100, outputTokens: 50 }, model: 'fake', stopReason: 'end_turn' }, turn);
+          add({ kind: 'turn_ended', turnId, status: 'completed', reason: '' }, turn);
+        }
+      }
+    })();
+    db.close();
+    writeFileSync(join(paths.data, 'sessions.json'), JSON.stringify({ byBot, forgotten: [] }));
+    writeFileSync(join(paths.data, 'documents/orbit.json'), JSON.stringify({ version: 1, value: { world: { bots, conversations: {}, library: {}, apps: [] }, view: VIEW } }));
+  }
+  writeFileSync(join(root, 'made'), '');
+  return { ...paths, isNew: true };
+}
+
+class Page {
+  #next = 0;
+  #waiting = new Map();
+  marks = {};
+  constructor(socket) {
+    this.socket = socket;
+    socket.addEventListener('message', ({ data }) => {
+      const { id, result, error, method, params } = JSON.parse(data);
+      if (method === 'Runtime.bindingCalled') Object.assign(this.marks, JSON.parse(params.payload));
+      const waiting = this.#waiting.get(id);
+      if (!waiting) return;
+      this.#waiting.delete(id);
+      if (error) waiting.reject(new Error(error.message));
+      else waiting.resolve(result);
+    });
+    socket.addEventListener('close', () => { for (const { reject } of this.#waiting.values()) reject(new Error('the page closed')); });
+  }
+  static async open(url) {
+    const socket = new WebSocket(url);
+    await new Promise((done, fail) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', () => fail(new Error('the page refused')), { once: true }); });
+    return new Page(socket);
+  }
+  send(method, params = {}) {
+    const id = ++this.#next;
+    this.socket.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
+  }
+  async evaluate(expression) {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+}
+
+/** Runs in the page. A mark is the time after the frame that shows it: A is real content, B is saved chats and a usable chat box. */
+function watchPage(lastReply) {
+  if (window.orbitBench) return;
+  const seen = (window.orbitBench = {});
+  const now = () => performance.timeOrigin + performance.now();
+  const stamp = (name) => {
+    seen[name] = true;
+    requestAnimationFrame(() => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => window.orbitMark(JSON.stringify({ [name]: now() }));
+      port2.postMessage(0);
+    });
+  };
+  const check = () => {
+    const box = document.getElementById('composer-input');
+    if (!seen.a && box && document.querySelector('#sidebar')?.textContent.includes('Chief of Staff')) stamp('a');
+    const chat = document.getElementById('messages');
+    if (!seen.b && box && !box.readOnly && !box.disabled && chat && !chat.querySelector('.loading') && !document.querySelector('dialog[open]')
+      && !chat.textContent.includes('is not connected') && (!lastReply || chat.textContent.includes(lastReply))) stamp('b');
+  };
+  window.orbitMark(JSON.stringify({ attached: now(), navigated: performance.timeOrigin }));
+  new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  check();
+}
+
+async function until(what, test, within = LAUNCH_WITHIN, every = 5) {
+  const end = Date.now() + within;
+  for (;;) {
+    const found = await test();
+    if (found) return found;
+    if (Date.now() > end) throw new Error(`Timed out: ${what}`);
+    await sleep(every);
+  }
+}
+
+const fileTime = (path, since) => {
+  const at = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+  return at !== undefined && at >= since ? Math.round(at - since) : null;
+};
+
+function environment({ home, data, web }, port, profiles) {
+  const env = { ...process.env, AGENTD_HOME: home, ORBIT_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: web, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` };
+  for (const name of ['NODE_OPTIONS', 'ORBIT_AGENTD', 'ORBIT_NIGHTLY']) delete env[name];
+  if (options['cpu-prof']) env.NODE_OPTIONS = `--cpu-prof --cpu-prof-dir=${profiles}`;
+  if (options['no-cli']) {
+    const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
+    env[key] = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map((name) => join(process.env.SystemRoot, name)).join(';');
+  }
+  return env;
+}
+
+async function launch(app, profile, isTimed) {
+  const { stdout } = await run('tasklist.exe', ['/fo', 'csv', '/nh', '/fi', `imagename eq ${program}`]);
+  assert(!stdout.includes(program), 'Skydocked Nightly is open already. Quit it first.');
+  const port = await freePort();
+  const nonce = `bench-${randomUUID()}`;
+  const profiles = join(work, 'cpu');
+  let page;
+  let exited = false;
+  const start = Date.now();
+  const child = spawn(join(app.folder, program), [], { cwd: app.folder, env: environment(profile, port, profiles), stdio: 'ignore' });
+  child.once('exit', () => { exited = true; });
+  const spawned = Date.now() - start;
+  const record = { app: app.name, profile: options.profile, label: options.label, at: new Date(start).toISOString(), spawned };
+  const errors = [];
+  try {
+    const target = await until('the window opens a page', async () => {
+      if (exited) throw new Error('Skydocked Nightly ended early');
+      const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((answer) => answer.json(), () => []);
+      return targets.find(({ type, url }) => type === 'page' && url.startsWith('http://tauri.localhost'));
+    });
+    page = await Page.open(target.webSocketDebuggerUrl);
+    await page.send('Runtime.addBinding', { name: 'orbitMark' });
+    await page.send('Runtime.enable');
+    await until('the page loads', () => page.evaluate(`(${watchPage})(${JSON.stringify(options.profile === 'large' ? LAST_REPLY : '')}), !!window.orbitBench`));
+    await until('the chat box is usable', () => page.marks.b, LAUNCH_WITHIN, 2);
+    await page.evaluate("document.getElementById('composer-input').focus()");
+    await page.send('Input.insertText', { text: nonce });
+    await until('the typed text shows', () => page.evaluate(`document.getElementById('composer-input').value === ${JSON.stringify(nonce)}`), 5_000, 2);
+    record.typed = Date.now() - start;
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
+    // C comes from the row that agentd committed, read by a separate connection.
+    const db = new DatabaseSync(join(profile.home, 'agentd.sqlite'), { readOnly: true });
+    try {
+      const rows = db.prepare("SELECT created_at FROM events WHERE seq > ? AND kind IN ('turn_started', 'chat_pending') AND instr(body, ?) ORDER BY seq");
+      const { last } = db.prepare('SELECT max(seq) - 200 AS last FROM events').get();
+      const row = await until('agentd accepts the message', () => rows.get(last ?? 0, nonce), 60_000);
+      record.C = Date.parse(row.created_at) - start;
+    } finally {
+      db.close();
+    }
+    const paint = await page.evaluate("performance.getEntriesByName('first-contentful-paint')[0]?.startTime");
+    record.fcp = Math.round(page.marks.navigated + paint - start);
+    for (const name of ['attached', 'navigated']) record[name] = Math.round(page.marks[name] - start);
+    record.A = Math.round(page.marks.a - start);
+    record.B = Math.round(page.marks.b - start);
+    record.lock = fileTime(join(profile.home, 'agentd.lock'), start);
+    record.endpoint = fileTime(join(profile.home, 'endpoint.json'), start);
+    await until('the message shows in the chat', () => page.evaluate(`document.getElementById('messages').textContent.includes(${JSON.stringify(nonce)})`), 10_000);
+    await sleep(Number(options.hold));
+  } catch (error) {
+    errors.push(error.message);
+  }
+  record.errors = errors;
+  await quit(child, page, () => exited).catch((error) => errors.push(error.message));
+  const log = join(profile.data, 'agentd.log');
+  const troubles = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => /"level":"error"|^agentd:/.test(line)) : ['no agentd log'];
+  errors.push(...troubles.map((line) => line.slice(0, 300)));
+  if (isTimed) {
+    if (options.out) appendFileSync(options.out, `${JSON.stringify(record)}\n`);
+    console.log(JSON.stringify(record));
+  }
+  return record;
+}
+
+/** Quits as the tray menu does. Without a tray icon, closing the window ends Skydocked and agentd in order. */
+async function quit(child, page, exited) {
+  try {
+    await page?.evaluate("window.__TAURI_INTERNALS__.invoke('sync_desktop', { desktop: { layout: 'palette', tray: false, shortcut: false, bots: [] } })");
+    await sleep(150);
+    await run('taskkill.exe', ['/pid', String(child.pid)]).catch(() => {});
+    await until('Skydocked quits', exited, 10_000, 20);
+  } catch (error) {
+    await run('taskkill.exe', ['/f', '/t', '/pid', String(child.pid)]).catch(() => {});
+    throw new Error(`forced quit: ${error.message}`, { cause: error });
+  } finally {
+    page?.socket.close();
+  }
+  // The browser process outlives the window for a moment, and a launch in that time would reuse it.
+  await sleep(1_200);
+}
+
+const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+export function summary(numbers) {
+  const sorted = numbers.toSorted((a, b) => a - b);
+  const median = (list) => (list[(list.length - 1) >> 1] + list[list.length >> 1]) / 2;
+  const medians = Array.from({ length: 4000 }, () => median(Array.from(sorted, () => sorted[Math.floor(Math.random() * sorted.length)]).sort((a, b) => a - b))).sort((a, b) => a - b);
+  return { n: sorted.length, median: median(sorted), p95: quantile(sorted, 0.95), min: sorted[0], max: sorted.at(-1), ci95: [quantile(medians, 0.025), quantile(medians, 0.975)] };
+}
+
+mkdirSync(work, { recursive: true });
+const profiles = new Map();
+for (const app of apps) {
+  const profile = await makeProfile(app);
+  profiles.set(app, profile);
+  if (profile.isNew && !options['no-prime']) await launch(app, profile, false);
+}
+const results = [];
+for (let round = 0; round < Number(options.runs); round++) {
+  for (const app of round % 2 ? apps.toReversed() : apps) results.push(await launch(app, profiles.get(app), true));
+}
+for (const { name } of apps) {
+  const mine = results.filter((each) => each.app === name);
+  const good = mine.filter(({ errors }) => errors.length === 0);
+  console.log(`\n${name}: ${mine.length} launches, ${mine.length - good.length} with errors`);
+  for (const mark of ['A', 'B', 'C']) if (good.length) console.log(`  ${mark}`, JSON.stringify(summary(good.map((each) => each[mark]))));
+}
+process.exitCode = results.some(({ errors }) => errors.length > 0) ? 1 : 0;
