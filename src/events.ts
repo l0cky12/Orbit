@@ -104,6 +104,53 @@ export class EventLog {
   readonly #restrictedRun;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
+  // A draft is a replaceable snapshot, never part of history or a wake-up for durable log consumers.
+  readonly #drafts = new Map<symbol, { root: string; turnId: string; text: string }>();
+  readonly #readers = new Set<(root: string) => void>();
+
+  draft(root: string, turnId: string, signal: AbortSignal) {
+    const id = Symbol();
+    let timer: NodeJS.Timeout | undefined;
+    let last = -Infinity;
+    let text = '';
+    const publish = () => {
+      timer = undefined;
+      last = performance.now();
+      this.#drafts.set(id, { root, turnId, text });
+      for (const reader of this.#readers) reader(root);
+    };
+    let tail = '';
+    const close = () => {
+      signal.removeEventListener('abort', close);
+      clearTimeout(timer);
+      this.#drafts.delete(id);
+    };
+    signal.addEventListener('abort', close);
+    return {
+      close,
+      onText: (delta: string) => {
+        if (signal.aborted) return;
+        const { clean, unfinished } = this.#secrets.redactCut(tail + delta);
+        tail = unfinished;
+        if (!clean) return;
+        text += clean;
+        if (timer) return;
+        const wait = last + 40 - performance.now();
+        if (wait <= 0) publish();
+        else timer = setTimeout(publish, wait);
+      },
+    };
+  }
+
+  watchDrafts(root: string, wake: () => void) {
+    const reader = (changed: string) => { if (changed === root) wake(); };
+    this.#readers.add(reader);
+    return {
+      current: () => [...this.#drafts.values()].filter(draft => draft.root === root),
+      close: () => this.#readers.delete(reader),
+    };
+  }
+
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;

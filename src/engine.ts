@@ -458,11 +458,26 @@ export class Engine {
           }
           const conversation = buildConversation(events);
           const offline = voiceCall === 'offline';
-          const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
+          const sideQuestion = origin.kind === 'task' && voiceCall === 'standard';
+          const system = [
+            conversation.system,
+            ...(voiceCall ? [SPOKEN_REPLY] : []),
+            ...(offline ? [OFFLINE_NO_TOOLS] : []),
+            ...(sideQuestion ? ['Answer this separate question without tools. Speech cannot approve the other request.'] : []),
+          ].join('\n\n');
           const root = this.#rootOrigin(turn.origin);
-          const tools = offline ? [] : conversation.tools.filter(({ name }) => !this.#blocked(name, turn.scope, root));
-          const reply = await this.#attachments.complete(provider, { ...conversation, system, tools, allowTools: !offline }, signal);
-          return this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          const tools = offline || sideQuestion ? [] : conversation.tools.filter(({ name }) => !this.#blocked(name, turn.scope, root));
+          const draft = origin.kind === 'chat' || origin.kind === 'task'
+            ? this.#log.draft(origin.kind === 'task' ? origin.parentSessionId : sessionId, turnId, signal) : undefined;
+          try {
+            const reply = await this.#attachments.complete(provider, {
+              ...conversation, system, tools, allowTools: !offline && !sideQuestion,
+            }, signal, draft);
+            if (sideQuestion && reply.content.some(isToolUse)) throw new Error('A spoken follow-up cannot run tools. Ask again when the current action finishes.');
+            return await this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          } finally {
+            draft?.close();
+          }
         }, undefined, origin.kind === 'task' ? events : undefined);
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -559,22 +574,22 @@ export class Engine {
    */
   #guarded(route: Route, exposed: () => void, includesGoogle = false): Provider {
     const provider = this.#providers.resolve(route.selection, route.voiceCall);
-    const complete: Provider['complete'] = async (request, signal) => {
+    const complete: Provider['complete'] = async (request, signal, listener) => {
       const refused = this.#sharing.refused(route.selection, route.voiceCall);
       const offersGoogle = request.tools.some(({ name }) => isGoogleTool(name));
       if (!refused) {
         if (offersGoogle) exposed();
         // CLI startup and alias retries can pause after the initial consent check.
-        if (provider instanceof CliProvider) return provider.complete(request, signal, () => {
+        if (provider instanceof CliProvider) return provider.complete(request, signal, { beforeSend: () => {
           const now = this.#sharing.refused(route.selection, route.voiceCall);
           if (now && (includesGoogle || offersGoogle || this.#sharing.holdsGoogleData(route.sessionId))) throw new GoogleDataWithheld(now);
-        });
-        return provider.complete(request, signal);
+        } });
+        return provider.complete(request, signal, listener);
       }
       if (includesGoogle || this.#sharing.holdsGoogleData(route.sessionId)) throw new GoogleDataWithheld(refused);
-      if (!offersGoogle) return provider.complete(request, signal);
+      if (!offersGoogle) return provider.complete(request, signal, listener);
       const tools = request.tools.filter(({ name }) => !isGoogleTool(name));
-      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal);
+      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal, listener);
     };
     // Keeps the provider's class visible, because Attachments retries a CLI that refuses images.
     return Object.create(provider, { complete: { value: complete } }) as Provider;

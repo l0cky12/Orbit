@@ -278,7 +278,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional(), voiceParent: z.string().min(1).max(100).optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
@@ -383,9 +383,12 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         await request.canStoreText();
         const id = param(request, 'id');
         if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
-        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
-          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
-          : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
+        if (message.voiceParent && (!message.turnId || message.voiceCall !== 'standard')) throw new HttpError(400, 'A spoken follow-up needs a standard call and a turn ID.');
+        const result = message.voiceParent && message.turnId
+          ? tasks.duringCall(id, message.voiceParent, { ...message, turnId: message.turnId })
+          : request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+            ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+            : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
@@ -925,26 +928,47 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
+async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal, text: boolean): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
+  let pending = true;
   const unsubscribe = log.subscribe((changed) => {
-    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) wake();
+    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) {
+      pending = true;
+      wake();
+    }
   });
+  // A reconnect receives the latest snapshot after catching up. Its seq is only
+  // the reader's existing cursor. Never assign an SSE id to an unsaved draft.
+  const sent = new Map<string, string>();
+  const drafts = text && sessionId ? log.watchDrafts(sessionId, () => wake()) : undefined;
   let cursor = after;
   try {
     while (!closed.aborted) {
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
-      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      const page: AgentEvent[] = !pending ? [] : sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      pending = page.length === EVENT_PAGE;
       for (const event of page) {
         cursor = event.seq;
         yield Buffer.from(formatEvent(event));
       }
-      if (page.length < EVENT_PAGE) await changed;
+      if (pending) continue;
+      if (drafts) {
+        const current = drafts.current();
+        for (const id of sent.keys()) if (!current.some(d => d.turnId === id)) sent.delete(id);
+        for (const { turnId, text } of current) {
+          if (sent.get(turnId) === text) continue;
+          sent.set(turnId, text);
+          const snapshot = { kind: 'assistant_draft', sessionId, turnId, seq: cursor, at: new Date().toISOString(), text };
+          yield Buffer.from(`event: assistant_draft\ndata: ${JSON.stringify(snapshot)}\n\n`);
+        }
+      }
+      await changed;
     }
   } finally {
+    drafts?.close();
     unsubscribe();
   }
 }
@@ -1116,7 +1140,7 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
+      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed, url.searchParams.get('text') === '1'));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
