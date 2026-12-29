@@ -21,6 +21,11 @@ export class MemoryRefused extends Error {}
 
 const COLUMNS = 'id, text, category, subject, scope, created_at AS createdAt, updated_at AS updatedAt';
 
+const SNAPSHOT_MS = 2_000;
+const SNAPSHOT_BYTES = 4 * 1024 * 1024;
+type DatabaseVersion = { local: bigint; external: bigint };
+type Snapshot = DatabaseVersion & { expires: number; rows: WeakMap<object, readonly Memory[]>; timer: NodeJS.Timeout };
+
 const HEADINGS: Record<MemoryCategory, string> = {
   user_profile: 'About the user:',
   world: 'About the world:',
@@ -35,11 +40,14 @@ export class MemoryStore {
   readonly #db: Db;
   readonly #secrets: Secrets;
   readonly #tokenBudget: number;
+  readonly #version;
+  #snapshot: Snapshot | undefined;
 
   constructor(db: Db, secrets: Secrets, tokenBudget: number) {
     this.#db = db;
     this.#secrets = secrets;
     this.#tokenBudget = tokenBudget;
+    this.#version = db.prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version').safeIntegers();
   }
 
   list(reader: Reader = ALL_SCOPES): Memory[] {
@@ -64,18 +72,59 @@ export class MemoryStore {
   }
 
   search(filter: MemoryFilter, reader: Reader): Memory[] {
-    return this.searchFrom(filter, reader).memories;
+    if (reader !== ALL_SCOPES) return this.searchFrom(filter, reader).memories;
+    return this.#matches(filter, this.#uiRows()).map((memory) => ({ ...memory }));
   }
 
-  searchFrom({ query = '', category, subject }: MemoryFilter, reader: Reader, origins?: FactOrigins): Visible {
-    const visible = this.#visible(reader, origins);
-    const inScope = visible.memories.filter(
+  #dropSnapshot = () => {
+    clearTimeout(this.#snapshot?.timer);
+    this.#snapshot = undefined;
+  };
+
+  #uiRows(): readonly Memory[] {
+    // A transaction can see writes that later roll back. Each store belongs to one account and connection.
+    if (!this.#db.open || this.#db.inTransaction) {
+      this.#dropSnapshot();
+      return this.list();
+    }
+    const { local, external } = this.#version.get()!;
+    const redaction = this.#secrets.redactionVersion;
+    const snapshot = this.#snapshot;
+    if (snapshot && snapshot.local === local && snapshot.external === external && performance.now() < snapshot.expires) {
+      const rows = snapshot.rows.get(redaction);
+      if (rows) return rows;
+    }
+    this.#dropSnapshot();
+    const rows = this.list();
+    // Budget UTF-16 data plus space for the row and string headers. Stop counting at the cap.
+    let bytes = 0;
+    for (const row of rows) {
+      bytes += 256;
+      for (const value of Object.values(row)) if (typeof value === 'string') bytes += 2 * value.length;
+      if (bytes > SNAPSHOT_BYTES) return rows;
+    }
+    this.#snapshot = {
+      local, external, expires: performance.now() + SNAPSHOT_MS,
+      // Detach redacted string slices from raw SQLite values. A new redaction version releases the old rows.
+      rows: new WeakMap([[redaction, structuredClone(rows)]]),
+      timer: setTimeout(this.#dropSnapshot, SNAPSHOT_MS).unref(),
+    };
+    return rows;
+  }
+
+  searchFrom(filter: MemoryFilter, reader: Reader, origins?: FactOrigins): Visible {
+    const { memories, google } = this.#visible(reader, origins);
+    return { memories: this.#matches(filter, memories), google };
+  }
+
+  #matches({ query = '', category, subject }: MemoryFilter, rows: readonly Memory[]): Memory[] {
+    const inScope = rows.filter(
       (memory) => (!category || memory.category === category) && (!subject || normalized(memory.subject ?? '') === normalized(subject)),
     );
     const phrase = oneLine(query.normalize('NFKC').toLowerCase());
-    if (!phrase) return { ...visible, memories: inScope };
+    if (!phrase) return inScope;
     const terms = [...new Set(phrase.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [phrase])];
-    const memories = inScope
+    return inScope
       .map((memory) => {
         const about = normalized(memory.subject ?? '');
         const text = `${about} ${normalized(memory.text)}`;
@@ -85,7 +134,6 @@ export class MemoryStore {
       .filter(({ rank: [found = 0] }) => found > 0)
       .sort((one, other) => compareRanks(one.rank, other.rank) || newestFirst(one.memory, other.memory))
       .map(({ memory }) => memory);
-    return { ...visible, memories };
   }
 
   check({ text, subject }: Fact): void {
@@ -98,6 +146,7 @@ export class MemoryStore {
     const subject = given.subject ? oneLine(this.#secrets.redact(given.subject)) || null : null;
     this.check({ text, subject: subject ?? undefined });
     const key = factKey(text, subject);
+    this.#dropSnapshot();
     return this.#db.transaction(() => {
       const existing = this.#db
         .prepare<[string, Scope], { id: number }>('SELECT id FROM memories WHERE fact_key = ? AND (scope IS NULL OR scope = ?) ORDER BY scope IS NULL LIMIT 1')
@@ -129,6 +178,7 @@ export class MemoryStore {
   }
 
   remove(id: number): boolean {
+    this.#dropSnapshot();
     return this.#db.prepare('DELETE FROM memories WHERE id = ?').run(id).changes > 0;
   }
 
