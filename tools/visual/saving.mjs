@@ -5086,6 +5086,23 @@ check("a sample plays without a choice, one at a time, and Tab reaches one card 
   await t.gone(".menu");
   equal(await t.evaluate("document.activeElement.dataset.action"), "voice-menu", "focus after Escape");
 });
+/** Runs after spokenWords. The first xAI key is missing, and a named account is the default. */
+function xaiAccount() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const account = (id, label) => ({ provider: "xai", id, label, isDefault: id === "work", login: null, key: null });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const answer = await invoke(command, args);
+    return command === "provider_overview" ? { ...answer, accounts: [account("primary", "Main"), account("work", "Work")] } : answer;
+  };
+}
+check("the voices of xAI are there when only a named default account has a key", async (t) => {
+  await useSpokenWords(t);
+  await beforeLoad(t, `(${xaiAccount})();`);
+  await t.open(installed);
+  await t.act("voice-menu");
+  await pickCard(t, "xai/rex");
+  await chosenCard(t, "xai/rex");
+});
 check("a hosted voice gets the text of the reply only, and says why it fails", async (t) => {
   await useSpokenWords(t);
   await press(t, "[data-cloud-key=xai]");

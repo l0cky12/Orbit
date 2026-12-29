@@ -198,6 +198,17 @@ describe('hosted speech', () => {
     expect(without.asked).toEqual([]);
   });
 
+  it('speaks with the default account of a chat provider, whose status says that it has a key', async ({ expect }) => {
+    const { api, ask, asked } = await mockSpeech(({ url }) => (url.endsWith('/voices') ? Response.json({ voices: [{ voice_id: 'eve', name: 'Eve' }] }) : new Response(samples)));
+    const { id } = await api.call<{ id: string }>('POST', '/v1/providers/xai/accounts', { action: 'add', label: 'Work', value: 'xai-work-key-1234' });
+    await api.call('POST', '/v1/providers/xai/accounts', { action: 'default', id });
+    const { api: chat } = await api.call<{ api: { provider: string; key: { configured: boolean } }[] }>('GET', '/v1/providers');
+    expect(chat.find(({ provider }) => provider === 'xai')?.key.configured).toBe(true);
+    expect((await ask('xai')).status).toBe(200);
+    expect(await api.call('GET', '/v1/voice/voices')).toEqual({ voices: { xai: [{ id: 'eve', name: 'Eve' }] } });
+    expect(asked.map(({ headers }) => headers.get('authorization'))).toEqual(['Bearer xai-work-key-1234', 'Bearer xai-work-key-1234']);
+  });
+
   it('does not pass an error page on as samples', async ({ expect }) => {
     const page: Responder = (response) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Sorry</p>');
     const server = await startServer(page);
