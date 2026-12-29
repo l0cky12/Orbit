@@ -29,6 +29,8 @@ pub struct Turn {
     pub heard: Option<String>,
     #[serde(default)]
     pub joins: bool,
+    #[serde(default)]
+    pub aside: bool,
 }
 
 impl Client {
@@ -49,6 +51,9 @@ impl Client {
         let mut body = json!({ "turnId": turn.turn_id, "text": turn.text, "joins": turn.joins });
         if let Some(heard) = &turn.heard {
             body["heard"] = json!(heard);
+        }
+        if turn.aside {
+            body["aside"] = json!(true);
         }
         self.call(Method::POST, &path_of(&["voice-calls", call, "turns"]), Some(body)).await.map(drop)
     }

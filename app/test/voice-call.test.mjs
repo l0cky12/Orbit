@@ -201,3 +201,68 @@ test("read the label or say link without spelling out tracking parameters", () =
 test("common titles do not add a pause before a name", () => {
   assert.deepEqual(spokenSentences("Dr. Green lives in St. Louis. Is it 3.5 miles away?"), ["Dr. Green lives in St. Louis.", "Is it 3.5 miles away?"]);
 });
+
+test("an action goes on while its caller asks something else, and its answer waits for its turn", (t) => {
+  const { speak, sent, voice, update, answer, end, failed } = fixture(t);
+  speak("Read notes");
+  const owner = sent[0].turnId;
+  update("acting");
+  speak("Capital of France?");
+  assert.deepEqual([sent[1].aside, sent[1].joins, voice.cuts > 0], [true, undefined, true]);
+  update("say", { text: "Wrong call." }, "another call");
+  update("resumed", {}, owner);
+  update("say", { text: "Blue heron." }, owner);
+  update("ended", { status: "completed" }, owner);
+  assert.deepEqual(voice.said, []);
+  answer("Paris.");
+  end();
+  assert.deepEqual(voice.said, ["Paris.", "Blue heron."]);
+  voice.hear();
+  speak("Thanks.");
+  assert.deepEqual([sent[2].aside, sent[2].heard], [undefined, undefined]);
+  assert.deepEqual(failed, []);
+});
+
+test("new words replace only the answer on the side, and a spoken stop ends the action", (t) => {
+  const { speak, sent, update, answer } = fixture(t);
+  speak("Read notes");
+  update("acting");
+  speak("Capital of France?");
+  speak("Actually, Spain?");
+  assert.deepEqual([sent[2].aside, sent[2].joins, sent[2].text], [true, true, "Capital of France? Actually, Spain?"]);
+  answer("Madrid.");
+  speak("Stop that.");
+  assert.equal(sent[3].aside, undefined);
+});
+
+test("a question on the side leaves the approval on screen, and yes or no never answers it", (t) => {
+  const { speak, sent, voice, update, answer, end, statuses, call } = fixture(t);
+  speak("Write a note");
+  const owner = sent[0].turnId;
+  update("waiting");
+  for (const word of ["yes", "No.", "Approve", "cancel"]) speak(word);
+  assert.equal(sent.length, 1);
+  speak("Capital of France?");
+  assert.equal(sent[1].aside, true);
+  answer("Paris.");
+  end();
+  voice.hear();
+  call.spoke();
+  assert.equal(statuses.at(-1), "Review in chat");
+  speak("yes");
+  assert.equal(sent.length, 2);
+  update("resumed", {}, owner);
+  assert.equal(statuses.at(-1), "Thinking");
+});
+
+test("a failed answer on the side does not end the call while the action goes on", (t) => {
+  const { speak, sent, update, end, failed, voice } = fixture(t);
+  speak("Read notes");
+  const owner = sent[0].turnId;
+  update("acting");
+  speak("Capital of France?");
+  end("failed");
+  assert.deepEqual(failed, []);
+  update("say", { text: "Blue heron." }, owner);
+  assert.deepEqual(voice.said, ["Blue heron."]);
+});

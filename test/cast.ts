@@ -1,6 +1,6 @@
 import type { ApiClient } from '../src/client.js';
 import type { AgentEvent } from '../src/events.js';
-import type { Message, ModelReply, ModelRequest, Provider } from '../src/provider.js';
+import type { Message, ModelListener, ModelReply, ModelRequest, Provider } from '../src/provider.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
 import type { SubagentView } from '../src/multi-agent/subagents.js';
 import { Session, until } from './helpers.js';
@@ -23,10 +23,9 @@ export class Cast implements Provider {
 
   heardBy = (who: string) => this.scenes.filter((scene) => scene.who === who).map(({ heard }) => heard);
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    const { onText, ...sent } = request;
+  async complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const last = request.messages.at(-1);
-    const scene = { who: /You are (\w+)\./.exec(request.system)?.[1] ?? '', heard: textIn(last), results: resultsIn(last), request: structuredClone(sent), signal, write: (text: string) => onText?.(text) };
+    const scene = { who: /You are (\w+)\./.exec(request.system)?.[1] ?? '', heard: textIn(last), results: resultsIn(last), request: structuredClone(request), signal, write: (text: string) => listener?.onText?.(text) };
     this.scenes.push(scene);
     const line = await this.#play(scene);
     const usage = { contextTokens: 10, outputTokens: 10 };

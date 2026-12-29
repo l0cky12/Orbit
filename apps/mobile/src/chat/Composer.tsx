@@ -9,11 +9,14 @@ import { Label } from '../ui/Label';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
 import { createDictation, insertHeard, type Selection, type Voice } from '../voice/dictation';
 import { Recording } from '../voice/Recording';
+import type { Chat } from '../state/chat';
+import { CallButton, CallControls, useLocalCall } from '../voice/CallControls';
 import { speech } from '../voice/speech';
 
 const noSpeech = createStore<{ voice: Voice }>({ voice: { kind: 'idle', notice: null } });
 
 type Props = {
+  chat: Chat;
   text: string;
   onChangeText: (text: string) => void;
   model: string;
@@ -26,13 +29,15 @@ type Props = {
   onPickModel: () => void;
 };
 
-export function Composer({ text, onChangeText, model, status, canSend, saved, isSaveFailing, onSend, onPickModel }: Props) {
+export function Composer({ chat, text, onChangeText, model, status, canSend, saved, isSaveFailing, onSend, onPickModel }: Props) {
   const theme = useTheme();
   const isReady = canSend && text.trim() !== '';
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dictation] = useState(() => speech && createDictation(speech));
   const { voice } = useStore(dictation?.store ?? noSpeech);
-  const notice = voice.kind === 'idle' ? voice.notice : null;
+  const { call, state } = useLocalCall(chat);
+  const dismiss = () => { call?.dismiss(); dictation?.dismiss(); };
+  const notice = state.notice ?? (voice.kind === 'idle' ? voice.notice : null);
 
   const putHeard = useEffectEvent((heard: string) => {
     const next = insertHeard(text, selection, heard);
@@ -63,7 +68,7 @@ export function Composer({ text, onChangeText, model, status, canSend, saved, is
         </View>
       )}
       <Glass style={styles.box}>
-        <TextInput
+        {!state.active && <TextInput
           testID="message"
           accessibilityLabel="Message"
           placeholder="Message Skydocked"
@@ -78,8 +83,10 @@ export function Composer({ text, onChangeText, model, status, canSend, saved, is
           onSelectionChange={({ nativeEvent }) => setSelection(nativeEvent.selection)}
           multiline
           style={[styles.input, { color: theme.text }]}
-        />
-        {dictation && voice.kind !== 'idle' ? (
+        />}
+        {call && state.active ? (
+          <CallControls status={state.status} hangUp={() => call.end()} />
+        ) : dictation && voice.kind !== 'idle' ? (
           <Recording voice={voice} onStop={dictation.stop} onCancel={dictation.cancel} />
         ) : (
           <View style={styles.bar}>
@@ -99,6 +106,7 @@ export function Composer({ text, onChangeText, model, status, canSend, saved, is
               <Icon name="chevron.down" size={10} color={theme.textFaint} />
             </Pressable>
             <View style={styles.actions}>
+              {call && <CallButton start={(test) => void call.start(test)} disabled={!canSend} />}
               {dictation && (
                 <Pressable
                   accessibilityRole="button"
@@ -132,7 +140,7 @@ export function Composer({ text, onChangeText, model, status, canSend, saved, is
           </Label>
         )}
         {notice !== null && (
-          <Pressable accessibilityRole="alert" accessibilityHint="Hides this message" onPress={dictation?.dismiss} style={styles.notice}>
+          <Pressable accessibilityRole="alert" accessibilityHint="Hides this message" onPress={dismiss} style={styles.notice}>
             <Icon name="mic.slash" size={14} color={theme.textSoft} />
             <Label variant="small" color="textSoft" style={styles.grow}>
               {notice}

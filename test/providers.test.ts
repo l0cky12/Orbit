@@ -509,9 +509,18 @@ describe('text of a reply that is still written', () => {
   ])('$name gives what the user may see, without reasoning or tool arguments', async ({ create, stream }) => {
     const server = await startServer(sse(...stream));
     const heard: string[] = [];
-    const reply = await create(server.url).complete(ask(undefined, { onText: (text) => heard.push(text) }), never);
+    const reply = await create(server.url).complete(ask(), never, { onText: (text) => heard.push(text) });
     expect(heard).toEqual(['Yes, ', 'I can.']);
     expect(reply.content.find((block) => block.type === 'text')).toEqual({ type: 'text', text: 'Yes, I can.' });
-    expect(JSON.stringify(server.received[0]?.body)).not.toContain('onText');
   });
 });
+
+it.each(['openai', 'xai', 'openrouter', 'ollama', 'openai-compatible'] as const)(
+  '%s streams only visible text while assembling a tool call', async (kind) => {
+    const server = await startServer(sse(delta({ content: 'Checking' }), callPart(0, 'read', 'read_file', '{"path":'), callPart(0, undefined, undefined, '"a"}'), delta({}, 'tool_calls')));
+    const seen: string[] = [];
+    const reply = await openai(server.url, { kind }).complete(ask(), never, { onText: text => seen.push(text) });
+    expect(seen).toEqual(['Checking']);
+    expect(reply.content).toEqual([{ type: 'text', text: 'Checking' }, { type: 'tool_use', id: 'read', name: 'read_file', input: { path: 'a' } }]);
+  },
+);

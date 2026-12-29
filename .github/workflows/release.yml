@@ -36,8 +36,29 @@ jobs:
       - name: Install, start agentd, and remove
         run: |
           pacman -U --noconfirm packaging/arch/*.pkg.tar.zst
+          pacman -Qql orbit-desktop > installed-paths
+          # The Anthropic SDK ships its own tools directories.
+          awk '!/\/node_modules\// && /\/(reference|verification|tools)\// { print; exit 1 }' installed-paths
+          id=io.github.l0cky12.Orbit
+          desktop=/usr/share/applications/$id.desktop
+          grep -Fx 'Name=Skydocked' "$desktop"
+          grep -Fx 'Exec=orbit %u' "$desktop"
+          grep -Fx "Icon=$id" "$desktop"
+          test -x /usr/bin/orbit
+          test -s "/usr/share/icons/hicolor/512x512/apps/$id.png"
+          test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
           runuser -u builder -- timeout --preserve-status 10 agentd
+          test -s /home/builder/.agentd/agentd.sqlite
+          sha256sum /home/builder/.agentd/agentd.sqlite > profile.sha256
           pacman -R --noconfirm orbit-desktop
+          sha256sum -c profile.sha256
+          while IFS= read -r path; do
+            case "$path" in */) continue ;; esac
+            if [ -e "$path" ] || [ -L "$path" ]; then
+              echo "Package file left behind: $path"
+              exit 1
+            fi
+          done < installed-paths
       # One folder for both files, because the artifact keeps the folders that its files do not share.
       - run: cp scripts/skydocked-test-build.sh packaging/arch/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

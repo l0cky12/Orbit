@@ -5,7 +5,7 @@ import type { Providers } from '../providers.js';
 import { VoiceCall } from '../voice/call-mode.js';
 import type { VoiceCalls } from './calls.js';
 
-const Turn = z.strictObject({ turnId: z.string().min(1).max(100), text: z.string().trim().min(1).max(20_000), heard: z.string().max(20_000).optional(), joins: z.boolean().optional() });
+const Turn = z.strictObject({ turnId: z.string().min(1).max(100), text: z.string().trim().min(1).max(20_000), heard: z.string().max(20_000).optional(), joins: z.boolean().optional(), aside: z.boolean().optional() });
 const Cursor = z.coerce.number().int().min(0).default(0);
 
 export function addVoiceCallRoutes(server: Server, { calls, selection }: { calls: VoiceCalls; selection: Providers['selection'] }): void {

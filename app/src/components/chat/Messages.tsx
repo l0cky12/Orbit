@@ -131,6 +131,13 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
     );
   }
 
+  if (item.kind === "text" && item.id.startsWith("draft:")) {
+    return (
+      <article className="msg from-bot" data-kind="text" {...frame}>
+        <div className="msg-body"><div className="bubble" style={{ whiteSpace: "pre-wrap" }}>{item.md}</div></div>
+      </article>
+    );
+  }
   const reaction = item.kind === "text" && item.reaction;
   const isInterview = isInterviewLine(item);
   const onContextMenu = (event: MouseEvent) => {

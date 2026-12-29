@@ -154,7 +154,7 @@ async function privateBox(box) {
   assert.equal(response.resume().statusCode, 401);
 }
 
-async function joinFromPhone(server, email, chat, plan, desktop) {
+async function pairPhone(server, email) {
   const { tsImport } = await import('tsx/esm/api');
   const { createConnection } = await tsImport('../../apps/mobile/src/state/connection.ts', import.meta.url);
   const { memoryVault, randomBytes } = await tsImport('../../apps/mobile/test/helpers.ts', import.meta.url);
@@ -162,10 +162,27 @@ async function joinFromPhone(server, email, chat, plan, desktop) {
   await phone.signIn(server, email, password);
   const { current } = phone.store.get();
   assert.equal(current.status, 'connected');
-  const { client } = current;
+  return { phone, client: current.client };
+}
+
+async function checkPhoneResult(client, run, marker) {
+  const runs = await client.runs(run.routineId);
+  assert.equal(runs.length, 1);
+  const [seen] = runs;
+  assert.equal(seen.id, run.id);
+  assert.equal(seen.sessionId, run.sessionId);
+  assert.equal(seen.startedAt, run.startedAt);
+  assert.equal(seen.trigger, 'schedule');
+  assert.equal(seen.outcome, 'completed');
+  const replies = (await client.events(seen.sessionId, 0)).filter((event) => event.kind === 'assistant_message');
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].turnId, run.id);
+  assert.deepEqual(replies[0].content, [{ type: 'text', text: marker }]);
+}
+
+async function joinFromPhone({ phone, client }, chat, desktop) {
   assert.deepEqual(await client.agents(), [{ id: bot.id, name: bot.name, sessionId: chat }]);
   assert.equal((await client.memories())[0].text, 'Friday workshop');
-  assert.equal((await client.runs(plan.id)).length, 1);
   assert.ok((await client.events(chat, 0)).some((event) => event.text === 'Laptopnotes'));
   const message = { text: 'Phonenotes', turnId: 'phone-retry' };
   assert.equal((await client.post(chat, message)).result, 'started');
@@ -205,6 +222,7 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
+  const marker = 'overnight-' + crypto.randomUUID();
   let chat, plan, event, previous;
   await step('desktop moves its chat, memory, task and routines, then shuts down', async () => {
     await desktop.boot();
@@ -214,7 +232,7 @@ async function roundTrip(context, cloud) {
     chat = (await local.call('POST', '/v1/sessions', {})).id;
     await send(local, chat, 'Desknotes');
     await local.call('POST', '/v1/memories', { text: 'Friday workshop' });
-    plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: 'Summarize', schedule: { kind: 'interval', everySeconds: 86400 } });
+    plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: `${marker}\nrecall ${marker}`, schedule: { kind: 'interval', everySeconds: 86400 } });
     event = await local.call('POST', '/v1/routines', { title: 'On delivery', prompt: 'Review', schedule: { kind: 'event', source: { kind: 'webhook' } } });
     const path = '/v1/routines/' + event.id;
     previous = await local.call('POST', path + '/run');
@@ -234,15 +252,23 @@ async function roundTrip(context, cloud) {
     assert.equal(JSON.stringify(saved).includes(testKey), false);
   });
   const history = '/v1/routines/' + plan.id + '/runs';
-  await step('the scheduled slot runs once with both clients off', async () => {
+  const mobile = process.env.ORBIT_HOME_TEST_MOBILE === '1' && await step('pair the iPhone client before the slot', () => pairPhone(cloud.server, email));
+  const due = new Date(Date.now() - 1000).toISOString();
+  const scheduled = await step('the scheduled slot runs once with both computers off', async () => {
     const db = new Database(join(box.agent.home, 'agentd.sqlite'));
     try {
-      db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), plan.id);
+      db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(due, plan.id);
     } finally {
       db.close();
     }
     await until('scheduled run', async () => (await box.agent.client.call('GET', history)).runs[0]?.outcome === 'completed');
+    const { runs } = await box.agent.client.call('GET', history);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].scheduledFor, due);
+    assert.equal(runs[0].reply, marker);
+    return runs[0];
   });
+  if (mobile) await step(`phone reads ${marker} due ${due}, started ${scheduled.startedAt}`, () => checkPhoneResult(mobile.client, scheduled, marker));
   const second = await step('a fresh laptop reads the same work and saves an edit', async () => {
     const { api } = await device(laptop, email);
     const saved = await api.call('GET', profile);
@@ -274,6 +300,10 @@ async function roundTrip(context, cloud) {
   await step('a restart keeps the changes and refuses a stale edit', async () => {
     await box.agent.shutDown();
     await assert.rejects(first.call('GET', profile), /503/);
+    if (mobile) {
+      await assert.rejects(mobile.client.runs(plan.id));
+      assert.equal(mobile.phone.store.get().reach.status, 'offline');
+    }
     await box.agent.boot();
     const back = ApiClient.fromHome(desktop.home);
     const current = await until('the restarted bridge to accept new grants', () => back.call('GET', profile).catch(async (error) => {
@@ -294,9 +324,13 @@ async function roundTrip(context, cloud) {
     await assert.rejects(second.call('GET', profile), /401/);
     assert.equal((await back.call('GET', profile)).bots[0].name, bot.name);
   });
-  if (process.env.ORBIT_HOME_TEST_MOBILE === '1') {
+  if (mobile) {
+    await step('the reconnected phone sees the same scheduled result once', async () => {
+      await checkPhoneResult(mobile.client, scheduled, marker);
+      assert.equal(mobile.phone.store.get().reach.status, 'online');
+    });
     await step('the iPhone client opens the laptop chat and a retried message reaches the desktop once', () =>
-      joinFromPhone(cloud.server, email, chat, plan, first));
+      joinFromPhone(mobile, chat, first));
   }
   await step('a headless client signs in without a local daemon and sees the same chat and memory', async () => {
     const terminal = new Agent(context);

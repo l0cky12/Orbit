@@ -29,6 +29,7 @@ export class CallWords {
   readonly #of;
   readonly #forget;
   readonly #sessions;
+  readonly #asides;
 
   constructor(db: Db, path: string) {
     db.prepare('ATTACH DATABASE ? AS call_words').run(path);
@@ -41,8 +42,12 @@ export class CallWords {
     this.#isCall = db.prepare<[string], number>(`SELECT 1 FROM events WHERE session_id = ? AND kind = 'session_created' AND json_extract(body, '$.origin.kind') = 'call'`).pluck();
     this.#put = db.prepare<[number | bigint, string, string]>('INSERT INTO call_words.words (seq, session_id, body) VALUES (?, ?, ?)');
     this.#of = db.prepare<[string], { seq: number; body: string }>('SELECT seq, body FROM call_words.words WHERE session_id = ?');
-    this.#forget = db.prepare<[string]>('DELETE FROM call_words.words WHERE session_id = ?');
-    this.#sessions = db.prepare<[], string>('SELECT session_id FROM call_words.words GROUP BY session_id ORDER BY MIN(seq)').pluck();
+    const asides = `SELECT session_id FROM events WHERE kind = 'session_created' AND json_extract(body, '$.origin.during') = @callId
+      AND session_id IN (SELECT session_id FROM chat_tasks WHERE call = 1 AND parent = (SELECT parent FROM chat_tasks WHERE session_id = @callId))`;
+    this.#asides = db.prepare<{ callId: string }, string>(`${asides} ORDER BY seq`).pluck();
+    this.#forget = db.prepare<{ callId: string }>(`DELETE FROM call_words.words WHERE session_id = @callId OR session_id IN (${asides})`);
+    this.#sessions = db.prepare<[], string>(`SELECT session_id FROM (SELECT session_id, MIN(seq) AS seq FROM call_words.words GROUP BY session_id) AS said
+      WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = said.session_id AND kind = 'session_created' AND json_extract(body, '$.origin.during') IS NOT NULL) ORDER BY seq`).pluck();
   }
 
   isCall(sessionId: string): boolean {
@@ -62,7 +67,13 @@ export class CallWords {
     return this.#sessions.all();
   }
 
-  forget(sessionId: string): void {
-    this.#forget.run(sessionId);
+  /** The sessions that answered questions on the side of a call, oldest first. */
+  asidesOf(callId: string): string[] {
+    return this.#asides.all({ callId });
+  }
+
+  /** Deletes what was said in a call, and on its side. */
+  forget(callId: string): void {
+    this.#forget.run({ callId });
   }
 }

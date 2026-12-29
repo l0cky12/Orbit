@@ -26,7 +26,7 @@ import { awaitingApproval, buildConversation, fold, nextStep, OFFLINE_TOOL_DENIA
 import { NO_SKILLS, renderCatalog, type SkillSource } from './skills/skills.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
 import { newest } from './voice-calls/transcript.js';
-import { NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, OFFLINE_NO_TOOLS, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
+import { ASIDE_NO_TOOLS, NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, OFFLINE_NO_TOOLS, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { chatConcurrency?: number; chatProviderLimits?: Record<string, number>; maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
 export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
@@ -481,9 +481,25 @@ export class Engine {
           const called = chat === null ? null : (this.#calls?.contextOf(chat) ?? null);
           if (called !== null) conversation.messages = withFirst(conversation.messages, called);
           const offline = voiceCall === 'offline';
-          const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
-          const reply = await this.#attachments.complete(provider, { ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline, ...(origin.kind === 'call' && { onText: (text: string) => this.#calls?.onText(sessionId, turnId, text) }) }, signal);
-          return this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          const aside = origin.kind === 'call' && origin.during !== undefined;
+          const system = [
+            conversation.system,
+            ...(voiceCall ? [SPOKEN_REPLY] : []),
+            ...(offline ? [OFFLINE_NO_TOOLS] : []),
+            ...(aside ? [ASIDE_NO_TOOLS] : []),
+          ].join('\n\n');
+          const draft = origin.kind === 'chat' || origin.kind === 'task'
+            ? this.#log.draft(origin.kind === 'task' ? origin.parentSessionId : sessionId, turnId, signal) : undefined;
+          const listener = origin.kind === 'call' ? { onText: (text: string) => this.#calls?.onText(sessionId, turnId, text) } : draft;
+          try {
+            const reply = await this.#attachments.complete(provider, {
+              ...conversation, system, tools: offline || aside ? [] : conversation.tools, allowTools: !offline && !aside,
+            }, signal, listener);
+            if (aside && reply.content.some(isToolUse)) throw new Error('A question on the side cannot run tools. Ask again when the current action finishes.');
+            return await this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
+          } finally {
+            draft?.close();
+          }
         }, undefined, origin.kind === 'task' ? events : undefined);
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -580,22 +596,22 @@ export class Engine {
    */
   #guarded(route: Route, exposed: () => void, includesGoogle = false): Provider {
     const provider = this.#providers.resolve(route.selection, route.voiceCall);
-    const complete: Provider['complete'] = async (request, signal) => {
+    const complete: Provider['complete'] = async (request, signal, listener) => {
       const refused = this.#sharing.refused(route.selection, route.voiceCall);
       const offersGoogle = request.tools.some(({ name }) => isGoogleTool(name));
       if (!refused) {
         if (offersGoogle) exposed();
         // CLI startup and alias retries can pause after the initial consent check.
-        if (provider instanceof CliProvider) return provider.complete(request, signal, () => {
+        if (provider instanceof CliProvider) return provider.complete(request, signal, { beforeSend: () => {
           const now = this.#sharing.refused(route.selection, route.voiceCall);
           if (now && (includesGoogle || offersGoogle || this.#sharing.holdsGoogleData(route.sessionId))) throw new GoogleDataWithheld(now);
-        });
-        return provider.complete(request, signal);
+        } });
+        return provider.complete(request, signal, listener);
       }
       if (includesGoogle || this.#sharing.holdsGoogleData(route.sessionId)) throw new GoogleDataWithheld(refused);
-      if (!offersGoogle) return provider.complete(request, signal);
+      if (!offersGoogle) return provider.complete(request, signal, listener);
       const tools = request.tools.filter(({ name }) => !isGoogleTool(name));
-      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal);
+      return provider.complete({ ...request, tools, system: `${request.system}\n\n${hiddenGoogleNote(refused)}` }, signal, listener);
     };
     // Keeps the provider's class visible, because Attachments retries a CLI that refuses images.
     return Object.create(provider, { complete: { value: complete } }) as Provider;

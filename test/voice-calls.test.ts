@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { get } from 'node:http';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Daemon } from '../src/daemon.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type AgentEvent } from '../src/events.js';
+import { GoogleSharing } from '../src/google/sharing.js';
 import { reviewerPrompt } from '../src/permissions.js';
 import { Secrets } from '../src/secrets.js';
 import type { CallUpdate, ReportView } from '../src/voice-calls/calls.js';
 import { Sentences } from '../src/voice-calls/sentences.js';
 import { Cast, enlist, gate, type Scene } from './cast.js';
 import { makeHome, Session, startInProcess, until, type Home } from './helpers.js';
+import { Workspace } from '../src/workspace.js';
 import { delta, failing, sse, startServer } from './model-server.js';
 
 const PHRASE = 'purple walrus lantern';
@@ -38,12 +40,30 @@ async function begin(api: ApiClient, chat: Session, more: Record<string, unknown
   const path = `/v1/voice-calls/${callId}`;
   return {
     callId,
-    say: (text: string, heard?: string, turnId = randomUUID()) => api.call('POST', `${path}/turns`, { turnId, text, ...(heard !== undefined && { heard }) }),
+    say: (text: string, heard?: string, turnId: string = randomUUID()) => api.call('POST', `${path}/turns`, { turnId, text, ...(heard !== undefined && { heard }) }),
+    aside: (text: string, turnId: string) => api.call('POST', `${path}/turns`, { turnId, text, aside: true }),
     end: () => api.call('POST', `${path}/end`, {}),
     report: () => api.call<ReportView>('GET', `${path}/report`),
     written: () => until('the report', async () => (await api.call<ReportView>('GET', `${path}/report`)).state === 'ready'),
     done: (listener: ReturnType<typeof listen>, turns = 1) => until(`${turns} finished turns`, () => listener.updates.filter(({ kind }) => kind === 'ended').length >= turns),
   };
+}
+
+/** A file that takes until `release` to read. */
+function heldRead(fails: boolean) {
+  const held = gate();
+  const original = Workspace.prototype.read;
+  const read = vi.spyOn(Workspace.prototype, 'read').mockImplementation(async function (this: Workspace, path, limit) {
+    if (path !== 'notes') return original.call(this, path, limit);
+    await held.opened;
+    if (fails) throw new Error('read failed');
+    return { bytes: Buffer.from('blue heron'), truncated: false };
+  });
+  onTestFinished(() => {
+    held.open();
+    read.mockRestore();
+  });
+  return { release: held.open, reads: () => read.mock.calls.filter(([path]) => path === 'notes').length };
 }
 
 const everywhere = (home: Home) => readdirSync(home.path).filter((name) => /sqlite|log/.test(name) && statSync(join(home.path, name)).isFile());
@@ -234,6 +254,122 @@ describe('voice calls', () => {
     expect(kinds).not.toContain('assistant_message');
     const { entries } = await api.call<{ entries: { tool: string }[] }>('GET', '/v1/approvals/history?format=json');
     expect(entries.map((entry) => entry.tool)).toContain('write_file');
+  });
+
+  it.each([false, true])('answers a question on the side of a running action, then goes on with the action (failure %s)', async (fails) => {
+    const { release, reads } = heldRead(fails);
+    const cast = new Cast(({ heard, results, request }) => {
+      if (request.system.startsWith('You write the report')) return 'Facts\n- Blue heron, and Paris.';
+      if (results.length > 0) return results.join(' ');
+      return heard.includes('capital') || heard.includes('in between') ? 'Paris.' : { tool: 'read_file', input: { path: 'notes' } };
+    });
+    const home = makeHome();
+    const { api, daemon } = await startInProcess(home, cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Please read notes', undefined, 'first');
+    await until('the action', () => ear.updates.some(({ kind, turnId }) => kind === 'acting' && turnId === 'first'));
+    await call.aside('What is the capital of France?', 'second');
+    await call.done(ear);
+    expect(ear.updates.slice(1)).toMatchObject([{ kind: 'say', turnId: 'second', text: 'Paris.' }, { kind: 'ended', turnId: 'second', status: 'completed' }]);
+    const side = cast.scenes.at(-1)!;
+    expect(side.request).toMatchObject({ allowTools: false, tools: [] });
+    expect(messagesIn(side)).toContain('Please read notes');
+    release();
+    await call.done(ear, 2);
+    const outcome = fails ? 'read failed' : 'blue heron';
+    expect(ear.updates.findLast(({ kind }) => kind === 'say')).toMatchObject({ turnId: 'first', text: outcome });
+    expect(reads()).toBe(1);
+    await call.say('What did I ask in between?');
+    await call.done(ear, 3);
+    expect(messagesIn(cast.scenes.at(-1)!)).toContain('User: What is the capital of France?');
+    await call.end();
+    await call.written();
+    expect(messagesIn(cast.scenes.find(isReport)!)).toContain('What is the capital of France?');
+    expect(filesWith(home, 'capital of France')).toEqual([]);
+    // The chat shows the action, the line and the report, and nothing that was said.
+    expect((await Ember!.events()).map(({ kind }) => kind)).toEqual(['session_created', 'tool_call', 'tool_started', 'tool_result', 'call_ended', 'call_report']);
+  });
+
+  it('never lets a question on the side settle an approval card or run a tool', async () => {
+    const cast = new Cast((scene) => (isReport(scene) ? 'Open questions\n- The note.' : scene.heard.includes('capital') ? 'Paris.' : { tool: 'write_file', input: { path: 'note', content: 'test' } }));
+    const home = makeHome();
+    const { api, daemon } = await startInProcess(home, cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Write a note');
+    await until('the card', async () => (await Ember!.view()).approvals.length === 1);
+    const { approvals } = await Ember!.view();
+    await call.aside('The capital of France?', 'second');
+    await call.done(ear);
+    await call.aside('Yes, approve it', 'third');
+    await call.done(ear, 2);
+    expect(ear.updates.filter(({ kind }) => kind === 'ended')).toMatchObject([{ turnId: 'second', status: 'completed' }, { turnId: 'third', status: 'failed' }]);
+    expect((await Ember!.view()).approvals).toEqual(approvals);
+    expect((await Ember!.events()).some(({ kind }) => kind === 'approval_decided')).toBe(false);
+    expect(home.read('note')).toBeNull();
+    await Ember!.decide(approvals[0]!.callId, 'deny');
+    await call.end();
+  });
+
+  it('takes a question on the side as the next turn once the action is over', async () => {
+    const cast = new Cast((scene) => (isReport(scene) ? 'Facts' : 'Noted.'));
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Hello', undefined, 'first');
+    await call.done(ear);
+    await call.aside('And now?', 'late');
+    await call.done(ear, 2);
+    expect(cast.scenes.at(-1)!.request.tools.length).toBeGreaterThan(0);
+    expect(cast.scenes.at(-1)!.request.messages).toHaveLength(3);
+    await call.end();
+  });
+
+  it('reports a crash with a question on the side once, and deletes the words of both', async () => {
+    const { release } = heldRead(false);
+    const never = gate();
+    const home = makeHome();
+    const { api, daemon } = await startInProcess(home, new Cast(async ({ heard }) => {
+      if (!heard.includes('capital')) return { tool: 'read_file', input: { path: 'notes' } };
+      await never.opened;
+      return 'never';
+    }));
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Please read notes');
+    await until('the action', () => ear.updates.some(({ kind }) => kind === 'acting'));
+    await call.aside('The capital of France?', 'second');
+    await until('the words', () => filesWith(home, 'capital of France').length > 0);
+    release();
+    await daemon.stop();
+    const after = new Cast(() => 'Facts\n- Notes.');
+    const next = await startInProcess(home, after);
+    await until('the report', async () => (await next.api.call<ReportView>('GET', `/v1/voice-calls/${call.callId}/report`)).state === 'ready');
+    expect(after.scenes.map(isReport)).toEqual([true]);
+    expect(messagesIn(after.scenes[0]!)).toContain('The capital of France?');
+    expect((await new Session(next.api, Ember!.id).events()).filter(({ kind }) => kind === 'call_ended')).toHaveLength(1);
+    expect(filesWith(home, 'capital of France')).toEqual([]);
+  });
+
+  it('gives a question on the side the Google limit of its call', () => {
+    const home = makeHome();
+    const db = openDatabase(join(home.path, 'agentd.sqlite'));
+    onTestFinished(() => void db.close());
+    const log = new EventLog(db, new Secrets({}));
+    const create = (id: string, origin: object) => log.append(id, [{ kind: 'session_created', title: '', origin } as never]);
+    create('chat', { kind: 'chat' });
+    create('call', { kind: 'call', parentSessionId: 'chat' });
+    create('side', { kind: 'call', parentSessionId: 'chat', during: 'call' });
+    const sharing = new GoogleSharing({ home: home.path, db, recipients: { recipient: () => null, recipients: () => ({ list: [], defaultId: null }) } });
+    expect(sharing.holdsGoogleData('side')).toBe(false);
+    log.append('call', [{ kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' }]);
+    expect(sharing.holdsGoogleData('side')).toBe(true);
+    expect(sharing.holdsGoogleData('chat')).toBe(false);
   });
 
   it('replaces an answer that the caller interrupts, and tells the model what was heard', async () => {

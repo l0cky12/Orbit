@@ -98,7 +98,7 @@ export const RoutineFields = z.strictObject({
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
-const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
@@ -935,26 +935,47 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
+async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal, text: boolean): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
+  let pending = true;
   const unsubscribe = log.subscribe((changed) => {
-    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) wake();
+    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) {
+      pending = true;
+      wake();
+    }
   });
+  // A reconnect receives the latest snapshot after catching up. Its seq is only
+  // the reader's existing cursor. Never assign an SSE id to an unsaved draft.
+  const sent = new Map<string, string>();
+  const drafts = text && sessionId ? log.watchDrafts(sessionId, () => wake()) : undefined;
   let cursor = after;
   try {
     while (!closed.aborted) {
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
-      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      const page: AgentEvent[] = !pending ? [] : sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      pending = page.length === EVENT_PAGE;
       for (const event of page) {
         cursor = event.seq;
         yield Buffer.from(formatEvent(event));
       }
-      if (page.length < EVENT_PAGE) await changed;
+      if (pending) continue;
+      if (drafts) {
+        const current = drafts.current();
+        for (const id of sent.keys()) if (!current.some(d => d.turnId === id)) sent.delete(id);
+        for (const { turnId, text } of current) {
+          if (sent.get(turnId) === text) continue;
+          sent.set(turnId, text);
+          const snapshot = { kind: 'assistant_draft', sessionId, turnId, seq: cursor, at: new Date().toISOString(), text };
+          yield Buffer.from(`event: assistant_draft\ndata: ${JSON.stringify(snapshot)}\n\n`);
+        }
+      }
+      await changed;
     }
   } finally {
+    drafts?.close();
     unsubscribe();
   }
 }
@@ -1126,7 +1147,7 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
+      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed, url.searchParams.get('text') === '1'));
     }
     for (const [path, follow] of incoming.method === 'GET' ? (streams.get(server) ?? []) : []) {
       const params = matchPath(path, url.pathname);

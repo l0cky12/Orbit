@@ -132,6 +132,7 @@ export class GoogleSharing implements GoogleGate {
     // and the sender UUID saved in each inbox key (teammate:<session UUID>:<call ID>).
     this.#links = db.prepare<{ id: string }, string>(`
       SELECT json_extract(body, '$.origin.parentSessionId') FROM events WHERE session_id = @id AND kind = 'session_created'
+      UNION SELECT json_extract(body, '$.origin.during') FROM events WHERE session_id = @id AND kind = 'session_created'
       UNION SELECT parent_session FROM subagents WHERE session_id = @id
       UNION SELECT session_id FROM subagents WHERE parent_session = @id
       UNION SELECT session_id FROM events WHERE kind = 'session_created' AND json_extract(body, '$.origin.roomId') = (

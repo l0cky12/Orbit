@@ -1,23 +1,25 @@
 import { useEffect, type ClipboardEvent } from "react";
 import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type ChosenFile, type SentFile } from "../../core/attachments/files";
-import { adding, pending, type SavedFile } from "../../core/attachments/pending";
+import { adding, pending, type PendingFile, type OfficeFile, type SavedFile } from "../../core/attachments/pending";
+import { isOffice, previewOffice, checkedSelection } from "../../core/attachments/office";
 import { findFile, forgetFile, keepFile } from "../../core/attachments/store";
 import { useStore } from "../../lib/store";
 import { isNative, listenForFiles, shell, troubleOf, type DroppedFile } from "../../native/bridge";
 import { isMainWindow } from "../../native/documents";
 import { focusComposer, isReady, sendMessage } from "../../ui/actions";
 import { isInterviewing } from "../../ui/interview";
+import { currentBot, view } from "../../ui/session";
 import { toast } from "../../ui/overlay-state";
 import { scroller } from "./scrolling";
 
 export const PICKER_ID = "attach-files";
 
-const NONE: readonly SavedFile[] = [];
+const NONE: readonly PendingFile[] = [];
 const MAX_PROBLEMS = 3;
 const NEAR_END = 40;
 
 const pendingFor = (botId: string) => pending.get().files[botId] ?? NONE;
-const setPending = (botId: string, files: readonly SavedFile[]) => pending.set({ files: { ...pending.get().files, [botId]: files } });
+const setPending = (botId: string, files: readonly PendingFile[]) => pending.set({ files: { ...pending.get().files, [botId]: files } });
 
 export const usePending = (botId: string) => useStore(pending, ({ files }) => files[botId] ?? NONE);
 
@@ -36,6 +38,20 @@ async function addFiles(botId: string, chosen: Chosen, resets: number) {
   for await (const file of chosen) {
     if (pendingFor(botId).length >= MAX_FILES) {
       problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
+      continue;
+    }
+    if (isOffice(file.name)) {
+      if (!(file instanceof File)) {
+        problems.push("Use Attach files for Office documents so Skydocked can check for changes.");
+        continue;
+      }
+      try {
+        const office = await previewOffice(file);
+        if (isReset()) return;
+        setPending(botId, [...pendingFor(botId), { path: crypto.randomUUID(), file, office }]);
+      } catch (error) {
+        problems.push(file.name + ": " + troubleOf(error));
+      }
       continue;
     }
     const checked = await checkFile(file);
@@ -65,13 +81,18 @@ export async function attachFiles(botId: string, chosen: Chosen) {
   if (adding.get(botId) === work) adding.delete(botId);
 }
 
-export function removeFile(botId: string, saved: SavedFile) {
+export function selectOffice(botId: string, saved: OfficeFile, selected: number[]) {
+  setPending(botId, pendingFor(botId).map((item) =>
+    item === saved ? { ...saved, office: { ...saved.office, selected } } : item));
+}
+
+export function removeFile(botId: string, saved: PendingFile) {
   setPending(botId, pendingFor(botId).filter((other) => other !== saved));
-  deleteCopy(saved);
+  if (!("office" in saved)) deleteCopy(saved);
   focusComposer();
 }
 
-export function sendWithFiles(botId: string, draft: string) {
+export async function sendWithFiles(botId: string, draft: string) {
   if (adding.has(botId)) return toast("A file is still being added. Send the message again in a moment.");
   if (!isReady(botId)) return;
   const files = pendingFor(botId);
@@ -81,7 +102,19 @@ export function sendWithFiles(botId: string, draft: string) {
   }
   // Separate sends can return to the composer together after a failed provider lookup.
   if (files.length > MAX_FILES) return toast(`Remove files before sending. A message can have up to ${MAX_FILES} files.`);
-  sendMessage(messageWith(draft, files), {
+  const excerpts: string[] = [];
+  const saved: SavedFile[] = [];
+  try {
+    for (const item of files) {
+      if ("office" in item) excerpts.push(await checkedSelection(item.office));
+      else saved.push(item);
+    }
+  } catch (error) {
+    return toast(troubleOf(error));
+  }
+  if (pendingFor(botId) !== files || adding.has(botId) || !isReady(botId)) return;
+  if (excerpts.length && (currentBot()?.id !== botId || (view.get().drafts[botId] ?? "") !== draft || isInterviewing(botId))) return;
+  sendMessage(messageWith([draft, ...excerpts].filter(Boolean).join("\n\n"), saved), {
     isUnchanged: () => pendingFor(botId) === files,
     onSent: () => setPending(botId, []),
     restoreDraft: () => {

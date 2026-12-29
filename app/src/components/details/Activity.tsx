@@ -60,7 +60,7 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
       {!localTrigger && <Switch
         on={routine.on}
         label={routine.title}
-        onToggle={() => void toggleRoutine(bot.id, routine)}
+        onToggle={() => isNative && !routine.on ? openRoutines(bot.id, routine.id) : void toggleRoutine(bot.id, routine)}
         data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
       />}
     </div>

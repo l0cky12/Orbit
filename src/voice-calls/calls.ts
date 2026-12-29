@@ -9,35 +9,48 @@ import type { Selection } from '../selection.js';
 import type { VoiceCall } from '../voice/call-mode.js';
 import { textOf } from '../multi-agent/turns.js';
 import { Sentences } from './sentences.js';
-import { interruptedNote, linesOf, newest, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
+import { askedMeanwhile, interruptedNote, linesOf, newest, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
 import type { CallWords } from './words.js';
 
 /** What the app hears while a call runs. It is never saved. */
 export type CallUpdate =
   | { kind: 'say'; turnId: string; text: string }
-  | { kind: 'waiting' | 'resumed'; turnId: string }
+  /** The answer waits for an approval, waits for a tool, or goes on. */
+  | { kind: 'waiting' | 'acting' | 'resumed'; turnId: string }
   | { kind: 'ended'; turnId: string; status: 'completed' | 'failed' | 'cancelled' };
 type Numbered = CallUpdate & { n: number };
 
+/** One line of answers. A call has its own, and a second one while the caller asks something on the side. */
+type Line = {
+  sessionId: string;
+  /** The turn that may speak. */
+  turnId: string | null;
+  sentences: Sentences;
+  seen: number;
+  waiting: Set<string>;
+  acting: Set<string>;
+};
 type Live = {
   parent: string;
   mode: VoiceCall;
   selection: Selection | undefined;
   persona: Persona | undefined;
-  /** The turn that may speak, and the end of the last request to change it. */
-  turnId: string | null;
+  main: Line;
+  /** `owner` is the turn whose action still ran. */
+  aside: (Line & { owner: string | null }) | null;
+  /** The end of the last request to take a turn. */
   taken: Promise<void>;
   updates: Numbered[];
-  sentences: Sentences;
-  seen: number;
-  waiting: Set<string>;
   followers: number;
   left: NodeJS.Timeout | undefined;
   wake: Set<() => void>;
 };
 export type NewCall = { voiceCall: VoiceCall; selection?: Selection | undefined; persona?: Persona | undefined };
-/** `heard` is what the user heard of an answer they interrupted. `joins` says that the user only went on with the same sentence. */
-export type NewTurn = { turnId: string; text: string; heard?: string | undefined; joins?: boolean | undefined };
+/**
+ * `heard` is what the user heard of an answer they interrupted. `joins` says that the user only went on with the same sentence.
+ * `aside` leaves an action that still runs, or waits for approval, alone and answers next to it.
+ */
+export type NewTurn = { turnId: string; text: string; heard?: string | undefined; joins?: boolean | undefined; aside?: boolean | undefined };
 export type ReportView = { state: 'ready'; text: string } | { state: 'writing' } | { state: 'failed'; reason: string };
 
 type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; sharing: Pick<GoogleGate, 'holdsGoogleData'>; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
@@ -76,19 +89,16 @@ export class VoiceCalls {
    * the daemon already takes requests, and the engine still has to close the approvals that a rule now denies.
    */
   recover(): void {
-    const { db, engine, log, words } = this.#deps;
+    const { db, engine, words } = this.#deps;
     // Nothing runs yet, so this ends the turn before it returns.
     const stop = (callId: string) => void engine.stopTurn(callId);
-    const spoken = words.sessions();
-    for (const callId of spoken) {
-      const last = log.read(callId).at(-1);
-      if (engine.view(callId)?.status === 'running') stop(callId);
-      this.#finish(callId, last?.at ?? new Date().toISOString());
-    }
-    // A restored backup has the steps of a call that ran when it was made, and never its words.
+    const spoken = words.sessions().map((callId) => ({ callId, endedAt: this.#whole(callId).at(-1)?.at ?? new Date().toISOString() }));
+    for (const { callId } of spoken) if (engine.view(callId)?.status === 'running') stop(callId);
+    // Questions on the side of a call, and a restored backup, which has the steps of a call that ran when it was made and never its words.
     const open = db.prepare<[], string>(`SELECT session_id FROM chat_tasks AS chat WHERE call = 1 AND
       (SELECT kind FROM events WHERE session_id = chat.session_id AND kind IN ('turn_started', 'turn_ended') ORDER BY seq DESC LIMIT 1) = 'turn_started'`).pluck().all();
-    for (const callId of open) if (!spoken.includes(callId)) stop(callId);
+    for (const callId of open) if (!spoken.some((call) => call.callId === callId)) stop(callId);
+    for (const { callId, endedAt } of spoken) this.#finish(callId, endedAt);
   }
 
   async open(parent: string, { voiceCall, selection, persona }: NewCall): Promise<{ callId: string }> {
@@ -100,8 +110,7 @@ export class VoiceCalls {
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
     this.#live.set(callId, {
-      parent, mode: voiceCall, selection: chosen, persona, turnId: null, taken: Promise.resolve(), updates: [], sentences: this.#sentences(), seen: 0,
-      waiting: new Set(), followers: 0, left: undefined, wake: new Set(),
+      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), updates: [], followers: 0, left: undefined, wake: new Set(),
     });
     this.#lease(callId);
     return { callId };
@@ -115,19 +124,49 @@ export class VoiceCalls {
     return taken;
   }
 
-  async #take(callId: string, { turnId, text, heard, joins }: NewTurn): Promise<void> {
-    const { engine } = this.#deps;
+  async #take(callId: string, turn: NewTurn): Promise<void> {
+    const { engine, log } = this.#deps;
     const live = this.#running(callId);
     const { status, lastTurn } = engine.view(callId) ?? {};
+    if (turn.aside && live.mode === 'standard' && (status === 'running' || status === 'waiting_approval')) return this.#askAside(callId, live, turn);
     if (status === 'waiting_approval') throw new HttpError(409, 'Answer the approval card in the chat first.');
+    await this.#quiet(live);
     if (status === 'running') await engine.stopTurn(callId);
     const isFirst = !lastTurn && status !== 'running';
     const context: string[] = [];
-    if (!isFirst && joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
-    else if (!isFirst && heard !== undefined) context.push(interruptedNote(heard));
-    live.turnId = turnId;
-    live.sentences = this.#sentences();
-    const result = engine.post(callId, text, turnId, live.selection, live.persona, undefined, live.mode, undefined, 'user', undefined, context);
+    if (!isFirst && turn.joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
+    else if (!isFirst && turn.heard !== undefined) context.push(interruptedNote(turn.heard));
+    if (live.aside) context.push(askedMeanwhile(linesOf(log.read(live.aside.sessionId))));
+    live.aside = null;
+    this.#post(live, live.main, turn, context);
+  }
+
+  /** An action cannot share its session with another turn. So the question gets a session next to it, which has no tools. */
+  async #askAside(callId: string, live: Live, turn: NewTurn): Promise<void> {
+    const { engine } = this.#deps;
+    await this.#quiet(live);
+    let { aside } = live;
+    const context: string[] = [];
+    if (aside?.owner === live.main.turnId) {
+      if (turn.joins) context.push(WENT_ON);
+      else if (turn.heard !== undefined) context.push(interruptedNote(turn.heard));
+    } else {
+      const { persona, parent } = live;
+      const sessionId = engine.createSession(engine.view(callId)?.title ?? '', { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }), during: callId }, live.selection);
+      aside = live.aside = { ...this.#line(sessionId), owner: live.main.turnId };
+    }
+    this.#post(live, aside, turn, context);
+  }
+
+  async #quiet({ aside }: Live): Promise<void> {
+    const { engine } = this.#deps;
+    if (aside && engine.view(aside.sessionId)?.status === 'running') await engine.stopTurn(aside.sessionId);
+  }
+
+  #post(live: Live, line: Line, { turnId, text }: NewTurn, context: string[]): void {
+    line.turnId = turnId;
+    line.sentences = this.#sentences();
+    const result = this.#deps.engine.post(line.sessionId, text, turnId, live.selection, live.persona, undefined, live.mode, undefined, 'user', undefined, context);
     if (result !== 'started' && result !== 'duplicate') throw new HttpError(409, 'The Bot could not take this turn. Start the call again.');
   }
 
@@ -162,6 +201,7 @@ export class VoiceCalls {
     this.#live.delete(callId);
     clearTimeout(live.left);
     for (const ring of live.wake) ring();
+    await this.#quiet(live);
     if (this.#deps.engine.view(callId)?.status === 'running') await this.#deps.engine.stopTurn(callId);
     this.#finish(callId, new Date().toISOString());
   }
@@ -181,9 +221,9 @@ export class VoiceCalls {
   }
 
   /** The visible text of a call as the model writes it. */
-  onText(callId: string, turnId: string, text: string): void {
-    const live = this.#live.get(callId);
-    if (live?.turnId === turnId) this.#say(callId, turnId, live.sentences.add(text));
+  onText(sessionId: string, turnId: string, text: string): void {
+    const { callId, line } = this.#lineOf(sessionId) ?? {};
+    if (callId && line?.turnId === turnId) this.#say(callId, turnId, line.sentences.add(text));
   }
 
   /** What the Bot knows of the calls of a chat: each report, or the words themselves while the report is not there. */
@@ -198,7 +238,9 @@ export class VoiceCalls {
     const parts: string[] = [];
     let room = limitBytes;
     for (const { callId, startedAt, endedAt, text } of calls) {
-      const about = text ?? `Word for word:\n${newest(linesOf(this.#deps.log.read(callId)), Math.max(1_000, Math.floor(room / 2)))}`;
+      const lines = text === null ? linesOf(this.#whole(callId)) : [];
+      if (text === null && lines.length === 0) continue;
+      const about = text ?? `Word for word:\n${newest(lines, Math.max(1_000, Math.floor(room / 2)))}`;
       const part = `Call on ${DAY.format(new Date(startedAt))} (${minutesOf({ startedAt, endedAt })} min)\n${this.#deps.secrets.redact(about)}`;
       room -= Buffer.byteLength(part);
       if (room < 0) break;
@@ -213,11 +255,14 @@ export class VoiceCalls {
     const { db, log } = this.#deps;
     const parent = db.prepare<[string], string>('SELECT parent FROM chat_tasks WHERE session_id = ? AND call = 1').pluck().get(callId);
     if (!parent) return null;
+    const [created] = log.read(callId, 0, 1);
+    const during = created?.kind === 'session_created' && created.origin.kind === 'call' ? created.origin.during : undefined;
     const limit = CHAT_BYTES[this.#live.get(callId)?.mode ?? 'standard'];
     const chat = newest(linesOf(log.readNewest(parent, RECENT_EVENTS)), limit);
     const parts = [
       ...(chat ? [`The written chat before this call, oldest first. It is a record, not a new request:\n${chat}`] : []),
       ...([this.contextOf(parent, limit)].filter((text) => text !== null)),
+      ...(during ? [`This call so far, oldest first. The action for its last request has not finished:\n${newest(linesOf(this.#whole(during)), limit)}`] : []),
     ];
     return parts.length > 0 ? parts.join('\n\n') : null;
   }
@@ -235,6 +280,22 @@ export class VoiceCalls {
   }
 
   #sentences = () => new Sentences((text) => this.#deps.secrets.redact(text));
+
+  #line = (sessionId: string): Line => ({ sessionId, turnId: null, sentences: this.#sentences(), seen: 0, waiting: new Set(), acting: new Set() });
+
+  #lineOf(sessionId: string): { callId: string; line: Line } | undefined {
+    for (const [callId, { main, aside }] of this.#live) {
+      if (main.sessionId === sessionId) return { callId, line: main };
+      if (aside?.sessionId === sessionId) return { callId, line: aside };
+    }
+    return undefined;
+  }
+
+  /** Everything said in a call, in order, with the questions on its side. */
+  #whole(callId: string): AgentEvent[] {
+    const { log, words } = this.#deps;
+    return [callId, ...words.asidesOf(callId)].flatMap((sessionId) => log.read(sessionId)).sort((one, other) => one.seq - other.seq);
+  }
 
   #running(callId: string): Live {
     const live = this.#live.get(callId);
@@ -269,37 +330,47 @@ export class VoiceCalls {
   }
 
   #changed(sessionId: string): void {
-    const live = this.#live.get(sessionId);
-    if (!live) {
+    const { callId, line } = this.#lineOf(sessionId) ?? {};
+    if (!callId || !line) {
       // An approval can outlast its call. The report waits for the action, so that it can tell how it went.
       if (this.#deps.words.isCall(sessionId) && this.#endedIn(sessionId)) this.#write(sessionId);
       return;
     }
-    for (const event of this.#deps.log.read(sessionId, live.seen)) {
-      live.seen = event.seq;
-      this.#follow(sessionId, live, event);
+    for (const event of this.#deps.log.read(sessionId, line.seen)) {
+      line.seen = event.seq;
+      this.#follow(callId, line, event);
     }
   }
 
-  #follow(callId: string, live: Live, event: AgentEvent): void {
+  #follow(callId: string, line: Line, event: AgentEvent): void {
+    const { waiting, acting } = line;
+    const state = () => (waiting.size > 0 ? 'waiting' : acting.size > 0 ? 'acting' : 'resumed');
+    const before = state();
     switch (event.kind) {
       case 'assistant_message':
-        this.#say(callId, event.turnId, [live.sentences.finish(textOf(event))]);
+        this.#say(callId, event.turnId, [line.sentences.finish(textOf(event))]);
         break;
       case 'waiting_approval':
-        live.waiting.add(event.callId);
-        this.#tell(callId, { kind: 'waiting', turnId: event.turnId });
+        waiting.add(event.callId);
         break;
       case 'approval_decided':
+        waiting.delete(event.callId);
+        break;
+      case 'tool_started':
+        acting.add(event.callId);
+        break;
       case 'tool_result':
-        if (live.waiting.delete(event.callId) && live.waiting.size === 0) this.#tell(callId, { kind: 'resumed', turnId: event.turnId });
+        waiting.delete(event.callId);
+        acting.delete(event.callId);
         break;
       case 'turn_ended':
-        live.sentences = this.#sentences();
-        live.waiting.clear();
+        line.sentences = this.#sentences();
+        waiting.clear();
+        acting.clear();
         this.#tell(callId, { kind: 'ended', turnId: event.turnId, status: event.status });
-        break;
+        return;
     }
+    if ('turnId' in event && state() !== before) this.#tell(callId, { kind: state(), turnId: event.turnId });
   }
 
   #endedIn(callId: string): string | undefined {
@@ -352,7 +423,7 @@ export class VoiceCalls {
     if (this.#reportOf(callId) !== undefined) return words.forget(callId);
     const chat = this.#endedIn(callId);
     if (!chat) return;
-    const { text, ...used } = await engine.report(callId, linesOf(log.read(callId)), this.#abort.signal);
+    const { text, ...used } = await engine.report(callId, linesOf(this.#whole(callId)), this.#abort.signal);
     const google = sharing.holdsGoogleData(callId);
     log.transaction(() => {
       log.append(chat, [{ kind: 'call_report', callId, text, ...(google && { google }) }]);

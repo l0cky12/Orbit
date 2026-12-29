@@ -15,11 +15,7 @@ export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistan
 export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = {
-  system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; outputSchema?: Record<string, unknown>;
-  /** Hears the visible text of the reply while the model writes it, never its reasoning. A command-line provider gives none. */
-  onText?: (text: string) => void;
-};
+export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; outputSchema?: Record<string, unknown> };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
@@ -27,8 +23,11 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
+/** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
+export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+
 export interface Provider {
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);

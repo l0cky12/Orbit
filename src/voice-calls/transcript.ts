@@ -41,3 +41,4 @@ export const WENT_ON_AFTER_ACTION = 'The user went on speaking before you answer
 const HEARD = /The user interrupted your last answer\.[^\n]*/;
 export const interruptedNote = (heard: string) =>
   `The user interrupted your last answer. ${heard ? `They heard only: ${JSON.stringify(heard)}` : 'They heard none of it.'}`;
+export const askedMeanwhile = (lines: readonly string[]) => `While you worked on the request before this one, the user also asked, and you answered:\n${newest(lines, 4_000)}`;
