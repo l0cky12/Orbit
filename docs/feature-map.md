@@ -162,6 +162,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Connect several Google accounts to each service, and remove them | `GET /v1/google`, `POST /v1/google/login`, `DELETE /v1/google/:service/accounts/:account`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
 | Connect one or all Google apps with Skydocked’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
 | Rename a Google account across apps | `PUT /v1/google/accounts/:account/nickname` | `npx vitest run test/google.test.ts -t "persists identity nicknames"` |
+| Uninstall one Google app for every local account | `DELETE /v1/google/:service` | `npx vitest run test/google.test.ts -t "uninstalls every Gmail account"` |
 | Choose a default account for each Google app and keep it across restarts | `PUT /v1/google/:service/default` | `npx vitest run test/google.test.ts` |
 | One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "goes on to a sign-in for every service when Google does not merge the scopes"` |
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |

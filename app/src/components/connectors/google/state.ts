@@ -108,6 +108,16 @@ export function cancelSignIn(login: GoogleLogin) {
   });
 }
 
+export async function uninstallGoogle(service: GoogleServiceId): Promise<void> {
+  routineSuggestions?.invalidate();
+  try {
+    await starting;
+    await google.uninstall(service);
+  } finally {
+    await refresh();
+  }
+}
+
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {
   routineSuggestions?.invalidate();
   await run(google).catch((error: unknown) => toast(troubleOf(error)));

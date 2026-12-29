@@ -48,7 +48,7 @@ async fn the_overview_shows_every_kind_of_server() {
         "redirectUrl": "http://127.0.0.1:7777/oauth/callback",
         "presets": [
             {
-                "id": "github", "label": "GitHub", "description": "Repositories", "setup": "Create a token", "setupUrl": "https://github.com/settings",
+                "id": "github", "label": "GitHub", "description": "Repositories", "category": "Developer tools", "setup": "Create a token", "setupUrl": "https://github.com/settings",
                 "fields": [{ "name": "token", "label": "Token", "secret": true }], "cli": { "program": "gh", "command": "gh auth login" },
             },
             {
@@ -184,8 +184,21 @@ async fn github_app_opens_the_broker_and_keeps_only_public_installation_details(
     })
     .await;
     let started = daemon.client.start_connector_login("github", None, None).await.unwrap();
-    assert_eq!(started.github_sign_in_url(), Some(page));
+    assert_eq!(started.browser_sign_in_url(), Some(page));
     let shown = serde_json::to_value(started).unwrap();
     assert_eq!(shown["server"]["auth"]["installations"][0]["selection"], "selected");
     assert!(!shown.to_string().contains(TOKEN));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_preset_offers_the_native_browser_its_sign_in_page() {
+    let page = "https://mcp.linear.app/authorize";
+    let daemon = Daemon::answering(move |_| {
+        let mut pending = signing_in_at(page);
+        pending["preset"] = json!("linear");
+        (202, json!({ "connector": pending }))
+    })
+    .await;
+    let started = daemon.client.start_connector_login("linear", None, None).await.unwrap();
+    assert_eq!(started.browser_sign_in_url(), Some(page));
 }

@@ -509,6 +509,7 @@ export const shell = {
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
+  uninstallGoogleApp: (service: GoogleServiceId) => invoke<GoogleOverview>("uninstall_google_app", { service }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 
   slackOverview: () => invoke<SlackOverview>("slack_overview"),

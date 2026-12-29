@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { menuOpen, openDialog } from "../../ui/overlay-state";
 import { Fact, Row, Section } from "../dialogs/setting-rows";
-import { appInformation } from "./app-information";
+import type { Preset } from "../../core/connectors/types";
+import { appInformation, presetInformation } from "./app-information";
 
 interface AppInfo {
   label: string;
@@ -22,8 +23,8 @@ export function AppRow({ label, note, lead, open, children }: AppInfo & { open: 
   );
 }
 
-export function AppDetail({ appId, label, note, lead, action, children }: AppInfo & { appId?: string | null; action: ReactNode }) {
-  const info = appId ? appInformation.get(appId) : undefined;
+export function AppDetail({ appId, preset, label, note, lead, action, children }: AppInfo & { appId?: string | null; preset?: Preset | undefined; action: ReactNode }) {
+  const info = appId ? appInformation.get(appId) : presetInformation(preset);
   return (
     <div className="app-detail scrolls">
       <Row label={label} note={note} lead={lead}>{action}</Row>
@@ -55,9 +56,20 @@ export function AppDetailPage({ label, body, back }: { label: string; body: Reac
       event.preventDefault();
       back();
     };
+    // A confirmed uninstall can remove the button that held focus. Escape then
+    // reaches the native dialog as a cancel event without a keydown inside it.
+    const cancel = (event: Event) => {
+      if (event.target !== dialog || event.defaultPrevented || menuOpen()) return;
+      event.preventDefault();
+      back();
+    };
     button.current?.focus();
     dialog?.addEventListener("keydown", escape);
-    return () => dialog?.removeEventListener("keydown", escape);
+    dialog?.addEventListener("cancel", cancel);
+    return () => {
+      dialog?.removeEventListener("keydown", escape);
+      dialog?.removeEventListener("cancel", cancel);
+    };
   }, [back]);
   return (
     <section className="apps-detail-page" aria-label={label}>

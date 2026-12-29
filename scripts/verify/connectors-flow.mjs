@@ -69,7 +69,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await agent.http('POST', '/v1/connectors', { name: 'tailscale', server: { type: 'http', url: `${remote.url}/mcp`, auth: { type: 'oauth' } } });
     await shows('[data-connector="tailscale"]');
     await tab.click('[data-preset="tailscale"]');
-    await says('body', 'You already have your own connector named tailscale. Disconnect it first.');
+    await says('body', 'You already have a custom app named tailscale. Disconnect it first.');
     await hides('.connector-page');
     await tab.click('[data-connector="tailscale"]');
     await shows('.connector-page [data-action="sign-in"]');
