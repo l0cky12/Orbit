@@ -2075,6 +2075,8 @@ function standInShell() {
   const callbacks = new Map();
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const answers = {
+    chat_reminders: () => ({ items: [] }),
+    claim_reminders: () => ({ bots: [] }),
     home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
     provider_overview: () => ({
