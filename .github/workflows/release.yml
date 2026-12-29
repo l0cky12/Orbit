@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   schedule:
     - cron: '17 * * * *'
+  # GitHub starts schedules hours late, so the checks on main start a Preview too.
+  workflow_run:
+    workflows: [CI, Desktop]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       preview:
@@ -13,7 +18,7 @@ on:
         default: false
 
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.preview) && 'skydocked-preview' || github.run_id }}
+  group: ${{ (github.event_name == 'schedule' || github.event.workflow_run.event == 'push' || inputs.preview) && 'skydocked-preview' || github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -25,7 +30,7 @@ env:
 
 jobs:
   plan:
-    if: (github.event_name == 'schedule' || inputs.preview) && github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked' && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
+    if: (github.event_name == 'schedule' || github.event.workflow_run.event == 'push' || inputs.preview) && github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked' && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -45,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   arch:
-    if: github.event_name != 'schedule' && !inputs.preview
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.preview
     runs-on: ubuntu-26.04
     container: archlinux:base-devel
     timeout-minutes: 40
@@ -103,7 +108,7 @@ jobs:
 
   linux:
     needs: plan
-    if: ${{ !cancelled() && ((github.event_name != 'schedule' && !inputs.preview) || (needs.plan.result == 'success' && needs.plan.outputs.sha != '')) }}
+    if: ${{ !cancelled() && ((github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.preview) || (needs.plan.result == 'success' && needs.plan.outputs.sha != '')) }}
     permissions:
       contents: read
       pull-requests: read
@@ -255,7 +260,7 @@ jobs:
           if-no-files-found: ignore
 
   updater:
-    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name != 'schedule' && !inputs.preview }}
+    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.preview }}
     needs: linux
     runs-on: ubuntu-26.04
     timeout-minutes: 10
