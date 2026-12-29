@@ -268,7 +268,9 @@ export class GoogleApps {
     if (email && z.email().safeParse(nickname).success && nickname.toLowerCase() !== email.toLowerCase()) {
       throw new ConnectorProblem('invalid', 'Use a nickname or the email address of this account.');
     }
-    if (!await accounts.rename(account, nickname)) throw new ConnectorProblem('missing', 'there is no such Google account');
+    const saved = await accounts.rename(account, nickname);
+    if (saved === 'duplicate') throw new ConnectorProblem('invalid', 'Another Google account already uses that nickname.');
+    if (!saved) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#offerTools();
     return this.overview();
   }
