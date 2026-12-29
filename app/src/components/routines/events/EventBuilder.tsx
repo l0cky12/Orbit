@@ -77,7 +77,7 @@ export function EventBuilder({ draft, accounts, onChange }: EventBuilderProps) {
             <>
               <p role="status">No Gmail account is connected yet.</p>
               <button type="button" className="pill is-quiet" data-action="open-connectors" onClick={openApps}>
-                Connect apps
+                Apps
               </button>
             </>
           ) : (

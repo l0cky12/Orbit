@@ -8,7 +8,7 @@ fn overview(page: &str) -> Value {
         "configured": true,
         "services": [{
             "id": "gmail", "label": "Gmail", "description": "Mail", "configured": true,
-            "accounts": [{ "id": "1001", "email": "ana@example.com", "problem": null }, { "id": "1002", "email": "bo@example.com", "problem": "Google ended this sign-in." }],
+            "accounts": [{ "id": "1001", "email": "ana@example.com", "nickname": "default", "problem": null }, { "id": "1002", "email": "bo@example.com", "problem": "Google ended this sign-in." }],
         }],
         "login": { "attempt": "second", "service": "gmail", "account": "1002", "state": "pending", "url": page, "error": null },
     })
@@ -19,6 +19,7 @@ const PAGE: &str = "https://accounts.google.com/o/oauth2/v2/auth?state=x";
 #[tokio::test(flavor = "multi_thread")]
 async fn each_action_asks_its_own_route() {
     let daemon = Daemon::answering(|line| match line {
+        "DELETE /v1/google/gmail" => (200, overview(PAGE)),
         line if line.starts_with("DELETE") => (200, json!({ "removed": true })),
         _ => (200, overview(PAGE)),
     })
@@ -30,18 +31,22 @@ async fn each_action_asks_its_own_route() {
     assert_eq!(waiting.sign_in_url(), Some(PAGE));
     client.cancel_google_login(Some("second")).await.unwrap();
     client.start_google_login("drive", None, "third").await.unwrap();
+    client.rename_google_account("1002", "work").await.unwrap();
     client.set_google_default("gmail", "1002").await.unwrap();
     client.set_google_default("drive", "1001").await.unwrap();
     client.remove_google_account("gmail", "1002").await.unwrap();
+    client.uninstall_google_app("gmail").await.unwrap();
     let expected = [
         ("GET /v1/google", Value::Null),
         ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
         ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second" })),
         ("POST /v1/google/login/cancel", json!({ "attempt": "second" })),
         ("POST /v1/google/login", json!({ "service": "drive", "attempt": "third" })),
+        ("PUT /v1/google/accounts/1002/nickname", json!({ "nickname": "work" })),
         ("PUT /v1/google/gmail/default", json!({ "account": "1002" })),
         ("PUT /v1/google/drive/default", json!({ "account": "1001" })),
         ("DELETE /v1/google/gmail/accounts/1002", Value::Null),
+        ("DELETE /v1/google/gmail", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
 }

@@ -356,3 +356,5 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
   .permissions .setting-row:has(.select, .pill) { flex-wrap: wrap; }
   .permissions .setting-row > .select { margin-left: auto; }
 }
+
+.form-trouble { margin-top: 8px; color: var(--danger); font-size: var(--label-size); }

@@ -280,7 +280,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
-  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });

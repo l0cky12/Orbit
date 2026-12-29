@@ -1,6 +1,6 @@
 /** Every item is a button, so Enter and Space press it without help. */
 const LISTS = [
-  { list: "#sidebar", item: "[data-bot]" },
+  { list: "#sidebar", item: ":is([data-bot], [data-room], [data-section] > button)" },
   { list: ".settings-nav", item: "[data-page]" },
   { list: '[role="tablist"]', item: '[role="tab"]' },
   { list: ".memories", item: "[data-memory] button" },

@@ -38,6 +38,8 @@ function desktopShell(form) {
   const push = (kind, more) => send({ index: sent++, message: { kind, ...more } });
   const say = (...events) => push("events", { events: events.map((event) => ({ seq: ++seq, at: "2026-11-01T09:00:00.000Z", callId: "call-1", ...event })) });
   const answers = {
+    chat_reminders: () => ({ items: [] }),
+    claim_reminders: () => ({ bots: [] }),
     home_status: () => ({ kind: 'local' }),
     chat_reminders: () => ({ items: [] }),
     load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),

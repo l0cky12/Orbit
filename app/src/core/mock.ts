@@ -1,3 +1,4 @@
+import { arranged } from "./arrangement";
 import { forgetFiles } from "./attachments/store";
 import { sampleWithRuns } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
@@ -372,15 +373,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),
-    moveBot({ botId, section }) {
-      const moved = botOf(botId);
-      if (!moved) return;
-      const { section: _, ...bot } = moved;
-      const others = world.bots.filter((other) => other.id !== botId);
-      const last = others.findLastIndex((other) => (other.section ?? "") === section);
-      const at = last < 0 ? others.length : last + 1;
-      update({ bots: others.toSpliced(at, 0, { ...bot, pinned: false, ...(section && { section }) }) });
-    },
+    arrangeBots: (order) => update({ bots: arranged(world.bots, order) }),
     deleteBot(botId) {
       interrupt(botId);
       dropRuns((botOf(botId)?.routines ?? []).map(({ id }) => id));

@@ -1,32 +1,56 @@
+import type { Entry } from "../../core/arrangement";
 import { exportConversation, type ExportFormat } from "../../core/export";
 import type { Bot, BotPatch } from "../../core/types";
 import { copyText } from "../../ui/actions";
+import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
 import { core, mode, view } from "../../ui/session";
 import { THEMES, type Theme } from "../../ui/state";
 import { openAbout } from "../dialogs/about";
-import { askNewSection, confirmDelete } from "../dialogs/bot-dialogs";
+import { confirmDelete } from "../dialogs/bot-dialogs";
 import { openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
+import { askDeleteRoom, askRoomTitle, openJoinRoom, openMakeRoom, openNewRoom, openRoomBots, whoRepliesEntry } from "../multi-agent/RoomDialogs";
+import type { RoomSummary } from "../multi-agent/client";
+import { roomsWork, team } from "../multi-agent/state";
+import { askNewSection, askSectionName, confirmDeleteSection } from "./section-dialogs";
 
-function sectionEntry(bot: Bot): MenuEntry {
-  const disabled = bot.primary === true;
-  const askNew = () => askNewSection(bot.id);
-  const names = [...new Set(core.snapshot().bots.flatMap(({ section }) => section || []))];
+const botEntry = ({ id }: Bot): Entry => ({ kind: "bot", id });
+
+function sectionEntry(entry: Entry, disabled = false): MenuEntry {
+  const askNew = () => askNewSection(entry);
+  const names = sectionNames();
   if (!names.length) return { label: "Move to new section", icon: "folderPlus", disabled, run: askNew };
-  const move = (section: string) => () => core.moveBot({ botId: bot.id, section });
+  const current = sectionOf(entry);
+  const move = (section: string) => () => moveTo(entry, { section, before: null });
   return {
     label: "Move to section",
     icon: "folderPlus",
     disabled,
     sub: [
-      ...names.map((name) => ({ label: name, checked: bot.section === name, run: move(name) })),
-      ...(bot.section ? [{ label: "No section", run: move("") }] : []),
+      ...names.map((name) => ({ label: name, checked: current === name, run: move(name) })),
+      { label: UNGROUPED, checked: current === "", run: move("") },
       { label: "New section", icon: "plus", run: askNew },
     ],
   };
+}
+
+const stepEntries = (entry: Entry): MenuEntry[] => [
+  { label: "Move up", icon: "chevronUp", disabled: !canStep(entry, -1), run: () => step(entry, -1) },
+  { label: "Move down", icon: "chevronDown", disabled: !canStep(entry, 1), run: () => step(entry, 1) },
+];
+
+/** What a drop on a Bot or on a room does, for the keyboard. */
+function roomEntries(bot: Bot): MenuEntry[] {
+  if (!roomsWork()) return [];
+  const others = core.snapshot().bots.filter(({ id, hidden }) => id !== bot.id && !hidden);
+  const { rooms } = team.get();
+  return [
+    { label: "Create room with", icon: "people", disabled: others.length === 0, sub: others.map(({ id, name }) => ({ label: name, run: () => openMakeRoom(bot.id, id) })) },
+    ...(rooms.length > 0 ? [{ label: "Add to room", icon: "plus" as const, sub: rooms.map(({ id, title }) => ({ label: title, run: () => openJoinRoom(bot.id, id) })) }] : []),
+  ];
 }
 
 function download(botId: string, format: ExportFormat) {
@@ -49,7 +73,9 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
     anchor,
     [
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
-      sectionEntry(bot),
+      sectionEntry(botEntry(bot), primary),
+      ...stepEntries(botEntry(bot)),
+      ...roomEntries(bot),
       { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",
@@ -61,6 +87,48 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
         ? { label: "Unarchive", icon: "columns", run: update({ hidden: false }) }
         : { label: "Archive", icon: "eyeOff", disabled: primary, run: update({ hidden: true, pinned: false }) },
       { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },
+    ],
+    { width: 199 },
+  );
+}
+
+const createEntries = (): MenuEntry[] => [
+  ...(roomsWork() ? [{ label: "Create room", icon: "people" as const, disabled: core.snapshot().bots.length < 2, run: openNewRoom }] : []),
+  { label: "Create section", icon: "folderPlus", run: () => askNewSection() },
+];
+
+/** Without a name, this is the menu of the empty space and of Ungrouped, which nobody can rename or delete. */
+export function openSectionMenu(anchor: Anchor, section = "") {
+  if (!section) return openMenu(anchor, createEntries(), { width: 199 });
+  const names = sectionNames();
+  openMenu(
+    anchor,
+    [
+      { label: "Rename", icon: "edit", run: () => askSectionName(section) },
+      { label: "Move up", icon: "chevronUp", disabled: names[0] === section, run: () => stepSection(section, -1) },
+      { label: "Move down", icon: "chevronDown", disabled: names.at(-1) === section, run: () => stepSection(section, 1) },
+      "-",
+      { label: "Delete", icon: "trash", danger: true, run: () => confirmDeleteSection(section) },
+      "-",
+      { label: "Create section", icon: "folderPlus", run: () => askNewSection() },
+    ],
+    { width: 199 },
+  );
+}
+
+export function openRoomMenu(anchor: Anchor, room: RoomSummary) {
+  const entry: Entry = { kind: "room", id: room.id };
+  openMenu(
+    anchor,
+    [
+      { label: "Rename", icon: "edit", run: () => askRoomTitle(room) },
+      { label: "Change Bots", icon: "people", run: () => openRoomBots(room) },
+      ...whoRepliesEntry(room),
+      "-",
+      sectionEntry(entry),
+      ...stepEntries(entry),
+      "-",
+      { label: "Delete", icon: "trash", danger: true, run: () => askDeleteRoom(room) },
     ],
     { width: 199 },
   );

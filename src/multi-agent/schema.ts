@@ -75,6 +75,45 @@ CREATE TABLE IF NOT EXISTS room_messages (
   created_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS messages_by_room ON room_messages (room_id, seq);
+
+-- A Bot that still works in its first session of a room answers the next message in one of these.
+CREATE TABLE IF NOT EXISTS room_lanes (
+  session_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  seen_seq INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX IF NOT EXISTS lanes_by_room ON room_lanes (room_id, agent_id);
+CREATE VIEW IF NOT EXISTS room_seats AS
+  SELECT room_id, agent_id, session_id, seen_seq, 0 AS lane FROM room_members
+  UNION ALL SELECT room_id, agent_id, session_id, seen_seq, rowid AS lane FROM room_lanes;
+
+-- The only Bot that replies to the user in a room. A room without a row has every Bot reply.
+CREATE TABLE IF NOT EXISTS room_speakers (
+  room_id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL
+) STRICT;
+-- One for each message that a speaker answers for the others.
+CREATE TABLE IF NOT EXISTS room_gathers (
+  request_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  speaker_id TEXT NOT NULL,
+  round INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL DEFAULT 'collecting' CHECK (state IN ('collecting', 'asked', 'closed'))
+) STRICT;
+CREATE INDEX IF NOT EXISTS collecting_gathers ON room_gathers (request_id) WHERE state = 'collecting';
+CREATE INDEX IF NOT EXISTS gathers_by_room ON room_gathers (room_id);
+CREATE TABLE IF NOT EXISTS room_reports (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  request_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('agent', 'note')),
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS reports_by_request ON room_reports (request_id, seq);
 `;
 
 export const createTables = (db: Db) => void db.exec(TABLES);

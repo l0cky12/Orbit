@@ -294,22 +294,21 @@ Changes to who can use a pack, a provider skill or an Obsidian skill refresh the
 
 ### Skill packs and bot templates
 
-Connect apps reads the private [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) through your GitHub connection. Your GitHub account needs read access to the repository. If you signed in with the GitHub App, include the catalog in its repository selection under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents. A catalog refresh reads the index, which includes template instructions and skill descriptions.
+Connect apps reads public GitHub catalogs without a GitHub connection. Private repositories, including the [Orbal-market catalog](https://github.com/l0cky12/Orbal-market) while it is private, require a GitHub connection with read access. If you signed in with the GitHub App, include the catalog under Connect apps, GitHub, Manage access. For a fine-grained token, grant read access to the repository contents.
 
-1. Search for a pack such as `P-Stack` in Connect apps. Choose Skills to narrow the results without clearing your search. Select Download to review a pack.
-2. Choose Preview to read a skill before deciding. Preview fetches that file without saving it or giving any Bot access.
-3. Start with all skills and all Bots selected, or choose a subset of each. All Bots includes future Bots. Picking individual Bots limits access to their IDs, even if another Bot has the same name.
-4. Choose Approve & download. The daemon checks the selected Markdown files against the reviewed index and saves them together in the workspace database. It leaves your own files and provider folders alone. It runs no installer or script.
+1. Search for a pack such as `P-Stack` in Connect apps and open its details.
+2. Choose Read skill to inspect the Markdown. The first five skills appear by default. Choose Show more to see the rest.
+3. Choose Connect to make the whole pack available to all current and future Bots. The daemon checks each Markdown file against the reviewed catalog and saves the pack in one transaction.
 
 A Bot can use a downloaded skill through its picker, slash menu or `skill_load`. A pack ID and skill ID form the slug, such as `pstack-sharpen`. Your own skill wins if its folder has the same slug. A pack takes priority over a provider skill for Bots with access to the pack.
 
-Preview shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
+Read skill shows the full Markdown file, up to 128 KiB. The Bot sees up to `outputLimitBytes` per tool call, including the guidance Skydocked adds before the Markdown. The default is 32 KiB. If a skill ends with `[output cut]`, ask the publisher to split it into shorter skills.
 
 Bot access covers chats, rooms and routines owned by that Bot, including scheduled and event runs. Routines still use shared memory. A job without a recorded owner can use only packs shared with all Bots. When a desktop reconnects, it fills in any missing owners it previously saved on that computer.
 
-Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To change access or remove a download, select Manage on the pack, even offline.
+Updates and saved packs appear first. In a long list, choose Manage skills to jump to your own skills. To read or uninstall a downloaded pack, open its details. You can do this offline.
 
-When Review update appears, your Bots keep the approved copy until you approve a replacement. New skills in an update start unchecked. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
+When Review update appears, your Bots keep the approved copy until you approve a replacement. Choose Decline update to return to the installed copy, or Approve update to connect the new version for all Bots. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
 
 For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
 
@@ -452,10 +451,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
-| `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
-| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
-| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
-| `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
+| `GET /v1/rooms` | | `{rooms}`, each with its `members`, its `lastMessage`, and its `speakerId`, the only Bot that replies, or null for every Bot |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
+| `PATCH /v1/rooms/:id` | `{title?, members?, speaker?}`. A `speaker` of null has every Bot reply. | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
 | `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |

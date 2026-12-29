@@ -146,7 +146,7 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   await panel.getByRole("button", { name: "Cancel join" }).click();
   const remove = async () => {
     await panel.getByRole("button", { name: "Remove profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Remove Google profile?" });
+    const dialog = page.getByRole("dialog", { name: "Remove Google profile?" }).and(page.locator("dialog[open]"));
     await dialog.getByRole("button", { name: "Remove profile" }).click();
     await expect(dialog).toHaveCount(0);
   };

@@ -76,7 +76,7 @@ test("Ctrl+L carries selected text once, keeps the existing draft and ignores di
   await page.keyboard.type("!");
   await expect(draft).toHaveValue("Notes\n" + text + "!");
   await page.keyboard.press("Control+Shift+w");
-  await expect(page.getByRole("dialog", { name: "Connect apps" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Apps" })).toBeVisible();
   await page.keyboard.press("Control+l");
   await expect(draft).not.toBeFocused();
   await page.keyboard.press("Escape");
@@ -92,7 +92,7 @@ test("Escape clears catalog search before dismissing the dialog", async ({ page 
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
   await search.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Connect apps" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Apps" })).toHaveCount(0);
 });
 
 test("the spelling preference reaches the composer and survives reload", async ({ page }) => {
