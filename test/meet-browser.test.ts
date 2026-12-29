@@ -64,8 +64,8 @@ async function fixture(html: string, signedIn = false, replies = true, savedHome
     return {
       evaluate, read: (stop = signal) => tab.read(stop), send: (message: string) => tab.reply(message, signal), outline: tab.outline,
       async frameProcesses() {
-        const { targetInfos } = await browser.send<{ targetInfos: { type: string }[] }>('Target.getTargets');
-        return targetInfos.filter(({ type }) => type === 'iframe').length;
+        const { targetInfos } = await browser.send<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');
+        return targetInfos.filter(({ type, url }) => type === 'iframe' && url.startsWith('https://chat.google.com/')).length;
       },
       hold: (wait: Promise<void>) => { hold = wait; }, finish: tab.close,
       async background() {
@@ -231,9 +231,9 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     }
   });
 
-  // Meet's chat in a call of a Workspace account. Chrome decides whether the frame shares the process of Meet.
-  it.for<[string, string[]]>([['in its own process', []], ['in the process of Meet', ['--disable-features=OriginKeyedProcessesByDefault']]])(
-    'answers in the frame of Google Chat %s, not to its history or its own replies', async ([, args], { expect }) => {
+  // Meet's chat in a call of a Workspace account. Chrome versions differ in whether the frame shares the process of Meet.
+  it.for<[string, number, string[]]>([['in its own process', 1, ['--isolate-origins=https://chat.google.com']], ['in the process of Meet', 0, []]])(
+    'answers in the frame of Google Chat %s, not to its history or its own replies', async ([, processes, args], { expect }) => {
       const row = (id: string, text: string) => `<div role="listitem" data-message-id="${id}"><div>Liam</div><div>2:31 PM</div><div>${text}</div><button data-message-id="${id}">Pin</button></div>`;
       const frame = `<div role="list">${row('old', '@Sam what about last week?')}</div>
         <div contenteditable role="textbox" aria-label="History is on"></div><button aria-label="Send message">Send</button>
@@ -244,13 +244,13 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
       const room = await fixture(`<button aria-label="Leave call"></button><button aria-label="Turn off captions"></button>
         <button aria-label="Chat with everyone" onclick="document.body.dataset.presses = Number(document.body.dataset.presses ?? 0) + 1;
           if (!document.querySelector('iframe')) document.body.insertAdjacentHTML('beforeend', '<iframe src=&quot;https://chat.google.com/embed/space/x&quot; style=&quot;width:400px;height:300px&quot;></iframe>')"></button>
-        <script>addEventListener('message', ({ data }) => (document.body.dataset.reply = data))</script>`, true, true, undefined, { frame, args });
+        <script>addEventListener('message', ({ data }) => (document.body.dataset.reply = data))</script>`, true, true, undefined, { frame, args: ['--disable-features=OriginKeyedProcessesByDefault', ...args] });
       try {
         await until('the chat in the frame', async () => {
           const screen = await room.read();
           return screen.state === 'live' && screen.chat;
         });
-        expect(await room.frameProcesses()).toBe(args.length > 0 ? 0 : 1);
+        expect(await room.frameProcesses()).toBe(processes);
         const heard: string[] = [];
         const listen = async () => {
           const screen = await room.read();
