@@ -458,13 +458,20 @@ export class Engine {
           }
           const conversation = buildConversation(events);
           const offline = voiceCall === 'offline';
-          const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
+          const sideQuestion = origin.kind === 'task' && voiceCall === 'standard';
+          const system = [
+            conversation.system,
+            ...(voiceCall ? [SPOKEN_REPLY] : []),
+            ...(offline ? [OFFLINE_NO_TOOLS] : []),
+            ...(sideQuestion ? ['Answer this separate question without tools. Speech cannot approve the other request.'] : []),
+          ].join('\n\n');
           const draft = origin.kind === 'chat' || origin.kind === 'task'
             ? this.#log.draft(origin.kind === 'task' ? origin.parentSessionId : sessionId, turnId, signal) : undefined;
           try {
             const reply = await this.#attachments.complete(provider, {
-              ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline,
+              ...conversation, system, tools: offline || sideQuestion ? [] : conversation.tools, allowTools: !offline && !sideQuestion,
             }, signal, draft);
+            if (sideQuestion && reply.content.some(isToolUse)) throw new Error('A spoken follow-up cannot run tools. Ask again when the current action finishes.');
             return await this.#recordReply(sessionId, events, turn, reply, turn.selection?.provider ?? this.#providers.configured, signal, google);
           } finally {
             draft?.close();

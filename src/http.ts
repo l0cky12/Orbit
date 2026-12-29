@@ -278,7 +278,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional(), voiceParent: z.string().min(1).max(100).optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
@@ -382,9 +382,12 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         await request.canStoreText();
         const id = param(request, 'id');
         if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
-        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
-          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
-          : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
+        if (message.voiceParent && (!message.turnId || message.voiceCall !== 'standard')) throw new HttpError(400, 'A spoken follow-up needs a standard call and a turn ID.');
+        const result = message.voiceParent && message.turnId
+          ? tasks.duringCall(id, message.voiceParent, { ...message, turnId: message.turnId })
+          : request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+            ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+            : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
