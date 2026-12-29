@@ -1,0 +1,12 @@
+{
+  "productName": "Skydocked Nightly",
+  "mainBinaryName": "skydocked-nightly",
+  "identifier": "io.github.l0cky12.Orbit.Nightly",
+  "bundle": {
+    "icon": ["icons/nightly/icon.ico"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": [] } },
+    "updater": { "pubkey": "REPLACE_WITH_THE_UPDATER_PUBLIC_KEY" }
+  }
+}
