@@ -98,6 +98,7 @@ impl Voice {
                 return Err("The microphone is already in use in Skydocked".into());
             }
             recognizer = self.recognizer(&engine)?;
+            self.idle().take();
             *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });
         }
         let lease = Lease { session: std::sync::Arc::downgrade(&self.session), id };
