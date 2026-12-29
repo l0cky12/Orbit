@@ -243,7 +243,7 @@ export class RoutineSuggestions {
     const name = readToolName(service);
     const rule = this.#tools.ruleFor(name);
     if (rule === 'deny' || this.#tools.find(name)?.owner !== this.#google) return null;
-    return rule === 'allow' ? 'allow' : 'ask';
+    return 'ask';
   }
 
   #inspect(id: string) {
@@ -260,8 +260,7 @@ export class RoutineSuggestions {
       const denied = this.#tools.ruleFor(readToolName(read.service)) === 'deny';
       return { reason: denied ? 'This routine’s Google read is denied by your tool rule.' : NOT_CONNECTED };
     }
-    const approval = read.approval === 'allow' && rule === 'allow' ? 'allow' : 'ask';
-    const proposed: ReviewedRead = { ...read, connection: { id: current.id, generation: current.generation }, route: route.fingerprint, approval };
+    const proposed: ReviewedRead = { ...read, connection: { id: current.id, generation: current.generation }, route: route.fingerprint, approval: rule };
     const reason = reconnected ? NOT_CONNECTED : route.fingerprint !== read.route ? ROUTE_CHANGED : null;
     return { reason, read, proposed, route };
   }
@@ -316,7 +315,7 @@ export class RoutineSuggestions {
     }
     const tool = this.#tools.find(name);
     if (tool?.owner !== this.#google) return { tool: null, rule: 'deny' };
-    return { tool, rule: read.approval === 'allow' && this.#approval(read.service) === 'allow' ? 'allow' : 'ask' };
+    return { tool, rule: null };
   }
 }
 

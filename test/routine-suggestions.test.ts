@@ -262,8 +262,11 @@ it('expires a Calendar approval at local midnight without reading the next day o
   const next = await run(routine);
   expect((await next.settled()).approvals).toMatchObject([{ input: { from: '2030-03-11T04:00:00.000Z' } }]);
   expect((await next.decideNext('approve')).lastTurn?.status).toBe('completed');
-  // Only the chat read that earned the offer was reviewed. The routine runs and their approvals were not.
-  expect(reader.reviewed()).toEqual([{ secret: false, name: CALENDAR, input: { account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z' } }]);
+  expect(reader.reviewed()).toMatchObject([
+    { name: CALENDAR, input: { from: '2030-03-10T05:00:00Z' } },
+    { name: CALENDAR, input: { from: '2030-03-10T05:00:00.000Z', limit: 10 } },
+    { name: CALENDAR, input: { from: '2030-03-11T04:00:00.000Z', limit: 10 } },
+  ]);
 });
 
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
@@ -348,7 +351,7 @@ it('requires the exact offer, Bot, session and live rule before one reviewed sav
   expect(await session.reply()).toBe('Read complete');
 });
 
-it('keeps an ask approval ceiling and permits only the reviewed read at run time', async ({ expect }) => {
+it('runs only the reviewed read without a prompt in Run everything', async ({ expect }) => {
   const { api, connect, optIn, read, offer, save, rule, google, reader, run, home } = await rig();
   await connect('tasks');
   await optIn();
@@ -356,11 +359,9 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   const routine = await save(suggestion, { prompt: 'Write a file or check a different account.\nDeliver to Slack: #general', schedule: SCHEDULE });
   await runEverything(api);
   const count = google.requests.length;
-  const chat = await run(routine);
-  expect((await chat.settled()).approvals).toEqual([expect.objectContaining({ tool: TASKS, input: expect.objectContaining(taskInput()) })]);
-  expect(google.requests).toHaveLength(count);
   reader.tryWrite = true;
-  expect((await chat.decideNext('approve')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('outside this routine') });
+  const chat = await run(routine);
+  expect((await chat.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('outside this routine') });
   expect(google.requests.slice(count)).toEqual([expect.objectContaining({ email: ANA.email, method: 'GET', path: `/tasks/lists/${SOURCE}/tasks` })]);
   expect(reader.restricted).toEqual([expect.objectContaining({ allowTools: false, tools: [] })]);
   expect(home.read('unreviewed.txt')).toBeNull();
@@ -369,8 +370,8 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   expect(calls.filter(({ source }) => source === 'routine')).toEqual([expect.objectContaining({ tokens: 2, routineId: routine.id, routineName: routine.title, botId: 'orbit-bot' })]);
   await expect(chat.post('Write a file')).rejects.toThrow(/Start a Bot chat/);
 
-  const another = await run(routine);
   await rule(TASKS, 'deny');
+  const another = await run(routine);
   expect((await another.settled()).lastTurn).toMatchObject({ status: 'failed' });
   expect(google.requests).toHaveLength(count + 1);
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
@@ -479,7 +480,8 @@ it('requires a fresh review for an API key change and refuses to rebind a pendin
   expect((await (await run(routine)).approveAll()).lastTurn?.status).toBe('completed');
   expect(google.requests).toHaveLength(2);
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
+  const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled, scheduled]);
 });
 
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
@@ -577,7 +579,6 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   await connect('tasks');
   await optIn();
   const routine = await save((await offer(await read()))!, { prompt: 'Write a file.', schedule: SCHEDULE });
-  await runEverything(api);
   const vault = () => api.call('POST', '/v1/vault/entries', { category: 'login', title: 'Demo', url: 'https://demo.example', username: 'demo', password: 'restricted' });
   if (when === 'new') await vault();
   reader.calls = () => [toolCall('write_file', { path: 'unreviewed.txt', content: 'x' })];
@@ -587,7 +588,8 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   expect((await chat.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
   expect(home.read('unreviewed.txt')).toBeNull();
   expect(reader.restricted).toHaveLength(1);
-  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
+  const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
+  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled]);
   await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
   await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
 });

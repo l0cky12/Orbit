@@ -55,7 +55,7 @@ export const ReviewAnswer = z.strictObject({
   reason: z.enum(['restart', 'delete', 'share', 'pay', 'access', 'secret', 'rule', 'unknown']),
 });
 export type Verdict = z.infer<typeof ReviewAnswer> | 'unclear';
-type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean; restricted?: Rule | null | undefined };
+type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean };
 export type Review = { key: string; verdict: Verdict };
 export function reviewKey(settings: Permissions, action: Action) {
   const { tool, ...facts } = action;
@@ -88,7 +88,6 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (answer === 'unclear') return 'ask';
   if (answer?.match === 'block') return 'deny';
   if (name === VAULT_FORM_TOOL || answer?.match === 'ask') return 'ask';
-  if (action.restricted) return action.restricted;
   if (settings.mode === 'run') return 'allow';
   if (action.outside) return !secret && tool.access === 'safe' ? null : 'ask';
   if (secret) return !answer ? 'review' : answer.risk === 'authorized_secret' ? 'allow' : 'ask';

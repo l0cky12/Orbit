@@ -687,7 +687,6 @@ export class Engine {
   }
 
   #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
-    const base = this.#tools.gate(name, origin);
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
@@ -696,8 +695,9 @@ export class Engine {
     if (restricted?.rule === 'deny') return restricted;
     const parent = origin.kind === 'subagent' ? this.#log.read(origin.parentSessionId, 0, 1)[0] : undefined;
     const root = parent?.kind === 'session_created' ? parent.origin : origin;
+    const base = this.#tools.gate(name, root);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
-    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent', restricted: restricted?.rule };
+    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent' };
     const key = reviewKey(settings, action);
     const answer = review && (review.key === key ? review.verdict : 'unclear');
     const rule = decide(settings, action, answer);
