@@ -62,6 +62,8 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     });
     el.addEventListener("scroll", onScroll, { passive: true });
     resized.observe(el);
+    const messages = el.querySelector(".chat-column");
+    if (messages) resized.observe(messages);
     return () => {
       el.removeEventListener("scroll", onScroll);
       resized.disconnect();

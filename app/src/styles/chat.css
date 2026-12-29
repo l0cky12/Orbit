@@ -449,3 +449,11 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .composer-button[data-action="dictate-cancel"] { margin-left: 8px; }
 @keyframes dictation-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes wave { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }
+
+.calendar-review { overflow-wrap: anywhere; }
+.calendar-review :is(details, label, p) { display: block; margin-top: 8px; }
+.calendar-review summary { cursor: pointer; }
+.calendar-review pre { white-space: pre-wrap; }
+.calendar-review input { display: block; width: 100%; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--bubble-border); border-radius: 6px; }
+.calendar-review .link-button { white-space: normal; text-align: start; }
+.calendar-review .card-actions { flex-wrap: wrap; }

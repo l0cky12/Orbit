@@ -46,17 +46,30 @@ const workday = (day: number) => weekday(day) !== 0 && weekday(day) !== 6;
 const previousWorkday = (day: number) => day - (weekday(day) === 1 ? 3 : 1);
 const WINDOW = 90;
 
-export function repeatCron(today: Slot, minutes: (day: number, earliest: number, latest: number) => number[]): string | null {
+export function repeatCron(today: Slot, minutes: (day: number, earliest: number, latest: number) => number[], observedOnly = false): string | null {
   const { day, minute } = today;
+  const recent = new Map<number, number[]>();
+  const times = (date: number) => {
+    const found = recent.get(date) ?? minutes(date, minute - WINDOW, minute + WINDOW);
+    recent.set(date, found);
+    return found;
+  };
   const matches = (first: number, second: number) => {
-    const earlier = minutes(first, minute - WINDOW, minute + WINDOW);
-    const later = minutes(second, minute - WINDOW, minute + WINDOW);
+    const earlier = times(first);
+    const later = times(second);
     return earlier.some((a) => later.some((b) => Math.max(a, b, minute) - Math.min(a, b, minute) <= WINDOW));
   };
   const time = `${minute % 60} ${Math.floor(minute / 60)} * *`;
-  if (workday(day) && matches(previousWorkday(day), previousWorkday(previousWorkday(day)))) return `${time} 1-5`;
-  if (matches(day - 1, day - 2)) return `${time} *`;
+  if (!observedOnly && workday(day) && matches(previousWorkday(day), previousWorkday(previousWorkday(day)))) return `${time} 1-5`;
+  if (!observedOnly && matches(day - 1, day - 2)) return `${time} *`;
   if (matches(day - 7, day - 14)) return `${time} ${weekday(day)}`;
+  // For a different workweek, propose only the three observed days.
+  for (let second = day - 1; second > day - 6; second--) {
+    if (!times(second).length) continue;
+    for (let first = second - 1; first >= day - 6; first--) {
+      if (matches(first, second)) return `${time} ${[first, second, day].map(weekday).sort().join(',')}`;
+    }
+  }
   return null;
 }
 

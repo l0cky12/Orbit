@@ -25,3 +25,9 @@
 .draft-send div.draft-text { overflow-wrap: anywhere; }
 .draft-send-check { display: grid; gap: 6px; margin-top: 12px; font-size: var(--small-size); line-height: var(--small-line); }
 .draft-send-check label { display: flex; align-items: center; gap: 8px; }
+.draft-send-check { overflow-wrap: anywhere; }
+.draft-send-check label:has(input[type="datetime-local"]) { flex-wrap: wrap; }
+.draft-send-check input[type="datetime-local"] { min-width: 0; max-width: 100%; }
+.gmail-notices { display: grid; max-height: 15vh; overflow-y: auto; }
+.gmail-notices:empty { display: none; }
+.gmail-notices .link-button { padding: 6px; text-align: left; overflow-wrap: anywhere; }

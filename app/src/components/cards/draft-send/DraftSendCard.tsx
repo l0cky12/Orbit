@@ -3,6 +3,7 @@ import type { Changes, Draft, DraftCard, DraftWorkspace, GmailDraft, SlackDraft 
 import { useStore } from "../../../lib/store";
 import { AppLine, Fold, Spinner } from "../../chat/cards";
 import { Icon } from "../../Icon";
+import { GmailFollowUp } from "./GmailFollowUp";
 import { draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from "./editor";
 import "./draft-send.css";
 
@@ -93,7 +94,7 @@ const SlackLink = ({ url, check = false }: { url: string; check?: boolean }) => 
   <a className="link-button" href={url} target="_blank" rel="noreferrer">{check ? "Check in Slack" : "View message in Slack"}</a>
 );
 
-function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery } }: { card: DraftCard }) {
+function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery, followUp }, editor, busy, trouble }: ViewProps) {
   const [open, setOpen] = useState(false);
   const { app, icon, label } = SERVICES[draft.service];
   const isSent = state === "sent";
@@ -126,6 +127,8 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery 
           <div className="draft-text">{draft.body}</div>
         </div>
       </Fold>
+      {draft.service === "gmail" && followUp && <GmailFollowUp key={followUp.revision} original={draft} followUp={followUp} busy={busy !== null} act={editor.followUp} />}
+      {trouble?.from === "followUp" && <p className="draft-send-problem" role="alert">{trouble.text}</p>}
     </section>
   );
 }
@@ -136,7 +139,7 @@ const keepPasteMenu = (event: MouseEvent) => {
 
 interface ViewProps extends Omit<Shown, "card"> {
   readonly card: DraftCard;
-  readonly editor: Pick<DraftEditor, "edit" | "flush" | "review" | "send" | "discard">;
+  readonly editor: Pick<DraftEditor, "edit" | "flush" | "review" | "send" | "discard" | "followUp">;
 }
 
 const FAILED = { note: "Not sent", action: "Send again" };
@@ -145,7 +148,7 @@ const PENDING = { note: "Draft", action: "Send" };
 
 export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProps) {
   const [checked, setChecked] = useState<Pick<DraftCard, "id" | "revision">>();
-  if (isSettled(card)) return <SettledCard card={card} />;
+  if (isSettled(card)) return <SettledCard card={card} unsaved={unsaved} editor={editor} busy={busy} trouble={trouble} />;
   const draft = draftOnScreen(card, unsaved);
   const { app, icon, label } = SERVICES[draft.service];
   const isSending = card.state === "sending" || busy === "send";
@@ -225,6 +228,23 @@ export function DraftSendCard({ id, fallback }: { id: string; fallback: ReactNod
   const editor = sharedEditor(id);
   const { card, ...shown } = useStore(editor.store, (value) => value);
   const mayChange = card === null || !isSettled(card);
+  const followUp = card?.followUp;
+  const hasFollowUp = !!followUp;
+  useEffect(() => {
+    if (hasFollowUp) editor.sync();
+  }, [editor, hasFollowUp]);
+  useEffect(() => {
+    if (!followUp) return;
+    const refresh = () => {
+      if (followUp.status === "sending" || (followUp.status === "scheduled" && followUp.dueAt && Date.parse(followUp.dueAt) <= Date.now())) editor.sync();
+    };
+    const timer = ["scheduled", "sending"].includes(followUp.status) ? setInterval(refresh, POLL_MS) : undefined;
+    addEventListener("focus", editor.sync);
+    return () => {
+      clearInterval(timer);
+      removeEventListener("focus", editor.sync);
+    };
+  }, [editor, followUp]);
   useEffect(() => {
     if (!mayChange) return;
     editor.sync();
@@ -237,4 +257,19 @@ export function DraftSendCard({ id, fallback }: { id: string; fallback: ReactNod
     };
   }, [editor, mayChange]);
   return card === null ? fallback : <DraftSendView card={card} {...shown} editor={editor} />;
+}
+
+export function FollowUpNotice({ id, item }: { id: string; item: string }) {
+  const card = useStore(sharedEditor(id).store, value => value.card);
+  const followUp = card?.followUp;
+  if (!followUp || card?.draft.service !== "gmail" || !["ready", "reviewed", "unknown", "ambiguous", "draft", "refused", "uncertain"].includes(followUp.status)) return null;
+  return (
+    <button className="link-button" onClick={() => {
+      const target = document.querySelector<HTMLElement>(`#messages [data-id="${CSS.escape(item)}"]`);
+      target?.focus();
+      target?.scrollIntoView({ block: "center" });
+    }}>
+      Review Gmail follow-up for {card.draft.to}
+    </button>
+  );
 }

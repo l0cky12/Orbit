@@ -46,6 +46,10 @@ export class Triggers {
       if (seen.changes === 0) return 'duplicate';
       const { outcome, reason } = routine.paused ? { outcome: 'paused' as const, reason: '' } : this.#decide(routineId, routine.schedule, event, now);
       const sessionId = outcome === 'matched' ? this.#routines.startOnEvent(routine, event, now).sessionId : null;
+      if (outcome === 'rate_limited') {
+        this.#db.prepare(`INSERT INTO routine_health (routine_id, skipped) VALUES (?, 1)
+          ON CONFLICT (routine_id) DO UPDATE SET skipped = skipped + 1`).run(routineId);
+      }
       this.#record(routineId, event, { outcome, reason }, sessionId, now);
       return outcome;
     }).immediate();

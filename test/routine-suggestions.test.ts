@@ -568,6 +568,9 @@ it('uses calendar arithmetic for daily, weekday and weekly patterns across clock
   expect(repeatCron(sun, (day) => [sun.day - 7, sun.day - 14].includes(day) ? [sun.minute] : [])).toBe('55 9 * * 0');
   expect(repeatCron(sun, () => [])).toBeNull();
   expect(repeatCron(fri, () => [fri.minute])).toBe('0 9 * * 1-5');
+  const wed = { ...fri, day: fri.day - 2 };
+  const monTue = (day: number) => [wed.day - 2, wed.day - 1].includes(day) ? [wed.minute] : [];
+  expect(repeatCron(wed, monTue, true)).toBe('0 9 * * 1,2,3');
   const from = midnight(sun.day, tz);
   const until = midnight(sun.day + 1, tz);
   expect(until - from).toBe(23 * 3_600_000);
@@ -634,4 +637,51 @@ it('runs no reviewed Google read and sends nothing once the default provider los
   expect(view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/Google data and AI in Connect apps/) });
   expect(google.requests).toHaveLength(requested);
   expect(reader.restricted).toHaveLength(0);
+});
+
+it('counts an unrecognized check only by choice, on the same account, and proposes the observed days', async ({ expect }) => {
+  clock('2030-01-02T09:00:00Z');
+  const { api, google, home, session, reader, connect, read, optIn } = await rig();
+  await connect('tasks');
+  google.user = BO;
+  await connect('tasks');
+  await optIn();
+  const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+  const history = () => db.prepare('SELECT * FROM routine_suggestion_reads').all();
+  const check = (turn: string, count = false) => api.call<{ suggestion: Offer | null; eligible?: boolean; counted?: boolean }>(
+    'POST', startPath(session), { ...args(turn), ...(count && { count }) });
+  const text = '¿Qué tareas tengo pendientes?';
+  const request = async (email = ANA.email) => {
+    reader.calls = () => [toolCall(TASKS, taskInput(email))];
+    const turn = await read(randomUUID(), text);
+    expect(await check(turn)).toEqual({ suggestion: null, eligible: true });
+    return turn;
+  };
+  const first = await request();
+  expect(history()).toHaveLength(0);
+  expect(await check(first, true)).toEqual({ suggestion: null, counted: true });
+  expect(await check(first, true)).toEqual({ suggestion: null });
+  clock('2030-01-03T09:15:00Z');
+  expect(await check(await request(), true)).toEqual({ suggestion: null, counted: true });
+  clock('2030-01-06T09:30:00Z');
+  expect(await check(await request(BO.email), true)).toEqual({ suggestion: null, counted: true });
+  const result = await check(await request(), true);
+  expect(result).toMatchObject({ counted: true, suggestion: { kind: 'repeat', schedule: { expression: '30 9 * * 0,3,4' }, account: ANA.email } });
+  expect(history()).toHaveLength(4);
+  for (const value of [text, SOURCE, ANA.email, PRIVATE_RESULT]) expect(JSON.stringify(history())).not.toContain(value);
+  await api.call('POST', `${startPath(session)}/${result.suggestion!.id}/dismiss`, {});
+  expect(db.prepare('SELECT id FROM routines').all()).toEqual([]);
+  clock('2030-01-07T09:30:00Z');
+  expect(await check(await request(), true)).toEqual({ suggestion: null, counted: true });
+  const expired = await request();
+  clock('2030-01-07T09:41:00Z');
+  expect(await check(expired, true)).toEqual({ suggestion: null });
+  const pending = await request();
+  await api.call('PUT', SETTINGS, { enabled: false });
+  await optIn();
+  expect(await check(pending, true)).toEqual({ suggestion: null });
+  expect(history()).toHaveLength(0);
+  reader.calls = () => [toolCall(TASKS, taskInput(ANA.email, 'missing-source'))];
+  expect(await check(await read(randomUUID(), text), true)).toEqual({ suggestion: null });
+  expect(history()).toHaveLength(0);
 });
