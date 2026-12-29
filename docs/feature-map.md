@@ -86,13 +86,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Read and save permission settings | `GET /v1/permissions`, `PUT /v1/permissions`, Settings, Permissions | `npx vitest run test/permissions.test.ts -t "saves rules, enforces them in the daemon"` |
-| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
-| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
-| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| List tools with their default and rule | `GET /v1/tools` | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Review a tool without showing a card | `PUT /v1/permissions` | `npx vitest run test/permissions.test.ts -t "uses a separate tool-free review"` |
+| Ask before a safe tool | `PUT /v1/permissions` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
 | Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
-| Network commands run by default in chat | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts -t "runs a command with network access without asking"` |
+| Review network commands in app chats | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts -t "runs a network command that the apps send"` |
 | Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
-| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps only denials when the daemon restarts"` |
 | Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
 
 ### Tools
@@ -116,7 +116,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
-| MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
+| Review connected reads even when marked safe | `safeTools` | `npx vitest run test/connectors.test.ts -t "reviews a connected read even if the user marked it safe"` |
 
 ### Boxes in your own cloud
 

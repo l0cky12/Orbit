@@ -31,7 +31,7 @@ A turn that waits for approval still waits after a restart. A decision counts on
 
 The engine gathers the tool, arguments, run origin and secret use. The pure `decide` function in `src/permissions.ts` applies the [permission order](../SECURITY.md#approvals). Chat tasks and their workers inherit the chat network policy. A restricted routine still checks the exact Google read it was set up to perform.
 
-When a decision needs a model, the daemon records `review_started` and checks the proposed calls concurrently. The reviewer has no tools. It returns a rule match, a risk decision and a reason code. The app shows a short sentence selected by the daemon. No model-written explanation appears on a card.
+When a decision needs a model, the daemon records `review_started` and checks the proposed calls concurrently. Each action gets one request covering rules and risk. The reviewer receives up to four recent user messages. Worker instructions and messages from other bots do not count as user requests. The reviewer has no tools. It returns a rule match, a risk decision and a reason code. The app shows a short sentence selected by the daemon. No model-written explanation appears on a card.
 
 The review key covers the settings, action, origin flags and tool access. The engine checks the key again when it admits the call, starts the tool and sends a connector request. A stale answer cannot authorize a call. The approval history distinguishes a rule decision from a user response by the preceding `waiting_approval` event.
 
@@ -129,7 +129,7 @@ A chat without a Bot has a context of its own.
 - The model reads the accessibility tree as text. It is smaller than a picture, works with every model, and gives each control the label that you see when you are asked. The model can ask for a picture when the text is not enough.
 - You see the page in Skydocked as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
 - You and the Bot use the same page. The daemon does one action at a time on it, so a click of yours never lands in the middle of one of the Bot. Each action of yours names the document that you saw, and does nothing when the page has moved on. Your own actions need no approval.
-- A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. The sign-in always asks, and works only on the exact site of the login.
+- A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. Auto-review checks the request and destination. The login works only on its saved site.
 - A page that does not answer in 45 seconds is closed, so it cannot hold up a turn.
 
 ## Memory and summaries
@@ -296,7 +296,7 @@ Each Tailscale account is a separate process, `orbit-tailnet`, that joins the ta
 The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
 The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Skydocked keeps the folder and tries again at its next start.
 A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
-The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
+The tools give a bot the names, addresses, and state of devices. Auto-review checks reads and changes, including `add_tailnet` and `set_default`.
 
 ### Keys and sign-ins
 

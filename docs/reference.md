@@ -197,14 +197,16 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 ## Tools
 
+The table describes a user-started chat in Auto-review. Safe tools and allowed actions run automatically unless a rule or saved secret requires a check. For other actions the reviewer can approve the call or ask you. See [approval order and exceptions](../SECURITY.md#approvals).
+
 | Tool | Access | Input |
 |---|---|---|
-| `web_search` | public search | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
+| `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | auto-review | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | allowed | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
@@ -226,7 +228,7 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | auto-review | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | auto-review | `slug` |
-| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. Posting asks by default. |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
@@ -444,6 +446,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
+| `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
@@ -798,12 +801,13 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 |---|---|
 | `session_created` | A session starts. |
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
-| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
+| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. The reviewer uses only turns marked `userStarted` without a `from` field. |
 | `turn_steered` | A background worker gets new instructions while it works. |
+| `review_started` | The daemon starts checking one or more proposed actions for this turn. The chat shows “Checking…”. |
 | `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
-| `approval_decided` | You approve or deny the call. |
+| `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
