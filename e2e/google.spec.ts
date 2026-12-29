@@ -87,7 +87,6 @@ test("Reconnect and Cancel apply to the selected Google account and attempt", as
     const path = new URL(request.url()).pathname;
     if (path === "/v1/connectors") return route.fulfill({ json: { connectors: [], presets: [] } });
     if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
-    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [{ id: "claude", label: "Claude (Anthropic)", allowed: true }], defaultId: "claude" } });
     if (path === "/v1/google/login" || path === "/v1/google/login/cancel") {
       writes.push([request.method(), path, request.postDataJSON()]);
       login = path.endsWith("/cancel") ? null : { ...request.postDataJSON(), state: "pending", url: null, error: null };

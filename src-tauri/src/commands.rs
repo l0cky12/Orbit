@@ -22,7 +22,7 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::{GoogleOverview, GoogleSharing},
+    google::GoogleOverview,
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
@@ -141,7 +141,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_run,
         forget_bot,
         google_overview,
-        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -224,7 +223,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_routine_suggestion_settings,
         rename_google_account,
         set_google_default,
-        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -660,19 +658,11 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
-    google_sharing() -> Answer<GoogleSharing> => google_sharing();
-    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]
-async fn start_google_login(
-    shell: State<'_, Shell>,
-    service: String,
-    account: Option<String>,
-    attempt: String,
-    share_with: Option<String>,
-) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt, share_with.as_deref()).await?;
+async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
         windows::open_google_sign_in(page)
             .await

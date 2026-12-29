@@ -437,7 +437,7 @@ In a browser without the `agentd` option there are no rooms, because the simulat
 
 ## Voice calls
 
-A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals, rules and the limits for Google data work as in the chat.
+A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals and rules work as in the chat.
 
 | Place | Contents |
 | --- | --- |
@@ -451,7 +451,7 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 
 **A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
 
-**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session keeps the Google limit of the call, joins its report, and its words are deleted with it.
+**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session joins the report of the call, and its words are deleted with it.
 
 **Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
 

@@ -632,7 +632,6 @@ for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and kee
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/v1/google") return route.fulfill({ json: { configured: true, services: [], login: null } });
-    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [], defaultId: null } });
     if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
     if (path === "/v1/connectors" && request.method() === "GET") {
       return route.fulfill({ json: { presets: [preset], connectors: added.length ? [{ ...connector, login }] : [] } });
