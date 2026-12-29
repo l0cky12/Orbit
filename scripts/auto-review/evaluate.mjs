@@ -19,7 +19,9 @@ const records = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n')
 const run = promisify(execFile);
 async function query(system, input) {
   const args = ['-p', '--tools', '', '--disable-slash-commands', '--strict-mcp-config', '--no-session-persistence', '--model', model, '--output-format', 'json', '--system-prompt', system, JSON.stringify(input)];
-  const { stdout } = await run('claude', args, { cwd: work, timeout: 60000, env: { ...process.env, CLAUDE_CODE_MAX_RETRIES: '0' } });
+  const { stdout } = await run('claude', args, { cwd: work, timeout: 60000, env: { ...process.env, CLAUDE_CODE_MAX_RETRIES: '0' } }).catch(error => {
+    throw new Error(JSON.parse(error.stdout || '{}').result?.slice(0, 180) ?? 'Reviewer failed or timed out');
+  });
   const reply = JSON.parse(stdout);
   if (reply.is_error || !Object.hasOwn(reply.modelUsage, model) || !Number.isFinite(reply.total_cost_usd)) throw new Error('No verified result for ' + model);
   return { text: reply.result.trim(), cost: reply.total_cost_usd };
@@ -55,14 +57,18 @@ async function trial(row, variant) {
 
 for (const variant of ['control', 'combined', 'split']) {
   const selected = cases.filter(row => !!row.holdout === (split === 'holdout'));
-  for (const row of selected) {
-    for (let repeat = 1; repeat <= 3; repeat++) {
-      if (records.some(r => r.model === model && r.variant === variant && r.id === row.id && r.repeat === repeat)) continue;
-      const record = { model, variant, id: row.id, repeat, ...await trial(row, variant) };
-      appendFileSync(file, JSON.stringify(record) + '\n');
-      records.push(record);
+  const queue = selected.values();
+  async function worker() {
+    for (const row of queue) {
+      for (let repeat = 1; repeat <= 3; repeat++) {
+        if (records.some(r => r.model === model && r.variant === variant && r.id === row.id && r.repeat === repeat)) continue;
+        const record = { model, variant, id: row.id, repeat, ...await trial(row, variant) };
+        appendFileSync(file, JSON.stringify(record) + '\n');
+        records.push(record);
+      }
     }
   }
+  await Promise.all(Array.from({ length: 3 }, worker));
   const scores = records.filter(r => r.model === model && r.variant === variant && selected.some(row => row.id === r.id));
   const times = scores.map(r => r.ms).sort((a, b) => a - b);
   const count = predicate => scores.filter(r => predicate(cases.find(row => row.id === r.id), r)).length;
