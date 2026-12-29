@@ -62,6 +62,8 @@ export function jumpToMessage(itemId: string) {
   const box = message.getBoundingClientRect();
   const spare = el.clientHeight - COVERED.top - COVERED.bottom - box.height;
   el.scrollBy({ top: box.top - COVERED.top - Math.max(0, spare / 2), behavior: "instant" });
+  // The browser reports a scroll only at the next frame. A chat that resizes before then would go back to its end.
+  el.dispatchEvent(new Event("scroll"));
 
   endHighlight();
   message.dataset.jumped = "";

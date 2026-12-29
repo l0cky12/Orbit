@@ -298,7 +298,9 @@ impl Connection {
                     () = self.watch_account(endpoint.clone(), &device.account.id) => {}
                     () = async {
                         #[cfg(unix)]
-                        crate::home_route::serve(endpoint).await;
+                        if self.client.link().wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
+                            crate::home_route::serve(endpoint).await;
+                        }
                         #[cfg(windows)]
                         std::future::pending::<()>().await;
                     } => {}
