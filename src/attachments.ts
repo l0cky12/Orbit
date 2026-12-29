@@ -4,14 +4,12 @@ import { errorMessage } from './logger.js';
 import { RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider, type UserBlock } from './provider.js';
 import type { Workspace } from './workspace.js';
 
-const MAX_FILE_BYTES = 10_000_000;
-export const MAX_FILE_CHARS = Math.ceil(MAX_FILE_BYTES / 3) * 4;
 const MAX_NAME_CHARS = 60;
 export const SCREENSHOT_TOOL = 'browser_screenshot';
 const IMAGE_BUDGET = { count: 10, bytes: 12_000_000 };
 
 /* The app writes one such line in the message for each file. See app/src/core/attachments/files.ts. */
-const FILE_LINE = /^Attached file: (attachments\/[0-9a-f]{8}\/[^/]+) \((image\/(?:gif|jpeg|png|webp)|application\/pdf|text\/plain), [^()]+\)$/;
+const FILE_LINE = /^Attached file: (attachments\/[0-9a-f]{8}\/[^/]+) \((image\/(?:gif|jpeg|png|webp)|application\/(?:pdf|octet-stream)|text\/plain), [^()]+\)$/;
 
 function safeName(name: string): string {
   const plain = [...name.replace(/[\p{C}\p{Zl}\p{Zp}/\\]/gu, '_')].slice(-MAX_NAME_CHARS).join('');
