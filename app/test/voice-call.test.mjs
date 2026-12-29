@@ -179,6 +179,20 @@ test("a long silence of the Bot shows as work, and never ends the call", (t) => 
   assert.deepEqual([failed, voice.said], [[], ["Bell Rock."]]);
 });
 
+test("thanks and goodbye leave work alone, and only new wishes replace it", (t) => {
+  const { speak, sent, voice, answer, end } = fixture(t);
+  speak("Do deep research on this");
+  answer("On it. ");
+  voice.hear();
+  for (const words of ["Thanks.", "Okay, great, thank you! Bye.", "Perfect", "Thanks, bye bye.", "All right, talk to you later."]) speak(words);
+  assert.equal(sent.length, 1);
+  speak("Thanks. Bye. But only the first one", true);
+  assert.deepEqual([sent.length, sent.at(-1).text], [2, "Thanks. Bye. But only the first one"]);
+  end();
+  speak("Thanks.");
+  assert.equal(sent.at(-1).text, "Thanks.");
+});
+
 test("a refused turn is never retried, and a replaced one is not a failure", async (t) => {
   const { sent, speak, failed } = fixture(t);
   speak("one"); speak("two");
