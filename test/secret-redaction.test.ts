@@ -254,6 +254,39 @@ describe.concurrent('secret redaction', () => {
   });
 });
 
+it('shares only unchanged branches of stored events and checks them again after rotation', () => {
+  const secrets = new Secrets({});
+  const content = Object.freeze([Object.freeze({ text: 'next-token' })]);
+  const input = Object.freeze([Object.freeze({ content, nested: Object.freeze([['first-token']]) })]);
+  expect(secrets.redactStoredEvents(input)).toBe(input);
+  expect(secrets.redactDeep(input)[0]?.content).not.toBe(content);
+  expect(secrets.inject(input)[0]?.content).not.toBe(content);
+
+  secrets.hideRotating('KEY', ['first-token']);
+  const clean = secrets.redactStoredEvents(input);
+  expect(clean).toEqual([{ content, nested: [['[redacted:KEY]']] }]);
+  expect(clean[0]?.content).toBe(content);
+  expect(input[0]?.nested).toEqual([['first-token']]);
+
+  secrets.hideRotating('KEY', ['next-token']);
+  expect(secrets.redactStoredEvents(input)).toEqual([{ content: [{ text: '[redacted:KEY]' }], nested: [['[redacted:KEY]']] }]);
+  expect(clean[0]?.content[0]?.text).toBe('next-token');
+});
+
+it('keeps stored key order, last-write wins and special JSON properties when redacting', () => {
+  const secrets = new Secrets({ KEY: 'secret-value' });
+  const marker = '[redacted:KEY]';
+  const input: Record<string, unknown>[] = [
+    { 'secret-value': 'first', constructor: 'middle', [marker]: 'last' },
+    { [marker]: 'first', ['__proto__']: { hasOwnProperty: 'secret-value' }, 'secret-value': 'last' },
+  ];
+  const clean = secrets.redactStoredEvents(input);
+  expect(JSON.stringify(clean)).toBe(JSON.stringify(secrets.redactDeep(input)));
+  expect(clean.map((item) => item[marker])).toEqual(['last', 'last']);
+  expect(Object.getPrototypeOf(clean[1]!)).toBe(Object.prototype);
+  expect(Object.hasOwn(clean[1]!, '__proto__')).toBe(true);
+});
+
 it('redacts each line of a secret that has several lines', ({ expect }) => {
   const secrets = new Secrets({ KEY: 'first-line-of-key\n  second-line-of-key\nend' });
   expect(secrets.redact('server says second-line-of-key')).toBe('server says [redacted:KEY]');
