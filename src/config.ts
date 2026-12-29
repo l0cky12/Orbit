@@ -108,6 +108,8 @@ export const mcpFolder = (home: string) => join(home, 'mcp');
 export const chromiumProfile = (home: string) => join(home, 'chromium-profile');
 export const meetFolder = (home: string) => join(home, 'google-meet');
 
+export const providerAccountFolder = (home: string) => join(home, 'provider-accounts');
+
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
 export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
 
@@ -148,6 +150,8 @@ export function readConfigFile(home: string): Config {
   if (isInside(config.workspace, keys)) throw new Error(`the workspace ${config.workspace} must not contain ${keys}, which holds the keys of Tailscale accounts`);
   const meet = realPath(meetFolder(config.home));
   if (isInside(config.workspace, meet) || isInside(meet, config.workspace)) throw new Error(`the workspace ${config.workspace} must be separate from ${meet}, which holds Google Meet profiles`);
+  const profiles = realPath(providerAccountFolder(config.home));
+  if (isInside(config.workspace, profiles) || isInside(profiles, config.workspace)) throw new Error(`the workspace ${config.workspace} must be separate from ${profiles}, which holds provider sign-ins`);
   return config;
 }
 
@@ -170,6 +174,7 @@ export function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
+export const ACCOUNTS_KEY = 'provider-accounts';
 export const CONNECTORS_KEY = 'mcp-connectors';
 
 export function readSecretsFile(home: string): Record<string, unknown> {
@@ -194,13 +199,13 @@ export function writeSecretsFile(home: string, content: Record<string, unknown>)
 }
 
 export function loadSecrets(home: string): Record<string, string> {
-  const { [CONNECTORS_KEY]: _, ...named } = readSecretsFile(home);
+  const { [CONNECTORS_KEY]: _, [ACCOUNTS_KEY]: _accounts, ...named } = readSecretsFile(home);
   return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(named);
 }
 
 export function saveSecrets(home: string, secrets: Record<string, string>) {
-  const { [CONNECTORS_KEY]: connectors } = readSecretsFile(home);
-  writeSecretsFile(home, { ...secrets, ...(connectors !== undefined && { [CONNECTORS_KEY]: connectors }) });
+  const { [CONNECTORS_KEY]: connectors, [ACCOUNTS_KEY]: accounts } = readSecretsFile(home);
+  writeSecretsFile(home, { ...secrets, ...(accounts !== undefined && { [ACCOUNTS_KEY]: accounts }), ...(connectors !== undefined && { [CONNECTORS_KEY]: connectors }) });
 }
 
 export function loadOrCreateToken(home: string): string {

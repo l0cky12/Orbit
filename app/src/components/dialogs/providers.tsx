@@ -4,6 +4,7 @@ import { isWaiting } from "../../core/providers/store";
 import type { ApiProvider, Overview } from "../../core/providers/types";
 import { providers, useProviders } from "../../ui/models";
 import { mode } from "../../ui/session";
+import { AccountDirectory } from "./provider-accounts";
 import { CliRow } from "./provider-cli";
 import { keyBrands, ModelKeyForm, SetupSteps, type KeyBrand } from "./provider-keys";
 import { ProviderRow } from "./provider-row";
@@ -80,10 +81,31 @@ const HOME_CLI = "A Skydocked Cloud box does not support CLI sign-in or install.
 export function Providers() {
   const { overview, checking, trouble } = useLiveProviders();
   const inHome = mode.kind === "home";
-  const models = overview ? modelsOf(overview) : [];
-  const servers = overview?.api?.filter(({ provider }) => !brandOf(provider)) ?? [];
+  if (!overview) {
+    return (
+      <div className="providers" aria-busy={checking}>
+        <h2>Providers</h2>
+        {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
+        <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>
+          {checking ? "Checking" : "Check again"}
+        </button>
+      </div>
+    );
+  }
+  if (overview.accounts?.length) {
+    return (
+      <div className="providers" aria-busy={checking}>
+        {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
+        <AccountDirectory overview={overview} home={inHome} checking={checking} />
+        {inHome && <p className="providers-home" role="note">{HOME_KEYS} {HOME_CLI}</p>}
+      </div>
+    );
+  }
+  const models = modelsOf(overview);
+  const servers = overview.api?.filter(({ provider }) => !brandOf(provider)) ?? [];
   return (
     <div className="providers" aria-busy={checking}>
+      <h2>Providers</h2>
       {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
       <section>
         <header>
@@ -92,24 +114,22 @@ export function Providers() {
             {checking ? "Checking" : "Check again"}
           </button>
         </header>
-        {overview && !inHome && (
+        {!inHome && (
           <ul className="setting-card">
             {overview.cli.map((cli) => <CliRow cli={cli} models={models.filter(({ provider }) => provider === cli.provider)} key={cli.provider} />)}
           </ul>
         )}
         <p>{inHome ? HOME_CLI : "Sign in through a CLI to use a plan you already pay for."}</p>
       </section>
-      {overview && (
-        <section>
-          <h3>API key providers</h3>
-          {inHome && <p className="providers-home" role="note">{HOME_KEYS}</p>}
-          <ul className="setting-card">
-            {keyBrands.filter((brand) => !inHome || brand.id !== "ollama").map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
-            {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
-          </ul>
-          <p>{overview.api?.length ? "agentd keeps the keys you save here and never shows them again." : "agentd doesn't report which keys are set."}</p>
-        </section>
-      )}
+      <section>
+        <h3>API key providers</h3>
+        {inHome && <p className="providers-home" role="note">{HOME_KEYS}</p>}
+        <ul className="setting-card">
+          {keyBrands.filter((brand) => !inHome || brand.id !== "ollama").map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
+          {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
+        </ul>
+        <p>{overview.api?.length ? "agentd keeps the keys you save here and never shows them again." : "agentd doesn't report which keys are set."}</p>
+      </section>
     </div>
   );
 }

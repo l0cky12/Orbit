@@ -17,7 +17,7 @@ import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/remi
 import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
-import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
@@ -389,6 +389,7 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),

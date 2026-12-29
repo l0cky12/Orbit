@@ -65,6 +65,7 @@ import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { ProviderAccounts } from './provider-accounts.js';
 import { Orchestrator } from './multi-agent/orchestrator.js';
 import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
@@ -230,7 +231,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null, ...(commandProxy && { commandProxy }) });
   const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
-  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
   const sorting = new AbortController();
   releases.push(() => sorting.abort());
   pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null), sorting.signal));

@@ -19,12 +19,16 @@ const openPicker = (anchor: HTMLElement) =>
 
 export function PickerTrigger({ look }: { look?: NonNullable<Prefs["selector"]> }) {
   const { overview } = useProviders();
-  const current = currentOf(useChoice(), overview);
+  const choice = useChoice();
+  const current = currentOf(choice, overview);
+  const accounts = overview?.accounts?.filter((each) => each.provider === current?.provider);
+  const account = accounts?.find((each) => choice?.account ? each.id === choice.account : each.isDefault);
+  const suffix = choice?.account || (accounts && accounts.length > 1) ? ` · ${account?.label ?? (overview ? "Account unavailable" : "…")}` : "";
   const saved = useView((v) => v.prefs.selector ?? "a");
   const shown = look ?? saved;
   const name = current?.name ?? "Default model";
   const effort = current?.effort && EFFORT_NAMES[current.effort];
-  const label = `${name}${effort ? `, ${effort} reasoning` : ""}`;
+  const label = `${name}${suffix}${effort ? `, ${effort} reasoning` : ""}`;
   return (
     <button
       type="button"
@@ -39,6 +43,7 @@ export function PickerTrigger({ look }: { look?: NonNullable<Prefs["selector"]> 
     >
       {shown !== "c" && <BrandLogo provider={current?.provider ?? ""} />}
       {shown !== "b" && <span>{shortNameOf(name)}</span>}
+      {shown !== "b" && suffix && <span className="picker-account">{suffix.trim()}</span>}
       {shown === "c" && effort && <small>{effort}</small>}
       {shown === "c" && <Icon name="chevronUp" size={11} />}
     </button>

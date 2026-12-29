@@ -38,8 +38,8 @@ You need an Anthropic API key, or the Claude Code or Codex program with a subscr
 
 3. Connect one model service.
 
-	- With an Anthropic API key, choose **Set up** next to Anthropic, paste the key, and choose **Save key**. You do not need to restart anything.
-	- With a Claude or ChatGPT subscription, choose **Sign in** next to Claude Code or Codex, and follow the steps. Then close the settings and pick one of its models in the message field.
+	- With an Anthropic API key, open **Anthropic**, paste the key, and choose **Save key**. You do not need to restart anything.
+	- With a Claude or ChatGPT subscription, open **Claude Code** or **Codex**, choose **Sign in**, and follow the steps. Then close the settings and pick one of its models in the message field.
 
 4. Close the settings, type a message, and press **Enter**.
 
@@ -58,6 +58,14 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 3. Quit Skydocked from its tray menu, and open it again.
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
+
+## Use multiple model accounts
+
+Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. **Main** keeps your existing sign-in or key. You can rename it. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.
+
+Choose **Set default** to change the account used by chats and Bots that follow this provider’s default. The model list comes from that account. For a specific account, choose a model and **Account** in the chat bar or **Manage Bot**. A chat bar choice takes priority over the Bot setting. A pinned account stays selected when the default changes. If you remove it, choose another account before continuing.
+
+Additional API keys are stored in the private, unencrypted `secrets.json` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
 
 ## Control a local Linux desktop
 

@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { appendFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { delimiter, join } from 'node:path';
@@ -497,5 +497,42 @@ describe.concurrent('CLI status and sign-in', () => {
     await loginShows(daemon.api, 'claude-cli');
     await daemon.kill('SIGTERM');
     expect(stubs.running()).toEqual([]);
+  });
+});
+
+describe.concurrent('named CLI accounts', () => {
+  it('keeps CLI sign-in folders separate from Bot workspaces', ({ expect }) => {
+    const home = makeHome({ workspace: 'provider-accounts/work' });
+    expect(() => loadConfig(home.path)).toThrow('which holds provider sign-ins');
+  });
+
+  it.for(each)('keeps %s logins and turns in separate profiles', async ([kind, program], { expect }) => {
+    const { home, daemon, stubs } = await start({ kind }, { [program]: { replies: [says('one'), says('two')] } });
+    const path = '/v1/providers/' + kind + '/accounts';
+    const method = program === 'claude' ? 'browser' : 'device';
+    const change = (action: object) => daemon.api.call<{ id: string; login: LoginView }>('POST', path, action);
+    const { id } = await change({ action: 'add', label: 'Work', method });
+    const other = await change({ action: 'add', label: 'Personal', method });
+    expect(other.id).not.toBe(id);
+    for (const account of [id, other.id]) {
+      await until('the named login link', async () => (await change({ action: 'status', id: account })).login.url !== null);
+    }
+    expect((await change({ action: 'cancel', id: other.id })).login.state).toBe('cancelled');
+    expect((await change({ action: 'status', id })).login.state).toBe('pending');
+    await expect(change({ action: 'remove', id })).rejects.toThrow('Cancel');
+    if (program === 'claude') {
+      await change({ action: 'submit', id, code: 'good-code#stub' });
+      await until('the named login to finish', async () => (await change({ action: 'status', id })).login.state === 'completed');
+    } else await change({ action: 'cancel', id });
+    await change({ action: 'default', id });
+    await (await createSession(daemon.api)).send('one');
+    await (await createSession(daemon.api, { provider: kind, account: other.id })).send('two');
+    const variable = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', grok: 'GROK_AUTH_PATH', opencode: 'XDG_DATA_HOME' }[program];
+    const paths = stubs.recorded(program).map(({ env }) => env[variable]);
+    expect(paths).toEqual([id, other.id].map((account) => join(home.path, 'provider-accounts', account, program === 'grok' ? 'auth.json' : '')));
+    const logins = readFileSync(join(stubs.directory, 'login-paths.jsonl'), 'utf8').trim().split('\n');
+    expect(logins.sort()).toEqual(paths.map((path) => JSON.stringify(path)).sort());
+    await change({ action: 'remove', id: other.id });
+    expect(readdirSync(join(home.path, 'provider-accounts'))).not.toContain(other.id);
   });
 });
