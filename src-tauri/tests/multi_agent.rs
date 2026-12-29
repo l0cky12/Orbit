@@ -38,6 +38,7 @@ async fn each_action_is_one_fixed_route() {
         ),
         (json!({ "kind": "updateRoom", "room": "r1", "title": "New" }), "PATCH /v1/rooms/r1", json!({ "title": "New" })),
         (json!({ "kind": "updateRoom", "room": "r1", "members": ["pip"] }), "PATCH /v1/rooms/r1", json!({ "members": ["pip"] })),
+        (json!({ "kind": "updateRoom", "room": "r1", "replyMode": "auto" }), "PATCH /v1/rooms/r1", json!({ "replyMode": "auto" })),
         (json!({ "kind": "setSpeaker", "room": "r1", "speaker": "pip" }), "PATCH /v1/rooms/r1", json!({ "speaker": "pip" })),
         (json!({ "kind": "setSpeaker", "room": "r1", "speaker": null }), "PATCH /v1/rooms/r1", json!({ "speaker": null })),
         (json!({ "kind": "deleteRoom", "room": "r1" }), "DELETE /v1/rooms/r1", json!(null)),
@@ -79,7 +80,9 @@ async fn a_sync_gives_each_bot_a_session_once_and_sends_them() {
     })
     .await;
     daemon.client.multi_agent(action(bots(&["pip", "marlow"]))).await.unwrap();
-    daemon.client.multi_agent(action(bots(&["pip", "marlow"]))).await.unwrap();
+    let mut changed = bots(&["pip", "marlow"]);
+    changed["bots"][1]["about"] = json!("Checks forecasts.");
+    daemon.client.multi_agent(action(changed)).await.unwrap();
 
     let asked = daemon.asked();
     let lines: Vec<&str> = asked.iter().map(|(line, _)| line.as_str()).collect();
@@ -87,6 +90,7 @@ async fn a_sync_gives_each_bot_a_session_once_and_sends_them() {
     let agents = &asked[3].1["agents"];
     assert_eq!(agents[0], json!({ "id": "pip", "name": "PIP", "instructions": "Be brief.", "selection": null, "sessionId": "s1" }));
     assert_eq!(agents[1]["sessionId"], "s2");
+    assert_eq!(agents[1]["about"], "Checks forecasts.");
 }
 
 #[tokio::test(flavor = "multi_thread")]

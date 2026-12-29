@@ -3,7 +3,7 @@ import { openApp } from "./helpers";
 
 test("room sends overlap and a failed send can be retried without losing the next draft", async ({ page }) => {
   const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
-  const room = { id: "test-room", title: "Morning", members, lastMessage: null, approvals: [], subagents: [] };
+  const room = { id: "test-room", title: "Morning", members, replyMode: "auto", speakerId: null, lastMessage: null, approvals: [], subagents: [] };
   const posts: { id: string; text: string }[] = [];
   const first = Promise.withResolvers<void>();
   await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
@@ -19,6 +19,8 @@ test("room sends overlap and a failed send can be retried without losing the nex
   await openApp(page, "/?demo&agentd");
   await page.locator('[data-room="test-room"]').click();
   const input = page.getByRole("textbox", { name: "Message the room" });
+  await expect(input).toHaveAttribute("placeholder", "Message the room or @ a Bot");
+  await expect(page.locator(".room-empty")).toContainText("the Bots will decide who should respond");
   await input.fill("@Weather forecast");
   await input.press("Enter");
   try {
@@ -35,6 +37,26 @@ test("room sends overlap and a failed send can be retried without losing the nex
   expect(posts[2]).toEqual(posts[0]);
   expect(posts[1]?.id).not.toBe(posts[0]?.id);
   await expect(input).toHaveValue("another question");
+});
+
+test("Stop all can cancel selection before any Bot starts a turn", async ({ page }) => {
+  const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
+  const lastMessage = { id: "one", kind: "user", text: "Will it rain tomorrow?" };
+  const room = { id: "routing", title: "Morning", members, lastMessage, approvals: [], subagents: [] };
+  let routing: true | undefined = true;
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [{ ...room, routing }] } }));
+  await page.route("**/v1/rooms/routing", (route) => route.fulfill({ json: { room: { ...room, routing, messages: [lastMessage] } } }));
+  await page.route("**/v1/rooms/routing/stop", (route) => {
+    routing = undefined;
+    return route.fulfill({ json: { stopped: true } });
+  });
+  await openApp(page, "/?demo&agentd");
+  await page.locator('[data-room="routing"]').click();
+  const activity = page.getByRole("group", { name: "Active Bots" });
+  await expect(activity).toContainText("Choosing who should respond");
+  await activity.getByRole("button", { name: "Stop all" }).click();
+  await expect(activity).toHaveCount(0);
+  expect(routing).toBeUndefined();
 });
 
 test("room matches out-of-order replies and stops only the chosen turn", async ({ page }) => {

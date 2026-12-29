@@ -28,13 +28,13 @@ Keep the same test directory on restart. Use a window manager for F11. The nativ
 |F03-E1/N1|Repeat with a nonempty draft, Unicode, a modal and after reload. Ctrl+Enter in find must not submit chat. Ctrl+Alt+U and Ctrl+Shift+U should reverse the same read flag.|
 |F04-H1|In a wide layout drag both borders. Tab to a separator and use arrows, Home and End. Reload to verify persistence and double-click to reset.|
 |F04-E1|At 1100px check for at least 480px of chat after maximizing each pane. At 390×844 check the controls disappear and keyboard help has no horizontal overflow.|
-|F05-N1/H1|With one Bot Ctrl+Shift+N explains the minimum. With two, open it, enter planning, pick the lead, search for a name with no matches, clear with Escape, filter to the second Bot, pick it, clear and create. Reopen on restart. Ctrl+Shift+W opens the catalog even without configured providers. Type cal. Escape clears the search, then closes the dialog.|
+|F05-N1/H1|With one Bot Ctrl+Shift+N explains the minimum. With two, open it, enter planning, pick one Bot, search for a name with no matches, clear with Escape, filter to the second Bot, pick it, clear and create. Reopen on restart. Ctrl+Shift+W opens the catalog even without configured providers. Type cal. Escape clears the search, then closes the dialog.|
 |F06-H1|Disable spelling in General, reload and inspect the textarea's spellcheck property. Ctrl+= enlarges the app, Ctrl+- reduces it and Ctrl+0 resets it. F11 twice sets then clears the fullscreen state. Verify with xprop on the Skydocked window.|
 
 The browser tests exercise DOM behavior with Skydocked's existing preview dataset. The room recording uses agentd. No test equates a preview response with provider delivery.
 
 ## Additional room checks
 
-Use the real local daemon with no provider configured. In a room, type sample and submit. Select the text of the resulting user bubble. Ctrl+L should place sample in the input. Append a space and two, use Shift+F6 to leave the input and Ctrl+Enter to submit. Expect one new message and a visible provider error. Restart the same profile and reopen the room. The automated rooms flow uses the repository's test provider to cover a successful reply and lead routing.
+Use the real local daemon with no provider configured. In a room, type sample and submit. Select the text of the resulting user bubble. Ctrl+L should place sample in the input. Append a space and two, use Shift+F6 to leave the input and Ctrl+Enter to submit. Expect one new message and a note asking you to use @. Restart the same profile and reopen the room. The automated rooms flow uses the repository's test provider to cover a successful reply and automatic selection.
 
-The default CSS reset used to hide membership checkboxes. Verify visible empty and checked states in both New room and Change Bots. Enter in the filter must not submit the form. Escape clears a nonempty filter. Verify both members are checked and the first is marked Lead after clearing.
+The default CSS reset used to hide membership checkboxes. Verify visible empty and checked states in both New room and Change Bots. Enter in the filter must not submit the form. Escape clears a nonempty filter. Verify both members are checked after clearing and neither has a Lead badge.

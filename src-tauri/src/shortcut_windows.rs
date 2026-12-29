@@ -28,7 +28,12 @@ pub async fn run(
         state.send_replace(Shortcut::Asking);
         let mut registered = Vec::new();
         let mut status = Shortcut::Bound { trigger: QUICK.into() };
-        for (key, action) in [(QUICK, Action::ToggleQuickChat), (POINT, Action::TogglePointAndChat)] {
+        let mut wanted = vec![(QUICK, Action::ToggleQuickChat), (POINT, Action::TogglePointAndChat)];
+        if crate::NIGHTLY {
+            wanted.clear();
+            status = Shortcut::Unavailable { reason: "Skydocked Nightly leaves the shortcuts to Skydocked.".into() };
+        }
+        for (key, action) in wanted {
             let actions = actions.clone();
             if let Err(error) = keys.on_shortcut(key, move |_, _, press| {
                 if press.state == ShortcutState::Pressed {

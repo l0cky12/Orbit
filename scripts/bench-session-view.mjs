@@ -20,7 +20,7 @@ function seed(db) {
     db.prepare('INSERT INTO rooms VALUES (?, ?, ?)').run('room', 'Review', date);
     for (let j = 0; j < 3; j++) {
       const seat = 's' + j;
-      db.prepare('INSERT INTO agents VALUES (?, ?, ?, NULL, ?, ?)').run('a' + j, 'Agent ' + j, 'Review reports', 'parent' + j, j);
+      db.prepare('INSERT INTO agents (id, name, instructions, selection, session_id, position) VALUES (?, ?, ?, NULL, ?, ?)').run('a' + j, 'Agent ' + j, 'Review reports', 'parent' + j, j);
       db.prepare('INSERT INTO room_members VALUES (?, ?, ?, ?, 0)').run('room', 'a' + j, seat, j);
       add(seat, { kind: 'session_created', title: 'Review', origin: { kind: 'room', roomId: 'room' } });
       add(seat, { kind: 'segment_started', system: 'Review reports', tools: [], summary: null });

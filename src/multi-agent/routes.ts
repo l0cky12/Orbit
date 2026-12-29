@@ -9,7 +9,11 @@ const Id = z.string().min(1).max(200);
 const Title = z.string().trim().min(1).max(200);
 const Members = z.array(Id).max(20);
 const CreateRoom = z.strictObject({ title: Title, members: Members });
-const UpdateRoom = z.strictObject({ title: Title.optional(), members: Members.optional(), speaker: Id.nullable().optional() });
+const UpdateRoom = z.strictObject({
+  title: Title.optional(), members: Members.optional(), replyMode: z.enum(['auto', 'everyone', 'speaker']).optional(), speaker: Id.nullable().optional(),
+}).refine(({ replyMode, speaker }) => replyMode === undefined || (replyMode === 'speaker') === (speaker != null), {
+  message: 'Choose a Bot only for Speaker mode.',
+});
 const PostToRoom = z.strictObject({ text: z.string().trim().min(1).max(100_000), id: z.string().min(1).max(100).optional() });
 const Nothing = z.strictObject({});
 const REFUSED_STATUS: Record<Refused['kind'], number> = { missing: 404, invalid: 400, conflict: 409, queued: 409 };
@@ -28,7 +32,7 @@ const answeringRefusals = ([method, path, handle]: Route): Route => [
 
 function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean): Route[] {
   const SyncAgents = z.strictObject({
-    agents: z.array(z.strictObject({ id: Id, name: z.string().trim().min(1).max(200), instructions: z.string().max(4_000), selection: selection.nullable().default(null), sessionId: Id })).max(200),
+    agents: z.array(z.strictObject({ id: Id, name: z.string().trim().min(1).max(200), about: z.string().max(400).optional(), instructions: z.string().max(4_000), selection: selection.nullable().default(null), sessionId: Id })).max(200),
   });
   const agents = () => ok({ agents: team.roster.list().map(({ id, name, sessionId }) => ({ id, name, sessionId })) });
   return [

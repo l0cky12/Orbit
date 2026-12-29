@@ -30,8 +30,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
 - [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link to send the Bot to a call, save notes from captions on your computer and optionally answer `@Bot` questions in Meet chat
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
-- Group rooms, where you and two or more Bots share one conversation. Every Bot answers each message, and you can send the next one without waiting. `@` a Bot to ask only that one
-- **Only one Bot replies** in a room. Type "only Pip respond to me" or pick it in the room's menu, and Pip puts the answers of the others together into one
+- Group rooms start in **Auto**. The Bots decide who should answer each message. Use `@` to ask one or more Bots directly in any mode, and send the next message without waiting
+- Choose **Who replies** on desktop or mobile. **Everyone** lets each Bot answer separately. **Speaker** lets one Bot combine the others’ answers. You can also type "only Pip respond to me" or "everyone respond"
 - Drag and drop in the sidebar. Drop a Bot on another Bot to make a room, on a room to add it, or between cards and on a section to move it. The Bot's menu does the same from the keyboard
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**

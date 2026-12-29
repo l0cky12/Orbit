@@ -337,6 +337,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Teammates, rooms and background workers
 
+To check Auto against a live model, run `npm run verify:room-routing` with a signed-in Codex CLI. It uses a temporary room and scripted Bot replies.
+
 | Feature | Reached through | Check |
 |---|---|---|
 | A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
@@ -352,7 +354,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Filter room members, then submit selected room text from the sidebar | Ctrl+Shift+N, Find a Bot, Ctrl+L, Ctrl+Enter | `npm run verify:live -- rooms` |
 | Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
 | A room message goes to the Bots it names | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
-| A room message that names nobody goes to every Bot, and none waits for another | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-replies.test.ts -t "sends a message without a mention to every Bot"` |
+| Auto chooses responders from the request, recent messages and Bot roles | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-routing.test.ts` |
+| Switch between Auto, Everyone and Speaker, with direct mentions in each | **Who replies**, `PATCH /v1/rooms/:id` | `npx vitest run test/room-routing.test.ts -t "defaults to Auto"` |
+| In Everyone, every Bot gets an unaddressed message and none waits for another | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-replies.test.ts -t "sends a message without a mention to every Bot"` |
 | Send the next room message while the Bots still work on the first | `POST /v1/rooms/:id/messages` | `npx vitest run test/room-replies.test.ts -t "starts on a second message"` |
 | One Bot replies for the room and combines the answers of the others | "only Pip respond to me", **Who replies** in the room's menu, `PATCH /v1/rooms/:id` | `npx vitest run test/room-replies.test.ts -t "collects the answers of the others"` |
 | Every Bot replies again | "everyone respond", the X on **Only Pip replies** | `npm run verify:live -- rooms` |

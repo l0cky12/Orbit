@@ -49,7 +49,11 @@ export type Subagent = z.infer<typeof Subagent>;
 export const Subagents = z.object({ subagents: z.array(Subagent) });
 export const StoppedSubagent = z.object({ subagent: Subagent });
 
-const summary = { id: z.string(), title: z.string(), createdAt: z.string(), members: z.array(Member), lastMessage: Message.nullable() };
+export type ReplyChoice = { replyMode: 'auto' | 'everyone' } | { replyMode: 'speaker'; speaker: string };
+const summary = {
+  id: z.string(), title: z.string(), createdAt: z.string(), members: z.array(Member), lastMessage: Message.nullable(),
+  routing: z.boolean().optional(), replyMode: z.enum(['auto', 'everyone', 'speaker']).optional().catch(undefined), speakerId: z.string().nullish(),
+};
 const RoomSummary = z.object(summary);
 export type RoomSummary = z.infer<typeof RoomSummary>;
 export const Rooms = z.object({ rooms: z.array(RoomSummary) });

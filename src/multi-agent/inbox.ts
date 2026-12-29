@@ -58,8 +58,30 @@ export class Inbox {
   }
 
   nextWake(sessionId: string): InboxItem | null {
-    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE ${WAITING} AND wakes = 1 AND session_id = ? ORDER BY seq LIMIT 1`).get(sessionId);
+    // Check after LIMIT so a later delivery cannot overtake a pending routing decision.
+    const row = this.#db.prepare<[string], Row>(`
+      SELECT * FROM (SELECT ${COLUMNS} FROM agent_inbox WHERE ${WAITING} AND wakes = 1 AND session_id = ? ORDER BY seq LIMIT 1)
+      WHERE kind != 'room' OR NOT EXISTS (SELECT 1 FROM room_routes WHERE message_id = ref)`).get(sessionId);
     return row ? toItem(row) : null;
+  }
+
+  reservedSeats(messageId: string): Set<string> {
+    const rows = this.#db.prepare<[string], { seat: string }>(`SELECT session_id AS seat FROM agent_inbox WHERE ${WAITING} AND kind = 'room' AND ref = ?`).all(messageId);
+    return new Set(rows.map(({ seat }) => seat));
+  }
+
+  /** Only the original seats still waiting for this decision can receive the message. */
+  resolveRoom(messageId: string, text: string, chosen: ReadonlySet<string>): number {
+    const waiting = `${WAITING} AND kind = 'room' AND ref = ? AND session_id = ?`;
+    const fill = this.#db.prepare(`UPDATE agent_inbox SET text = ? WHERE ${waiting}`);
+    const drop = this.#db.prepare(`DELETE FROM agent_inbox WHERE ${waiting}`);
+    const redacted = this.#secrets.redact(text);
+    let delivered = 0;
+    for (const seat of this.reservedSeats(messageId)) {
+      if (chosen.has(seat)) delivered += fill.run(redacted, messageId, seat).changes;
+      else drop.run(messageId, seat);
+    }
+    return delivered;
   }
 
   isWaiting(sessionId: string): boolean {

@@ -30,6 +30,7 @@ describe.concurrent('who replies in a room', () => {
       if (who === 'Pip') await slow.opened;
       return `${who} here`;
     }));
+    await change(api, room, { replyMode: 'everyone' });
     await say(api, room, 'hello', 'm1');
     const early = await seen(api, room, 'the quick Bots', (now) => answersOf(now, 'm1').length === 2);
     expect(answersOf(early, 'm1').sort()).toEqual(['Marlow: Marlow here', 'Quill: Quill here']);
@@ -44,6 +45,7 @@ describe.concurrent('who replies in a room', () => {
       return `${who}: ${lastLine(heard)}`;
     });
     const { api, room } = await openRoom(provider);
+    await change(api, room, { replyMode: 'everyone' });
     await say(api, room, 'weather here?', 'here');
     await until('three Bots at work', () => provider.scenes.length === 3);
     await say(api, room, 'weather in New York?', 'york');
@@ -119,11 +121,11 @@ describe.concurrent('a room where one Bot replies', () => {
     expect(room.speakerId).toBeNull();
     await say(api, room, 'only Pip respond to me');
     const now = await readRoom(api, room.id);
-    expect(now.speakerId).toBe('bot-pip');
+    expect(now).toMatchObject({ replyMode: 'speaker', speakerId: 'bot-pip' });
     expect(linesOf(now)).toEqual(['You: only Pip respond to me', '* Only Pip replies now.']);
     await say(api, room, 'everyone respond');
     const back = await readRoom(api, room.id);
-    expect(back.speakerId).toBeNull();
+    expect(back).toMatchObject({ replyMode: 'everyone', speakerId: null });
     expect(linesOf(back).at(-1)).toBe('* Every Bot replies now.');
     expect(provider.scenes).toHaveLength(0);
   });
@@ -300,7 +302,7 @@ describe.concurrent('a room where one Bot replies', () => {
     await seen(api, room, 'one report', (now) => now.gathers[0]?.reports.length === 1);
     await syncBots(api, { Quill: bots.Quill!, Marlow: bots.Marlow! });
     const left = await readRoom(api, room.id);
-    expect(left.speakerId).toBeNull();
+    expect(left).toMatchObject({ replyMode: 'everyone', speakerId: null });
     expect(left.gathers).toEqual([]);
     expect(linesOf(left)).toEqual(expect.arrayContaining(['Quill: Quill on go', '* Pip left the room, so every Bot replies now.']));
     slow.open();

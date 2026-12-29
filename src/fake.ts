@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ROUTING_SYSTEM } from './multi-agent/room-routing.js';
 import { estimateTokens, isToolUse, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 
 const CALL_LINE = /^call (\S+) (.+)$/gm;
@@ -20,6 +21,7 @@ export class FakeProvider implements Provider {
       usage: { contextTokens: estimateTokens(wire), outputTokens: estimateTokens(JSON.stringify(content)), estimated: true },
       model: 'fake',
     });
+    if (request.system === ROUTING_SYSTEM) return reply([{ type: 'text', text: '{"responders":[1]}' }], 'end_turn');
     if (!request.allowTools) return reply([{ type: 'text', text: request.messages.map(textOf).join('\n').slice(0, 2_000) }], 'end_turn');
 
     const start = request.messages.findLastIndex((message) => message.role === 'user' && textOf(message) !== '');

@@ -16,7 +16,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional(), roomReplies: z.boolean().optional() });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional(), roomReplies: z.boolean().optional(), roomModes: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -146,7 +146,7 @@ export class Moves {
           if (hasRestrictedReads && !supported.restrictedRoutines) {
             throw new HttpError(409, 'Update Skydocked Home before moving routines with reviewed Google access. Your work is still on this device.');
           }
-          if (roomReplies && !supported.roomReplies) {
+          if ((roomReplies && !supported.roomReplies) || (!supported.roomModes && db.prepare('SELECT 1 FROM room_speakers WHERE agent_id IS NULL LIMIT 1').get())) {
             throw new HttpError(409, 'Update Skydocked Home before moving your rooms. Your work is still on this device.');
           }
           if (protectedChats && !supported.googleSessions) {

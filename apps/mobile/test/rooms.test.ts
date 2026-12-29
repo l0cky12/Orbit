@@ -24,6 +24,12 @@ const worker = { id: 'w1', title: 'Research', status: 'running', sessionId: 's9'
 const view = { id: 'r1', title: 'Trip', createdAt: at, members: [member], lastMessage: message, messages: [message], approvals: [], subagents: [worker], newField: 1 };
 
 describe('schemas', () => {
+  test('shows routing as stoppable work even before a Bot starts', () => {
+    const { room } = RoomReply.parse({ room: { ...view, routing: true } });
+    expect(chipOf(room)?.text).toBe('Working');
+    expect(workingText(room)).toBe('Choosing who should respond…');
+  });
+
   test('read the daemon answers and ignore fields they do not know', () => {
     expect(Agents.parse({ agents: [{ id: 'a', name: 'A', sessionId: 's', more: 1 }] }).agents).toHaveLength(1);
     expect(Rooms.parse({ rooms: [view] }).rooms[0]?.members[0]).toEqual({ id: 'marlow', name: 'Marlow', sessionId: 's1', status: 'idle' });
