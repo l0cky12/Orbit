@@ -13,41 +13,41 @@ env:
   BEFORE: 3f0d47acbf7647b74d4b081df1169a35fc00ba49
 
 jobs:
-  build:
+  lab:
     strategy:
+      fail-fast: false
       matrix:
-        side: [before]
+        experiment: [scanner-off, scanner-on, scanner-on-empty-cache, scanner-off-empty-cache, fresh-copy, trace]
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ matrix.side == 'before' && env.BEFORE || github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            app/package-lock.json
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: sidecar/tailnet/go.mod
-          cache-dependency-path: sidecar/tailnet/go.sum
-      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
-      - run: npm ci && npm --prefix app ci
-      - run: npm --prefix app run tauri -- build --no-sign --no-bundle -- --locked
-        env:
-          ORBIT_NIGHTLY: 20261229.1
+          name: app-before
+          # The unchanged app, built from BEFORE by an earlier run of this workflow.
+          run-id: 52593942959
+          github-token: ${{ github.token }}
+          path: built
       - run: |
-          $app = New-Item -ItemType Directory "$env:RUNNER_TEMP/app"
-          Copy-Item src-tauri/target/release/skydocked-nightly.exe, artifacts/bundle/node.exe $app
-          Get-ChildItem src-tauri/target/release/*.dll | Copy-Item -Destination $app
-          Copy-Item artifacts/bundle/agentd $app -Recurse
-          tar -cf ${{ matrix.side }}.tar -C $app .
+          foreach ($app in 'before', 'seed') { New-Item -ItemType Directory -Force "artifacts/apps/$app" | Out-Null; tar -xf built/before.tar -C "artifacts/apps/$app" }
+          New-Item -ItemType Directory -Force artifacts/apps/proto | Out-Null
+          Copy-Item artifacts/apps/before/*.exe artifacts/apps/proto
+          node tools/launch-lab/bundle-prototype.mjs artifacts/apps/before/agentd artifacts/apps/proto/agentd
+      - run: ./tools/launch-lab/experiments.ps1 ${{ matrix.experiment }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          name: app-${{ matrix.side }}
-          path: ${{ matrix.side }}.tar
+          name: results-${{ matrix.experiment }}
+          path: artifacts/results
           retention-days: 7

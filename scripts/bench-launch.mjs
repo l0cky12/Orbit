@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,6 +27,10 @@ const { values: options } = parseArgs({ options: {
   // Skips the untimed launch that creates the WebView2 profile. Use it for the first launch after a reboot.
   'no-prime': { type: 'boolean', default: false },
   'cpu-prof': { type: 'boolean', default: false },
+  // Runs in PowerShell before each launch, for example to empty the file cache or to start a trace.
+  'before-each': { type: 'string' },
+  // Launches a new copy of the app folder every time, so Windows has never opened its files.
+  'fresh-copy': { type: 'boolean', default: false },
   // Keeps the window open this long after the message, for a video.
   hold: { type: 'string', default: '0' },
 } });
@@ -34,7 +38,7 @@ assert.equal(process.platform, 'win32', 'This benchmark is for Windows');
 const run = promisify(execFile);
 const program = 'skydocked-nightly.exe';
 const work = resolve(options.work);
-const LAUNCH_WITHIN = 120_000;
+const LAUNCH_WITHIN = 60_000;
 const LAST_REPLY = 'The last synthetic reply of this chat.';
 const VIEW = {
   theme: 'dark', compact: false, details: true, selected: 'chief-of-staff', tab: 'activity', sort: { by: 'Date', order: 'Descending', group: 'Time' }, drafts: {}, hiddenSuggestions: [],
@@ -144,6 +148,7 @@ function watchPage(lastReply) {
   const now = () => performance.timeOrigin + performance.now();
   const stamp = (name) => {
     seen[name] = true;
+    window.orbitMark(JSON.stringify({ [`${name}Dom`]: now() }));
     requestAnimationFrame(() => {
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = () => window.orbitMark(JSON.stringify({ [name]: now() }));
@@ -172,6 +177,20 @@ async function until(what, test, within = LAUNCH_WITHIN, every = 5) {
   }
 }
 
+function findMessage(path, text) {
+  if (!existsSync(path)) return;
+  let db;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    return db.prepare(`SELECT created_at FROM events WHERE seq > (SELECT max(seq) - 200 FROM events)
+      AND kind IN ('turn_started', 'chat_pending') AND instr(body, ?) ORDER BY seq`).get(text);
+  } catch {
+    // agentd is still creating it.
+  } finally {
+    db?.close();
+  }
+}
+
 const fileTime = (path, since) => {
   const at = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
   return at !== undefined && at >= since ? Math.round(at - since) : null;
@@ -183,24 +202,49 @@ function environment({ home, data, web }, port, profiles) {
   if (options['cpu-prof']) env.NODE_OPTIONS = `--cpu-prof --cpu-prof-dir=${profiles}`;
   if (options['no-cli']) {
     const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
+    // agentd also looks for the tools in the user's own folder.
+    env.USERPROFILE = join(work, 'no-tools');
+    mkdirSync(env.USERPROFILE, { recursive: true });
     env[key] = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map((name) => join(process.env.SystemRoot, name)).join(';');
   }
   return env;
 }
 
+/** Waits until the virus scanner and the PC are quiet, so one launch does not pay for the step before it. Returns the scanner's CPU time so far, in ms. */
+async function quietPC(waits = true) {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', `
+    $scanner = { [long](Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name='MsMpEng'").PercentProcessorTime / 1e4 }
+    $idle = { $all = Get-CimInstance Win32_PerfRawData_PerfOS_Processor -Filter "Name='_Total'"; @([double]$all.PercentProcessorTime, [double]$all.Timestamp_Sys100NS) }
+    $end = (Get-Date).AddSeconds(${waits ? 60 : 0})
+    do {
+      $a = & $scanner; $i = & $idle; ${waits ? 'Start-Sleep -Milliseconds 1500' : ''}; $b = & $scanner; $j = & $idle
+      $busy = if ($j[1] -gt $i[1]) { 100 * (1 - ($j[0] - $i[0]) / ($j[1] - $i[1])) } else { 0 }
+    } while ((($b - $a) -gt 150 -or $busy -gt 20) -and (Get-Date) -lt $end)
+    "$([long]$b) $([int]$busy) $(($b - $a) -le 150 -and $busy -le 20)"`]);
+  const [scanner, busy, quiet] = stdout.trim().split(' ');
+  return { scanner: Number(scanner), busy: Number(busy), quiet: quiet === 'True' };
+}
+
 async function launch(app, profile, isTimed) {
   const { stdout } = await run('tasklist.exe', ['/fo', 'csv', '/nh', '/fi', `imagename eq ${program}`]);
   assert(!stdout.includes(program), 'Skydocked Nightly is open already. Quit it first.');
+  let { folder } = app;
+  if (isTimed && options['fresh-copy']) {
+    folder = join(work, 'copies', randomUUID());
+    cpSync(app.folder, folder, { recursive: true });
+  }
+  if (isTimed && options['before-each']) await run('powershell.exe', ['-NoProfile', '-Command', options['before-each']]);
+  const before = await quietPC();
   const port = await freePort();
   const nonce = `bench-${randomUUID()}`;
   const profiles = join(work, 'cpu');
   let page;
   let exited = false;
   const start = Date.now();
-  const child = spawn(join(app.folder, program), [], { cwd: app.folder, env: environment(profile, port, profiles), stdio: 'ignore' });
+  const child = spawn(join(folder, program), [], { cwd: folder, env: environment(profile, port, profiles), stdio: 'ignore' });
   child.once('exit', () => { exited = true; });
   const spawned = Date.now() - start;
-  const record = { app: app.name, profile: options.profile, label: options.label, at: new Date(start).toISOString(), spawned };
+  const record = { app: app.name, profile: options.profile, label: options.label, at: new Date(start).toISOString(), spawned, busyBefore: before.busy, quietBefore: before.quiet };
   const errors = [];
   try {
     const target = await until('the window opens a page', async () => {
@@ -211,7 +255,11 @@ async function launch(app, profile, isTimed) {
     page = await Page.open(target.webSocketDebuggerUrl);
     await page.send('Runtime.addBinding', { name: 'orbitMark' });
     await page.send('Runtime.enable');
-    await until('the page loads', () => page.evaluate(`(${watchPage})(${JSON.stringify(options.profile === 'large' ? LAST_REPLY : '')}), !!window.orbitBench`));
+    const watch = `(${watchPage})(${JSON.stringify(options.profile === 'large' ? LAST_REPLY : '')})`;
+    // The window can still show its first empty document, so the watcher also runs in the document that replaces it.
+    await page.send('Page.enable');
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: watch });
+    await page.evaluate(watch);
     await until('the chat box is usable', () => page.marks.b, LAUNCH_WITHIN, 2);
     await page.evaluate("document.getElementById('composer-input').focus()");
     await page.send('Input.insertText', { text: nonce });
@@ -219,15 +267,8 @@ async function launch(app, profile, isTimed) {
     record.typed = Date.now() - start;
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
     // C comes from the row that agentd committed, read by a separate connection.
-    const db = new DatabaseSync(join(profile.home, 'agentd.sqlite'), { readOnly: true });
-    try {
-      const rows = db.prepare("SELECT created_at FROM events WHERE seq > ? AND kind IN ('turn_started', 'chat_pending') AND instr(body, ?) ORDER BY seq");
-      const { last } = db.prepare('SELECT max(seq) - 200 AS last FROM events').get();
-      const row = await until('agentd accepts the message', () => rows.get(last ?? 0, nonce), 60_000);
-      record.C = Date.parse(row.created_at) - start;
-    } finally {
-      db.close();
-    }
+    const row = await until('agentd accepts the message', () => findMessage(join(profile.home, 'agentd.sqlite'), nonce), LAUNCH_WITHIN, 20);
+    record.C = Date.parse(row.created_at) - start;
     const paint = await page.evaluate("performance.getEntriesByName('first-contentful-paint')[0]?.startTime");
     record.fcp = Math.round(page.marks.navigated + paint - start);
     for (const name of ['attached', 'navigated']) record[name] = Math.round(page.marks[name] - start);
@@ -236,16 +277,19 @@ async function launch(app, profile, isTimed) {
     record.lock = fileTime(join(profile.home, 'agentd.lock'), start);
     record.endpoint = fileTime(join(profile.home, 'endpoint.json'), start);
     await until('the message shows in the chat', () => page.evaluate(`document.getElementById('messages').textContent.includes(${JSON.stringify(nonce)})`), 10_000);
+    record.scannerCpu = (await quietPC(false)).scanner - before.scanner;
     await sleep(Number(options.hold));
   } catch (error) {
     errors.push(error.message);
+    record.marks = page?.marks;
   }
   record.errors = errors;
   await quit(child, page, () => exited).catch((error) => errors.push(error.message));
   const log = join(profile.data, 'agentd.log');
   const troubles = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => /"level":"error"|^agentd:/.test(line)) : ['no agentd log'];
   errors.push(...troubles.map((line) => line.slice(0, 300)));
-  if (isTimed) {
+  if (!isTimed) console.log('untimed', JSON.stringify(record));
+  else {
     if (options.out) appendFileSync(options.out, `${JSON.stringify(record)}\n`);
     console.log(JSON.stringify(record));
   }
