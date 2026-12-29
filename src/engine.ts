@@ -7,9 +7,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from './abort.js';
 import type { Attachments } from './attachments.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
-import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
+import { isRestricted, wordsOfUser, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import type { GoogleApps } from './google/apps.js';
-import { calendarWrite, checkCalendar } from './google/calendar.js';
+import { calendarWrite, checkCalendar, isOwnEvent } from './google/calendar.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
@@ -51,6 +51,8 @@ export type TurnHooks = {
   open(sessionId: string, turnId: string, askedInTurn?: string): { context: string[]; from?: TurnSource };
   /** Text for a running turn, asked for before each model call. */
   interject(sessionId: string, turnId: string): string | null;
+  /** What the user asked for in the turn that led to this one through other Bots and workers. Null when this turn starts with the user. */
+  requestBehind(sessionId: string, turnId: string): string[] | null;
 };
 
 /** What voice calls add. Both chats and calls read what was said in the other. */
@@ -60,7 +62,7 @@ export type CallHooks = {
   startOf(callId: string): string | null;
 };
 
-type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
+type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; reviewerFor(selection: Selection | null): Selection | null };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined };
 type CalendarReview = {
@@ -302,7 +304,7 @@ export class Engine {
     return call?.kind === 'tool_call' && call.access === 'safe' ? bodies : [];
   }
 
-  #calendarAccess(call: Call, turn: Turn) {
+  #calendarAccess(call: Pick<Call, 'tool' | 'input'>, turn: Turn) {
     const read = 'mcp__orbit-calendar__list_events';
     return !!this.#google &&
       this.#tools.find(read)?.owner === this.#google && this.#gate(read, {}, turn).rule !== 'deny' &&
@@ -765,27 +767,42 @@ export class Engine {
     const pending = calls.map(block => this.#gate(block.name, block.input, turn).pending);
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
-    const messages = events.flatMap(event => {
-      if (event.kind !== 'turn_started') return [];
-      // messageOf quotes each model-written question on its own line.
-      if (event.card?.state === 'answered') return [event.text.split('\n').filter(line => !line.startsWith('You asked: ')).join('\n')];
-      return event.userStarted && !event.from ? [event.text] : [];
-    }).slice(-4);
+    const messages = this.#requests(sessionId, turn, events);
     return Promise.all(calls.map(async (block, index): Promise<Review | undefined> => {
       const check = pending[index];
       if (!check) return undefined;
       const { settings, key, secret } = check;
       const action = { name: block.name, input: this.#secrets.redactDeep(block.input), secret };
       try {
-        const selection = settings.reviewer ?? turn.selection;
+        const selection = settings.reviewer ?? (settings.reviewer === null || turn.voiceCall ? turn.selection : this.#providers.reviewerFor(turn.selection));
         const provider = this.#providers.resolve(selection, turn.voiceCall);
         const rules = this.#secrets.redactDeep(settings);
         const verdict = await reviewAction(provider, rules, action, this.#secrets.redactDeep(messages), signal);
-        return { key, verdict };
+        const taken = isOwnEvent(block.name, block.input) && this.#gate(block.name, block.input, turn, { key, verdict }).rule === 'allow' &&
+          (await this.#calendarCheck({ tool: block.name, input: block.input }, turn, signal))?.preview.overlaps.length !== 0;
+        return { key, verdict: taken ? 'unclear' : verdict };
       } catch {
         return { key, verdict: 'unclear' };
       }
     }));
+  }
+
+  /** The last words of the user that this turn works on. A routine works on the prompt that the user saved. */
+  #requests(sessionId: string, turn: Turn, events: AgentEvent[]): string[] {
+    const written = events.flatMap(wordsOfUser);
+    const root = this.#rootOrigin(turn.origin);
+    if (root.kind === 'cron') {
+      const run = turn.origin.kind === 'subagent' ? this.#log.read(turn.origin.parentSessionId) : events;
+      const start = run.find((event) => event.kind === 'turn_started');
+      return [...(start?.kind === 'turn_started' ? [start.text] : []), ...written.slice(-3)];
+    }
+    const asked = root.kind === 'trigger' ? null : this.#hooks?.requestBehind(sessionId, turn.turnId);
+    return asked ? [...written, ...asked].slice(-4) : written.slice(-4);
+  }
+
+  #calendarCheck(call: Pick<Call, 'tool' | 'input'>, turn: Turn, signal: AbortSignal, permitted = () => true) {
+    if (!this.#google || !this.#calendarAccess(call, turn)) return null;
+    return checkCalendar(this.#google, call, { calendars: [] }, signal, () => this.#calendarAccess(call, turn) && permitted()).catch(() => null);
   }
 
   #rootOrigin(origin: SessionOrigin) {
@@ -859,6 +876,12 @@ export class Engine {
       };
       signal.throwIfAborted();
       beforeSend();
+      if (allowedByARule && isOwnEvent(call.tool, call.input)) {
+        const checked = names.length ? null : await this.#calendarCheck(call, turn, signal, () => this.#gate(call.tool, call.input, turn, call.review).rule === 'allow');
+        if (!checked) return finishCall(turnId, call, 'error', 'The calendar could not be checked, so nothing was saved.');
+        if (checked.preview.overlaps.length && this.#tools.permissions?.mode !== 'run') return finishCall(turnId, call, 'error', 'Not saved: another event now overlaps this time. Call it again to ask the user.');
+        return finishCall(turnId, call, 'ok', renderText(JSON.stringify(await checked.save()), this.#limits.outputLimitBytes, this.#secrets));
+      }
       if (calendarWrite(call.tool, call.input)) {
         const key = JSON.stringify([sessionId, call.callId]);
         const saved = this.#calendar.get(key);
