@@ -36,6 +36,7 @@ import { MockHttpMcp } from './mock-http-mcp.js';
 const repository = OFFICIAL_CATALOG;
 const packId = 'editing';
 const signal = new AbortController().signal;
+const privateOnly = { fetch: async () => new Response(null, { status: 404 }) };
 const hasBot = (id: string) => ['ada', 'bo'].includes(id);
 const file = (id: string, repo = repository) => `/repos/${repo}/contents/${id === 'catalog' ? 'catalog.json' : 'packs/editing/' + id + '/SKILL.md'}`;
 const source = (id: string, instructions: string) => composeSkill({ name: id, description: 'When editing ' + id, instructions });
@@ -74,7 +75,7 @@ async function setup(more: string[] = []) {
   const secrets = new Secrets({});
   const github = new CatalogFiles();
   github.publish({ quotes: 'Check quotes.', dates: 'Check dates.' });
-  const catalogs = new MarketCatalogs(() => github, more);
+  const catalogs = new MarketCatalogs(() => github, more, privateOnly);
   const packs = new SkillPacks(db, catalogs, secrets);
   const skills = new SkillStore(home.path, secrets);
   const access = new SkillAccess(db);
@@ -100,7 +101,7 @@ async function setup(more: string[] = []) {
 describe.concurrent('private skill packs', () => {
   it('distinguishes a signed-out GitHub CLI from a network failure and a private repository refusal', async ({ expect }) => {
     const github = new CatalogFiles();
-    const catalogs = new MarketCatalogs(() => github);
+    const catalogs = new MarketCatalogs(() => github, [], privateOnly);
     for (const [error, hint] of [
       [new SignInNeeded('gh is not signed in; run "gh auth login" in a terminal, then reconnect'), /Connect GitHub/],
       [new Error('GitHub answered 401: bad credentials'), /Connect GitHub/],
@@ -124,7 +125,7 @@ describe.concurrent('private skill packs', () => {
     const catalogs = new MarketCatalogs(() => {
       if (!active) throw new Error('GitHub is not connected');
       return active;
-    });
+    }, [], privateOnly);
     await catalogs.refresh(signal);
     const original = catalogs.snapshot.catalogs[0]!.packs[0]!;
     active = undefined;
@@ -208,7 +209,7 @@ describe.concurrent('private skill packs', () => {
     const { db, packs, github, secrets, decide, download } = await setup();
     const receipt = (await decide({ ...download, bots: null, skills: ['quotes', 'dates'] })).downloads[0]!;
     github.files.clear();
-    const offline = new SkillPacks(db, new MarketCatalogs(() => github), secrets);
+    const offline = new SkillPacks(db, new MarketCatalogs(() => github, [], privateOnly), secrets);
     expect((await offline.refresh(signal)).problems).toHaveLength(1);
     expect(offline.list('new-bot').skills).toHaveLength(2);
     const before = github.reads.length;
@@ -392,11 +393,73 @@ describe.concurrent('private skill packs', () => {
   });
 });
 
+it('reads a public pack signed out and applies only approved, complete downloads', async ({ expect, onTestFinished }) => {
+  const files = new CatalogFiles();
+  files.publish({ quotes: 'Check quotes.', dates: 'Check dates.' });
+  const send = fetch;
+  let offline = false;
+  const raw = `https://raw.githubusercontent.com/${repository}/HEAD/`;
+  const mock = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+    const address = String(url);
+    if (!address.startsWith(raw)) return send(url, init);
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    expect(init?.redirect).toBe('manual');
+    if (offline) return Promise.reject(new Error('network failure'));
+    const body = files.files.get(`/repos/${repository}/contents/${address.slice(raw.length)}`);
+    return Promise.resolve(new Response(body ?? null, { status: body === undefined ? 404 : 200 }));
+  });
+  onTestFinished(() => { mock.mockRestore(); });
+  const { api } = await startInProcess(makeHome(), new FakeProvider());
+  await enlist(api, 'Ada', 'Bo');
+  const personal = { name: 'My notes', description: 'A personal skill.', instructions: 'Read my notes.' };
+  await api.call('PUT', '/v1/skills/my-notes', personal);
+  const route = '/v1/skill-packs';
+  type Overview = ReturnType<SkillPacks['overview']>;
+  const refresh = () => api.call<Overview>('POST', route + '/refresh', {});
+  const decide = (change: PackChange) => api.call<Overview>('POST', route + '/decision', change);
+  const list = () => api.call<Overview>('GET', route);
+  const index = await refresh();
+  expect(index.problems).toEqual([]);
+  const pack = index.catalogs[0]!.packs[0]!;
+  const preview = { repository, packId, version: pack.version, skillId: 'quotes' };
+  expect(await api.call('POST', route + '/preview', preview)).toEqual({ source: source('quotes', 'Check quotes.') });
+  expect((await list()).downloads).toEqual([]);
+  const decision = { kind: 'download' as const, repository, packId, previous: null, version: pack.version,
+    skills: pack.skills.map(({ id }) => id), bots: null };
+
+  files.files.set(file('dates'), source('dates', 'Unreviewed instructions.'));
+  await expect(decide(decision)).rejects.toThrow('skill changed');
+  expect((await list()).downloads).toEqual([]);
+  files.files.delete(file('dates'));
+  await expect(decide(decision)).rejects.toThrow('file is unavailable');
+  expect((await list()).downloads).toEqual([]);
+  files.files.set(file('dates'), source('dates', 'Check dates.'));
+
+  const { downloads: [installed] } = await decide(decision);
+  for (const id of ['bot-ada', 'bot-bo']) {
+    const { skills } = await api.call<{ skills: { slug: string }[] }>('GET', `/v1/skills?botId=${id}`);
+    expect(skills.map(({ slug }) => slug).sort()).toEqual(['editing-dates', 'editing-quotes', 'my-notes']);
+  }
+
+  files.publish({ quotes: 'Changed quotes.', dates: 'Check dates.' });
+  const updated = await refresh();
+  expect(updated.catalogs[0]!.packs[0]!.version).not.toBe(pack.version);
+  expect(updated.downloads).toEqual([installed]);
+  expect(await api.call('GET', '/v1/skills/editing-quotes?botId=bot-bo')).toMatchObject({ instructions: 'Check quotes.' });
+
+  offline = true;
+  expect(await refresh()).toMatchObject({ catalogs: [], downloads: [installed], problems: [{ repository }] });
+  expect(await api.call('POST', route + '/preview', preview)).toEqual({ source: source('quotes', 'Check quotes.') });
+  expect((await decide({ kind: 'remove', repository, packId, previous: installed!.revision })).downloads).toEqual([]);
+  expect(await api.call('GET', '/v1/skills?botId=bot-bo')).toMatchObject({ skills: [{ slug: 'my-notes', name: personal.name }] });
+});
+
 it('uses the connected GitHub account for downloads and enforces bot access after disconnect', async ({ expect, onTestFinished }) => {
   const rest = await MockGitHub.start();
   const mcp = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: 'Bearer ' + GITHUB_TOKEN } });
   const send = fetch;
   const mock = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+    if (String(url).startsWith('https://raw.githubusercontent.com/')) return Promise.resolve(new Response(null, { status: 404 }));
     if (String(url) === GITHUB_URL) return send(mcp.url, init);
     if (String(url).startsWith(rest.url + '/')) return send(url, init);
     throw new Error('Unexpected network request');

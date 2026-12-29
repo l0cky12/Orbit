@@ -193,7 +193,7 @@ export const Sidebar = () => (
         <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
           <Icon name="plus" size={20} />
         </button>
-        <button className="rail-button" data-action="open-apps" aria-label="Connect apps" onClick={openApps}>
+        <button className="rail-button" data-action="open-apps" aria-label="Apps" onClick={openApps}>
           <Icon name="apps" size={18} />
         </button>
       </div>
@@ -208,7 +208,7 @@ export const Sidebar = () => (
       </button>
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>
-          Connect apps
+          Apps
         </button>
         <button
           className="round update"

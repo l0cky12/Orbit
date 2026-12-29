@@ -137,6 +137,7 @@ async function makeRig(google: FakeGoogle, { ended = null }: { ended?: 'missing'
       }
     },
     /** Removes Gmail from the account and keeps Calendar, as Settings > Connectors does. */
+    uninstall: () => apps.uninstall('gmail'),
     disconnect: () => apps.remove('gmail', '1001'),
     /** A restarted daemon has a new Pollers over the same database. */
     restart: () => void (pollers = open()),
@@ -156,7 +157,7 @@ async function makeRig(google: FakeGoogle, { ended = null }: { ended?: 'missing'
 }
 type Rig = Awaited<ReturnType<typeof makeRig>>;
 
-const CHANGES = ['disconnect', 'reconnect', 'ended', 'pause', 'edit', 'remove', 'shutdown'] as const;
+const CHANGES = ['disconnect', 'uninstall', 'reconnect', 'ended', 'pause', 'edit', 'remove', 'shutdown'] as const;
 type Change = (typeof CHANGES)[number];
 /** When it happens. Main has no reset retry, so a read in flight and a 401 are the faults. */
 const PHASES = ['read', 'retry', 'renewal', 'later', 'last', 'ingest'] as const;
@@ -173,6 +174,7 @@ function record(entry: Record<string, unknown>): void {
 function applier(rig: Rig, google: FakeGoogle, change: Change): () => Promise<unknown> {
   return async () => {
     if (change === 'disconnect') return rig.disconnect();
+    if (change === 'uninstall') return rig.uninstall();
     if (change === 'reconnect') return rig.disconnect().then(() => rig.signInAgain());
     if (change === 'ended') {
       google.grantEnded = true;
@@ -188,7 +190,7 @@ function applier(rig: Rig, google: FakeGoogle, change: Change): () => Promise<un
 
 async function recover(rig: Rig, google: FakeGoogle, change: Change): Promise<void> {
   google.grantEnded = false;
-  if (change === 'disconnect' || change === 'ended') await rig.signInAgain();
+  if (change === 'disconnect' || change === 'uninstall' || change === 'ended') await rig.signInAgain();
   if (change === 'pause') rig.routines.update(rig.id, { paused: false }, at(3));
   if (change === 'shutdown') rig.restart();
   await rig.poll(change === 'pause' ? 3 : 2);

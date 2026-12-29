@@ -33,27 +33,16 @@
 .dialog-google-sharing .dialog-actions .pill { white-space: normal; height: auto; min-height: 32px; padding-block: 6px; }
 .dialog-google-sharing .dialog-actions [type="button"] { flex: none; }
 
-.dialog-app-detail:has(.google-details) { --google-top: max(12px, (100dvh - 680px) / 2); margin-top: var(--google-top); }
-.google-details { display: flex; flex-direction: column; max-height: calc(100dvh - var(--google-top) - 62px); }
-.google-details .app-detail { max-height: none; overflow: visible; }
-.google-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 4px 24px 18px;
-  max-height: 35dvh;
-  overflow-y: auto;
-  flex: none;
-}
-.google-tabs button {
-  border-radius: 100px;
-  padding: 7px 10px;
-  font-size: var(--label-size);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.google-tabs button[aria-selected="false"]:hover { background: var(--menu-hover); }
-.google-tabs [aria-selected="true"] { background: var(--text); color: var(--dialog); }
-@media (max-width: 540px) {
-  .google-tabs { padding-inline: 16px; }
+.google-nickname {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
 }

@@ -34,6 +34,8 @@ struct Service {
 struct Account {
     id: String,
     email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nickname: Option<String>,
     problem: Option<String>,
 }
 
@@ -102,8 +104,18 @@ impl Client {
         understood(self.call(Method::POST, "/v1/google/login/cancel", Some(body)).await?)
     }
 
+    pub async fn rename_google_account(&self, account: &str, nickname: &str) -> Result<GoogleOverview, ApiError> {
+        understood(
+            self.call(Method::PUT, &path_of(&["google", "accounts", account, "nickname"]), Some(json!({ "nickname": nickname }))).await?,
+        )
+    }
+
     pub async fn set_google_default(&self, service: &str, account: &str) -> Result<GoogleOverview, ApiError> {
         understood(self.call(Method::PUT, &path_of(&["google", service, "default"]), Some(json!({ "account": account }))).await?)
+    }
+
+    pub async fn uninstall_google_app(&self, service: &str) -> Result<GoogleOverview, ApiError> {
+        understood(self.call_within(REMOVED_WITHIN, Method::DELETE, &path_of(&["google", service]), None).await?)
     }
 
     pub async fn remove_google_account(&self, service: &str, account: &str) -> Result<(), ApiError> {
