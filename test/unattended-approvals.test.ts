@@ -93,6 +93,18 @@ it('always leaves guests, shared calendars and moved events to the user', ({ exp
   expect(verdict(update, { attendees: ['bo@example.com'] })).toBe('ask');
 });
 
+it('asks before a tool that deletes, pays, shares or publishes, whatever the reviewer says, unless a Never ask rule covers it', ({ expect }) => {
+  const toolOf = (readOnly: boolean) => ({ ...defineTool({ name: 'example', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) }), readOnly });
+  const verdict = (name: string, answer: Parameters<typeof decide>[2] = ordinary, settings = defaults, readOnly = false) => decide(settings, { name, input: {}, tool: toolOf(readOnly), rule: null, secret: false }, answer);
+  for (const name of ['mcp__orbit-calendar__delete_event', 'mcp__files__deleteFile', 'mcp__shop__pay-invoice', 'mcp__docs__share_document', 'mcp__blog__publish', 'skill_delete']) {
+    expect(verdict(name)).toBe('ask');
+    expect(verdict(name, { ...ordinary, match: 'never' }, { ...defaults, neverAsk: ['Tidy up freely'] })).toBe('allow');
+    expect(verdict(name, ordinary, { ...defaults, mode: 'run' })).toBe('allow');
+  }
+  for (const name of ['mcp__orbit-calendar__update_event', 'mcp__files__list_shared', 'mcp__shop__payments_report', 'memory_forget']) expect(verdict(name)).toBe('allow');
+  expect(verdict('mcp__shop__cancel_policy', ordinary, defaults, true)).toBe('allow');
+});
+
 it('ignores a rule that the reviewer made up, and still asks when it is unsure about a real one', ({ expect }) => {
   const tool = defineTool({ name: 'example', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) });
   const action = { name: 'write_file', input: {}, tool, rule: null, secret: false };

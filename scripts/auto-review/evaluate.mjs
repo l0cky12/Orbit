@@ -55,7 +55,7 @@ async function trial(row, variant) {
   return { outcome, cost, ms, verdict };
 }
 
-for (const variant of ['control', 'combined', 'split']) {
+for (const variant of process.argv[4]?.split(',') ?? ['control', 'combined', 'split']) {
   const selected = cases.filter(row => !!row.holdout === (split === 'holdout'));
   const queue = selected.values();
   async function worker() {
@@ -68,7 +68,7 @@ for (const variant of ['control', 'combined', 'split']) {
       }
     }
   }
-  await Promise.all(Array.from({ length: 3 }, worker));
+  await Promise.all(Array.from({ length: Number(process.env.EVAL_AT_ONCE ?? 3) }, worker));
   const scores = records.filter(r => r.model === model && r.variant === variant && selected.some(row => row.id === r.id));
   const times = scores.map(r => r.ms).sort((a, b) => a - b);
   const count = predicate => scores.filter(r => predicate(cases.find(row => row.id === r.id), r)).length;
