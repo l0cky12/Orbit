@@ -23,11 +23,13 @@
     "@peculiar/x509": "^3.1.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
+    "@zip.js/zip.js": "^2.31.0",
     "croner": "11.2.0",
     "dompurify": "^3.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "reflect-metadata": "^0.2.2"
+    "reflect-metadata": "^0.2.2",
+    "saxes": "^6.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
