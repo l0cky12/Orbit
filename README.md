@@ -73,7 +73,11 @@ The catalog also has Email Inbox Manager, Overheard, Projects Manager, Researchy
 
 Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
 
-Skydocked loads the template bundled with your version of the app. A link cannot supply instructions, turn on an integration or start a schedule. If Linux has no handler for the link, install or update Skydocked, start it once and try again. An AppImage registers itself for these links each time it starts.
+New templates and new versions work without another app update. Skydocked uses its offline copy when the ID and version match. Otherwise it downloads that template from www.skydocked.com. Only the public template ID goes in the request. A link cannot supply instructions, turn on an integration or start a schedule. If a template changes while the catalog is open, refresh the page and try again.
+
+If an older build asks for an update, choose Set up manually on the site. Paste the instructions into a new bot in Manage Bot. Skydocked treats a manually created bot as a separate bot.
+
+If Linux has no handler for the link, install or update Skydocked, start it once and try again. An AppImage registers itself for these links each time it starts.
 
 To browse templates from your configured GitHub catalogs without leaving Skydocked, open **More** and choose **Browse in Skydocked**. You can still start with a blank bot there.
 
