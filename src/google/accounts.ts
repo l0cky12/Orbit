@@ -70,10 +70,11 @@ export class GoogleAccounts {
     const { accounts, defaults, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [] };
     // A legacy sign-in gets its IDs in memory. The first token renewal saves
     // them before any Google read, without rewriting account files on startup.
-    this.#accounts = new Map(accounts.map((account, index) => [
-      account.id, { ...account, nickname: account.nickname ?? (index === 0 ? 'default' : account.email), connections: connectionIds(account.services, account.connections) },
-    ]));
     this.#defaults = defaultsOf(accounts, { ...(gmailDefault && { gmail: gmailDefault }), ...defaults });
+    const primary = this.#defaults.gmail ?? Object.values(this.#defaults)[0];
+    this.#accounts = new Map(accounts.map((account) => [
+      account.id, { ...account, nickname: account.nickname ?? (account.id === primary ? 'default' : account.email), connections: connectionIds(account.services, account.connections) },
+    ]));
   }
 
   #vaultName(id: string): string {
@@ -92,10 +93,13 @@ export class GoogleAccounts {
     return accounts.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
   }
 
-  rename(id: string, nickname: string): Promise<boolean> {
+  rename(id: string, nickname: string): Promise<boolean | 'duplicate'> {
     return this.#alone(id, async () => {
       const account = this.get(id);
       if (!account) return false;
+      for (const other of this.#accounts.values()) {
+        if (other.id !== id && other.nickname.toLowerCase() === nickname.toLowerCase()) return 'duplicate' as const;
+      }
       this.#put({ ...account, nickname });
       return true;
     });
@@ -105,7 +109,7 @@ export class GoogleAccounts {
     const available = this.using(service);
     const key = wanted?.trim().toLowerCase();
     const identities = [...this.#accounts.values()];
-    const matches = key === undefined ? available.slice(0, 1) : identities.filter(
+    const matches = !key ? available.slice(0, 1) : identities.filter(
       z.email().safeParse(key).success
         ? ({ email }) => email.toLowerCase() === key
         : ({ nickname }) => nickname.toLowerCase() === key,
@@ -117,7 +121,7 @@ export class GoogleAccounts {
       throw new Error(`"${wanted}" matches several Google accounts (${emails}). Ask the user which email address to use for ${label}.`);
     }
     if (!account?.services.includes(service) || account.ended !== null) {
-      const name = wanted === undefined ? 'The default account' : `"${wanted}"`;
+      const name = !key ? 'The default account' : `"${wanted}"`;
       const choices = available.filter(({ ended }) => ended === null).map(({ email }) => email).join(', ');
       throw new Error(`${name} is unavailable for ${label}. Ask the user which account to use.${choices ? ` Connected accounts: ${choices}.` : ''}`);
     }

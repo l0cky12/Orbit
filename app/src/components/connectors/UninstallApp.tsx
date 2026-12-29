@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import { openDialog } from "../../ui/overlay-state";
 import { SubmitForm } from "../dialogs/form";
 
-export function UninstallApp({ label, submit, children, disabled }: {
+export function UninstallApp({ label, submit, children, disabled, note }: {
   label: string;
   submit(): Promise<void>;
   children: ReactNode;
   disabled?: boolean;
+  note?: string;
 }) {
   const confirm = () => openDialog({
     className: "dialog-small",
@@ -14,6 +15,8 @@ export function UninstallApp({ label, submit, children, disabled }: {
     body: (
       <SubmitForm confirm="Uninstall" busyLabel="Uninstalling…" danger troubleClass="connector-trouble" submit={submit}>
         <p>{children}</p>
+        <p>Skydocked keeps saved tool permissions. They can apply again when you reconnect.</p>
+        {note && <p>{note}</p>}
       </SubmitForm>
     ),
   });
