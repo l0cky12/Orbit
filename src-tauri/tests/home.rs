@@ -231,7 +231,10 @@ async fn stale_or_revoked_credentials_never_contact_local_agentd_or_publish_cach
         assert!(home.client.home_profile().await.is_err());
         assert!(home.client.save_home_profile(0, bots(&["pip"])).await.is_err());
         assert!(home.client.open_session("pip", "Pip").await.is_err());
-        assert_eq!(gateway.asked().len(), 2);
+        // The device also offers its network to the Home, which refuses it without a valid sign-in.
+        let asked: Vec<_> =
+            gateway.asked().into_iter().map(|(line, _)| line).filter(|line| !line.starts_with("GET /v1/home/egress/")).collect();
+        assert_eq!(asked, ["POST /v1/home/login", "GET /v1/home/account"]);
         home.logout().await.unwrap();
         assert_eq!(json!(open(root).status()), json!({"kind":"local"}));
     }

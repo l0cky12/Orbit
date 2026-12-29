@@ -2616,7 +2616,7 @@ function teammateChat() {
 check("MCP calls stay in Activity and a sent message leaves one receipt, live and after reload", async (t) => {
   await openUsedDesktop(t, withoutHistory, teammateChat);
   await t.click('#sidebar [data-bot="pip"]');
-  await t.see("#status", "Working");
+  await t.see("#status", "Looking into this…");
   const hidden = () => t.evaluate(`/mcp__|List teammates|internal network|internal roster|Message fern/.test(document.body.innerText)`);
   equal(await hidden(), false, "tool names while working");
   await t.evaluate("finishChat()");

@@ -114,7 +114,10 @@ describe('a Slack trigger', () => {
     db.prepare('UPDATE inbox SET at = ? WHERE id = (SELECT MIN(id) FROM inbox)').run(new Date(Date.now() - 2 * 60 * 60_000).toISOString());
     db.close();
     const again = await boot(home, slack);
-    const problem = await until('the reason', async () => (await overview(again.api)).workspaces[0]?.problem);
+    const problem = await until('both reasons', async () => {
+      const now = (await overview(again.api)).workspaces[0]?.problem;
+      return now?.includes('Events wait') && now;
+    });
     expect(problem).toMatch(/were dropped \(1\)\. Events wait until Slack answers again\./);
   });
 

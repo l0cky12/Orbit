@@ -25,7 +25,6 @@ pub enum Action {
     ReadRoom { room: String },
     CreateRoom { title: String, members: Vec<String> },
     UpdateRoom { room: String, title: Option<String>, members: Option<Vec<String>> },
-    /// Without a speaker, every Bot of the room replies.
     SetSpeaker { room: String, speaker: Option<String> },
     DeleteRoom { room: String },
     PostToRoom { room: String, text: String, id: Option<String> },
