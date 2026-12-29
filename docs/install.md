@@ -64,6 +64,22 @@ Skydocked is now in your application launcher. You can also start it with `orbit
 
 `makepkg` builds the last commit of your clone. It ignores changes that you have not committed.
 
+### Try a build without installing it
+
+Each run of the **Package** workflow has an `orbit-desktop` artifact with the Arch package and `skydocked-test-build.sh`. The script runs the package with a separate, empty profile, so your installed Skydocked and its data stay as they are. Web links still open in your default browser.
+
+1. Download the `orbit-desktop` artifact and extract the ZIP file.
+
+2. Quit Skydocked from its tray icon.
+
+3. In the extracted folder, run the script.
+
+	```sh
+	bash skydocked-test-build.sh orbit-desktop-*.pkg.tar.zst
+	```
+
+The script prints the folder of the test profile, and the command that opens the same profile again.
+
 ### Install from the AUR
 
 An AUR package is planned for v1.0 and does not exist yet. An AUR package with a similar name is not from this project. This page will name the package when it is published.
