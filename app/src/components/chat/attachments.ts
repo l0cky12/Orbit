@@ -79,7 +79,12 @@ export function sendWithFiles(botId: string, draft: string) {
     if (files.length && !draft.trim()) toast("Type an answer first. The files stay here until the questions are done.");
     return sendMessage(draft);
   }
-  sendMessage(messageWith(draft, files), { isUnchanged: () => pendingFor(botId) === files, onSent: () => setPending(botId, []) });
+  sendMessage(messageWith(draft, files), {
+    draft,
+    isUnchanged: () => pendingFor(botId) === files,
+    onSent: () => setPending(botId, []),
+    onReturned: () => files.length && setPending(botId, [...files, ...pendingFor(botId)]),
+  });
 }
 
 export async function loadImage({ path, type }: SentFile): Promise<string | null> {
