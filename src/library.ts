@@ -1,9 +1,11 @@
 import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { errorMessage } from './logger.js';
 import { hasCode, readUpTo, type Workspace, type WorkspaceFile } from './workspace.js';
 
 const WALK_LIMITS = { entries: 5_000, depth: 20 };
+const LIST_BATCH_TURNS = 4;
 const MAX_TEXT_BYTES = 262_144;
 const MAX_IMAGE_BYTES = 8_388_608;
 
@@ -39,6 +41,7 @@ const TYPES: Readonly<Record<string, string>> = {
 };
 
 export type LibraryFile = { path: string; type: string; size: number; modifiedAt: string };
+type Listing = { files: LibraryFile[]; truncated: boolean };
 export type Preview = { kind: 'text'; text: string; truncated: boolean } | { kind: 'image'; data: string } | { kind: 'none'; reason: 'too_large' | 'not_supported' };
 
 /* The size when the file was opened. The stream never holds more, and holds less only if the file was cut short. */
@@ -69,12 +72,26 @@ function decode(bytes: Buffer, truncated: boolean): string | null {
 
 export class Library {
   readonly #workspace: Workspace;
+  #pendingList: Promise<Listing> | undefined;
 
   constructor(workspace: Workspace) {
     this.#workspace = workspace;
   }
 
-  async list(): Promise<{ files: LibraryFile[]; truncated: boolean }> {
+  async list(): Promise<Listing> {
+    if (!this.#pendingList) {
+      this.#pendingList = this.#walk();
+      return this.#pendingList;
+    }
+    const { files, truncated } = await this.#pendingList;
+    return { files: files.map((file) => ({ ...file })), truncated };
+  }
+
+  async #walk() {
+    // New HTTP connections can arrive one per poll. Give a burst a few turns without a fixed delay.
+    for (let i = 0; i < LIST_BATCH_TURNS; i++) await setImmediate();
+    // A refresh must never join a walk that may already have passed a changed file.
+    this.#pendingList = undefined;
     const { files, truncated } = await this.#workspace.files(WALK_LIMITS, isHidden);
     files.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime() || a.path.localeCompare(b.path));
     return { files: files.map(describe), truncated };
