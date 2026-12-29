@@ -39,6 +39,7 @@ export interface RoomMember {
 }
 
 export interface RoomSummary {
+  readonly routing?: true;
   readonly id: string;
   readonly title: string;
   readonly createdAt: string;

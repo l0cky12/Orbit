@@ -57,6 +57,7 @@ type Snapshot = z.infer<ReturnType<typeof snapshot>>;
 
 function assertIdle({ db, log }: Pick<Storage, 'db' | 'log'>) {
   if (db.prepare('SELECT 1 FROM chat_pending LIMIT 1').get() || log.sessionsWithOpenTurn().length
+    || db.prepare('SELECT 1 FROM room_routes LIMIT 1').get()
     || db.prepare("SELECT 1 FROM agent_inbox WHERE state = 'running' OR (state = 'waiting' AND wakes = 1)").get()
     || db.prepare("SELECT 1 FROM subagents WHERE status = 'running'").get()
     || db.prepare("SELECT 1 FROM draft_cards WHERE state = 'sending'").get()) {

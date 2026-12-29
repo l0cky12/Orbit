@@ -62,7 +62,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shows('[data-action="new-room"]');
     assert.equal(await tab.evaluate('document.querySelectorAll(".room-row").length'), 0);
   });
-  await step('the room shortcut finds Bots and keeps the lead while filtering', async () => {
+  await step('the room shortcut finds Bots and keeps hidden selections while filtering', async () => {
     await tab.click('[data-action="new-room"]');
     await shows('dialog[open] .room-picks');
     await tab.click('dialog[open] .dialog-close');
@@ -85,16 +85,17 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('Enter');
     await says('.room-picks [role="status"]', '2 selected');
     await tab.key('Escape');
-    await says('dialog[open] .room-picks', 'Lead');
+    await says('dialog[open] .room-picks', 'The Bots decide who should respond');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".room-picks input:checked").length'), 2);
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
     await shows('.room-pane #composer-input');
     await shows('.room-row[aria-current]');
-    assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message Marlow, or @ a Bot');
+    assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message the room or @ a Bot');
     const { rooms } = await agent.http('GET', '/v1/rooms');
     assert.deepEqual(rooms[0].members.map(({ id }) => id), ['marlow', 'pip']);
   });
-  await step('a message goes to the lead, and the answer shows with its name', async () => {
+  await step('an ordinary message shows the name of the Bot chosen by the test provider', async () => {
     await say('hello team');
     await bubbles('hello team');
     await bubbles('ok');
@@ -186,7 +187,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await hides('.worker-menu');
     const { room } = await agent.http('GET', `/v1/rooms/${(await agent.http('GET', '/v1/rooms')).rooms[0].id}`);
     const worker = room.subagents.find(({ title }) => title === 'Keys');
-    const heard = JSON.stringify([...await agent.events(room.members[0].sessionId), ...await agent.events(worker.sessionId)]);
+    const heard = JSON.stringify([...await agent.events(room.members.find(({ id }) => id === 'marlow').sessionId), ...await agent.events(worker.sessionId)]);
     assert.doesNotMatch(heard, /(room|worker)-test-value/);
     assert.match(heard, /ROOM_KEY/);
   });

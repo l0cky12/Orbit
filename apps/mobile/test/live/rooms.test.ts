@@ -51,8 +51,8 @@ test('a room of two Bots answers, and a worker of a Bot waits for approval and e
   expect(synced.status).toBe(200);
   expect((await client.agents()).map(({ name }) => name)).toEqual(['Marlow', 'Pip']);
 
-  const room = await client.createRoom('Trip', ['marlow', 'pip']);
-  expect(await client.rooms()).toMatchObject([{ id: room.id, title: 'Trip', members: [{ name: 'Marlow' }, { name: 'Pip' }], lastMessage: null }]);
+  const room = await client.createRoom('Trip', ['pip', 'marlow']);
+  expect(await client.rooms()).toMatchObject([{ id: room.id, title: 'Trip', members: [{ name: 'Pip' }, { name: 'Marlow' }], lastMessage: null }]);
   const send = createRoomSend({ client, roomId: room.id });
   send.type('hello there');
   expect(await send.send()).toBe(true);

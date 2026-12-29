@@ -77,7 +77,9 @@ async fn a_sync_gives_each_bot_a_session_once_and_sends_them() {
     })
     .await;
     daemon.client.multi_agent(action(bots(&["pip", "marlow"]))).await.unwrap();
-    daemon.client.multi_agent(action(bots(&["pip", "marlow"]))).await.unwrap();
+    let mut changed = bots(&["pip", "marlow"]);
+    changed["bots"][1]["about"] = json!("Checks forecasts.");
+    daemon.client.multi_agent(action(changed)).await.unwrap();
 
     let asked = daemon.asked();
     let lines: Vec<&str> = asked.iter().map(|(line, _)| line.as_str()).collect();
@@ -85,6 +87,7 @@ async fn a_sync_gives_each_bot_a_session_once_and_sends_them() {
     let agents = &asked[3].1["agents"];
     assert_eq!(agents[0], json!({ "id": "pip", "name": "PIP", "instructions": "Be brief.", "selection": null, "sessionId": "s1" }));
     assert_eq!(agents[1]["sessionId"], "s2");
+    assert_eq!(agents[1]["about"], "Checks forecasts.");
 }
 
 #[tokio::test(flavor = "multi_thread")]

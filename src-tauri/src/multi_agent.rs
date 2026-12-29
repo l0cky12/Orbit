@@ -12,6 +12,7 @@ use crate::{
 pub struct Bot {
     id: String,
     name: String,
+    about: Option<String>,
     instructions: String,
     selection: Option<Selection>,
 }
@@ -79,12 +80,16 @@ impl Client {
         let mut repaired = false;
         loop {
             let mut agents = Vec::new();
-            for Bot { id, name, instructions, selection } in bots {
+            for Bot { id, name, about, instructions, selection } in bots {
                 let session = match self.sessions.get(id) {
                     Some(session) => session,
                     None => self.create_session(id, name).await?,
                 };
-                agents.push(json!({ "id": id, "name": name, "instructions": instructions, "selection": selection, "sessionId": session }));
+                let mut agent = json!({ "id": id, "name": name, "instructions": instructions, "selection": selection, "sessionId": session });
+                if let Some(about) = about {
+                    agent["about"] = json!(about);
+                }
+                agents.push(agent);
             }
             match self.call(Method::PUT, &path_of(&["agents"]), Some(json!({ "agents": agents }))).await {
                 Err(ApiError::Missing(_)) if !repaired => {

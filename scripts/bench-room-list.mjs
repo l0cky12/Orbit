@@ -18,7 +18,7 @@ async function seed(build, database, rooms, seats, agents) {
   const db = openDatabase(database);
   try {
     createTables(db);
-    const agent = db.prepare('INSERT INTO agents VALUES (?, ?, ?, NULL, ?, ?)');
+    const agent = db.prepare('INSERT INTO agents (id, name, instructions, selection, session_id, position) VALUES (?, ?, ?, NULL, ?, ?)');
     const room = db.prepare('INSERT INTO rooms VALUES (?, ?, ?)');
     const seat = db.prepare('INSERT INTO room_members VALUES (?, ?, ?, ?, 0)');
     const event = db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');

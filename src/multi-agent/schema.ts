@@ -5,6 +5,7 @@ const TABLES = `
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  about TEXT NOT NULL DEFAULT '',
   instructions TEXT NOT NULL,
   selection TEXT,
   session_id TEXT NOT NULL UNIQUE,
@@ -75,9 +76,27 @@ CREATE TABLE IF NOT EXISTS room_messages (
   created_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS messages_by_room ON room_messages (room_id, seq);
+
+CREATE TABLE IF NOT EXISTS room_routes (
+  message_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS routes_by_room ON room_routes (room_id);
 `;
 
-export const createTables = (db: Db) => void db.exec(TABLES);
+export function createTables(db: Db) {
+  db.exec(TABLES);
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM pragma_table_info('agents') WHERE name = 'about'").get()) return;
+    db.exec("ALTER TABLE agents ADD COLUMN about TEXT NOT NULL DEFAULT ''");
+    // Existing Home profiles can go unchanged for the lifetime of a daemon.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'home_profile'").get()) {
+      db.exec(`UPDATE agents SET about = json_extract(profile.value, '$.about')
+        FROM home_profile, json_each(home_profile.preferences) AS profile
+        WHERE agents.id = profile.key AND profile.type = 'object' AND json_extract(profile.value, '$.about') IS NOT NULL`);
+    }
+  }).immediate();
+}
 
 export class Refused extends Error {
   readonly kind: 'missing' | 'invalid' | 'conflict' | 'queued';

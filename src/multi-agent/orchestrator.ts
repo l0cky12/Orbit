@@ -44,7 +44,13 @@ export class Orchestrator {
     this.#turns = new Turns(db, log);
     this.roster = new Roster(db, secrets);
     this.subagents = new Subagents({ cards, db, log, engine, secrets, logger, inbox: this.#inbox, turns: this.#turns });
-    this.rooms = new Rooms({ cards, turns: this.#turns, db, log, engine, secrets, inbox: this.#inbox, roster: this.roster, subagents: this.subagents, dropSession: (id) => this.#dropSession(id), settleTurns: () => this.#settleTurns() });
+    this.rooms = new Rooms({
+      cards, db, log, engine, secrets, logger,
+      turns: this.#turns, inbox: this.#inbox, roster: this.roster, subagents: this.subagents,
+      dropSession: (id) => this.#dropSession(id),
+      settleTurns: () => this.#settleTurns(),
+      schedule: () => this.#schedule(),
+    });
     const own = orchestrationTools(this, deps);
     this.#toolNames = own.map(({ spec }) => spec.name);
     tools.add(own);
@@ -59,6 +65,7 @@ export class Orchestrator {
   stop(): void {
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.rooms.pauseRouting();
   }
 
   syncRoster(agents: Agent[]): Agent[] {
@@ -135,7 +142,12 @@ export class Orchestrator {
   }
 
   reconcile(): void {
-    for (const [name, step] of Object.entries({ subagents: () => this.subagents.settle(), turns: () => this.#settleTurns(), wakes: () => this.#wake() })) {
+    for (const [name, step] of Object.entries({
+      subagents: () => this.subagents.settle(),
+      turns: () => this.#settleTurns(),
+      routes: () => this.#unsubscribe && this.rooms.routePending(),
+      wakes: () => this.#wake(),
+    })) {
       try {
         step();
       } catch (error) {

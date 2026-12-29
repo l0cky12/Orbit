@@ -123,7 +123,7 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
   }, [room.messages]);
   return (
     <>
-      {items.length === 0 && <p className="room-empty">Use @ to ask different Bots at the same time. Without a mention, the lead Bot answers.</p>}
+      {items.length === 0 && <p className="room-empty">Send a message and the Bots will decide who should respond. Use @ to ask one or more Bots directly.</p>}
       {items.map((item, at) => (
         <Entry item={item} gap={gapBefore(item, items[at - 1])} botId={room.id} key={item.id} />
       ))}
@@ -144,9 +144,10 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
 
 function Working({ room }: { room: RoomView }) {
   const active = room.members.filter(({ status }) => status !== "idle");
-  if (!active.length) return null;
+  if (!active.length && !room.routing) return null;
   return (
     <div className="room-activity" role="group" aria-label="Active Bots" aria-live="polite">
+      {room.routing && <span className="room-task">Choosing who should respond…</span>}
       {active.map(({ id, name, sessionId, turnId, status }) => (
         <div className="room-task" key={id}>
           <Face id={id} size="20px" />
@@ -260,7 +261,6 @@ function RoomComposer({ room }: { room: RoomView }) {
     event.preventDefault();
     send();
   };
-  const lead = room.members[0]?.name;
   return (
     <form className={cx("composer", text.trim() && "has-text")} id="composer" data-mode="idle" onSubmit={onSubmit}>
       <textarea
@@ -270,7 +270,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
-        placeholder={lead ? `Message ${lead}, or @ a Bot` : "Message the room"}
+        placeholder="Message the room or @ a Bot"
         value={text}
         aria-autocomplete="list"
         aria-haspopup="listbox"
@@ -311,7 +311,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
     });
   }, [room?.messages]);
   const working = room ? workingLine(room.members) : "";
-  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0}` });
+  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${room?.routing ?? false} ${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0}` });
   const fill = useFill(bot);
   return (
     <main className="chat room-pane" id="chat" style={fill}>

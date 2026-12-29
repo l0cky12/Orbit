@@ -11,6 +11,7 @@ import { instructionsOf } from "./core";
 interface RosterBot {
   readonly id: string;
   readonly name: string;
+  readonly about: string;
   readonly instructions: string;
   readonly selection: Selection | null;
 }
@@ -35,7 +36,7 @@ export type TeamAction =
 function rosterOf(): RosterBot[] {
   return core.snapshot().bots.map((bot) => {
     const choice = currentChoice(bot.selection);
-    return { id: bot.id, name: bot.name, instructions: instructionsOf(bot), selection: (choice && selectionOf(choice)) ?? bot.selection ?? null };
+    return { id: bot.id, name: bot.name, about: bot.about, instructions: instructionsOf(bot), selection: (choice && selectionOf(choice)) ?? bot.selection ?? null };
   });
 }
 

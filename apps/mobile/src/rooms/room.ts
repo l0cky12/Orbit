@@ -5,14 +5,14 @@ import type { Approval, RoomSummary, RoomView } from './schema';
 
 type Chip = { text: 'Working' | 'Needs you'; tone: 'accent' | 'warn' };
 
-export function chipOf({ members }: Pick<RoomSummary, 'members'>): Chip | null {
+export function chipOf({ members, routing }: Pick<RoomSummary, 'members' | 'routing'>): Chip | null {
   if (members.some(({ status, asks }) => asks || status === 'waiting_approval')) return { text: 'Needs you', tone: 'warn' };
-  return members.some(({ status }) => status === 'running') ? { text: 'Working', tone: 'accent' } : null;
+  return routing || members.some(({ status }) => status === 'running') ? { text: 'Working', tone: 'accent' } : null;
 }
 
-export function workingText({ members, approvals }: Pick<RoomView, 'members' | 'approvals'>): string | null {
+export function workingText({ members, approvals, routing }: Pick<RoomView, 'members' | 'approvals' | 'routing'>): string | null {
   const busy = members.filter(({ status }) => status !== 'idle').map(({ name }) => name);
-  if (busy.length === 0) return null;
+  if (busy.length === 0) return routing ? 'Choosing who should respond…' : null;
   if (approvals.length > 0 || members.some(({ status }) => status === 'waiting_approval')) return 'Waiting for your approval';
   if (busy.length === 1) return `${busy[0]} is working`;
   const [first, second] = busy;

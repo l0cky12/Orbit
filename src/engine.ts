@@ -488,6 +488,19 @@ export class Engine {
     }
   }
 
+  /** A routing decision uses a room seat's provider and sharing grants, without opening a Bot turn. */
+  async chooseResponders(sessionId: string, selection: Selection | null, system: string, input: string, signal: AbortSignal): Promise<ModelReply> {
+    return this.#models.run(sessionId, selection?.provider ?? this.#providers.configured, signal, () => {
+      // The room may have dropped this seat while the call waited for capacity.
+      if (!this.#hooks?.personaOf(sessionId)) throw new Error('The routing Bot left the room.');
+      const provider = this.#guarded({ sessionId, selection, voiceCall: undefined }, () => {});
+      return untilAborted(signal, provider.complete({
+        system, tools: [], allowTools: false,
+        messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
+      }, signal));
+    });
+  }
+
   async #restrictedTurn(sessionId: string, turn: Turn, origin: RestrictedOrigin, events: AgentEvent[], signal: AbortSignal, step: 'start_segment' | 'call_model'): Promise<EventBody[]> {
     const { turnId } = turn;
     if (!this.#suggestions) throw new Error('This Google read is unavailable.');

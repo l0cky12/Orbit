@@ -30,7 +30,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
 - [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link to send the Bot to a call, save notes from captions on your computer and optionally answer `@Bot` questions in Meet chat
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
-- Group rooms, where you and two or more Bots share one conversation. `@` a Bot to give it the message, and the first Bot answers when you name nobody
+- Group rooms, where you and two or more Bots share one conversation. The Bots decide who should respond based on the request, their roles and recent messages. Use `@` to ask one or more Bots directly
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name

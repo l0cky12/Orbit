@@ -3,6 +3,7 @@ import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog } from '../src/events.js';
+import { ROUTING_SYSTEM } from '../src/multi-agent/room-routing.js';
 import { mentioned } from '../src/multi-agent/mentions.js';
 import type { RoomSummary, RoomView } from '../src/multi-agent/rooms.js';
 import type { Provider } from '../src/provider.js';
@@ -15,8 +16,17 @@ const lines = ({ messages }: RoomView) => messages.map(({ kind, authorName, text
 
 const question = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }, { id: 'bus', label: 'Bus' }] }] };
 
+// These scenarios script Pip as the responder for ordinary messages, independent of the seat order.
+function withPip(provider: Provider): Provider {
+  const router = new Cast(({ heard }) => {
+    const { bots } = JSON.parse(heard) as { bots: { id: number; name: string }[] };
+    return JSON.stringify({ responders: [bots.find(({ name }) => name === 'Pip')?.id] });
+  });
+  return { complete: (request, signal) => (request.system === ROUTING_SYSTEM ? router : provider).complete(request, signal) };
+}
+
 async function openRoom(provider: Provider, home: Home = makeHome()) {
-  const { api, daemon } = await startInProcess(home, provider);
+  const { api, daemon } = await startInProcess(home, withPip(provider));
   const bots = await enlist(api, 'Pip', 'Quill', 'Marlow');
   const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Launch', members: ['bot-pip', 'bot-quill', 'bot-marlow'] });
   return { api, daemon, bots, room, home };
@@ -86,7 +96,7 @@ describe.concurrent('a group room', () => {
     expect(detail.lastMessage).toEqual(firstSummary?.lastMessage);
   });
 
-  it('sends a message to each Bot it names, and to the first Bot when it names none', async ({ expect }) => {
+  it('sends a message to each Bot it names, and to the chosen Bot when it names none', async ({ expect }) => {
     const provider = new Cast(({ who }) => `${who} here`);
     const { api, room } = await openRoom(provider);
     await say(api, room, 'hello all');
@@ -124,7 +134,7 @@ describe.concurrent('a group room', () => {
     expect(lines(full).at(-1)).toContain('answered each other 6 times');
     await daemon.stop();
 
-    const { api: again } = await startInProcess(home, endless());
+    const { api: again } = await startInProcess(home, withPip(endless()));
     const restored = await readRoom(again, room.id);
     expect(lines(restored)).toEqual(lines(full));
     expect(restored.members.map(({ name }) => name)).toEqual(['Pip', 'Quill', 'Marlow']);
@@ -380,7 +390,7 @@ describe.concurrent('a group room', () => {
     await expect(create(['bot-pip', 'bot-nobody'])).rejects.toThrow('404: there is no Bot bot-nobody');
     await syncBots(api, { Quill: bots.Quill!, Marlow: bots.Marlow! });
     expect((await readRoom(api, room.id)).members.map(({ name }) => name)).toEqual(['Quill', 'Marlow']);
-    await say(api, room, 'who leads now?');
+    await say(api, room, '@Quill who is here?');
     expect(lines(await quietRoom(api, room.id)).at(-1)).toBe('Quill: Quill here');
     await api.call('DELETE', `/v1/rooms/${room.id}`);
     await expect(readRoom(api, room.id)).rejects.toThrow('404: there is no such room');

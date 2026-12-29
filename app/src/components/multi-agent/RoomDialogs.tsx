@@ -18,7 +18,7 @@ function Picks({ chosen, onChange }: { chosen: readonly string[]; onChange: (nex
   return (
     <fieldset className="room-picks">
       <legend>Bots in the room</legend>
-      <p className="fine">The first Bot you pick leads. It gets each message that names nobody.</p>
+      <p className="fine">The Bots decide who should respond. Use @ to ask one or more Bots directly.</p>
       <Field
         label="Find a Bot" value={query} onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -33,14 +33,13 @@ function Picks({ chosen, onChange }: { chosen: readonly string[]; onChange: (nex
       <p className="fine" role="status">{matches.length ? "" : "No matching Bots. "}{chosen.length} selected</p>
       <ul>
         {matches.map((bot) => {
-          const at = chosen.indexOf(bot.id);
+          const picked = chosen.includes(bot.id);
           return (
             <li key={bot.id}>
               <label>
-                <input type="checkbox" data-pick={bot.id} checked={at >= 0} disabled={at < 0 && chosen.length >= MEMBERS_LIMIT} onChange={() => toggle(bot.id)} />
+                <input type="checkbox" data-pick={bot.id} checked={picked} disabled={!picked && chosen.length >= MEMBERS_LIMIT} onChange={() => toggle(bot.id)} />
                 <Avatar bot={bot} size="24px" />
                 <span className="room-pick-name">{bot.name}</span>
-                {at >= 0 && <small className="room-pick-order">{at === 0 ? "Lead" : at + 1}</small>}
               </label>
             </li>
           );

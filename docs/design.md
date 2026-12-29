@@ -220,15 +220,25 @@ The model reads in the context of the turn that a teammate or a worker wrote it,
 
 A room has one timeline, and each Bot in it has a session of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
 
-- A message that names Bots with `@Name` goes to each of them.
+- A message that names room members with `@Name` or `@id` goes straight to each named Bot once, without a routing call. Unknown names are ignored. If no member matches, the message follows the ordinary room rules.
+- For an ordinary message the Bots decide who should respond. They usually pick one Bot, keep revisions with the previous author and can split independent work between specialists. A room down to one Bot sends it the message directly.
 - Send `@Weather forecast` and then `@Research sources` without waiting. Different Bots can answer in either order. The same Bot takes messages in room order.
 - The desktop room quotes the original request above each reply. Stop beside a Bot cancels its current turn. Stop all also clears queued work and stops the room’s workers.
 - If a send is unconfirmed, Retry uses the same message id so the room accepts it only once. Pending sends stay in the app window until dismissed or confirmed.
 - A question or a message draft of a Bot shows in the room until the user settles it. The turn that carries the answer stays in the chain of the turn that asked, and its reply goes to the room.
-- A message of the user that names nobody goes to the lead, which is the first Bot of the room.
 - A message of a Bot that names nobody goes to nobody, so the exchange ends.
 
 A Bot reads what was said since its last turn when its next one starts.
+
+#### Choosing responders
+
+One tool-free call uses a room member’s model. A member using the daemon default takes precedence, with ties settled by stable Bot ID. The order of the member list only affects display. The call includes the current request, up to eight earlier room messages and the members’ names and descriptions. When a description is missing, a short excerpt of instructions can fill in for Bots using the same provider. The selector has no access to private chats, memories or tools. The usual secret redaction and Google sharing checks apply.
+
+The daemon reserves a place in each eligible Bot’s inbox before asking the model. It decides one message at a time per room, outside the database transaction. Only validated selections keep their places. Removing and re-adding a Bot gives it a new seat, so an old selection cannot wake it. Stop all clears outstanding decisions. A restart retries an unfinished decision and preserves delivery order.
+
+If the provider fails, the 15-second deadline expires or the model gives an invalid choice, the room asks you to resend with an @mention. The deadline includes time spent waiting for model capacity. The provider may charge for selection even though it runs outside Bot turns and does not appear in turn usage. You can use @ to skip that call.
+
+Run `npm run verify:room-routing` with a signed-in Codex CLI to check responder choices in a temporary room. It makes ten live selection calls and two direct requests with scripted replies. In a local run, the ordinary requests took 3.3 to 5.5 seconds each including selection. Actual times depend on the provider.
 
 ### Limits
 

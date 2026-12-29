@@ -243,7 +243,7 @@ test("agentd gets no roster while it is not connected, and then the whole one", 
   assert.deepEqual(lastSync().bots.map(({ id }) => id), bots.map(({ id }) => id));
   for (const sent of lastSync().bots) {
     const bot = bots.find(({ id }) => id === sent.id);
-    assert.deepEqual([sent.name, sent.instructions], [bot.name, instructionsOf(bot)]);
+    assert.deepEqual([sent.name, sent.about, sent.instructions], [bot.name, bot.about, instructionsOf(bot)]);
     assert.match(sent.instructions, new RegExp(`The user calls you "${bot.name}"`));
   }
 });
@@ -258,6 +258,9 @@ test("a change of a name or of the instructions is sent, and one that does not s
   await settled();
   assert.equal(syncs().length, before + 1);
   assert.equal(lastSync().bots.find(({ id }) => id === first.id).name, "Pipster");
+  core.updateBot({ botId: second.id, patch: { about: "Checks forecasts." } });
+  await settled();
+  assert.equal(lastSync().bots.find(({ id }) => id === second.id).about, "Checks forecasts.");
   core.updateBot({ botId: second.id, patch: { instructions: "Always answer in rhyme." } });
   await settled();
   assert.match(lastSync().bots.find(({ id }) => id === second.id).instructions, /Always answer in rhyme\./);
