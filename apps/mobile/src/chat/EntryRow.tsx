@@ -43,6 +43,7 @@ export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isR
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call': {
+      if (entry.state === 'blocked' && entry.reason) return <Label variant="small" color="textSoft">{entry.reason}</Label>;
       if (entry.state === 'ok' && entry.teammateReceipt) return <Label variant="small" color="textSoft">{entry.teammateReceipt}</Label>;
       const written = writtenPage(entry);
       if (written) return <PageCard {...written} />;

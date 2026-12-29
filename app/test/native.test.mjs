@@ -665,3 +665,16 @@ test("writing statuses follow the request regardless of the note-taking app", ()
   assert.equal(label("Find files in my vault"), "Rounding up files…");
   assert.equal(label("Look in Obsidian for the brief"), "Looking into this…");
 });
+
+test("a blocked action stays visible in chat with a local explanation", () => {
+  const pending = addEvents(emptyChat, [started(1, "Write a note"), { seq: 2, at: at(0), turnId: "turn-1", kind: "review_started" }]);
+  assert.equal(pending.status.label, "Checking…");
+  const done = addEvents(pending, [
+    { ...asks(3, "blocked")[0], turnId: "turn-1", access: "rejected" },
+    { seq: 4, at: at(0), kind: "tool_result", callId: "blocked", status: "denied", output: "Not run: the user set a rule that never runs write_file." },
+  ]);
+  const item = done.items.at(-1);
+  assert.equal(hasChatCard(item), true);
+  assert.equal(item.title, "Your rule blocks this action.");
+  assert.notEqual(done.status.label, "Checking…");
+});

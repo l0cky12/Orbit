@@ -274,7 +274,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           ...(event.status === "denied" && item.took === "Blocked"
-            ? { title: event.output.startsWith("Not run: the user set a rule") ? "Your rule blocks this action." : "This action is blocked.", steps: [] }
+            ? { blocked: true, title: event.output.startsWith("Not run: the user set a rule") ? "Your rule blocks this action." : "This action is blocked.", steps: [] }
             : { steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }] }),
           ...endedPageCall(item.pageCall, event.status === "ok", event.output),
         });

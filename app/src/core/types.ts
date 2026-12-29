@@ -181,6 +181,7 @@ export interface TeammateMessage {
 
 export interface ToolItem extends ItemBase<"tool"> {
   readonly policyReason?: string;
+  readonly blocked?: boolean;
   readonly title: string;
   readonly app: IconName;
   readonly state: "running" | "done";
