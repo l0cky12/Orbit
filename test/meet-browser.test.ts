@@ -21,7 +21,7 @@ const call = `<button aria-label="Leave call"></button>
   <textarea hidden aria-label="Send a message" onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.value;this.value=''}"></textarea>`;
 
 /** Serve the fixture in the tab with DevTools. The network filter denies all connections. */
-async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[] } = {}) {
+async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[], width = 0 } = {}) {
   const home = savedHome ?? makeHome().path;
   const browser = await launchForMeet({ program: program!, args, home, logger: createLogger((value) => value), isAllowed: () => false }, join(home, 'test-profile'), !!savedHome);
   let page = '';
@@ -42,6 +42,10 @@ async function fixture(html: string, signedIn = false, replies = true, savedHome
       if (method === 'Target.attachToTarget') {
         page = (result as { sessionId: string }).sessionId;
         await browser.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] }, page);
+        if (width) {
+          const { windowId } = await browser.send<{ windowId: number }>('Browser.getWindowForTarget', { targetId: params?.targetId });
+          await browser.send('Browser.setWindowBounds', { windowId, bounds: { width, height: 800 } });
+        }
       }
       if (method === 'Runtime.callFunctionOn' && hold) await hold;
       return result;
@@ -112,6 +116,22 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
       } finally {
         await next.close();
       }
+    }
+  });
+
+  it('opens the chat in a window that the desktop made narrow', async ({ expect }) => {
+    const narrow = '<style>@media (max-width: 800px) { [aria-label="Chat with everyone"] { display: none } }</style>';
+    const room = await fixture(narrow + call, false, true, undefined, { width: 503 });
+    try {
+      expect(await room.evaluate('outerWidth')).toBe(503);
+      await until('the chat', async () => {
+        const view = await room.read();
+        return view.state === 'live' && view.chat;
+      });
+      expect(await room.send('Here.')).toBe(true);
+      expect(await room.evaluate('document.body.dataset.reply')).toBe('Here.');
+    } finally {
+      await room.close();
     }
   });
 

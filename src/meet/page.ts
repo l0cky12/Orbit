@@ -273,7 +273,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const outline = () => ({
     host: location.host, fields: document.querySelectorAll('textarea,[contenteditable]').length, isNamed: !!input(),
     messages: document.querySelectorAll('[data-message-id]').length, frames: document.querySelectorAll('iframe').length,
-    hasChatButton: !!chatButton(),
+    hasChatButton: !!chatButton(), width: innerWidth, controls: controls().length,
   });
   const chatButton = () => button(/^(chat with (?:everyone|others)|open chat|in-call messages|chat)\b/i) ||
     first('button[data-panel-id="2"],[role="button"][data-panel-id="2"]');

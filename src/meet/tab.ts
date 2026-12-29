@@ -26,6 +26,7 @@ type Reader = <T>(functionDeclaration: string, values?: unknown[]) => Promise<T>
 const ORIGIN = 'https://meet.google.com';
 const CHAT_ORIGIN = 'https://chat.google.com';
 const SENT_MS = 1_000;
+const PAGE_SIZE = { width: 1280, height: 900 };
 
 const framesIn = ({ frame, childFrames = [] }: FrameTree): FrameTree['frame'][] => [frame, ...childFrames.flatMap(framesIn)];
 
@@ -50,6 +51,8 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   await browser.send('Browser.setDownloadBehavior', { behavior: 'deny' });
   // A receive-only participant. Deny every capture permission even if the Bot profile had allowed it before.
   await browser.send('Browser.grantPermissions', { origin: ORIGIN, permissions: [] });
+  // A desktop that tiles its windows can make this one so narrow that Meet leaves out the chat button.
+  await send('Emulation.setDeviceMetricsOverride', { ...PAGE_SIZE, deviceScaleFactor: 0, mobile: false });
   const { frameId, errorText } = await send<{ frameId: string; errorText?: string }>('Page.navigate', { url: location + '?hl=en' });
   if (errorText) throw new Error('Meet did not load');
 
