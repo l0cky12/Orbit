@@ -259,8 +259,6 @@ const triggersFlow = {
       await press('open-connectors');
       await dialogs(3);
       await tab.click('dialog[open] [data-google-connect="gmail"]');
-      await becomes('document.querySelector("dialog[open] [data-sharing-consent]")');
-      await tab.click('dialog[open]:has([data-sharing-consent]) [type="submit"]');
       await becomes('document.querySelector("[data-google-service=\\"gmail\\"] [data-google-remove]")');
       await tab.key('Escape');
       await dialogs(2);

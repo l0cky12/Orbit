@@ -726,8 +726,6 @@ check("the search in Apps finds Gmail by its connected account", async (t) => {
 async function connectGmail(t) {
   await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
   await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
-  await t.see(OPEN_DIALOG, "Share Google data with");
-  await t.click(`${OPEN_DIALOG}:has([data-sharing-consent]) [type="submit"]`);
 }
 check("the search in Apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);

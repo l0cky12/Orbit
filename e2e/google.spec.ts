@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { allowGoogleSharing, openApp } from "./helpers";
+import { openApp } from "./helpers";
 
 const services = ["Gmail", "Google Calendar", "Google Sheets", "Google Docs", "Google Sites", "Google Drive", "Google Tasks", "Google Slides", "Google Contacts"];
 
@@ -12,7 +12,6 @@ for (const service of services.slice(1)) {
     const card = apps.locator("[data-google-service]").filter({ hasText: service });
     await expect(card.locator(".app-tile svg")).toBeVisible();
     await card.getByRole("button", { name: `Connect ${service}` }).click();
-    await allowGoogleSharing(page);
     await expect(card.getByText("Connecting...")).toBeVisible();
     await expect(card.getByText("ana@example.com · Default")).toBeVisible();
     await expect(card.getByText("Connected", { exact: true })).toBeVisible();
@@ -36,7 +35,6 @@ test("every Google app has its own Connect button, there is no connect-all contr
   for (const service of services) await expect(apps.getByRole("button", { name: `Connect ${service}`, exact: true })).toBeEnabled();
   await apps.screenshot({ path: info.outputPath("google-apps.png") });
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
-  await allowGoogleSharing(page);
   await expect(apps.getByText("ana@example.com · Default")).toHaveCount(1);
   for (const [index, service] of services.slice(1).entries()) {
     await apps.getByRole("button", { name: `Connect ${service}`, exact: true }).click();

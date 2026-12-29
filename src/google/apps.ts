@@ -14,6 +14,7 @@ import { GoogleAccounts, Nickname, type GoogleAccount, type ReadRenewals } from 
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type EndedReason, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { needsCalendarCheck } from './calendar.js';
+import type { GoogleSharing } from './sharing.js';
 import { TOOLS, type Google } from './tools.js';
 
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
@@ -25,14 +26,14 @@ const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
 /** Apps before the separate Connect buttons can still ask for `all`. */
-export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), shareWith: z.string().min(1).max(200).optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleNickname = z.strictObject({ nickname: Nickname });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
+type Login = { shareWith: string | undefined; attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
 const NOT_SET_UP = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
@@ -78,6 +79,7 @@ type Standing = 'current' | 'changed' | { ended: EndedReason };
 type Watch = { adopt: () => void; standing: () => Standing };
 
 export class GoogleApps {
+  readonly #sharing: GoogleSharing | undefined;
   readonly #config: Config;
   readonly #mcp: McpServers;
   readonly #secrets: Secrets;
@@ -93,9 +95,10 @@ export class GoogleApps {
   #login: Login | null = null;
   #origin = '';
 
-  constructor(deps: { config: Config; mcp: McpServers; secrets: Secrets; log: Logger; client: OAuthClient | null; urls: GoogleUrls; openVault: () => Promise<Keychain>; isTaken(server: string): boolean }) {
+  constructor(deps: { sharing?: GoogleSharing; config: Config; mcp: McpServers; secrets: Secrets; log: Logger; client: OAuthClient | null; urls: GoogleUrls; openVault: () => Promise<Keychain>; isTaken(server: string): boolean }) {
     const { config, mcp, secrets, log, client, urls, openVault } = deps;
     this.#isTaken = deps.isTaken;
+    this.#sharing = deps.sharing;
     this.#config = config;
     this.#mcp = mcp;
     this.#secrets = secrets;
@@ -137,14 +140,14 @@ export class GoogleApps {
     };
   }
 
-  startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
+  startLogin({ service, account, attempt, shareWith }: z.infer<typeof StartGoogleLogin>) {
     if (service === 'all') throw new ConnectorProblem('invalid', 'Restart Skydocked, then connect each Google app on its own.');
     const { accounts } = this.#ready();
     if (this.#uninstalling.has(service)) throw new ConnectorProblem('conflict', `Wait for ${labelOf(service)} to finish uninstalling.`);
     if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
-    this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
+    this.#login = { attempt, shareWith, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
       scopes: scopesOf([service]),
       consent: known ? known.ended !== null : accounts.isEmpty,
@@ -182,6 +185,13 @@ export class GoogleApps {
       if (missing === null) {
         if (this.#login === login) this.#login = null;
         this.#offerTools();
+        if (login.shareWith) {
+          try {
+            this.#sharing?.afterSignIn(login.shareWith);
+          } catch (error) {
+            this.#log.error('Google connected but sharing could not be saved', { error: errorMessage(error) });
+          }
+        }
         return null;
       }
       if (isLast) throw new Error('Google gave fewer permissions than Skydocked asked for. Remove the account from its Google services in Skydocked, then add it again.');

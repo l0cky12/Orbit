@@ -197,7 +197,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
+  const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   const google = new GoogleApps({
+    sharing,
     config,
     mcp,
     secrets,
@@ -236,11 +239,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null, ...(commandProxy && { commandProxy }) });
   const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
-  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
   const sorting = new AbortController();
   releases.push(() => sorting.abort());
   pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null)), sorting.signal);
-  const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   await removeChromiumProfile(config.home);
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });

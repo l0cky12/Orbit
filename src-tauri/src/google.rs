@@ -63,6 +63,8 @@ enum SignInState {
 pub struct GoogleSharing {
     recipients: Vec<Recipient>,
     default_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    share_on_connect: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -91,10 +93,19 @@ impl Client {
         understood(self.call(Method::PUT, "/v1/google/sharing", Some(json!({ "recipient": recipient, "allowed": allowed }))).await?)
     }
 
-    pub async fn start_google_login(&self, service: &str, account: Option<&str>, attempt: &str) -> Result<GoogleOverview, ApiError> {
+    pub async fn start_google_login(
+        &self,
+        service: &str,
+        account: Option<&str>,
+        attempt: &str,
+        share_with: Option<&str>,
+    ) -> Result<GoogleOverview, ApiError> {
         let mut body = json!({ "service": service, "attempt": attempt });
         if let Some(account) = account {
             body["account"] = json!(account);
+        }
+        if let Some(recipient) = share_with {
+            body["shareWith"] = json!(recipient);
         }
         understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
     }

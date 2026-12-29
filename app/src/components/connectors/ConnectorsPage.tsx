@@ -23,7 +23,7 @@ import { EnableSwitch } from "./EnableSwitch";
 import { openPreset } from "./ConnectorForm";
 import { GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
 import { GoogleSharingCard } from "./google/Sharing";
-import { useGoogle } from "./google/state";
+import { sharingOnConnect, useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
@@ -80,6 +80,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const overview = useOverview();
   const trouble = useTrouble();
   const google = useGoogle();
+  const sharing = sharingOnConnect(google);
   const slack = useSlack();
   const library = useSkills();
   const catalog = useCatalog();
@@ -130,7 +131,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       icon: <GoogleTile id={id} />,
       matches: value => appMatches(value, "Google", label, description, ...accounts.map(({ email }) => email)),
       open: () => openGoogleDetail(id, label, openAppDetail),
-      row: <GoogleServiceRow service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
+      row: <GoogleServiceRow sharing={sharing} service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
     });
   }
   if (slack.overview) items.push({
@@ -234,6 +235,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   ] : [category];
   const icons = items.filter(item => item.connected);
   const showCustom = all && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
+  const showsGoogle = visible.some(item => item.key.startsWith("google:"));
   const showSharing = !!google.overview && !!(google.sharing || google.sharingTrouble) &&
     (all || connected && services.some(({ accounts }) => accounts.length > 0) || category === "Productivity") &&
     matchesCatalog(query, "Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
@@ -269,10 +271,11 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
             {more.includes(category) ? category : "More"} <Icon name="chevronDown" size={16} />
           </button>
         </div>
+        {configured && (showsGoogle || pending) && sharing.note && <p className="google-share-note">{sharing.note}</p>}
         <div className="apps-results scrolls" ref={results}>
           {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
           {google.trouble && <GoogleTrouble trouble={google.trouble} />}
-          {google.overview && visible.some(item => item.key.startsWith("google:")) && <GoogleAvailability overview={google.overview} />}
+          {google.overview && showsGoogle && <GoogleAvailability overview={google.overview} />}
           {pending && <Group title="Signing in">{pending.row}</Group>}
           {slack.trouble && <p className="connector-trouble" role="alert">{slack.trouble}</p>}
           {library.trouble && <p className="connector-trouble" role="alert">{library.trouble}</p>}

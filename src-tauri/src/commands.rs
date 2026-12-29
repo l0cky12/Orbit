@@ -650,8 +650,14 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
+async fn start_google_login(
+    shell: State<'_, Shell>,
+    service: String,
+    account: Option<String>,
+    attempt: String,
+    share_with: Option<String>,
+) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt, share_with.as_deref()).await?;
     if let Some(page) = started.sign_in_url() {
         windows::open_google_sign_in(page)
             .await

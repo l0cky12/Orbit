@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { allowGoogleSharing } from "./helpers";
 
 async function marketplace(page: Page, theme = "dark") {
   await page.goto(`/?demo&theme=${theme}`);
@@ -88,7 +87,6 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
 test("connect and remove a simulated account, then open the templates website", async ({ page }) => {
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
-  await allowGoogleSharing(page);
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
   await dialog.getByRole("button", { name: "1 connected" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
@@ -389,8 +387,8 @@ test("app suggestions wrap, stay visible, and preview Google permissions without
   await expect(drive.getByRole("button", { name: "Connect Google Drive" })).toBeEnabled();
   await expect(page.locator("dialog[open]")).toHaveCount(1);
   await drive.getByRole("button", { name: "Connect Google Drive" }).click();
-  await expect(page.getByRole("dialog", { name: /Share Google data/ })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(drive.getByText("Connecting...")).toBeVisible();
+  await drive.getByRole("button", { name: "Cancel" }).click();
   await expect(drive.getByRole("button", { name: "Connect Google Drive" })).toBeEnabled();
 });
 
@@ -573,7 +571,6 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
 test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
-  await allowGoogleSharing(page);
   await expect(apps.getByText("ana@example.com · Default")).toBeVisible();
   await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Use ana@example.com" }).click();

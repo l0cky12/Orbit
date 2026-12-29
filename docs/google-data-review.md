@@ -4,7 +4,7 @@ Keep the OAuth project in Testing. The owner has verified the domain and saved t
 
 ## What Google asks Skydocked to demonstrate
 
-The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Users also need to choose whether a model provider may receive the results.
+The [Google Workspace developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) requires an in-app explanation of the data, purpose and recipients immediately before affirmative consent. A Google grant allows API access. Approving a tool lets a Bot perform a particular action. Skydocked names the default provider beside Connect when signing in will also enable sharing. The daemon saves this permission only after successful sign-in. Verify with Google that the inline disclosure and combined action meet its requirements before public release.
 
 The [restricted scope review](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) covers Gmail read and compose access and Drive metadata. Gmail summaries and drafting help users work with mail. Drive discovery lets users find existing files that Skydocked did not create. Explain why narrower scopes would prevent these tasks. Revisit whether a file picker could replace broad discovery before submission. Check the [actual scope list](../src/google/services.ts) against the project and the [release runbook](release-runbook.md#build-skydocked-with-google-sign-in).
 
@@ -44,7 +44,7 @@ The [sharing tests](../test/google-sharing.test.ts) use a simulated Google accou
 
 | Scenario | Expected result |
 | --- | --- |
-| Cancel the review or fail to save a new grant | No sign-in starts. A failed grant cannot enable sharing in the running daemon. |
+| Cancel or fail sign-in, stop sharing, or fail to save a new grant | No new sharing permission. A successful sign-in can still connect the account if saving permission fails. |
 | Approve a recipient and replay a fictional Gmail result | The approved recorder sees the result. A second recipient receives no copy until separately approved. |
 | Stop sharing, restart, change the server or switch OpenCode services | Skydocked blocks protected history. Withdrawing permission during a CLI startup prevents the prompt from reaching the program. |
 | Read saved facts, past summaries, transcripts or room messages | The unapproved recipient gets no Google text, including after a sender leaves the room or roster. |
@@ -67,7 +67,7 @@ The tests cover Skydocked’s built-in Google connectors. They cannot establish 
 
 Use a disposable account and fictional data. Record the shipping build in English. Sign in privately before recording. Exclude passwords, authorization codes, tokens and callback URLs.
 
-1. Show a single app, decline sharing and show the unchanged connection. Then connect the other eight apps one at a time, and explicitly approve the intended recipient. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
+1. Show the provider named by Connect, cancel sign-in and show that sharing is unchanged. Sign in successfully and check that only the named provider gained access. Stop sharing, then connect another app and verify sharing stays off. Choose Allow for the intended provider and connect the remaining apps one at a time. Show the real Google grant, app name and client ID in the address bar. Repeat for each production client.
 2. Search for and read a fictional email. Save a draft and approve a send to the same test account. Show which details reach the model and which go to the mailbox.
 3. Choose a calendar and create, edit and remove a guest-free event. Create and complete a task. Look up a fictional contact.
 4. Find a file and a Site by metadata. Create and edit a document, spreadsheet and presentation. Read each change back.
