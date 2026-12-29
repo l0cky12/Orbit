@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, ty
 import { isSimulated } from "../../native/bridge";
 import { openTemplates } from "../../native/templates";
 import { openMenu } from "../../ui/overlay-state";
-import { skills, useSkills } from "../../ui/skills";
+import { market, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
 import { hasUpdate, matchesCatalog, matchesPack } from "../../core/skills/packs";
 import { matchesObsidian, Skills } from "../dialogs/skills";
@@ -189,7 +189,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const icon = <PackMark id={pack.id} />;
     const open = () => openPack(entry, openAppDetail, back);
     const focused = focus?.pack?.repository === repository && focus.pack.id === pack.id;
-    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Download";
+    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Connect";
     items.push({
       key: `pack:${repository}/${pack.id}`, label: pack.name, category: pack.category || "Skills", pack: true, icon, open, hint: repository,
       managed: !!download, matches: value => matchesPack(value, entry),
@@ -287,6 +287,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
           {(all || personal) && <CatalogStatus />}
           {personal && (
             <>
+              <button className="pill is-quiet" disabled={catalog.loading} onClick={() => void market.refresh()}>Refresh catalog</button>
               {visible.some(item => item.pack) && (
                 <Group title="Skill packs">
                   {visible.filter(item => item.pack).map(({ key, row }) => <Fragment key={key}>{row}</Fragment>)}
