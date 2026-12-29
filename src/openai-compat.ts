@@ -11,7 +11,7 @@ import {
   type AssistantBlock,
   type Message,
   type ModelReply,
-  type ModelRequest,
+  type ModelListener, type ModelRequest,
   type Provider,
   type StopReason,
   type ToolSpec,
@@ -123,7 +123,7 @@ export class OpenAICompatibleProvider implements Provider {
     this.#key = key;
   }
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const { model, baseURL, direct } = this.#options;
     const url = `${baseURL}/chat/completions`;
     const body = this.#body(request);
@@ -136,7 +136,10 @@ export class OpenAICompatibleProvider implements Provider {
     let answeredBy = model;
     for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal, ...(direct && { direct }) }, Chunk)) {
       const choice = chunk.choices?.[0];
-      text += choice?.delta?.content ?? '';
+      if (choice?.delta?.content) {
+        text += choice.delta.content;
+        listener?.onText?.(choice.delta.content);
+      }
       refusal += choice?.delta?.refusal ?? '';
       for (const part of choice?.delta?.tool_calls ?? []) addCallPart(calls, part);
       for (const part of choice?.delta?.reasoning_details ?? []) addReasoning(reasoning, part);

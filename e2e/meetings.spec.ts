@@ -51,7 +51,8 @@ async function setup(page: Page) {
     return route.fulfill({ json: data });
   });
   await openApp(page, "/?demo&agentd&bot=pip");
-  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  // A closed dialog stays in the page until its animation ends, next to the one that opens after it.
+  const panel = page.getByRole("dialog", { name: "Google Meet" }).and(page.locator(":not(.is-closing)"));
   return {
     data, joins, panel,
     open: page.getByRole("button", { name: "Add meeting", exact: true }),

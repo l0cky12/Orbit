@@ -6,31 +6,40 @@ const { conversation, checkRoute, spokenSentences } = await load("/src/core/voic
 const { firstSpeech } = await load("/src/core/voice/read-aloud.ts");
 const tick = () => new Promise(setImmediate);
 
+/** A voice that the test plays by hand: `hear(n)` finishes the next n sentences. */
+function createVoice() {
+  let queue = [], heard = [];
+  return {
+    said: [], cuts: 0, isPaused: false,
+    say(sentences) { queue.push(...sentences); this.said.push(...sentences); },
+    pause() { this.isPaused = true; },
+    resume() { this.isPaused = false; },
+    cut() { this.cuts++; const left = queue.length > 0; queue = []; return left ? heard.join(" ") : null; },
+    next() { heard = []; },
+    hear(count = queue.length) { heard.push(...queue.splice(0, count)); },
+    get wasHeard() { return heard.length > 0; },
+    get isBusy() { return queue.length > 0; },
+  };
+}
+
 function fixture(t) {
-  const sent = [], stops = [], heard = [], failed = [], statuses = [];
+  const sent = [], failed = [], statuses = [], voice = createVoice();
   const call = conversation({
-    send(id, text) {
+    voice,
+    send(turn) {
       const request = Promise.withResolvers();
-      sent.push({ id, text, ...request });
+      sent.push({ ...turn, ...request });
       return request.promise;
-    },
-    async stop(id) { stops.push(id); },
-    play(sentences, ended) {
-      const clip = { sentences, ended, paused: false, pause() { this.paused = true; }, resume() { this.paused = false; }, stopped: false, stop() { this.stopped = true; } };
-      heard.push(clip);
-      return clip;
     },
     fail(error) { failed.push(error.message); call.close(); },
     status(value) { statuses.push(value); },
   });
   t.after(call.close);
-  let seq = 0;
-  const event = (kind, data) => call.event({ kind, seq: ++seq, ...data });
-  const say = (text) => call.input({ kind: "transcript", text });
-  const start = (turnId = sent.at(-1).id) => event("turn_started", { turnId });
-  const answer = (text) => event("assistant_message", { content: [{ type: "thinking", text: "internal" }, { type: "text", text }] });
-  const end = (status = "completed") => event("turn_ended", { status });
-  return { call, sent, stops, heard, failed, statuses, event, say, start, answer, end };
+  const update = (kind, data = {}, turnId = sent.at(-1).turnId) => call.update({ kind, turnId, ...data });
+  const speak = (text, goesOn = false) => { call.input({ kind: "speech" }); call.input({ kind: "transcript", text, goesOn }); };
+  const answer = (text) => update("say", { text });
+  const end = (status = "completed") => update("ended", { status });
+  return { call, sent, failed, statuses, voice, update, speak, answer, end };
 }
 
 test("offline calls reject external stages, unknown executables and system voices", () => {
@@ -47,104 +56,118 @@ test("speak short sentences without links, code blocks or markdown", () => {
   assert.deepEqual(spokenSentences("!!!"), []);
 });
 
-test("four hands-free turns, replay, barge-in, stale audio and hangup", (t) => {
-  const { call, say, start, answer, end, sent, heard, stops } = fixture(t);
-  say("My dog's name is Pepper.");
-  start("history"); answer("Old reply"); end();
-  start(); answer("I remember."); end();
-  assert.deepEqual(heard.map((a) => a.sentences), [["I remember."]]);
-  call.input({ kind: "speech" });
-  assert.ok(heard[0].paused);
-  say("What was her name?"); start(); answer("Pepper."); answer("Nice name."); end();
-  heard[0].ended();
-  assert.equal(heard.length, 2);
-  heard[1].ended();
-  assert.deepEqual(heard[2].sentences, ["Nice name."]);
-  say("What if it rains?"); start(); answer("Pack a towel.");
-  call.input({ kind: "speech" });
-  assert.ok(heard[3].paused);
-  say("What about her paws?");
-  assert.ok(heard[3].stopped);
-  assert.equal(sent.length, 3);
-  answer("Late"); end("cancelled");
-  assert.equal(sent.length, 4);
-  assert.deepEqual(stops, [sent[2].id]);
-  start(); answer("Dry them."); end();
-  assert.equal(heard.length, 5);
-  call.close(); say("gone"); answer("gone");
-  assert.ok(heard[4].stopped);
-  assert.equal(sent.length, 4);
-  assert.equal(new Set(sent.map((s) => s.id)).size, 4);
+test("each sentence is spoken as it arrives, and only for the current turn", (t) => {
+  const { speak, sent, voice, answer, end, update, statuses } = fixture(t);
+  speak("Can you hear me?");
+  assert.deepEqual(sent.map(({ text, heard, joins }) => [text, heard, joins]), [["Can you hear me?", undefined, undefined]]);
+  assert.equal(statuses.at(-1), "Thinking");
+  answer("Yes, I can hear you. ");
+  assert.deepEqual(voice.said, ["Yes, I can hear you."]);
+  assert.equal(statuses.at(-1), "Speaking");
+  update("say", { text: "Old reply." }, "another turn");
+  answer("What do **you** need?");
+  assert.deepEqual(voice.said, ["Yes, I can hear you.", "What do you need?"]);
+  end();
+  voice.hear();
+  speak("Nothing.");
+  assert.equal(sent.at(-1).heard, undefined);
+  assert.equal(statuses.includes("Listening"), false);
 });
 
-test("cancellation before acknowledgement targets just that request, even after hangup", async (t) => {
-  const { call, say, stops, sent } = fixture(t);
-  say("one"); call.input({ kind: "speech" }); call.close();
-  assert.deepEqual(stops, []);
-  sent[0].resolve(); await tick();
-  assert.deepEqual(stops, [sent[0].id]);
+test("words after a pause in a sentence join it while nothing was heard", (t) => {
+  const { speak, sent, voice, answer } = fixture(t);
+  speak("I want to book a table.");
+  answer("For how many? ");
+  speak("I want to book a table for Friday night.", true);
+  assert.deepEqual(sent.map(({ text, joins, heard }) => ({ text, joins, heard })), [
+    { text: "I want to book a table.", joins: undefined, heard: undefined },
+    { text: "I want to book a table for Friday night.", joins: true, heard: undefined },
+  ]);
+  assert.equal(voice.isBusy, false);
+  speak("At seven.");
+  assert.equal(sent.at(-1).text, "I want to book a table for Friday night. At seven.");
+});
+
+test("a noise after a sentence changes nothing, and new words after an answer stand alone", (t) => {
+  const { speak, sent, voice, answer } = fixture(t);
+  speak("Tell me a story.");
+  speak("Tell me a story.", true);
+  assert.equal(sent.length, 1);
+  answer("Once there was a fox. ");
+  voice.hear(1);
+  speak("Tell me a story. No, stop.", true);
+  assert.deepEqual([sent.length, sent.at(-1).text, sent.at(-1).joins], [2, "No, stop.", undefined]);
+});
+
+test("an interruption cuts the voice at once and tells what was heard", (t) => {
+  const { call, speak, sent, voice, answer, end, update } = fixture(t);
+  speak("Tell me a story");
+  answer("Once there was a fox. It lived in a wood. ");
+  end();
+  voice.hear(1);
+  call.input({ kind: "speech" });
+  assert.ok(voice.isPaused);
+  call.input({ kind: "transcript", text: "Stop." });
+  assert.ok(!voice.isPaused);
+  assert.deepEqual([sent.at(-1).text, sent.at(-1).heard, sent.at(-1).joins], ["Stop.", "Once there was a fox.", undefined]);
+  update("say", { text: "Late." }, sent[0].turnId);
+  assert.equal(voice.said.includes("Late."), false);
+});
+
+test("a noise only holds the voice", (t) => {
+  const { call, speak, sent, voice, answer } = fixture(t);
+  speak("Hello");
+  answer("Hi there. ");
+  call.input({ kind: "speech" });
+  assert.ok(voice.isPaused);
+  call.input({ kind: "silence" });
+  assert.ok(!voice.isPaused);
+  assert.ok(voice.isBusy);
+  assert.equal(sent.length, 1);
 });
 
 test("approval stays visible and spoken consent cannot grant it", (t) => {
-  const { call, say, start, event, sent, stops } = fixture(t);
-  say("Write a note"); start();
-  event("waiting_approval", { callId: "write" });
-  call.input({ kind: "speech" }); say("yes"); call.close();
-  assert.equal(sent.length, 1);
-  assert.deepEqual(stops, []);
-});
-
-test("a daemon-approved action does not ask for review in a voice call", (t) => {
-  const { say, start, event, statuses } = fixture(t);
-  say("Write a note"); start();
-  event("tool_call", { callId: "write", access: "needs_approval", policyReason: "Allowed by the tool rule" });
-  assert.equal(statuses.includes("Review in chat"), false);
-  event("tool_call", { callId: "other", access: "needs_approval" });
+  const { speak, sent, update, statuses } = fixture(t);
+  speak("Write a note");
+  update("waiting");
   assert.equal(statuses.at(-1), "Review in chat");
+  speak("yes");
+  assert.equal(sent.length, 1);
+  assert.equal(statuses.at(-1), "Review in chat");
+  update("resumed");
+  assert.equal(statuses.at(-1), "Thinking");
+  speak("and close the window");
+  assert.equal(sent.length, 2);
 });
 
 test("silence, muted audio and device loss never send a transcript", (t) => {
-  const { call, say, sent, failed } = fixture(t);
-  call.input({ kind: "silence" }); say("  ");
-  call.mute(true); say("muted"); call.mute(false);
+  const { call, speak, sent, failed } = fixture(t);
+  call.input({ kind: "speech" }); call.input({ kind: "silence" }); speak("  ");
+  call.mute(true); speak("muted"); call.mute(false);
   call.input({ kind: "error", message: "microphone disconnected" });
-  say("late");
+  speak("late");
   assert.equal(sent.length, 0);
   assert.deepEqual(failed, ["microphone disconnected"]);
 });
 
-test("a refused turn is never retried", async (t) => {
-  const { sent, say, failed } = fixture(t);
-  say("write once");
-  sent[0].reject(new Error("network lost")); await tick();
+test("a refused turn is never retried, and a replaced one is not a failure", async (t) => {
+  const { sent, speak, failed } = fixture(t);
+  speak("one"); speak("two");
+  sent[0].reject(new Error("replaced")); await tick();
+  assert.deepEqual(failed, []);
+  sent[1].reject(new Error("network lost")); await tick();
   assert.deepEqual(failed, ["network lost"]);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 });
 
-test("false starts preserve thinking, queued replies and current sound", (t) => {
-  const { call, say, start, answer, end, heard, stops } = fixture(t);
-  say("wait"); start();
-  call.input({ kind: "speech" });
-  answer("Still here."); end();
-  assert.equal(heard.length, 0);
-  call.input({ kind: "silence" });
-  assert.equal(heard.length, 1);
-  call.input({ kind: "speech" });
-  assert.ok(heard[0].paused);
-  call.input({ kind: "silence" });
-  assert.ok(!heard[0].paused && !heard[0].stopped);
-  assert.deepEqual(stops, []);
-});
-
-test("an unrelated tool result cannot release outstanding approvals", (t) => {
-  const { call, say, start, event, sent, stops } = fixture(t);
-  say("Do two things"); start();
-  for (const callId of ["a", "b"]) event("waiting_approval", { callId });
-  event("approval_decided", { callId: "a", decision: "deny" });
-  event("tool_result", { callId: "other" });
-  say("yes"); call.close();
-  assert.deepEqual(stops, []);
-  assert.equal(sent.length, 1);
+test("a failed answer and a call that agentd ended stop the voice", (t) => {
+  const first = fixture(t);
+  first.speak("Hello"); first.answer("Hi. "); first.end("failed");
+  assert.equal(first.failed.length, 1);
+  assert.equal(first.voice.isBusy, false);
+  const second = fixture(t);
+  second.call.update({ kind: "over" });
+  assert.match(second.failed[0], /call ended/);
 });
 
 test("new installs default to Heart and existing Maple installs retain their speaker", async () => {
@@ -175,14 +198,71 @@ test("read the label or say link without spelling out tracking parameters", () =
   assert.deepEqual(spokenSentences("Try <https://example.org/test>. Is 5 > 2?"), ["Try link.", "Is 5 > 2?"]);
 });
 
-test("Kokoro keeps a brief opening with its reply without buffering a long answer", async () => {
-  const { callPhrases } = await load("/src/core/voice/local-speech.ts");
-  assert.deepEqual(callPhrases(["Pebble!", "That's your cat's name.", "What's next?"]), ["Pebble! That's your cat's name.", "What's next?"]);
-  const longer = ["Sure.", "The train arrives at the station in time for your connecting bus."];
-  assert.equal(callPhrases(longer), longer);
-  assert.deepEqual(callPhrases(["Yes."]), ["Yes."]);
-});
-
 test("common titles do not add a pause before a name", () => {
   assert.deepEqual(spokenSentences("Dr. Green lives in St. Louis. Is it 3.5 miles away?"), ["Dr. Green lives in St. Louis.", "Is it 3.5 miles away?"]);
+});
+
+test("an action goes on while its caller asks something else, and its answer waits for its turn", (t) => {
+  const { speak, sent, voice, update, answer, end, failed } = fixture(t);
+  speak("Read notes");
+  const owner = sent[0].turnId;
+  update("acting");
+  speak("Capital of France?");
+  assert.deepEqual([sent[1].aside, sent[1].joins, voice.cuts > 0], [true, undefined, true]);
+  update("say", { text: "Wrong call." }, "another call");
+  update("resumed", {}, owner);
+  update("say", { text: "Blue heron." }, owner);
+  update("ended", { status: "completed" }, owner);
+  assert.deepEqual(voice.said, []);
+  answer("Paris.");
+  end();
+  assert.deepEqual(voice.said, ["Paris.", "Blue heron."]);
+  voice.hear();
+  speak("Thanks.");
+  assert.deepEqual([sent[2].aside, sent[2].heard], [undefined, undefined]);
+  assert.deepEqual(failed, []);
+});
+
+test("new words replace only the answer on the side, and a spoken stop ends the action", (t) => {
+  const { speak, sent, update, answer } = fixture(t);
+  speak("Read notes");
+  update("acting");
+  speak("Capital of France?");
+  speak("Actually, Spain?");
+  assert.deepEqual([sent[2].aside, sent[2].joins, sent[2].text], [true, true, "Capital of France? Actually, Spain?"]);
+  answer("Madrid.");
+  speak("Stop that.");
+  assert.equal(sent[3].aside, undefined);
+});
+
+test("a question on the side leaves the approval on screen, and yes or no never answers it", (t) => {
+  const { speak, sent, voice, update, answer, end, statuses, call } = fixture(t);
+  speak("Write a note");
+  const owner = sent[0].turnId;
+  update("waiting");
+  for (const word of ["yes", "No.", "Approve", "cancel"]) speak(word);
+  assert.equal(sent.length, 1);
+  speak("Capital of France?");
+  assert.equal(sent[1].aside, true);
+  answer("Paris.");
+  end();
+  voice.hear();
+  call.spoke();
+  assert.equal(statuses.at(-1), "Review in chat");
+  speak("yes");
+  assert.equal(sent.length, 2);
+  update("resumed", {}, owner);
+  assert.equal(statuses.at(-1), "Thinking");
+});
+
+test("a failed answer on the side does not end the call while the action goes on", (t) => {
+  const { speak, sent, update, end, failed, voice } = fixture(t);
+  speak("Read notes");
+  const owner = sent[0].turnId;
+  update("acting");
+  speak("Capital of France?");
+  end("failed");
+  assert.deepEqual(failed, []);
+  update("say", { text: "Blue heron." }, owner);
+  assert.deepEqual(voice.said, ["Blue heron."]);
 });

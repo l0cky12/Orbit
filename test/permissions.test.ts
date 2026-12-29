@@ -1,4 +1,4 @@
-import { gate } from './cast.js';
+import { enlist, gate } from './cast.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ToolPolicy } from '../src/policy.js';
@@ -250,4 +250,22 @@ it('checks both calls in an app message concurrently before dispatch', async ({ 
   await chat.settled();
   expect((await chat.events()).filter(event => event.kind === 'tool_started')).toHaveLength(2);
   expect([home.read('one'), home.read('two')]).toEqual(['draft', 'draft']);
+});
+
+it('starts both Bots in Auto-review and scopes a user decision to one call', async ({ expect }) => {
+  const home = makeHome();
+  const { api } = await startInProcess(home);
+  const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+  expect(await api.call('GET', '/v1/permissions')).toMatchObject(defaults);
+  for (const bot of [Pip!, Quill!]) {
+    expect((await bot.send(call('list_files', {}))).approvals).toEqual([]);
+    expect(await bot.results()).toMatchObject([{ status: 'ok' }]);
+    expect((await bot.send(call('write_file', { path: bot.id, content: 'allowed' }))).approvals).toHaveLength(1);
+  }
+  await Pip!.decideNext('approve');
+  expect(home.read(Pip!.id)).toBe('allowed');
+  expect((await Quill!.view()).approvals).toHaveLength(1);
+  await Quill!.decideNext('deny');
+  expect(home.read(Quill!.id)).toBeNull();
+  expect((await Quill!.results()).at(-1)?.status).toBe('denied');
 });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { troubleOf } from "../../native/bridge";
+import { isNative, troubleOf } from "../../native/bridge";
 import { activeRun, historyOf } from "../../core/routines";
 import { clock, timeLabel } from "../../core/text";
 import type { Bot, Routine } from "../../core/types";
@@ -16,6 +16,7 @@ import { triggers } from "./events/client";
 import { warningFor } from "./health";
 import { EventPanel } from "./events/EventPanel";
 import { outcomeLabels } from "./outcome-labels";
+import { RoutineHost } from "./RoutineHost";
 import { RunHistory } from "./RunHistory";
 import { runNow, type RunNow } from "./run-now";
 
@@ -124,6 +125,7 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
             : routine.event ? "It does not start on events until you resume it. Run now still works." : "It does not run on its schedule until you resume it. Run now still works."}
         </p>
       )}
+      {isNative && <RoutineHost />}
       <div className="routine-actions">
         <button className="pill is-solid" data-action="run-routine" onClick={start}>
           Run now
@@ -145,7 +147,7 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
       <p className="routine-notice" role="status" data-notice={notice}>
         {notice && NOTICES[notice]}
       </p>
-      <p className="fine">{build.routines.note}</p>
+      {!isNative && <p className="fine">{build.routines.note}</p>}
       {routine.event && !localTrigger && <EventPanel routine={{ id: routine.id, event: routine.event }} history={checks} onOpenRun={openRun} />}
       <h3 ref={history} tabIndex={-1}>History</h3>
       <RunHistory history={checks} runId={opened.runId} times={opened.times} />

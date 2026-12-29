@@ -17,7 +17,7 @@ interface SpeakingEvents {
 
 const VOICES_MS = 1_500;
 export const NO_VOICES = "Skydocked found no voice on this computer. Install a system voice, or choose another speech provider in Voice settings.";
-const NO_SOUND = "Skydocked could not start the sound. Check the sound output of this computer.";
+export const NO_SOUND = "Skydocked could not start the sound. Check the sound output of this computer.";
 
 /** WebKitGTK only has voices of this computer, but reports `localService: false` for each of them. */
 const isWebKitGtk = () => /Linux.*AppleWebKit(?!.*Chrome)/.test(navigator.userAgent);
@@ -110,7 +110,7 @@ function speakHere(passages: readonly string[], speed: number, { onPassage, onEn
 }
 
 // speak_kokoro prefixes its mono PCM with the native sample rate. Hosted PCM is raw 24 kHz.
-function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean): AudioBuffer {
+export function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean): AudioBuffer {
   const offset = local ? 4 : 0;
   if (pcm.byteLength <= offset || pcm.byteLength % 2) throw new Error("Skydocked received an incomplete audio clip.");
   const rate = local ? new DataView(pcm).getUint32(0, true) : 24_000;
@@ -130,9 +130,15 @@ const play = (context: AudioContext, buffer: AudioBuffer, speed: number) =>
     source.start();
   });
 
-const START_MS = 3_000;
+export const START_MS = 3_000;
 
-function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onReady, onEnd, onTrouble }: SpeakingEvents, local: LocalSpeech): Speaking {
+/** A `sample` says a fixed line, and agentd keeps its sound. */
+export interface HostedVoice {
+  readonly voice: string;
+  readonly sample?: boolean;
+}
+
+function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onReady, onEnd, onTrouble }: SpeakingEvents, voice: LocalSpeech | HostedVoice): Speaking {
   const context = new AudioContext();
   let isOver = false;
   const hold = createHold();
@@ -145,8 +151,8 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
     let audio: Promise<ArrayBuffer>;
     if (provider === "kokoro") {
       pending = crypto.randomUUID();
-      audio = shell.speakKokoro(text, local, localSpeed(speed), pending);
-    } else audio = shell.synthesizeSpeech(provider, text);
+      audio = shell.speakKokoro(text, voice as LocalSpeech, localSpeed(speed), pending);
+    } else audio = "sample" in voice && voice.sample ? shell.voiceSample(provider, voice.voice) : shell.synthesizeSpeech(provider, voice.voice, text);
     return audio.finally(() => { pending = null; }).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
   };
 
@@ -195,5 +201,5 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
   };
 }
 
-export const speak = (provider: Exclude<SpeechProvider, "off">, passages: readonly string[], speed: number, events: SpeakingEvents, local = localSpeech({})): Speaking =>
-  provider === "system" ? speakHere(passages, speed, events) : speakPcm(provider, passages, speed, events, local);
+export const speak = (provider: Exclude<SpeechProvider, "off">, passages: readonly string[], speed: number, events: SpeakingEvents, voice: LocalSpeech | HostedVoice = localSpeech({})): Speaking =>
+  provider === "system" ? speakHere(passages, speed, events) : speakPcm(provider, passages, speed, events, voice);

@@ -346,7 +346,18 @@ These three work on text, so they do not depend on the speech engine that wrote 
 - **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. When the model fails, the draft gets the transcript as it was heard.
 - **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Offline voices skip `agentd`, as the next section explains. Quick Chat has no read aloud, because its page is not told when its window hides.
 
-On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Skydocked opens the list of offline voices.
+On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Skydocked asks for another voice for the Bot.
+
+### The voice of a Bot
+
+`app/src/core/voice/voices.ts` has the catalog: the voices of each pack and of each provider, with their real names and our own short notes. A Bot saves the source, the id and the name of its voice next to its speed. Calls and Play both read it through `voiceOfBot` in `app/src/ui/bot-voices.ts`.
+
+- **Upgrade.** Before each Bot had a voice, one choice in the settings applied to all of them. A Bot without a saved source still resolves to that choice, which Skydocked never changes again. Nothing is rewritten, so an older Skydocked can open the same data. An older Skydocked Home drops the source, and the Bot then goes back to that choice.
+- **New Bots.** They start with the first voice of the voice model in use, the setting `voiceModel`.
+- **What is offered.** The picker lists only voices whose pack is downloaded or whose key is set. For xAI and ElevenLabs it uses the list of the account, from `GET /v1/voice/voices`.
+- **When a voice goes away.** `troubleWith` says why. Play and calls then open the picker and never choose for the user.
+- **During a call.** A new voice applies to the next reply when it is on this computer or from the same service. A voice from another service is refused, because the user agreed to the first one only.
+- **Samples.** `POST /v1/voice/sample` keeps the sound of a hosted sample, so a provider charges for each voice once.
 
 ### Offline voices
 
@@ -356,7 +367,7 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 | --- | --- | --- |
 | `piper` | Piper medium | Kristin |
 | `kitten` | KittenTTS nano 0.8, 8-bit | Six of its eight. The other two speak too slowly |
-| `kokoro` | Kokoro v1.0, full precision | Five |
+| `kokoro` | Kokoro v1.0, full precision | 26 of its 28 English voices. The other two, Santa and Fable, run sentences together. Skydocked does not offer its voices in other languages |
 | `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
 
 - **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what a Skydocked that ended early left there.
@@ -426,7 +437,27 @@ In a browser without the `agentd` option there are no rooms, because the simulat
 
 ## Voice calls
 
-Parts 2 to 4 of voice calls are not built: see issues #152, #153 and #154. What exists is the channel that carries the sound.
+A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals, rules and the limits for Google data work as in the chat.
+
+| Place | Contents |
+| --- | --- |
+| `src/voice-calls/calls.ts` | The running calls, what a client hears, the end of a call, its report, and recovery after a crash |
+| `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
+| `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
+| `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
+| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during a call |
+| `app/src/core/voice/call.ts` | What to send, to join and to cut |
+| `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
+
+**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
+
+**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session keeps the Google limit of the call, joins its report, and its words are deleted with it.
+
+**Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
+
+**The report.** `call_ended` in the chat marks the end, and `call_report` holds the report. One transaction saves the report and deletes the words, with `secure_delete` on. The words leave the file, but a disk can keep old blocks that no file uses. While the report is missing, `contextOf` gives the Bot the words instead. A failed report is tried again, also after a restart. A call ends by itself when no client has listened for 20 seconds.
+
+The older channel below carries raw sound for a client that has no recognizer. No voice engine answers it yet: see issues #153 and #154.
 
 | Place | Contents |
 | --- | --- |

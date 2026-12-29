@@ -212,8 +212,8 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
   }
 
   /**
-   * Every answer from Skydocked shows that the computer is there. The relay proves its identity even when Skydocked is not
-   * running, so that proof alone does not count. A request that was stopped, by its caller or by its time limit, says
+   * Every answer from Skydocked shows that the computer is there. A relay identity or a Cloud account response alone
+   * cannot prove the host is running. A request that was stopped, by its caller or by its time limit, says
    * nothing for sure, so it only starts a check.
    */
   const watched =
@@ -230,9 +230,12 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
         throw error;
       }
       if (mine !== era) return reply;
-      if (reply.status === ORBIT_STOPPED) lost('stopped');
-      else if (new URL(url).pathname !== '/identity') found();
-      if (reply.status === 401 && !changing && !ACCOUNT_PATHS.includes(new URL(url).pathname)) void verifySession(mine);
+      const { current } = store.get();
+      const home = current.status === 'connected' && current.client.account;
+      const path = new URL(url).pathname;
+      if (reply.status === ORBIT_STOPPED || (home && reply.status === 503)) lost('stopped');
+      else if (path !== '/identity' && !(home && ACCOUNT_PATHS.includes(path))) found();
+      if (reply.status === 401 && !changing && !ACCOUNT_PATHS.includes(path)) void verifySession(mine);
       return reply;
     };
 

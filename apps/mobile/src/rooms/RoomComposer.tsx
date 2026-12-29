@@ -39,7 +39,7 @@ export function RoomComposer({ text, onChangeText, onMention, onSend, isSending,
           <TextInput
             testID="room-message"
             accessibilityLabel="Message"
-            placeholder={`Message ${members[0]?.name ?? 'the room'}, or @ a Bot`}
+            placeholder="Message the room or @ a Bot"
             placeholderTextColor={theme.textFaint}
             selectionColor={theme.accentFill}
             keyboardAppearance={theme.isDark ? 'dark' : 'light'}

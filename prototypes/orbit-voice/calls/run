@@ -1,0 +1,4 @@
+#!/bin/bash
+# Usage: run <name> <parakeet-v3|moonshine-tiny> <scenario.py> [args]. Runs the build of this checkout and prints what the scenario prints.
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+exec "$root/prototypes/orbit-voice/calls/boot" "$1" "${ORBIT_BIN:-$root/src-tauri/target/debug/orbit}" "${ORBIT_AGENTD:-$root/dist/main.js}" "${@:2}"

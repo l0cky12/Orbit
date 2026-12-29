@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
@@ -493,3 +493,34 @@ describe.concurrent('daemon with a new provider', () => {
     expect(daemon.child.exitCode).toBe(0);
   });
 });
+
+describe('text of a reply that is still written', () => {
+  it.each([
+    {
+      name: 'OpenAI-compatible',
+      create: openai,
+      stream: [delta({ content: 'Yes, ' }), delta({ reasoning_details: [{ type: 'reasoning.text', text: 'internal' }] }), delta({ content: 'I can.' }), callPart(0, 'one', 'read_file', '{}'), delta({}, 'tool_calls'), '[DONE]'],
+    },
+    {
+      name: 'Gemini',
+      create: gemini,
+      stream: [candidate([{ text: 'internal', thought: true }]), candidate([{ text: 'Yes, ' }]), candidate([{ text: 'I can.' }, { functionCall: { name: 'read_file', args: {} } }], 'STOP')],
+    },
+  ])('$name gives what the user may see, without reasoning or tool arguments', async ({ create, stream }) => {
+    const server = await startServer(sse(...stream));
+    const heard: string[] = [];
+    const reply = await create(server.url).complete(ask(), never, { onText: (text) => heard.push(text) });
+    expect(heard).toEqual(['Yes, ', 'I can.']);
+    expect(reply.content.find((block) => block.type === 'text')).toEqual({ type: 'text', text: 'Yes, I can.' });
+  });
+});
+
+it.each(['openai', 'xai', 'openrouter', 'ollama', 'openai-compatible'] as const)(
+  '%s streams only visible text while assembling a tool call', async (kind) => {
+    const server = await startServer(sse(delta({ content: 'Checking' }), callPart(0, 'read', 'read_file', '{"path":'), callPart(0, undefined, undefined, '"a"}'), delta({}, 'tool_calls')));
+    const seen: string[] = [];
+    const reply = await openai(server.url, { kind }).complete(ask(), never, { onText: text => seen.push(text) });
+    expect(seen).toEqual(['Checking']);
+    expect(reply.content).toEqual([{ type: 'text', text: 'Checking' }, { type: 'tool_use', id: 'read', name: 'read_file', input: { path: 'a' } }]);
+  },
+);

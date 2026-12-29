@@ -10,7 +10,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::*;
+use super::{
+    speech::{CLOSE_FRAMES, EARLY_FRAMES, PAUSE_FRAMES},
+    *,
+};
 use crate::{
     agentd::{Client, Link},
     store::Sessions,
@@ -99,7 +102,7 @@ async fn quiet(events: &mut mpsc::UnboundedReceiver<CallEvent>) {
 }
 
 fn transcript() -> CallEvent {
-    CallEvent::Transcript { text: TEXT.into() }
+    CallEvent::Transcript { text: TEXT.into(), goes_on: false }
 }
 
 #[tokio::test]
@@ -124,27 +127,70 @@ async fn speech_interrupts_while_recognition_is_busy_and_results_stay_ordered() 
     write(&mut pcm, &utterance[..5]).await;
     write(&mut pcm, &utterance[5..]).await;
     assert_eq!(next(&mut events).await, CallEvent::Speech);
-    write(&mut pcm, &vec![0; FRAME_BYTES * 23]).await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * (EARLY_FRAMES - 1)]).await;
     quiet(&mut events).await;
     assert!(!computer.path("whisper-cli.started").exists());
     write(&mut pcm, &[0; FRAME_BYTES]).await;
     computer.wait_for_file("whisper-cli.started").await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * (PAUSE_FRAMES - EARLY_FRAMES)]).await;
 
     write(&mut pcm, &utterance).await;
     assert_eq!(next(&mut events).await, CallEvent::Speech);
     write(&mut pcm, &vec![0; FRAME_BYTES * 24]).await;
     fs::write(computer.path("whisper-cli.release"), []).unwrap();
-    assert_eq!(next(&mut events).await, CallEvent::Transcript { text: "first words".into() });
-    assert_eq!(next(&mut events).await, transcript());
+    assert_eq!(next(&mut events).await, CallEvent::Transcript { text: "first words".into(), goes_on: false });
+    assert_eq!(next(&mut events).await, CallEvent::Transcript { text: TEXT.into(), goes_on: true });
     computer.voice.stop_call(17).await;
     assert_eq!(events.recv().await, None);
+}
+
+#[tokio::test]
+async fn an_early_text_waits_for_the_end_of_the_sentence_and_is_dropped_when_speech_goes_on() {
+    let computer = Computer::new(r#"echo run >> "$0.runs"; printf '%s bytes\n' "$(wc -c)""#);
+    let (mut pcm, mut events) = computer.call().await;
+    write(&mut pcm, &voice_frames(10)).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    write(&mut pcm, &vec![0; FRAME_BYTES * (PAUSE_FRAMES - 1)]).await;
+    computer.wait_for_file("whisper-cli.runs").await;
+    quiet(&mut events).await;
+    write(&mut pcm, &voice_frames(10)).await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * PAUSE_FRAMES]).await;
+    // The frame that the recorder opens with, both parts, the pause between them, five quiet frames and the header.
+    let bytes = FRAME_BYTES * (1 + 10 + (PAUSE_FRAMES - 1) + 10 + 5) + 44;
+    assert_eq!(next(&mut events).await, CallEvent::Transcript { text: format!("{bytes} bytes"), goes_on: false });
+    quiet(&mut events).await;
+    assert_eq!(fs::read_to_string(computer.path("whisper-cli.runs")).unwrap().lines().count(), 2);
+    computer.voice.stop_call(17).await;
+}
+
+#[tokio::test]
+async fn a_sentence_that_goes_on_after_its_text_is_recognized_again_as_a_whole() {
+    let computer = Computer::new(r#"printf '%s bytes\n' "$(wc -c)""#);
+    let (mut pcm, mut events) = computer.call().await;
+    let heard = |frames: usize, goes_on| CallEvent::Transcript { text: format!("{} bytes", FRAME_BYTES * (frames + 5) + 44), goes_on };
+    let gap = PAUSE_FRAMES + 5;
+    write(&mut pcm, &voice_frames(10)).await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * gap]).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    // The recorder opens with one quiet frame.
+    assert_eq!(next(&mut events).await, heard(1 + 10, false));
+    write(&mut pcm, &voice_frames(10)).await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * (PAUSE_FRAMES + CLOSE_FRAMES)]).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    assert_eq!(next(&mut events).await, heard(1 + 10 + gap + 10, true));
+    write(&mut pcm, &voice_frames(10)).await;
+    write(&mut pcm, &vec![0; FRAME_BYTES * PAUSE_FRAMES]).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    // The recording before a new sentence holds up to six earlier frames, two of them voiced.
+    assert_eq!(next(&mut events).await, heard(4 + 10, false));
+    computer.voice.stop_call(17).await;
 }
 
 #[tokio::test]
 async fn mute_discards_audio_and_the_in_flight_transcription() {
     let computer = Computer::new(
         r#"if [ ! -f "$0.started" ]; then
-            printf '%s' "$$" > "$0.started"
+            printf '%s' "$$" > "$0.pid"; mv "$0.pid" "$0.started"
             exec sleep 60
         fi
         echo "two words""#,
@@ -253,6 +299,6 @@ async fn continuous_speech_ends_at_the_duration_limit_and_listening_continues() 
     if heard[0] == CallEvent::Speech {
         heard.swap(0, 1);
     }
-    assert_eq!(heard, [CallEvent::Transcript { text: "768044 bytes".into() }, CallEvent::Speech]);
+    assert_eq!(heard, [CallEvent::Transcript { text: "768044 bytes".into(), goes_on: false }, CallEvent::Speech]);
     computer.voice.stop_call(17).await;
 }

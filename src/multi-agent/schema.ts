@@ -5,6 +5,7 @@ const TABLES = `
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  about TEXT NOT NULL DEFAULT '',
   instructions TEXT NOT NULL,
   selection TEXT,
   session_id TEXT NOT NULL UNIQUE,
@@ -76,6 +77,12 @@ CREATE TABLE IF NOT EXISTS room_messages (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS messages_by_room ON room_messages (room_id, seq);
 
+CREATE TABLE IF NOT EXISTS room_routes (
+  message_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS routes_by_room ON room_routes (room_id);
+
 -- A Bot that still works in its first session of a room answers the next message in one of these.
 CREATE TABLE IF NOT EXISTS room_lanes (
   session_id TEXT PRIMARY KEY,
@@ -88,10 +95,10 @@ CREATE VIEW IF NOT EXISTS room_seats AS
   SELECT room_id, agent_id, session_id, seen_seq, 0 AS lane FROM room_members
   UNION ALL SELECT room_id, agent_id, session_id, seen_seq, rowid AS lane FROM room_lanes;
 
--- The only Bot that replies to the user in a room. A room without a row has every Bot reply.
+-- No row means Auto. A row with no speaker means Everyone.
 CREATE TABLE IF NOT EXISTS room_speakers (
   room_id TEXT PRIMARY KEY,
-  agent_id TEXT NOT NULL
+  agent_id TEXT
 ) STRICT;
 -- One for each message that a speaker answers for the others.
 CREATE TABLE IF NOT EXISTS room_gathers (
@@ -116,7 +123,25 @@ CREATE TABLE IF NOT EXISTS room_reports (
 CREATE INDEX IF NOT EXISTS reports_by_request ON room_reports (request_id, seq);
 `;
 
-export const createTables = (db: Db) => void db.exec(TABLES);
+export function createTables(db: Db) {
+  db.exec(TABLES);
+  db.transaction(() => {
+    if (db.prepare(`SELECT 1 FROM pragma_table_info('room_speakers') WHERE name = 'agent_id' AND "notnull" = 1`).get()) {
+      db.exec(`ALTER TABLE room_speakers RENAME TO old_speakers;
+        CREATE TABLE room_speakers (room_id TEXT PRIMARY KEY, agent_id TEXT) STRICT;
+        INSERT INTO room_speakers SELECT room_id, agent_id FROM old_speakers;
+        DROP TABLE old_speakers;`);
+    }
+    if (db.prepare("SELECT 1 FROM pragma_table_info('agents') WHERE name = 'about'").get()) return;
+    db.exec("ALTER TABLE agents ADD COLUMN about TEXT NOT NULL DEFAULT ''");
+    // Existing Home profiles can go unchanged for the lifetime of a daemon.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'home_profile'").get()) {
+      db.exec(`UPDATE agents SET about = json_extract(profile.value, '$.about')
+        FROM home_profile, json_each(home_profile.preferences) AS profile
+        WHERE agents.id = profile.key AND profile.type = 'object' AND json_extract(profile.value, '$.about') IS NOT NULL`);
+    }
+  }).immediate();
+}
 
 export class Refused extends Error {
   readonly kind: 'missing' | 'invalid' | 'conflict' | 'queued';

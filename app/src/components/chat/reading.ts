@@ -1,14 +1,17 @@
-import { localSpeech } from "../../core/voice/local-speech";
+import { hostedOf, providerOf, sourceNames, speechOf, type BotVoice } from "../../core/voice/voices";
+import { askForVoice, voiceFailed } from "../details/VoicePicker";
 import { ask } from "../dialogs/form";
-import { openLocalVoices } from "../dialogs/local-voices";
 import { useEffect } from "react";
-import { firstSpeech, readingPassages, speechNames } from "../../core/voice/read-aloud";
+import { readingPassages } from "../../core/voice/read-aloud";
 import { isNative } from "../../native/bridge";
 import { NO_VOICES, speak, type Speaking } from "../../native/speaking";
+import { stopSample, troubleOfBot, voiceOfBot } from "../../ui/bot-voices";
 import { toast } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { currentBot, view } from "../../ui/session";
 import { highlight, rangeIn, textNodes } from "./highlight";
+
+type Bot = NonNullable<ReturnType<typeof currentBot>>;
 
 interface Passage {
   readonly text: string;
@@ -51,8 +54,7 @@ function silence() {
 }
 
 /** Quick Chat has no right to ask for hosted speech, and its window hides without an event for the page. */
-const chosenSpeech = ({ prefs, voiceChat } = view.get()) => (params.quick || voiceChat ? "off" : prefs.speech ?? firstSpeech(isNative));
-export const canReadAloud = (state = view.get()) => chosenSpeech(state) !== "off";
+export const canReadAloud = ({ prefs, voiceChat } = view.get()) => !params.quick && !voiceChat && (prefs.readAloud ?? prefs.speech !== "off");
 
 export function stopReading() {
   silence();
@@ -61,30 +63,34 @@ export function stopReading() {
 
 export function readAloud(id: string) {
   stopReading();
-  const provider = chosenSpeech();
+  stopSample();
+  const bot = currentBot();
   const bubble = document.querySelector(`[data-id="${CSS.escape(id)}"] .bubble`);
   const passages = bubble ? passagesIn(bubble) : [];
-  if (provider === "off" || !bubble || passages.length === 0) {
+  if (!bot || !canReadAloud() || !bubble || passages.length === 0) {
     stopReading();
     toast("This message has no text to read aloud");
     return;
   }
+  const voice = voiceOfBot(bot);
+  const trouble = troubleOfBot(bot);
+  if (trouble) return askForVoice(bot, trouble);
   const play = () => {
-    if (!bubble.isConnected || chosenSpeech() !== provider) return;
-    playReply(id, bubble, passages, provider);
+    if (!bubble.isConnected || !canReadAloud()) return;
+    playReply(id, bubble, passages, bot, voice);
   };
-  if (provider === "system" || provider === "kokoro") return play();
+  if (!hostedOf(voice.source)) return play();
   ask({
-    title: `Send this reply to ${speechNames[provider]}?`,
+    title: `Send this reply to ${sourceNames[voice.source]}?`,
     text: "To read it aloud, the voice service needs the reply text, including any Google data it contains. This permission applies only to this reply.",
     confirm: "Send and read aloud",
     onSubmit: play,
   });
 }
 
-function playReply(id: string, bubble: Element, passages: readonly Passage[], provider: Exclude<ReturnType<typeof chosenSpeech>, "off">) {
+function playReply(id: string, bubble: Element, passages: readonly Passage[], bot: Bot, voice: BotVoice) {
   view.set({ reading: { id, paused: false, started: false } });
-  speaking = speak(provider, passages.map(({ text }) => text), currentBot()?.voice.speed ?? 1, {
+  speaking = speak(providerOf(voice.source), passages.map(({ text }) => text), voice.speed, {
     onPassage(index) {
       const { reading } = view.get();
       if (!bubble.isConnected || !reading) return stopReading();
@@ -94,11 +100,10 @@ function playReply(id: string, bubble: Element, passages: readonly Passage[], pr
     onEnd: stopReading,
     onTrouble(trouble, missingPack) {
       stopReading();
-      if (isNative && trouble === NO_VOICES) return openLocalVoices("No system voice is available. Download a voice here, then press Play again.");
-      if (missingPack) return openLocalVoices(trouble);
-      toast(trouble);
+      if ((isNative && trouble === NO_VOICES) || missingPack) return askForVoice(bot, trouble);
+      void voiceFailed(bot, trouble);
     },
-  }, localSpeech(view.get().prefs));
+  }, speechOf(voice));
 }
 
 export function toggleReading() {

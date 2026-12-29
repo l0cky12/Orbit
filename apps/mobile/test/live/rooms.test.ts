@@ -51,8 +51,9 @@ test('a room of two Bots answers, and a worker of a Bot waits for approval and e
   expect(synced.status).toBe(200);
   expect((await client.agents()).map(({ name }) => name)).toEqual(['Marlow', 'Pip']);
 
-  const room = await client.createRoom('Trip', ['marlow', 'pip']);
-  expect(await client.rooms()).toMatchObject([{ id: room.id, title: 'Trip', members: [{ name: 'Marlow' }, { name: 'Pip' }], lastMessage: null }]);
+  const room = await client.createRoom('Trip', ['pip', 'marlow']);
+  expect(room.replyMode).toBe('auto');
+  expect(await client.rooms()).toMatchObject([{ id: room.id, title: 'Trip', members: [{ name: 'Pip' }, { name: 'Marlow' }], lastMessage: null }]);
   const send = createRoomSend({ client, roomId: room.id });
   send.type('hello there');
   expect(await send.send()).toBe(true);
@@ -62,6 +63,15 @@ test('a room of two Bots answers, and a worker of a Bot waits for approval and e
   await vi.waitFor(async () => expect((await client.room(room.id)).messages.filter(({ kind }) => kind === 'user')).toHaveLength(2), wait);
   await vi.waitFor(async () => expect((await client.room(room.id)).messages.at(-1)).toMatchObject({ kind: 'agent', authorName: 'Pip' }), wait);
   await vi.waitFor(async () => expect((await client.room(room.id)).members.map(({ status }) => status)).toEqual(['idle', 'idle']), wait);
+
+  expect(await client.setRoomReplies(room.id, { replyMode: 'everyone' })).toMatchObject({ replyMode: 'everyone', speakerId: null });
+  await client.postToRoom(room.id, 'Both please', 'both');
+  const replies = async () => (await client.room(room.id)).messages.filter(({ kind }) => kind === 'agent').map(({ authorName }) => authorName);
+  await vi.waitFor(async () => expect((await replies()).slice(2).sort()).toEqual(['Marlow', 'Pip']), wait);
+  expect(await client.setRoomReplies(room.id, { replyMode: 'speaker', speaker: 'pip' })).toMatchObject({ replyMode: 'speaker', speakerId: 'pip' });
+  await client.postToRoom(room.id, 'One answer please', 'combined');
+  await vi.waitFor(async () => expect((await replies()).slice(4)).toEqual(['Pip']), wait);
+  expect(await client.setRoomReplies(room.id, { replyMode: 'auto' })).toMatchObject({ replyMode: 'auto', speakerId: null });
 
   const startWorker = (title: string, turnId: string) =>
     client.post(marlow.id, { text: call('spawn_subagent', { title, task: call('write_file', { path: `${title}.md`, content: 'done' }) }), turnId });

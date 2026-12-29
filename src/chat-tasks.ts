@@ -1,12 +1,14 @@
 import type { Db } from './db.js';
-import type { ChatInput, EventLog } from './events.js';
+import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
 import { routeChat, type Topic } from './chat-routing.js';
 import type { Secrets } from './secrets.js';
 
+/** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
 const family = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root)';
+const requests = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root AND call=0)';
 type Pointer = { session: string; turnId: string };
 
 /** The database belongs to one account. A chat ID also changes on reset, even if the Bot ID survives. */
@@ -27,7 +29,7 @@ export class ChatTasks {
     if (view.origin.kind !== 'chat') return view;
     const root = view.id;
     const latest = this.db
-      .prepare<[string], number>('SELECT max(seq) FROM events WHERE session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?)')
+      .prepare<[string], number>(`SELECT max(seq) FROM events WHERE session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?) AND ${SHOWN_IN_CHAT}`)
       .pluck()
       .get(root);
     if (!latest) return view;
@@ -75,7 +77,7 @@ export class ChatTasks {
 
   async stop(root: string, id?: string): Promise<StopResult> {
     if (!id) {
-      if (!this.db.prepare('SELECT 1 FROM chat_tasks WHERE parent=?').get(root)) return this.engine.stopTurn(root);
+      if (!this.db.prepare('SELECT 1 FROM chat_tasks WHERE parent=? AND call=0').get(root)) return this.engine.stopTurn(root);
       const active = this.topics(root).filter((t) => t.active);
       if (active.length > 1) return 'not_running';
       return this.engine.stopTurn(active[0]?.session ?? root, active[0]?.turnId);
@@ -94,10 +96,10 @@ export class ChatTasks {
       .prepare<{ root: string }, Topic>(
         `
       WITH recent AS (
-        SELECT seq FROM events WHERE session_id IN ${family} AND kind='turn_started'
+        SELECT seq FROM events WHERE session_id IN ${requests} AND kind='turn_started'
           AND json_extract(body,'$.from') IS NULL ORDER BY seq DESC LIMIT 80
       ), latest AS (
-        SELECT max(seq) AS seq FROM events WHERE session_id IN ${family}
+        SELECT max(seq) AS seq FROM events WHERE session_id IN ${requests}
           AND kind IN ('turn_started','turn_ended') GROUP BY session_id
       )
       SELECT session_id AS session, json_extract(body,'$.turnId') AS turnId, substr(json_extract(body,'$.text'),1,600) AS request,

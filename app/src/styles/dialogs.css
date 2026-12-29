@@ -139,10 +139,6 @@
 .setting-row .meter { flex: 0 0 100%; order: 1; margin: 0; }
 .setting-row .voice-trouble, p.voice-trouble { color: var(--danger); overflow-wrap: anywhere; }
 p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); }
-.voice-adopt { display: flex; gap: 8px; margin: 0 14px; padding: 0 0 12px; }
-.voice-adopt input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--field); color: var(--text); font-size: var(--ui-size); }
-.voice-adopt .pill { height: 32px; }
-.voice-adopt + .setting-row { border-top: 1px solid var(--hairline); }
 .voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
 .setting-card > .key-steps { margin: 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--hairline); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
@@ -311,9 +307,13 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .home-link { margin-top: 16px; }
 .row-draft { color: var(--accent); font-weight: 600; }
 
-.dialog-local-voices { width: min(580px, 94vw); }
-.voice-library { padding: 0 18px 18px; }
-.voice-library p { margin: 0 0 14px; color: var(--text-soft); }
+.dialog-call-report { width: min(520px, 94vw); }
+.call-report { max-height: min(60vh, 560px); padding: 0 24px 24px; overflow-wrap: anywhere; }
+.call-report > p { margin: 0; color: var(--text-soft); }
+.call-report h4 { margin: 18px 0 6px; font-weight: var(--weight-strong); }
+.call-report h4:first-child { margin-top: 0; }
+.call-report ul, .call-report ol { margin: 0; padding-left: 18px; list-style: disc; color: var(--text-soft); }
+.call-report li + li { margin-top: 4px; }
 
 .permissions .setting-card + .setting-card { margin-top: 12px; }
 .permission-mark {

@@ -55,6 +55,7 @@ pub mod triggers;
 pub mod updater;
 pub mod vault_form;
 pub mod voice;
+pub mod voice_calls;
 mod windows;
 
 use std::{
@@ -88,11 +89,17 @@ use crate::{
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
+/// Skydocked Nightly keeps its own name, data and port, so it can run beside Skydocked.
+const NIGHTLY: bool = cfg!(feature = "nightly");
+#[cfg(windows)]
+const NAME: &str = if NIGHTLY { "Skydocked Nightly" } else { "Skydocked" };
+
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(PartialEq, Eq, Hash)]
 enum Followed {
+    Call,
     Bot(String),
     Run(String),
     Routines,
@@ -134,7 +141,7 @@ impl Supervisor {
 }
 
 pub fn run() {
-    if kokoro::worker_requested() {
+    if kokoro::worker_requested() || voice::recognizer_requested() {
         return;
     }
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {

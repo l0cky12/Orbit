@@ -23,8 +23,11 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
+/** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
+export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+
 export interface Provider {
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -108,8 +111,8 @@ async function send(request: ApiRequest, init: { method: string; body?: string }
 
 export const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
 
-export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Promise<T> {
-  const response = await send(request, { method: 'GET' });
+export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>, requestFetch?: typeof fetch): Promise<T> {
+  const response = await send(request, { method: 'GET' }, requestFetch);
   const reply = schema.safeParse(parseJson(await response.text().catch(lostIn(request, 'lost the connection to'))));
   if (!reply.success) throw malformed(new URL(request.url).host);
   return reply.data;
@@ -120,15 +123,24 @@ const post = ({ body, ...request }: JsonPost, requestFetch?: typeof fetch) => se
 export type Reply = { type: string; bytes: Buffer };
 
 export async function postJson(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<Reply> {
+  const { type, chunks } = await postStream(request, maxBytes, requestFetch);
+  const parts: Buffer[] = [];
+  for await (const part of chunks) parts.push(part);
+  return { type, bytes: Buffer.concat(parts) };
+}
+
+/** Gives the reply while it arrives. */
+export async function postStream(request: JsonPost, maxBytes: number, requestFetch?: typeof fetch): Promise<{ type: string; chunks: AsyncIterable<Buffer> }> {
   const { body, headers } = await post(request, requestFetch);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of body ?? []) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
-    chunks.push(chunk);
-  }
-  return { type: headers.get('content-type') ?? '', bytes: Buffer.concat(chunks) };
+  const chunks = async function* () {
+    let size = 0;
+    for await (const chunk of body ?? []) {
+      size += chunk.length;
+      if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
+      yield Buffer.from(chunk);
+    }
+  };
+  return { type: headers.get('content-type') ?? '', chunks: chunks() };
 }
 
 export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {

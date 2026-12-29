@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { CliProvider } from './cli-provider.js';
 import { errorMessage } from './logger.js';
-import { RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type UserBlock } from './provider.js';
+import { RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider, type UserBlock } from './provider.js';
 import type { Workspace } from './workspace.js';
 
 const MAX_FILE_BYTES = 10_000_000;
@@ -53,7 +53,7 @@ export class Attachments {
    * A model that cannot take an image refuses the whole request, and would refuse every later turn. The second try has no images.
    * When that fails too, the first error stands, because the engine shortens a conversation that was refused.
    */
-  async complete(provider: Provider, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async complete(provider: Provider, request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const named = await this.#imagesIn(request.messages);
     const adding = (block: (image: NamedImage) => UserBlock): ModelRequest => ({
       ...request,
@@ -63,11 +63,11 @@ export class Attachments {
       }),
     });
     try {
-      return await provider.complete(adding(({ path, image }) => image ?? notShown(path)), signal);
+      return await provider.complete(adding(({ path, image }) => image ?? notShown(path)), signal, listener);
     } catch (refusal) {
       const hadImages = [...named.values()].flat().some(({ image }) => image);
       if (signal.aborted || !hadImages || !refusesImages(provider, refusal)) throw refusal;
-      return provider.complete(adding(({ path }) => notShown(path)), signal).catch(() => {
+      return provider.complete(adding(({ path }) => notShown(path)), signal, listener).catch(() => {
         throw refusal;
       });
     }

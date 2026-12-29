@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest, Provider } from '../src/provider.js';
 import { makeHome, startInProcess } from './helpers.js';
+import { gate } from './cast.js';
 import { failing, startServer, type Responder } from './model-server.js';
 
 const says = (text: string): Provider & { requests: ModelRequest[] } => {
@@ -105,6 +106,7 @@ describe('transcript cleanup', () => {
 
 describe('hosted speech', () => {
   const samples = Buffer.from([1, 0, 2, 0]);
+  const KEYS = { XAI_API_KEY: 'xai-test-key-123', GEMINI_API_KEY: 'gemini-test-key-123', ELEVENLABS_API_KEY: 'eleven-test-key-123', DEEPGRAM_API_KEY: 'deepgram-test-key' };
   const homeOf = (provider: object, key: Record<string, string>) => makeHome({ provider: { kind: 'fake' }, providers: [provider] }, key);
 
   const mockSpeech = async (answer: (request: Request) => Response, keys: Record<string, string> = {}) => {
@@ -116,7 +118,7 @@ describe('hosted speech', () => {
     };
     const { daemon, api } = await startInProcess(makeHome({}, keys), new FakeProvider(), { speechFetch });
     const ask = (provider: string, text = 'Hello.') => download(daemon.url, daemon.token, { provider, text });
-    return { api, ask, asked };
+    return { api, ask, asked, daemon, url: daemon.url, token: daemon.token };
   };
 
   it('asks xAI for raw samples and passes them on', async ({ expect }) => {
@@ -129,6 +131,82 @@ describe('hosted speech', () => {
       headers: { authorization: 'Bearer xai-test-key-123' },
       body: { text: 'Hello.', voice_id: 'eve', language: 'auto', output_format: { codec: 'pcm', sample_rate: 24_000 } },
     }]);
+  });
+
+  it.for([
+    ['xai', 'rex', 'https://api.x.ai/v1/tts', { voice_id: 'rex' }],
+    ['gemini', 'Puck', 'https://generativelanguage.googleapis.com/v1beta/interactions', { generation_config: { speech_config: [{ voice: 'Puck' }] } }],
+    ['elevenlabs', 'CwhRBWXzGAHq8TQ4Fs17', 'https://api.elevenlabs.io/v1/text-to-speech/CwhRBWXzGAHq8TQ4Fs17/stream?output_format=pcm_24000', {}],
+    ['deepgram', 'aura-2-draco-en', 'https://api.deepgram.com/v1/speak?model=aura-2-draco-en&encoding=linear16&sample_rate=24000&container=none', {}],
+  ] as const)('asks %s for the voice of the Bot, and refuses one that would change the address', async ([provider, voice, url, body], { expect }) => {
+    const { daemon, asked } = await mockSpeech(() => new Response(samples), KEYS);
+    await download(daemon.url, daemon.token, { provider, voice, text: 'Hello.' });
+    expect(asked[0]?.url).toBe(url);
+    expect(await asked[0]?.json()).toMatchObject(body);
+    const response = await download(daemon.url, daemon.token, { provider, voice: '../../v1/user?x=', text: 'Hello.' });
+    expect(response.status).toBe(400);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('pays for the sample of a voice once, also when two plays overlap and after a restart', async ({ expect }) => {
+    const home = makeHome({}, KEYS);
+    const asked: string[] = [];
+    const speechFetch: typeof fetch = async (input) => {
+      asked.push(new Request(input).url);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(samples);
+    };
+    const first = await startInProcess(home, new FakeProvider(), { speechFetch });
+    const play = async ({ url, token }: { url: string; token: string }, voice: string) => {
+      const response = await fetch(`${url}/v1/voice/sample`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'deepgram', voice }) });
+      return Buffer.from(await response.arrayBuffer());
+    };
+    expect(await Promise.all([play(first.daemon, 'aura-2-draco-en'), play(first.daemon, 'aura-2-draco-en')])).toEqual([samples, samples]);
+    await play(first.daemon, 'aura-2-draco-en');
+    expect(asked).toHaveLength(1);
+    await play(first.daemon, 'aura-2-luna-en');
+    expect(asked).toHaveLength(2);
+    await first.daemon.stop();
+    const second = await startInProcess(home, new FakeProvider(), { speechFetch });
+    expect(await play(second.daemon, 'aura-2-draco-en')).toEqual(samples);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('does not keep a sample that failed', async ({ expect }) => {
+    let working = false;
+    const { api, daemon, asked } = await mockSpeech(() => (working ? new Response(samples) : Response.json({ error: 'busy' }, { status: 503 })), KEYS);
+    const body = { provider: 'xai', voice: 'ara' };
+    await expect(api.call('POST', '/v1/voice/sample', body)).rejects.toThrow('503');
+    working = true;
+    const response = await fetch(`${daemon.url}/v1/voice/sample`, { method: 'POST', headers: { authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    expect(response.status).toBe(200);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('lists the voices of each account with a key, by their own names, and leaves out one that does not answer', async ({ expect }) => {
+    const elevenlabs = (page: string | null) => (page
+      ? { voices: [{ voice_id: 'mine', name: 'My clone' }], has_more: false, next_page_token: null }
+      : { voices: [{ voice_id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger - Laid-Back, Casual, Resonant' }], has_more: true, next_page_token: 'two' });
+    const { api, asked } = await mockSpeech(({ url }) => {
+      if (url.includes('x.ai')) return Response.json({ error: 'down' }, { status: 500 });
+      return Response.json(elevenlabs(new URL(url).searchParams.get('next_page_token')));
+    }, KEYS);
+    expect(await api.call('GET', '/v1/voice/voices')).toEqual({ voices: { elevenlabs: [{ id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger' }, { id: 'mine', name: 'My clone' }] } });
+    expect(asked.map(({ method, url }) => [method, new URL(url).pathname]).sort()).toEqual([['GET', '/v1/tts/voices'], ['GET', '/v2/voices'], ['GET', '/v2/voices']]);
+    const without = await mockSpeech(() => Response.json({}));
+    expect(await without.api.call('GET', '/v1/voice/voices')).toEqual({ voices: {} });
+    expect(without.asked).toEqual([]);
+  });
+
+  it('speaks with the default account of a chat provider, whose status says that it has a key', async ({ expect }) => {
+    const { api, ask, asked } = await mockSpeech(({ url }) => (url.endsWith('/voices') ? Response.json({ voices: [{ voice_id: 'eve', name: 'Eve' }] }) : new Response(samples)));
+    const { id } = await api.call<{ id: string }>('POST', '/v1/providers/xai/accounts', { action: 'add', label: 'Work', value: 'xai-work-key-1234' });
+    await api.call('POST', '/v1/providers/xai/accounts', { action: 'default', id });
+    const { api: chat } = await api.call<{ api: { provider: string; key: { configured: boolean } }[] }>('GET', '/v1/providers');
+    expect(chat.find(({ provider }) => provider === 'xai')?.key.configured).toBe(true);
+    expect((await ask('xai')).status).toBe(200);
+    expect(await api.call('GET', '/v1/voice/voices')).toEqual({ voices: { xai: [{ id: 'eve', name: 'Eve' }] } });
+    expect(asked.map(({ headers }) => headers.get('authorization'))).toEqual(['Bearer xai-work-key-1234', 'Bearer xai-work-key-1234']);
   });
 
   it('does not pass an error page on as samples', async ({ expect }) => {
@@ -248,6 +326,29 @@ describe('hosted speech', () => {
     const response = await ask('deepgram');
     expect(response.status).toBe(502);
     expect(await response.text()).toContain('sent a malformed reply');
+  });
+
+  it('passes the sound of a service on while it still arrives', async ({ expect }) => {
+    const held = gate();
+    const { url, token, asked } = await mockSpeech(() => new Response(new ReadableStream({
+      async start(controller) {
+        controller.enqueue(samples);
+        await held.opened;
+        controller.enqueue(samples);
+        controller.close();
+      },
+    }), { headers: { 'content-type': 'audio/l16;rate=24000' } }), { DEEPGRAM_API_KEY: 'deepgram-test-key' });
+    const ask = (provider: string) => fetch(`${url}/v1/voice/speech?stream=1`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ provider, text: 'Hello.', ...(provider === 'deepgram' && { voice: 'aura-2-zeus-en' }) }),
+    });
+    const response = await ask('deepgram');
+    expect(asked[0]?.url).toBe('https://api.deepgram.com/v1/speak?model=aura-2-zeus-en&encoding=linear16&sample_rate=24000&container=none');
+    const reader = response.body!.getReader();
+    expect(Buffer.from((await reader.read()).value!)).toEqual(samples);
+    held.open();
+    expect(Buffer.from((await reader.read()).value!)).toEqual(samples);
+    expect((await reader.read()).done).toBe(true);
+    expect((await ask('elevenlabs')).status).toBe(502);
   });
 
   it('rejects an unsupported playback provider without using its transcription key', async ({ expect }) => {

@@ -61,7 +61,7 @@ const GOOGLE_SOURCE = `
   OR (kind = 'tool_call' AND json_extract(body, '$.access') != 'rejected' AND (${GOOGLE_CALL}))`;
 
 const GOOGLE_EVENT = `${GOOGLE_SOURCE}
-  OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result') AND json_extract(body, '$.google') = 1)`;
+  OR (kind IN ('segment_started', 'turn_started', 'assistant_message', 'tool_result', 'call_ended', 'call_report') AND json_extract(body, '$.google') = 1)`;
 
 export function hasGoogleHistory(db: Db): boolean {
   return !!db.prepare(`SELECT 1 FROM google_legacy_sessions UNION ALL SELECT 1 FROM events WHERE ${GOOGLE_EVENT} LIMIT 1`).get();
@@ -132,6 +132,7 @@ export class GoogleSharing implements GoogleGate {
     // and the sender UUID saved in each inbox key (teammate:<session UUID>:<call ID>).
     this.#links = db.prepare<{ id: string }, string>(`
       SELECT json_extract(body, '$.origin.parentSessionId') FROM events WHERE session_id = @id AND kind = 'session_created'
+      UNION SELECT json_extract(body, '$.origin.during') FROM events WHERE session_id = @id AND kind = 'session_created'
       UNION SELECT parent_session FROM subagents WHERE session_id = @id
       UNION SELECT session_id FROM subagents WHERE parent_session = @id
       UNION SELECT session_id FROM events WHERE kind = 'session_created' AND json_extract(body, '$.origin.roomId') = (

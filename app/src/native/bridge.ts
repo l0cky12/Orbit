@@ -28,9 +28,10 @@ import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFiel
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
-import type { CallInput, CallMode } from "../core/voice/call";
+import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
 import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
+import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
@@ -243,6 +244,7 @@ export interface SpeechProvider {
 export type ToolRuleChoice = "allow" | "ask" | "deny";
 export type PermissionChoice = ToolRuleChoice | "auto";
 export interface PermissionSettings {
+  readonly botBlocks?: Record<string, string[]>;
   mode: "auto" | "run";
   askFirst: string[];
   neverAsk: string[];
@@ -402,7 +404,7 @@ export const shell = {
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
   getPermissions: () => invoke<PermissionSettings>("get_permissions"),
-  setPermissions: (permissions: PermissionSettings) => invoke<PermissionSettings>("set_permissions", { permissions }),
+  setPermissions: (permissions: PermissionSettings | { botId: string; blocked: Record<string, boolean> }) => invoke<PermissionSettings>("set_permissions", { permissions }),
   listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
@@ -437,7 +439,16 @@ export const shell = {
     invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
   stopVoiceCall: (id: number) => invoke<void>("stop_voice_call", { id }),
   muteVoiceCall: (id: number, muted: boolean) => invoke<void>("mute_voice_call", { id, muted }),
-  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
+  openVoiceCall: (call: { botId: string; botName: string; instructions: string; voiceCall: CallMode; selection?: Selection }) => invoke<string>("open_voice_call", { call }),
+  takeCallTurn: (callId: string, turn: CallTurn) => invoke<void>("take_call_turn", { callId, turn }),
+  endVoiceCall: (callId: string) => invoke<void>("end_voice_call", { callId }),
+  followVoiceCall: (callId: string, onUpdate: (update: CallUpdate) => void) => invoke<void>("follow_voice_call", { callId, updates: channelTo(onUpdate) }),
+  callReport: (callId: string) => invoke<CallReport>("call_report", { callId }),
+  streamSpeech: (provider: HostedSpeech, voice: string, text: string, onPart: (pcm: ArrayBuffer) => void) =>
+    invoke<void>("stream_speech", { provider, voice, text, parts: channelTo((raw: ArrayBuffer | number[]) => onPart(bytesOf(raw))) }),
+  synthesizeSpeech: (provider: HostedSpeech, voice: string, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, voice, text }).then(bytesOf),
+  voiceSample: (provider: HostedSpeech, voice: string) => invoke<ArrayBuffer | number[]>("voice_sample", { provider, voice }).then(bytesOf),
+  hostedVoices: () => invoke<Listed>("hosted_voices"),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 

@@ -342,6 +342,9 @@ describe('Google data and a recipient without a grant', () => {
     await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-quill', 'bot-marlow'] });
     await allow(false);
     const before = model.received.length;
+    await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: 'catch me up' });
+    expect((await quietRoom(api, room.id)).messages.at(-1)).toMatchObject({ kind: 'note', text: expect.stringContaining('@') });
+    expect(model.received).toHaveLength(before);
     await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: '@Quill catch me up' });
     expect((await quietRoom(api, room.id)).messages.at(-1)?.text).toMatch(GUIDANCE);
     expect(model.received).toHaveLength(before);

@@ -30,6 +30,13 @@ export class Lanes {
 
   pick(room: { id: string; title: string }, agentId: string): string {
     const { cards, db, engine, inbox, turns } = this.#deps;
+    // Stay behind an undecided message. Once selected, a running turn can overlap a new one.
+    const reserved = db.prepare<[string, string], string>(`
+      SELECT i.session_id FROM room_routes r JOIN agent_inbox i ON i.ref = r.message_id
+      JOIN room_seats s ON s.session_id = i.session_id
+      WHERE r.room_id = ? AND s.agent_id = ? AND i.kind = 'room' AND i.state != 'done' AND i.state = 'waiting'
+      ORDER BY i.seq LIMIT 1`).pluck().get(room.id, agentId);
+    if (reserved !== undefined) return reserved;
     const lanes = this.of(room.id, agentId);
     const asking = cards().sessions;
     const free = lanes.find((lane) => !turns.isRunning(lane) && inbox.load(lane) === 0 && !asking.has(lane));

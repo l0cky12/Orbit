@@ -1,12 +1,13 @@
 # Installs Skydocked for the current user, checks the window, agentd and the command sandbox, and removes Skydocked.
 # It replaces an installed Skydocked, so run it only on a computer without one.
-param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Screenshot)
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Screenshot, [switch]$Nightly)
 $ErrorActionPreference = 'Stop'
 
-$folder = Join-Path $env:LOCALAPPDATA 'Skydocked'
-$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skydocked'
+$name, $program = if ($Nightly) { 'Skydocked Nightly', 'skydocked-nightly' } else { 'Skydocked', 'orbit' }
+$folder = Join-Path $env:LOCALAPPDATA $name
+$registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
 $links = 'HKCU:\Software\Classes\orbit-bot'
-$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Skydocked.lnk'
+$shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
 if (Test-Path $folder) { throw "$folder exists already" }
 
 $env:AGENTD_HOME = Join-Path ([IO.Path]::GetTempPath()) "orbit launch $PID"
@@ -33,9 +34,9 @@ function Invoke-Agentd([string]$Method, [string]$Route, $Body) {
 function Get-Installed { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$folder\*" } }
 
 function Start-Orbit {
-	Start-Process "$folder\orbit.exe" -WorkingDirectory $env:SystemRoot
+	Start-Process "$folder\$program.exe" -WorkingDirectory $env:SystemRoot
 	Wait-Until 'agentd answers' { Invoke-Agentd GET '/v1/health' } | Out-Null
-	Wait-Until 'the window appears' { Get-Process orbit | Where-Object MainWindowTitle }
+	Wait-Until 'the window appears' { Get-Process $program | Where-Object MainWindowTitle -eq $name }
 }
 
 function Save-Screenshot {
@@ -60,9 +61,14 @@ function Test-CommandSandbox {
 
 foreach ($run in 'install', 'install again') {
 	Start-Process $Installer -ArgumentList '/S' -Wait
-	foreach ($path in "$folder\orbit.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $links, $shortcut) {
+	foreach ($path in "$folder\$program.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $shortcut) {
 		if (-not (Test-Path $path)) { throw "$run did not create $path" }
 	}
+	if ($Nightly) {
+		if (Test-Path $links) { throw 'Skydocked Nightly took over the links to Bot templates' }
+		continue
+	}
+	if (-not (Test-Path $links)) { throw "$run did not create $links" }
 	$opens = (Get-Item "$links\shell\open\command").GetValue('')
 	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
 }
@@ -72,12 +78,12 @@ Test-CommandSandbox
 Start-Sleep 5
 Save-Screenshot
 foreach ($run in 1..2) {
-	Get-Process orbit | Stop-Process -Force
-	Wait-Until 'agentd stops with Skydocked' { -not (Get-Installed) } 30 | Out-Null
+	Get-Process $program | Stop-Process -Force
+	Wait-Until "agentd stops with $name" { -not (Get-Installed) } 30 | Out-Null
 	if ($run -eq 1) { Start-Orbit | Out-Null }
 }
 
 Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
-Wait-Until 'Skydocked is removed' { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
-if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'Removing Skydocked deleted the files of the user' }
-'Skydocked installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user.'
+Wait-Until "$name is removed" { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
+if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw "Removing $name deleted the files of the user" }
+"$name installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user."

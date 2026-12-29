@@ -475,7 +475,7 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
         }
         "GET /v1/home/profile" => (200, profile(1, &[("pip", "shared")])),
         "GET /v1/sessions/shared" => (200, json!({"lastSeq":1})),
-        "GET /v1/sessions/shared/stream?after=0" => (200, json!("data: {\"seq\":1,\"text\":\"first message\"}\n\n")),
+        "GET /v1/sessions/shared/stream?text=1&after=0" => (200, json!("data: {\"seq\":1,\"text\":\"first message\"}\n\n")),
         _ => auth(line, "a1"),
     })
     .await;

@@ -92,6 +92,9 @@ function describe(event: AgentEvent): string | null {
     case 'chat_pending':
     case 'chat_cancel':
     case 'request_rejected':
+    case 'call_ended':
+    case 'call_report':
+    case 'call_closed':
       return null;
     default:
       return event satisfies never;

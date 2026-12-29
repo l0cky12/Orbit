@@ -99,6 +99,7 @@
     "allow-home-restart",
     "allow-home-revision",
     "allow-home-status",
+    "allow-hosted-voices",
     "allow-import-to-vault",
     "allow-install-kokoro",
     "allow-install-status",
@@ -187,6 +188,12 @@
     "allow-start-login",
     "allow-start-microphone-test",
     "allow-start-voice-call",
+    "allow-open-voice-call",
+    "allow-take-call-turn",
+    "allow-end-voice-call",
+    "allow-call-report",
+    "allow-follow-voice-call",
+    "allow-stream-speech",
     "allow-stop-box",
     "allow-stop-cloud-box",
     "allow-stop-run",
@@ -207,6 +214,7 @@
     "allow-vault-code",
     "allow-vault-overview",
     "allow-voice-preflight",
+    "allow-voice-sample",
     "allow-voice-status",
     "allow-weekly-usage"
   ]

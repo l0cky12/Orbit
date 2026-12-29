@@ -67,6 +67,7 @@ type Snapshot = z.infer<ReturnType<typeof snapshot>>;
 
 function assertIdle({ db, log }: Pick<Storage, 'db' | 'log'>) {
   if (db.prepare('SELECT 1 FROM chat_pending LIMIT 1').get() || log.sessionsWithOpenTurn().length
+    || db.prepare('SELECT 1 FROM room_routes LIMIT 1').get()
     || db.prepare("SELECT 1 FROM agent_inbox WHERE state = 'running' OR (state = 'waiting' AND wakes = 1)").get()
     || db.prepare("SELECT 1 FROM subagents WHERE status = 'running'").get()
     || db.prepare("SELECT 1 FROM draft_cards WHERE state = 'sending'").get()) {
@@ -172,11 +173,11 @@ function checkHistory({ db, log }: Storage) {
   const invalid = db.prepare(`
     SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
       OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
-        'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended')
+        'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended', 'call_ended', 'call_report', 'call_closed')
     UNION ALL SELECT 1 FROM chat_tasks t WHERE NOT EXISTS (
       SELECT 1 FROM events p WHERE p.session_id=t.parent AND p.kind='session_created'
         AND COALESCE(json_extract(p.body,'$.origin.kind'),'chat')='chat')
-      OR NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id=t.session_id AND e.kind='turn_started'
+      OR t.call=0 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id=t.session_id AND e.kind='turn_started'
         AND json_extract(e.body,'$.turnId')=t.original AND json_extract(e.body,'$.persona.id') IS t.bot)
     UNION ALL SELECT 1 FROM routines WHERE paused NOT IN (0, 1) OR (paused = 1 AND next_run_at IS NOT NULL)
     UNION ALL SELECT 1 FROM routine_runs WHERE trigger NOT IN ('manual', 'schedule', 'event')
@@ -189,7 +190,8 @@ function checkHistory({ db, log }: Storage) {
     UNION ALL SELECT 1 FROM room_members m WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = m.session_id)
     UNION ALL SELECT 1 FROM room_lanes l WHERE NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = l.room_id AND agent_id = l.agent_id)
       OR NOT EXISTS (SELECT 1 FROM events WHERE session_id = l.session_id)
-    UNION ALL SELECT 1 FROM room_speakers s WHERE NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = s.room_id AND agent_id = s.agent_id)
+    UNION ALL SELECT 1 FROM room_speakers s WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = s.room_id)
+      OR (s.agent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = s.room_id AND agent_id = s.agent_id))
     UNION ALL SELECT 1 FROM room_gathers g WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = g.room_id)
     UNION ALL SELECT 1 FROM room_reports r WHERE NOT EXISTS (SELECT 1 FROM room_gathers WHERE request_id = r.request_id)
     LIMIT 1`).get();
@@ -258,7 +260,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
     return { receipt: { operationId, state }, imported: !!incoming };
   });
   addRoutes(server, [
-    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true, roomReplies: true })],
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true, roomReplies: true, roomModes: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();

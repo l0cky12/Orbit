@@ -2,8 +2,20 @@ name: CI
 
 on:
   pull_request:
+    # Later lines win. desktop.yml checks src-tauri, and the lint rules here read only the listed files of it.
+    paths: &paths
+      - '**'
+      - '!*.md'
+      - '!docs/**'
+      - docs/feature-map.md
+      - '!src-tauri/**'
+      - src-tauri/build.rs
+      - src-tauri/capabilities/**
+      - src-tauri/src/commands.rs
+      - src-tauri/tauri.conf.json
   push:
     branches: [main]
+    paths: *paths
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -37,6 +49,7 @@ jobs:
           # Ubuntu lets only a Chromium from a package create a sandbox, and agentd starts none without it.
           ORBIT_CHROMIUM: /usr/bin/google-chrome-stable
 
+  # GitHub runs only 20 jobs at a time, so these three share the suites evenly. Playwright's headless shell runs them in half the time of full Chromium.
   app:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -44,14 +57,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suite: unit
-          - suite: interact
-          - suite: saving
+          - suite: specs
+          - suite: pages
             shard: 1/2
-          - suite: saving
+          - suite: pages
             shard: 2/2
-    env:
-      ORBIT_CHROMIUM: /usr/bin/chromium
     defaults:
       run:
         working-directory: app
@@ -62,22 +72,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm run build
-      - run: npm run test:${{ matrix.suite }}
-        env:
-          ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
-      - if: matrix.suite == 'unit'
+      - run: npm ci && npx playwright install chromium --only-shell
+        working-directory: e2e
+      - if: matrix.suite == 'specs'
+        run: npm run test:unit
+      - if: ${{ !cancelled() && matrix.suite == 'specs' }}
         run: npm run test:vault-form && npm run test:home
       - name: Check shortcuts, pane layout, accounts and Google Meet
-        if: matrix.suite == 'unit'
+        if: ${{ !cancelled() && matrix.suite == 'specs' }}
         working-directory: e2e
-        run: |
-          npm ci
-          npx playwright install chromium --only-shell
-          npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
+        run: npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
+      - if: matrix.suite == 'pages'
+        run: npm run test:interact
+        env:
+          ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
+      - if: ${{ !cancelled() && matrix.suite == 'pages' }}
+        run: npm run test:saving
+        env:
+          ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
 
   box:
     runs-on: ubuntu-26.04
@@ -92,11 +106,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            app/package-lock.json
-            apps/mobile/package-lock.json
       - run: shellcheck scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh
       - run: npm ci
       - run: npm --prefix apps/mobile ci
@@ -124,10 +133,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            app/package-lock.json
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: sidecar/tailnet/go.mod

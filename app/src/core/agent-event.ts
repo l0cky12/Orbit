@@ -4,6 +4,8 @@ interface EventBase {
   readonly seq: number;
   readonly turnId?: string;
   readonly at: string;
+  /** The request or voice call of the chat that the event belongs to. */
+  readonly task?: { readonly call?: boolean };
 }
 interface CallEvent extends EventBase {
   readonly callId: string;
@@ -15,6 +17,7 @@ type TurnSource =
   | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
 
 type ShownEvent =
+  | (EventBase & { readonly kind: "assistant_draft"; readonly turnId: string; readonly text: string })
   | (EventBase & { readonly kind: "review_started"; readonly turnId: string })
   | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string })
   | (EventBase & { readonly kind: "chat_cancel"; readonly turnId: string })
@@ -37,6 +40,8 @@ type ShownEvent =
     })
   | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
 
-type HiddenEvent = EventBase & { readonly kind: "model_deferred" | "session_created" | "segment_started" | "request_rejected" | "turn_steered" };
+type ShownCall = EventBase & { readonly kind: "call_ended"; readonly callId: string; readonly startedAt: string; readonly endedAt: string };
 
-export type AgentEvent = ShownEvent | HiddenEvent;
+type HiddenEvent = EventBase & { readonly kind: "model_deferred" | "session_created" | "segment_started" | "request_rejected" | "turn_steered" | "call_report" | "call_closed" };
+
+export type AgentEvent = ShownEvent | ShownCall | HiddenEvent;

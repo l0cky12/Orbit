@@ -39,7 +39,7 @@ import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
-import { Permissions } from './permissions.js';
+import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -57,6 +57,7 @@ import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
+import { VoiceSample } from './voice/voices.js';
 import { EventSchedule } from './triggers/event.js';
 import { UsageWindow, type UsageHistory } from './usage.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
@@ -97,7 +98,7 @@ export const RoutineFields = z.strictObject({
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
-const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
@@ -109,7 +110,7 @@ const MemoryId = z.coerce.number().int().positive();
 const AddWords = z.strictObject({ words: Words });
 const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
-const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
+export const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
 export class HttpError extends Error {
   readonly status: number;
@@ -163,7 +164,9 @@ export type ApiDeps = {
   logger: Logger;
   cardRoutes?: Route[];
 };
-type Reply = { status: number; body: unknown } | { content: FileContent };
+/** A length is missing while the rest is still being made. */
+type Content = Omit<FileContent, 'size'> & { size?: number };
+type Reply = { status: number; body: unknown } | { content: Content };
 type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; origin: string; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
@@ -345,6 +348,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const settings = policy.permissions;
   const permissionsView = () => ({
     ...settings.current,
+    botBlocks: settings.current.botBlocks ?? {},
     inheritedReviewer: engine.inheritedReviewer,
     certs: trustedCAs(settings.home),
     routeActive: homeRouteFor(settings.home)?.active() === 'home',
@@ -461,15 +465,22 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const { certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = await request.body(Permissions.extend({
+      const update = await request.body(z.union([AppChange, Permissions.extend({
         inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
-      }));
+      })]));
+      if ('blocked' in update) {
+        settings.changeApps(update);
+        engine.closeDeniedApprovals();
+        return ok(permissionsView());
+      }
+      // An older client or stale Settings window cannot clear a Bot's blocks.
+      const { botBlocks: _blocks, certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = update;
       const previous = trustedCAs(settings.home);
       try {
         setTrustedCAs(settings.home, certs);
         try {
-          settings.save(next);
+          settings.save({ ...next, botBlocks: settings.current.botBlocks });
         } catch (error) {
           setTrustedCAs(settings.home, previous);
           throw error;
@@ -832,11 +843,26 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const { provider, text } = await request.body(SpeechRequest);
-        const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
+        const { text, ...asked } = await request.body(SpeechRequest);
+        const wanted = { ...asked, text: secrets.redact(text) };
+        if (request.url.searchParams.get('stream') === '1') {
+          const parts = await orBadGateway(() => speech.speakInParts(providers, wanted, request.signal));
+          return { content: { stream: Readable.from(parts) } };
+        }
+        const samples = await orBadGateway(() => speech.speak(providers, wanted, request.signal));
         return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
     ],
+    [
+      'POST',
+      '/v1/voice/sample',
+      async (request) => {
+        const asked = await request.body(VoiceSample);
+        const samples = await orBadGateway(() => speech.sample(providers, asked));
+        return { content: { size: samples.length, stream: Readable.from([samples]) } };
+      },
+    ],
+    ['GET', '/v1/voice/voices', async () => ok({ voices: await speech.voices(providers) })],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
@@ -917,26 +943,47 @@ async function sendStream(response: ServerResponse, follow: (closed: AbortSignal
   }
 }
 
-async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<Buffer> {
+async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: string | null, after: number, closed: AbortSignal, text: boolean): AsyncGenerator<Buffer> {
   let wake = () => {};
   closed.addEventListener('abort', () => wake());
+  let pending = true;
   const unsubscribe = log.subscribe((changed) => {
-    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) wake();
+    if (sessionId === null || changed === sessionId || tasks.parent(changed) === sessionId) {
+      pending = true;
+      wake();
+    }
   });
+  // A reconnect receives the latest snapshot after catching up. Its seq is only
+  // the reader's existing cursor. Never assign an SSE id to an unsaved draft.
+  const sent = new Map<string, string>();
+  const drafts = text && sessionId ? log.watchDrafts(sessionId, () => wake()) : undefined;
   let cursor = after;
   try {
     while (!closed.aborted) {
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
-      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      const page: AgentEvent[] = !pending ? [] : sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.readChat(sessionId, cursor, EVENT_PAGE);
+      pending = page.length === EVENT_PAGE;
       for (const event of page) {
         cursor = event.seq;
         yield Buffer.from(formatEvent(event));
       }
-      if (page.length < EVENT_PAGE) await changed;
+      if (pending) continue;
+      if (drafts) {
+        const current = drafts.current();
+        for (const id of sent.keys()) if (!current.some(d => d.turnId === id)) sent.delete(id);
+        for (const { turnId, text } of current) {
+          if (sent.get(turnId) === text) continue;
+          sent.set(turnId, text);
+          const snapshot = { kind: 'assistant_draft', sessionId, turnId, seq: cursor, at: new Date().toISOString(), text };
+          yield Buffer.from(`event: assistant_draft\ndata: ${JSON.stringify(snapshot)}\n\n`);
+        }
+      }
+      await changed;
     }
   } finally {
+    drafts?.close();
     unsubscribe();
   }
 }
@@ -1108,7 +1155,11 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed));
+      return sendStream(response, (closed) => newEvents(deps.log, deps.tasks, sessionId, after, closed, url.searchParams.get('text') === '1'));
+    }
+    for (const [path, follow] of incoming.method === 'GET' ? (streams.get(server) ?? []) : []) {
+      const params = matchPath(path, url.pathname);
+      if (params) return sendStream(response, (closed) => follow({ params, url }, closed));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
@@ -1146,22 +1197,27 @@ const tables = new WeakMap<Server, Route[]>();
 /** For a feature that keeps its routes in its own folder. */
 export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
+type Stream = [path: string, follow: (request: Pick<Request, 'params' | 'url'>, closed: AbortSignal) => AsyncIterable<string | Buffer>];
+const streams = new WeakMap<Server, Stream[]>();
+/** Adds server-sent events for modules that own them. The token check runs first. */
+export const addStreams = (server: Server, more: Stream[]) => void streams.set(server, [...(streams.get(server) ?? []), ...more]);
+
 /** Answers a request that needs no token, or returns false to leave it to the routes that do. */
 export type OpenHandler = (incoming: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 const openHandlers = new WeakMap<Server, OpenHandler[]>();
 export const addOpenHandler = (server: Server, answer: OpenHandler) => void openHandlers.set(server, [...(openHandlers.get(server) ?? []), answer]);
 
-async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
-  response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+async function sendFile(response: ServerResponse, { size, stream }: Content): Promise<void> {
+  response.writeHead(200, { ...(size !== undefined && { 'content-length': size }), 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   await pipeline(
     stream,
     async function* (chunks: AsyncIterable<Buffer>) {
-      let missing = size;
+      let sent = 0;
       for await (const chunk of chunks) {
-        missing -= chunk.length;
+        sent += chunk.length;
         yield chunk;
       }
-      if (missing) throw new Error('the file was cut short while it was sent');
+      if (size !== undefined && sent !== size) throw new Error('the file was cut short while it was sent');
     },
     response,
   );

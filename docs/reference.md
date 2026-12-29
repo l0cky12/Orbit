@@ -19,6 +19,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
+| `call-words.sqlite` | What was said in voice calls that have no saved report yet. A backup leaves it out. |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -382,6 +383,7 @@ The daemon checks that everyone can download `byoBoxImage` before it creates any
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+If a Hetzner box starts with `run_command` unavailable, see [Recover command execution on an existing Hetzner box](hetzner-recovery.md).
 
 ## Commands
 
@@ -441,8 +443,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
-| `GET /v1/permissions` | | Returns permissions and cloud route status. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
-| `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
+| `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
+| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -454,16 +457,16 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/reminders` | `{bot, action}` with a [reminder action](../src/reminders/reminders.ts) | `{items}` for the conversation, or `{binding, items}` for Google choices. Edits require the current reminder ID and version. |
 | `POST /v1/reminders/claim` | `{}` | Claims pending desktop notifications and returns `{bots, delay?}` with the next delay in milliseconds. |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
-| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
+| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `about?` (up to 400 characters), `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
-| `GET /v1/rooms` | | `{rooms}`, each with its `members`, its `lastMessage`, and its `speakerId`, the only Bot that replies, or null for every Bot |
-| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` |
+| `GET /v1/rooms` | | `{rooms}`, each with `members`, `lastMessage`, `replyMode` (`auto`, `everyone` or `speaker`) and `speakerId` (null outside Speaker mode). A room has `routing: true` while it chooses responders. |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` in Auto mode |
 | `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
-| `PATCH /v1/rooms/:id` | `{title?, members?, speaker?}`. A `speaker` of null has every Bot reply. | `{room}` |
+| `PATCH /v1/rooms/:id` | `{title?, members?, replyMode?, speaker?}`. Use `"auto"`, `"everyone"` or `"speaker"` with a member id in `speaker` for the last option. Sending `speaker` alone still selects that Bot or sets Everyone when null. | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
-| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
-| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
+| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, either `posted` or `duplicate`. Valid @mentions select the recipients directly. Otherwise the [room mode](design.md#rooms) determines who replies. |
+| `POST /v1/rooms/:id/stop` | | `{stopped}`. Cancels pending selections, clears queued deliveries, ends Bot turns and stops their workers. |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
@@ -519,7 +522,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
 | `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
-| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/speech` | `{provider, voice?, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, `voice` is the id that the provider gives the voice, and `text` has up to 2,000 characters. With `?stream=1` the sound arrives while the service makes it, except from Gemini. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
+| `POST /v1/voice/sample` | `{provider, voice}` | One fixed line in the same format. The provider is asked once for each voice, and agentd keeps the sound in `voice-samples` in its home. |
+| `GET /v1/voice/voices` | | `{voices}`, with the `id` and `name` of each voice in your xAI and ElevenLabs accounts. A provider without a key or an answer is left out. |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
@@ -793,6 +798,20 @@ The daemon tries these channels in order, and takes the next one when a channel 
 | `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Calls
+
+A client that recognizes and speaks by itself uses these requests. The daemon never sees sound.
+
+| Request | Body | Reply |
+|---|---|---|
+| `POST /v1/sessions/:id/voice-calls` | `{voiceCall, selection?, persona?}`. `voiceCall` is `standard` or `offline`. | 201 and `{callId}`. Ends an earlier call in the same chat. |
+| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. Without it, 409 while an approval card waits. |
+| `GET /v1/voice-calls/:call/stream?after=` | | Server-sent events, each with a number `n`: `say` with a finished sentence, `waiting` for an approval, `acting` while a tool runs, `resumed` and `ended`. A call ends when nobody has listened for 20 seconds. |
+| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}` |
+| `GET /v1/voice-calls/:call/report` | | `{state: "ready", text}`, `{state: "writing"}` or `{state: "failed", reason}`. A failed report is tried again. |
+
+A finished call adds `call_ended` and then `call_report` to the events of the chat. The text of the report is only in the last request.
+
+The channel below carries raw sound instead.
 
 `GET /v1/sessions/:id/call` opens a WebSocket, with the same token in the `Authorization` header.
 Both sides send sound in binary messages of up to 64 KiB: 24 kHz mono samples of 16 bits, little-endian.

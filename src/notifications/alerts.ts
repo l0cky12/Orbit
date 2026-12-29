@@ -30,18 +30,21 @@ function shorten(text: string): string {
 
 export const withoutPrefix = (title: string) => title.replace(/^(?:Routine|Scheduled): /, '');
 
+/** The chat that shows a session. A request or a voice call belongs to the chat it was made in. */
+const chatOf = ({ origin, sessionId }: Extract<AgentEvent, { kind: 'session_created' }>) => (origin.kind === 'task' || origin.kind === 'call' ? origin.parentSessionId : sessionId);
+
 /** The persona that the desktop app sends, or the routine that woke the session, or the chat itself when it has neither. `BOTS` in notifications.ts must agree. */
 function botOf(events: readonly AgentEvent[]): Bot {
   let bot = { id: '', name: '' };
   for (const event of events) {
-    if (event.kind === 'session_created') bot = 'jobId' in event.origin ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.origin.kind === 'task' ? event.origin.parentSessionId : event.sessionId, name: event.title };
+    if (event.kind === 'session_created') bot = 'jobId' in event.origin ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: chatOf(event), name: event.title };
     if (event.kind === 'turn_started' && event.persona) bot = { ...bot, id: event.persona.id };
   }
   return bot;
 }
 
-/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. */
-const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent'));
+/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. The replies of a call were spoken. */
+const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent' || event.origin.kind === 'call'));
 
 export function lastReply(events: readonly AgentEvent[], turnId: string): string {
   const said = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
@@ -50,10 +53,7 @@ export function lastReply(events: readonly AgentEvent[], turnId: string): string
 
 /** `readSession` gives the relevant events of the same session as of `event`. It runs only for an event that matters, because a session can be long. */
 export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
-  const chatOf = (events: readonly AgentEvent[]) => {
-    const first = events[0];
-    return first?.kind === 'session_created' && first.origin.kind === 'task' ? first.origin.parentSessionId : event.sessionId;
-  };
+  const shownIn = ([first]: readonly AgentEvent[]) => (first?.kind === 'session_created' ? chatOf(first) : event.sessionId);
   const { sessionId } = event;
   switch (event.kind) {
     case 'session_created':
@@ -62,14 +62,14 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
       const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);
       const tool = call?.kind === 'tool_call' ? call.tool : 'A tool';
-      return { kind: 'approval', bot: botOf(events), sessionId: chatOf(events), callId: event.callId, summary: 'A Bot needs your approval', detail: shorten(`Needs your approval: ${tool} ${event.reason}`) };
+      return { kind: 'approval', bot: botOf(events), sessionId: shownIn(events), callId: event.callId, summary: 'A Bot needs your approval', detail: shorten(`Needs your approval: ${tool} ${event.reason}`) };
     }
     case 'turn_ended': {
       if (event.status === 'cancelled') return null;
       const events = readSession();
       if (events.some((other) => other.kind === 'turn_started' && other.turnId === event.turnId && other.voiceCall === 'offline')) return null;
       if (hasNoChat(events)) return null;
-      const about = { kind: 'reply' as const, bot: botOf(events), sessionId: chatOf(events), callId: null };
+      const about = { kind: 'reply' as const, bot: botOf(events), sessionId: shownIn(events), callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };
     }
