@@ -1,5 +1,5 @@
 // Plans a nightly build and writes its page. .github/workflows/nightly.yml runs it with `gh` signed in.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -94,7 +94,9 @@ function goodNightlies() {
 }
 
 function changesSince(last) {
-  const range = last ? [`${last}..${sha}`] : ['-10', sha];
+  // A force push can remove the last good build from the branch.
+  const kept = last && spawnSync('git', ['merge-base', '--is-ancestor', last, sha]).status === 0;
+  const range = kept ? [`${last}..${sha}`] : ['-10', sha];
   return readChanges(execFileSync('git', ['log', '--first-parent', '--format=%H%x09%s%x09%b%x00', ...range], { encoding: 'utf8' }));
 }
 
