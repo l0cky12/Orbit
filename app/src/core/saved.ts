@@ -48,7 +48,7 @@ const savedBot = object<Bot>(
   },
   {
     apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,
-    templateId: text, instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
+    templateId: text, instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS), account: text }),
   },
 );
 export const parseBot: Parse<Bot> = (input, path) => {
@@ -73,7 +73,7 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text },
+    { took: text, blocked: flag, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text },
   ),
   approval: object(
     {

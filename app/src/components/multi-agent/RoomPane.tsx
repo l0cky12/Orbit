@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot, Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { describeTool } from "../../native/events";
@@ -13,9 +13,9 @@ import { fitComposer } from "../chat/fit-composer";
 import { useFill } from "../chat/Chat";
 import { Content } from "../chat/Messages";
 import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
-import { client, type Approval, type RoomMember, type RoomView } from "./client";
-import { openRoomMenu } from "./RoomDialogs";
-import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, tell, useTeam, usePolling, withMention, workingLine, type Mention } from "./state";
+import { openRoomMenu } from "../sidebar/menus";
+import { client, type Approval, type RoomGather, type RoomMember, type RoomView } from "./client";
+import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, joined, type Mention } from "./state";
 import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 import { WorkerPills } from "./Workers";
 
@@ -24,6 +24,19 @@ const POLL_MS = 1_500;
 function Face({ id, size }: { id: string; size: string }) {
   const bot = useWorld((world) => world.bots.find((each) => each.id === id));
   return bot ? <Avatar bot={bot} size={size} /> : null;
+}
+
+function Speaker({ room }: { room: RoomView }) {
+  const speaker = room.members.find(({ id }) => id === room.speakerId);
+  if (!speaker) return null;
+  return (
+    <div className="room-speaker" role="status">
+      <span className="worker-title">{`Only ${speaker.name} replies`}</span>
+      <button data-action="clear-speaker" aria-label="Let every Bot reply" data-tip="Let every Bot reply" onClick={() => void setSpeaker(room.id, null).catch(tell)}>
+        <Icon name="close" size={13} />
+      </button>
+    </div>
+  );
 }
 
 function Head({ room }: { room: RoomView | null }) {
@@ -42,10 +55,17 @@ function Head({ room }: { room: RoomView | null }) {
           <button className="round room-more" data-action="room-menu" aria-label={`Room menu, ${room.title}`} aria-haspopup="menu" onClick={({ currentTarget }) => openRoomMenu(currentTarget, room)}>
             <Icon name="more" size={18} />
           </button>
+          <Speaker room={room} />
         </>
       )}
     </header>
   );
+}
+
+/** The turns of a Bot in the room. One that waits for its turn to start has no id yet. */
+function runsOf({ runs, sessionId, turnId, status }: RoomMember): readonly { sessionId: string; turnId?: string; requestId?: string; status: RoomMember["status"] }[] {
+  if (runs?.length) return runs;
+  return status === "idle" ? [] : [{ sessionId, status, ...(turnId !== undefined && { turnId }) }];
 }
 
 const side = (item: Item) => (item.kind === "note" ? "center" : item.kind === "text" ? item.from : "bot");
@@ -71,6 +91,33 @@ const Entry = memo(function Entry({ item, gap, botId }: { item: TextItem | NoteI
     </article>
   );
 }, (before, now) => before.item.id === now.item.id && before.gap === now.gap && before.item.kind === "text" && now.item.kind === "text" && before.item.replyTo === now.item.replyTo);
+
+/** What the other Bots sent to the one that replies, folded under the message that they worked on. */
+function Gather({ gather, room }: { gather: RoomGather; room: RoomView }) {
+  const nameOf = (id: string) => room.members.find((member) => member.id === id)?.name;
+  const speaker = nameOf(gather.speakerId) ?? "a Bot";
+  const waiting = gather.waitingFor.flatMap((id) => nameOf(id) ?? []);
+  const replied = new Set(gather.reports.filter(({ kind }) => kind === "agent").map(({ authorId }) => authorId)).size;
+  const label = waiting.length > 0 ? `${speaker} is waiting for ${joined(waiting)}` : `${replied} ${replied === 1 ? "Bot" : "Bots"} replied to ${speaker}`;
+  if (gather.reports.length === 0) return <div className="msg-note" data-gap="center">{label}</div>;
+  return (
+    <details className="room-gather">
+      <summary><Icon name="chevronRight" size={12} />{label}</summary>
+      <div className="room-reports">
+        {gather.reports.map((report) => (
+          <div className="room-report" key={report.id}>
+            {report.kind === "note" ? report.text : (
+              <>
+                <b>{report.authorName}</b>
+                <Content item={{ id: report.id, kind: "text", from: "bot", md: report.text }} botId={room.id} />
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 function RoomApproval({ approval, name }: { approval: Approval; name: string }) {
   const [busy, setBusy] = useState(false);
@@ -123,15 +170,18 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
   }, [room.messages]);
   return (
     <>
-      {items.length === 0 && <p className="room-empty">Use @ to ask different Bots at the same time. Without a mention, the lead Bot answers.</p>}
+      {items.length === 0 && <p className="room-empty">{`Every Bot answers each message. Use @ to ask only some of them, or write “only ${room.members[0]?.name ?? "one Bot"} respond to me” to hear from one.`}</p>}
       {items.map((item, at) => (
-        <Entry item={item} gap={gapBefore(item, items[at - 1])} botId={room.id} key={item.id} />
+        <Fragment key={item.id}>
+          <Entry item={item} gap={gapBefore(item, items[at - 1])} botId={room.id} />
+          {room.gathers?.filter(({ requestId }) => requestId === item.id).map((gather) => <Gather gather={gather} room={room} key={gather.requestId} />)}
+        </Fragment>
       ))}
       {room.cards?.map((card) => (
         <article className="msg from-bot" data-kind="question" data-gap="center" key={`${card.sessionId}:${card.callId}`}>
           <div className="msg-body">
             <span className="byline">{room.members.find(({ id }) => id === card.agentId)?.name ?? "A Bot"}</span>
-            <WaitingCardView card={card} busy={room.members.some(({ sessionId, status }) => sessionId === card.sessionId && status !== "idle")} onChange={refreshRoom} />
+            <WaitingCardView card={card} busy={room.members.some((member) => runsOf(member).some(({ sessionId }) => sessionId === card.sessionId))} onChange={refreshRoom} />
           </div>
         </article>
       ))}
@@ -143,22 +193,28 @@ function Timeline({ room, items }: { room: RoomView; items: readonly (TextItem |
 }
 
 function Working({ room }: { room: RoomView }) {
-  const active = room.members.filter(({ status }) => status !== "idle");
+  const active = room.members.flatMap((member) => runsOf(member).map((run) => ({ ...run, id: member.id, name: member.name })));
   if (!active.length) return null;
+  const textOf = (requestId: string | undefined) => room.messages.find(({ id }) => id === requestId)?.text;
   return (
     <div className="room-activity" role="group" aria-label="Active Bots" aria-live="polite">
-      {active.map(({ id, name, sessionId, turnId, status }) => (
-        <div className="room-task" key={id}>
-          <Face id={id} size="20px" />
-          <span className="worker-title">{name}</span>
-          <small>{status === "waiting_approval" ? "Needs approval" : "Working"}</small>
-          {turnId && (
-            <button type="button" className="mini" aria-label={`Stop ${name}`} onClick={() => void client?.stopTurn(sessionId, turnId).catch(tell).finally(refreshRoom)}>
-              <Icon name="stop" size={12} />
-            </button>
-          )}
-        </div>
-      ))}
+      {active.map(({ id, name, sessionId, turnId, requestId, status }) => {
+        // The message only matters once a Bot works on two of them.
+        const twice = active.filter((other) => other.id === id).length > 1;
+        const about = twice ? textOf(requestId) : undefined;
+        return (
+          <div className="room-task" key={sessionId} title={about}>
+            <Face id={id} size="20px" />
+            <span className="worker-title">{name}</span>
+            <small>{status === "waiting_approval" ? "Needs approval" : "Working"}{about && `: ${about.length > 24 ? `${about.slice(0, 23)}…` : about}`}</small>
+            {turnId && (
+              <button type="button" className="mini" aria-label={about ? `Stop ${name}: ${about}` : `Stop ${name}`} onClick={() => void client?.stopTurn(sessionId, turnId).catch(tell).finally(refreshRoom)}>
+                <Icon name="stop" size={12} />
+              </button>
+            )}
+          </div>
+        );
+      })}
       <button className="mini" data-action="stop-room" onClick={() => void client?.stopRoom(room.id).catch(tell).finally(refreshRoom)}>Stop all</button>
     </div>
   );
@@ -260,7 +316,7 @@ function RoomComposer({ room }: { room: RoomView }) {
     event.preventDefault();
     send();
   };
-  const lead = room.members[0]?.name;
+  const speaker = room.members.find(({ id }) => id === room.speakerId)?.name;
   return (
     <form className={cx("composer", text.trim() && "has-text")} id="composer" data-mode="idle" onSubmit={onSubmit}>
       <textarea
@@ -270,7 +326,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
-        placeholder={lead ? `Message ${lead}, or @ a Bot` : "Message the room"}
+        placeholder={speaker ? `Message ${speaker}, or @ another Bot` : "Message every Bot, or @ one"}
         value={text}
         aria-autocomplete="list"
         aria-haspopup="listbox"
@@ -311,7 +367,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
     });
   }, [room?.messages]);
   const working = room ? workingLine(room.members) : "";
-  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0}` });
+  useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0} ${room?.gathers?.length ?? 0}` });
   const fill = useFill(bot);
   return (
     <main className="chat room-pane" id="chat" style={fill}>

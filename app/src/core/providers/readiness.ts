@@ -38,6 +38,8 @@ const firstOf = (overview: Overview, disabled?: readonly string[]) =>
  */
 export function lacksProvider(overview: Overview, choice?: Selection): boolean {
   const next = choice?.provider ?? overview.configured.provider;
+  // Only the default is probed. Its sign-in state cannot rule out a pinned account.
+  if (choice?.account && overview.accounts?.some((each) => each.provider === next && each.id === choice.account && !each.isDefault)) return false;
   return readinessOf(next, overview).state !== "ready" && !isSilentCli(next, overview) && !firstOf(overview);
 }
 

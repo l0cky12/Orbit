@@ -1,0 +1,78 @@
+.account-directory { --logo: 21px; --inset: 13px; }
+.account-toolbar, .account-heading, .account-summary, .account-name, .account-actions, .account-line { display: flex; align-items: center; gap: 10px; }
+.account-toolbar { justify-content: space-between; padding: 28px 21px 16px 4px; }
+.account-directory .account-toolbar h2 { padding: 0; font-size: 21px; line-height: 34px; letter-spacing: -0.035em; font-weight: 600; }
+.account-toolbar > span, .account-summary > small { flex: none; color: var(--text-soft); font-size: var(--small-size); }
+.account-toolbar .pill.account-back, .account-directory .account-heading .pill { gap: 5px; height: 34px; padding: 0 11px; border-radius: 9px; font-size: var(--label-size); }
+.account-back .icon { transform: rotate(180deg); }
+.account-directory .account-refresh { display: flex; margin: 10px 4px 0 auto; min-height: 32px; }
+.providers .account-directory > section + section { margin-top: 16px; }
+.account-directory section h3 { padding-inline: 4px; font-size: var(--small-size); font-weight: var(--weight-medium); }
+.account-directory .setting-card { overflow: hidden; border-radius: 14px; }
+.account-directory .provider { margin: 0; }
+.account-summary { width: 100%; min-height: 51px; padding: 8px var(--inset); }
+.account-summary b, .account-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-summary b { margin-right: auto; text-align: left; font-weight: var(--weight-medium); }
+.account-summary > .icon, .account-name > .icon { color: var(--text-soft); }
+.account-detail { overflow-wrap: anywhere; }
+.account-heading { padding: 12px var(--inset) 6px; }
+.account-heading > div { flex: 1; min-width: 0; }
+.account-heading b { display: block; font-weight: var(--weight-medium); }
+.account-heading .provider-chip { white-space: normal; font-size: var(--small-size); }
+.account-detail .setting-card > .library-search { margin: 6px var(--inset); border-radius: 9px; }
+.account-detail .account-list { max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
+.account-list > li + li { border-top: 1px solid var(--hairline); }
+.account-line { min-height: 51px; padding-inline: var(--inset); }
+.account-name { flex: 1; align-self: stretch; min-width: 0; border-radius: 8px; }
+.account-name[aria-expanded="true"] > span { padding-block: 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.account-name:focus-visible, .account-summary:focus-visible { outline-offset: -2px; }
+.account-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+.account-dot[data-tone="good"] { background: var(--good); }
+.account-dot[data-tone="bad"] { background: var(--danger); }
+.account-line small, .account-info { color: var(--text-soft); font-size: var(--label-size); }
+.account-line .set-default, .account-default { height: 29px; padding: 0 9px; border-radius: 8px; font-size: var(--small-size); }
+.account-line .set-default { border-color: var(--panel-border); box-shadow: none; font-weight: var(--weight-regular); }
+.account-line .set-default:not(:hover) { background: transparent; }
+.account-default { display: flex; align-items: center; color: var(--good); background: var(--composer-button-fill); font-weight: var(--weight-medium); }
+.account-empty { padding: 16px var(--inset); color: var(--text-soft); }
+.account-options { padding: 0 var(--inset) 14px calc(var(--inset) + 17px); }
+.account-options .key-steps { margin-bottom: 10px; }
+.account-actions { flex-wrap: wrap; }
+.account-connected { color: var(--good); font-size: var(--label-size); }
+.account-actions .link-button { min-height: 30px; padding: 0 4px; }
+.providers .account-actions .remove-account, .providers .account-actions .remove-account:hover { color: var(--danger); }
+.account-options .cli-device { margin: 6px 0 0; }
+.account-options .login-panel { margin-top: 10px; }
+.account-help, .account-info, .account-detail .provider-problem, .account-detail .setting-card > .login-panel, .providers-home { margin: 10px 14px 12px; }
+.providers .account-detail > .provider-models { margin: 14px 14px 0; }
+.account-detail > .model-switches { margin-inline: 14px; }
+.account-info { margin-top: 16px; }
+.account-info small { display: block; margin-top: 8px; font-size: inherit; }
+.account-form { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.account-detail .setting-card > .account-form { padding: 8px var(--inset) 12px; border-bottom: 1px solid var(--hairline); }
+.account-form input, .account-form select, .account-select select { width: 100%; min-width: 0; height: 35px; padding: 0 10px; font: inherit; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); }
+.account-form input { flex: 1 1 160px; }
+.account-form input:focus-visible, .account-select select:focus-visible { outline: 2px solid var(--accent); }
+.account-form select { flex: 1 1 116px; background: var(--menu); }
+.account-form .account-actions { margin-left: auto; }
+.account-select { display: grid; min-width: 0; gap: 6px; margin: 14px 0; }
+.account-select select { background: var(--menu); text-overflow: ellipsis; }
+.picker-reasoning .account-select { margin: 0; padding: 10px 12px; color: var(--text-soft); border-bottom: 1px solid var(--menu-separator); }
+.picker-reasoning .account-select select { height: 30px; padding-inline: 6px; font-size: 12px; }
+.picker-reasoning:has(.account-select) { min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (hover: hover) {
+  .account-summary:hover { background: var(--row-hover); }
+  .account-name:hover > .icon { color: var(--text); }
+}
+@media (max-width: 740px) {
+  .account-directory { --inset: 10px; }
+  .account-toolbar { padding: 17px 4px 14px; }
+  .account-summary, .account-heading { gap: 7px; }
+  .account-options { padding-left: var(--inset); }
+  .account-connected { flex-basis: 100%; }
+  .account-directory .account-heading .pill { padding-inline: 8px; font-size: var(--small-size); }
+  .account-line { gap: 6px; }
+  .account-line small { display: none; }
+  .picker-reasoning .account-select { display: flex; align-items: center; padding-block: 6px; }
+  .picker-reasoning:has(.account-select) { max-height: 152px; }
+}

@@ -6,7 +6,7 @@ import { createSampleProviders, sampleOverview, signedOutOverview } from "../cor
 import { createProviders } from "../core/providers/store";
 import type { Effort, ModelChoice, Overview, Selection } from "../core/providers/types";
 import { showsSample } from "./params";
-import { useView, view } from "./session";
+import { useCurrentBot, useView, view } from "./session";
 import type { Prefs } from "./state";
 
 export const sampleProviders = createSampleProviders(showsSample ? sampleOverview : signedOutOverview);
@@ -24,7 +24,13 @@ function choiceOf({ picksModel, model, disabledModels }: Prefs, overview: Overvi
   return first ? choose(first, null) ?? undefined : model;
 }
 
-export const useChoice = () => choiceOf(useView((v) => v.prefs), useProviders().overview);
+export function useChoice() {
+  const prefs = useView((v) => v.prefs);
+  const { overview } = useProviders();
+  const own = useCurrentBot()?.selection;
+  if (own && (prefs.picksModel || !prefs.model)) return { ...own, name: own.model };
+  return choiceOf(prefs, overview);
+}
 /** A Bot's own model comes before the one that Skydocked picks, but not before the one that the user picked. */
 export const currentChoice = (own?: Selection) =>
   own && view.get().prefs.picksModel ? undefined : choiceOf(view.get().prefs, providers.get().overview);
@@ -42,9 +48,9 @@ export function hasNoProvider(own?: Selection): boolean {
   return overview !== null && trouble === null && needsProviders(own);
 }
 
-export function chooseModel(model: Model, wanted: Effort | null) {
+export function chooseModel(model: Model, wanted: Effort | null, account?: string) {
   const { model: _before, picksModel: _until, ...prefs } = view.get().prefs;
-  const choice = choose(model, wanted);
+  const choice = choose(model, wanted, account);
   view.set({ prefs: { ...prefs, ...(choice && { model: choice }) } });
 }
 

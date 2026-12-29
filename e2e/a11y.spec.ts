@@ -98,20 +98,25 @@ test.describe("Skydocked accessibility", () => {
     await page.keyboard.press("Control+,");
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.locator('.settings-nav [data-page="providers"]').click();
-    await expect(page.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Subscriptions" })).toBeVisible();
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
+    await page.getByRole("button", { name: /^Codex/ }).click();
+    await page.getByRole("button", { name: "Add account" }).click();
+    const accounts = await runAxe(page, "settings-provider-add-account");
+    expect(accounts.filter((violation) => violation.impact === "critical")).toEqual([]);
 
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+M");
-    await expect(page.getByRole("dialog", { name: "Connect apps" })).toBeVisible();
-    await page.locator('[data-category="Skills"]').click();
+    await expect(page.getByRole("dialog", { name: "Apps" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Apps", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Skills", exact: true }).click();
     await expect(page.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
     const skills = await runAxe(page, "connect-apps-skills");
     expect(skills.filter((violation) => violation.impact === "critical")).toEqual([]);
 
-    await page.getByRole("button", { name: "Download P-Stack" }).click();
-    await expect(page.getByRole("checkbox", { name: "All skills" })).toBeChecked();
+    await page.getByRole("button", { name: "Connect P-Stack" }).click();
+    await expect(page.getByRole("region", { name: "P-Stack" }).getByRole("button", { name: "Connect", exact: true })).toBeVisible();
     const pack = await runAxe(page, "skill-pack");
     expect(pack.filter((violation) => violation.impact === "critical")).toEqual([]);
     await page.keyboard.press("Escape");

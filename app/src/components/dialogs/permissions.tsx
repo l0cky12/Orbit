@@ -1,13 +1,15 @@
-import { lazy, Suspense, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { fileTime } from "../../core/export";
-import { isSimulated, selectClient, shell, troubleOf, type HistoryFormat, type PermissionChoice, type PermissionSettings, type ToolRule } from "../../native/bridge";
+import { isSimulated, selectClient, shell, troubleOf, type HistoryFormat, type PermissionSettings } from "../../native/bridge";
 import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { Icon } from "../Icon";
-import { client as marketplace } from "../connectors/client";
 import { Switch } from "../Switch";
-import { PickButton, PickRow, Row, Section, type Choice } from "./setting-rows";
-import { agentdRules, noteOf, ruleAfterPick, sampleRules, type RulesClient } from "./tool-rules";
+import { client as marketplace } from "../connectors/client";
+import { Icon } from "../Icon";
+import { brandOf, enabledOf, keyOf, modelsOf, shortNameOf } from "../../core/providers/catalog";
+import { providers, useDisabledModels, useProviders } from "../../ui/models";
+import { PickRow, Row, Section, type Choice } from "./setting-rows";
+import { agentdRules, sampleRules, type RulesClient } from "./tool-rules";
 
 const PermissionCertificates = lazy(() => import("./permission-certificates"));
 
@@ -21,19 +23,6 @@ const MODE_CHOICES: readonly Choice<PermissionSettings["mode"]>[] = [
   { value: "auto", label: "Auto-review" },
   { value: "run", label: "Run everything" },
 ];
-const POLICY_CHOICES: readonly Choice<PermissionChoice>[] = [
-  { value: "auto", label: "Auto-review" },
-  { value: "allow", label: "Always allow" },
-  { value: "ask", label: "Ask every time" },
-  { value: "deny", label: "Never allow" },
-];
-
-const connectorOf = (name: string) => /^mcp__(.+?)__/.exec(name)?.[1];
-const toolLabel = (name: string) => {
-  const label = name.replace(/^mcp__.+?__/, "").replaceAll("_", " ");
-  return label.charAt(0).toUpperCase() + label.slice(1);
-};
-
 async function exportHistory(format: HistoryFormat) {
   try {
     const text = await client.exportHistory(format);
@@ -43,36 +32,44 @@ async function exportHistory(format: HistoryFormat) {
   }
 }
 
-function ExceptionRules({ title, rules, ask, busy, save }: {
+function ExceptionRules({ title, rules, ask, busy, save, children }: {
   title: string;
   rules: string[];
   ask?: boolean;
+  children?: ReactNode;
   busy: boolean;
   save(rules: string[]): Promise<boolean>;
 }) {
   const [edit, setEdit] = useState<{ index: number; value: string } | null>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setEdit(null);
+    requestAnimationFrame(() => add.current?.focus());
+  };
   const submit = async () => {
     if (!edit?.value.trim()) return;
     const next = rules.slice();
     next[edit.index] = edit.value.trim();
-    if (await save(next)) setEdit(null);
+    if (await save(next)) close();
   };
   const editor = edit && (
     <form className="setting-row permission-editor" onSubmit={(event) => { event.preventDefault(); void submit(); }} onKeyDown={(event) => {
       if (event.key === "Escape" && !busy) {
         event.stopPropagation();
-        setEdit(null);
+        close();
       }
     }}>
       <label className="field"><input aria-label={`${title} rule`} value={edit.value} autoFocus disabled={busy}
         maxLength={1000} onChange={(event) => setEdit({ ...edit, value: event.target.value })} /></label>
       <button className="round" aria-label={`Save ${title} rule`} disabled={busy || !edit.value.trim()}><Icon name="check" size={16} /></button>
-      <button type="button" className="round" aria-label={`Cancel ${title} rule`} disabled={busy} onClick={() => setEdit(null)}><Icon name="close" size={16} /></button>
+      <button type="button" className="round" aria-label={`Cancel ${title} rule`} disabled={busy} onClick={close}><Icon name="close" size={16} /></button>
     </form>
   );
   return (
     <div className="setting-card">
-      <Row label={title} lead={<i className="permission-mark" data-ask={!!ask}><Icon name={ask ? "pause" : "check"} size={13} /></i>} />
+      <Row label={title} note={ask ? "Wait for my approval." : title === "Never ask" ? "Run without asking." : "Block these actions."}>
+        <button ref={add} className="pill is-quiet" aria-label={`Add ${title} rule`} disabled={busy || !!edit || rules.length >= 100} onClick={() => setEdit({ index: rules.length, value: "" })}>+ Add rule</button>
+      </Row>
       {rules.map((rule, index) => (
         <div className="permission-rule" key={index}>
           {edit?.index === index ? editor : (
@@ -83,156 +80,46 @@ function ExceptionRules({ title, rules, ask, busy, save }: {
           )}
         </div>
       ))}
+      {children}
       {edit?.index === rules.length && editor}
-      <div className="setting-row">
-        <button className="permission-link" aria-label={`Add ${title} rule`} disabled={busy || !!edit} onClick={() => setEdit({ index: rules.length, value: "" })}>
-          <Icon name="plus" size={16} /> Add rule
-        </button>
-      </div>
     </div>
   );
 }
 
-function ToolPolicy({ tool, busy, pick }: { tool: ToolRule; busy: boolean; pick(tool: ToolRule, value: PermissionChoice): void }) {
-  const label = toolLabel(tool.name);
-  return (
-    <Row label={label} note={tool.allowRefused || !tool.available ? noteOf(tool) : undefined}>
-      <PickButton<PermissionChoice> label={label} name={tool.name} value={tool.rule ?? "auto"} disabled={busy}
-        choices={POLICY_CHOICES.filter(({ value }) => value !== "allow" || !tool.allowRefused)} onPick={(value) => pick(tool, value)} />
-    </Row>
-  );
+type Reviewer = PermissionSettings["reviewer"];
+function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Exclude<Reviewer, undefined>): void }) {
+  const { overview } = useProviders();
+  const disabled = useDisabledModels();
+  useEffect(() => void providers.load(), []);
+  const listed = overview ? enabledOf(modelsOf(overview), disabled) : [];
+  const models = listed.flatMap(({ key, name, selection }) => selection ? [{ key, name, selection }] : []);
+  const choices = models.map(({ key, name, selection }) => ({ value: key, label: `${shortNameOf(name)}, ${brandOf(selection.provider)?.name ?? selection.provider}` }));
+  if (model && !choices.some(choice => choice.value === keyOf(model.provider, model.model))) {
+    choices.push({ value: keyOf(model.provider, model.model), label: model.model });
+  }
+  return <PickRow label="Reviewer model" name="reviewer-model" choices={[{value:"",label:"Same as the chat"}, ...choices]}
+    value={model ? keyOf(model.provider, model.model) : ""} onPick={key => {
+      const selected = models.find(m => m.key === key)?.selection;
+      if (!key) pick(null);
+      else if (selected) pick({ provider: selected.provider, model: selected.model });
+    }} />;
 }
 
-function ConnectorGroup({ title, groupKey, members, choice, busy, pick, save }: {
-  title: string;
-  groupKey: string;
-  members: readonly ToolRule[];
-  choice: PermissionChoice;
-  busy: boolean;
-  pick(tool: ToolRule, value: PermissionChoice): void;
-  save(value: PermissionChoice): void;
-}) {
-  const id = useId();
-  const [expanded, setExpanded] = useState(title === "Reads");
-  return (
-    <div className="permission-group">
-      <div className="setting-row permission-group-heading">
-        <button className="permission-link" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
-          <Icon name="chevronRight" size={13} /> {title} <span>{members.length}</span>
-        </button>
-        <PickButton label={title} name={groupKey} choices={POLICY_CHOICES} value={choice} disabled={busy || !members.length} onPick={save} />
-      </div>
-      <div id={id} hidden={!expanded}>
-        {members.map((tool) => <ToolPolicy key={tool.name} tool={tool} busy={busy} pick={pick} />)}
-      </div>
-    </div>
-  );
-}
+const lists = [["askFirst", "Ask first"], ["neverAsk", "Never ask"], ["neverAllow", "Never allow"]] as const;
 
-function ConnectorPolicies({ tools, groups, connectedTailnets, busy, pick, save, back }: {
-  tools: readonly ToolRule[];
-  groups: PermissionSettings["groups"];
-  connectedTailnets: readonly string[];
-  busy: boolean;
-  pick(tool: ToolRule, value: PermissionChoice): void;
-  save(groups: PermissionSettings["groups"]): void;
-  back(): void;
-}) {
-  const [connector, setConnector] = useState<string | null>(null);
-  const names = [...new Set(tools.flatMap((tool) => {
-    const name = connectorOf(tool.name);
-    return name && (name.toLowerCase() !== "tailscale" || connectedTailnets.includes(name)) ? [name] : [];
-  }))].sort();
-  return (
-    <>
-      <button className="permission-link permission-back" onClick={() => connector ? setConnector(null) : back()}>
-        <Icon name="chevronRight" size={13} /> {connector ? "All apps" : "Permissions"}
-      </button>
-      {connector ? (
-        <Section title={`${toolLabel(connector)} tool permissions`}>
-          {(["reads", "writes"] as const).map((kind) => {
-            const members = tools.filter((tool) => connectorOf(tool.name) === connector && !!tool.readOnly === (kind === "reads"));
-            const groupKey = `mcp__${connector}:${kind}`;
-            const title = kind === "reads" ? "Reads" : "Writes";
-            return (
-              <ConnectorGroup key={groupKey} title={title} groupKey={groupKey} members={members} choice={groups[groupKey] ?? "auto"}
-                busy={busy} pick={pick} save={(value) => save({ ...groups, [groupKey]: value })} />
-            );
-          })}
-        </Section>
-      ) : (
-        <Section title="App permissions">
-          {names.length ? names.map((name) => (
-            <Row label={toolLabel(name)} key={name}>
-              <button className="pill is-quiet" onClick={() => setConnector(name)}>Open {toolLabel(name)}</button>
-            </Row>
-          )) : <Row label="No connected app tools" note="Connect an app in Marketplace to manage its tools." />}
-        </Section>
-      )}
-    </>
-  );
-}
-
-export function Permissions() {
-  const [tools, setTools] = useState<readonly ToolRule[]>([]);
+function usePermissions() {
   const [settings, setSettings] = useState<PermissionSettings | null>(null);
-  const [trouble, setTrouble] = useState("");
-  const [toolsTrouble, setToolsTrouble] = useState("");
   const [busy, setBusy] = useState(false);
-  const [apps, setApps] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [connectedTailnets, setConnectedTailnets] = useState<readonly string[]>([]);
-
-  const loadTools = async () => {
-    try {
-      setTools(await client.list());
-      setToolsTrouble("");
-    } catch (error) {
-      setToolsTrouble(troubleOf(error));
-    }
-  };
-  const loadPermissions = async () => {
-    setLoading(true);
+  const [error, setError] = useState("");
+  const load = async () => {
     try {
       setSettings(await client.getPermissions());
-      setTrouble("");
+      setError("");
     } catch (error) {
-      setTrouble(troubleOf(error));
-    } finally {
-      setLoading(false);
+      setError(troubleOf(error));
     }
   };
-  useEffect(() => {
-    void loadPermissions();
-    void loadTools();
-    let current = true;
-    void marketplace.overview().then(({ connectors }) => {
-      if (current) setConnectedTailnets(connectors.filter(({ enabled, server }) =>
-        enabled && server.type === "tailnet" && server.accounts.some(({ status }) => status === "connected"),
-      ).map(({ name }) => name));
-    }, () => {});
-    return () => { current = false; };
-  }, []);
-  useEffect(() => {
-    if (!settings?.cloud || !settings.routeThroughComputer || isSimulated || busy) return;
-    let current = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const { routeActive } = await client.getPermissions();
-        if (current) setSettings((previous) => previous && { ...previous, routeActive });
-      } catch {
-        // Keep the last reported route until the connection to agentd returns.
-      }
-      if (current) timer = setTimeout(refresh, 5000);
-    };
-    timer = setTimeout(refresh, 5000);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [settings?.cloud, settings?.routeThroughComputer, busy]);
-
+  useEffect(() => { void load(); }, []);
   const save = async (patch: Partial<PermissionSettings>) => {
     if (!settings || busy) return false;
     setBusy(true);
@@ -246,84 +133,104 @@ export function Permissions() {
       setBusy(false);
     }
   };
-  const pickTool = async (tool: ToolRule, value: PermissionChoice) => {
-    if (busy) return;
-    setBusy(true);
+  const pending = error ? <p role="alert">{error} <button className="pill" onClick={() => void load()}>Retry</button></p>
+    : <p role="status">Loading permissions…</p>;
+  return { settings, busy, save, pending, setSettings };
+}
+
+export function Permissions() {
+  const { settings, busy, save, pending } = usePermissions();
+  const [tools, setTools] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const load = async () => {
     try {
-      await client.set(tool.name, ruleAfterPick(value));
-      await loadTools();
+      setTools((await client.list()).filter(tool => tool.rule === "deny").map(tool => tool.name));
+      setError("");
     } catch (error) {
-      toast(troubleOf(error));
-    } finally {
-      setBusy(false);
+      setError(troubleOf(error));
     }
   };
-
-  return (
-    <div className="permissions">
-      {isSimulated && <p className="rules-intro">Demo permissions apply only in this tab.</p>}
-      {loading && <p className="rules-intro" role="status">Loading permissions…</p>}
-      {trouble && <p className="rules-trouble" role="alert">{trouble} <button className="pill is-quiet" onClick={() => void loadPermissions()}>Retry permissions</button></p>}
-      {toolsTrouble && <p className="rules-trouble" role="alert">{toolsTrouble} <button className="pill is-quiet" onClick={() => void loadTools()}>Retry tools</button></p>}
-      {settings && (apps ? (
-        <ConnectorPolicies tools={tools} groups={settings.groups} connectedTailnets={connectedTailnets} busy={busy} back={() => setApps(false)}
-          pick={(tool, value) => void pickTool(tool, value)} save={(groups) => void save({ groups })} />
-      ) : (
-        <>
-          <Section title="Approvals">
-            <PickRow label="Review mode" name="review-mode" choices={MODE_CHOICES} value={settings.mode} disabled={busy}
-              note={settings.mode === "auto" ? "Skydocked checks actions and asks when one needs your approval." : "Skydocked runs actions without review unless an Ask first rule or a required check applies."}
-              onPick={(mode) => void save({ mode })} />
-          </Section>
-          <section>
-            <h3>Exceptions</h3>
-            <ExceptionRules title="Ask first" rules={settings.askFirst} ask busy={busy} save={(askFirst) => save({ askFirst })} />
-            <ExceptionRules title="Never ask" rules={settings.neverAsk} busy={busy} save={(neverAsk) => save({ neverAsk })} />
-          </section>
-          <Section>
-            <Row label="App permissions" note="Manage access to connected apps and their tools.">
-              <button className="pill is-quiet" onClick={() => setApps(true)}>Open apps</button>
-            </Row>
-            <PickRow label="On this computer" name="computer-policy" choices={POLICY_CHOICES} value={settings.computer} disabled={busy}
-              note="Controls local apps, files and commands." onPick={(computer) => void save({ computer })} />
-          </Section>
-          {(settings.cloud || connectedTailnets.length > 0) && (
-            <Section title="Network">
-              {settings.cloud && (
-                <>
-                  <Row label="Route through this computer" note="Cloud browser and command traffic uses this computer when connected. Local files and private network services stay private.">
-                    <Switch large disabled={busy} label="Route through this computer" on={settings.routeThroughComputer} onToggle={() => void save({ routeThroughComputer: !settings.routeThroughComputer })} />
-                  </Row>
-                  <Row label="Active route" note={settings.routeActive ? "Through this computer" : "Direct cloud internet"} />
-                </>
-              )}
-              {connectedTailnets.length > 0 && <Row label="Tailscale" note="Connected in Marketplace" />}
-            </Section>
-          )}
-          {settings.cloud && (
-            <Suspense fallback={<p className="rules-intro" role="status">Loading certificates…</p>}>
-              <PermissionCertificates certs={settings.certs} busy={busy} save={(certs) => save({ certs })} />
-            </Suspense>
-          )}
-        </>
-      ))}
-      {!apps && (
-        <>
-          {!!tools.some((tool) => !connectorOf(tool.name)) && (
-            <Section title="Tool rules">
-              {tools.filter((tool) => !connectorOf(tool.name)).map((tool) => (
-                <ToolPolicy key={tool.name} tool={tool} busy={busy} pick={(chosen, value) => void pickTool(chosen, value)} />
-              ))}
-            </Section>
-          )}
-          <Section title="Approval history">
-            <Row label="Export every decision" note="Time, conversation, tool, the decision and whether you or a rule made it. Secrets are left out.">
-              <button className="pill is-quiet" data-action="export-approvals-csv" onClick={() => void exportHistory("csv")}>CSV</button>
-              <button className="pill is-quiet" data-action="export-approvals-json" onClick={() => void exportHistory("json")}>JSON</button>
-            </Row>
-          </Section>
-        </>
-      )}
+  useEffect(() => { void load(); }, []);
+  if (!settings) return pending;
+  const clear = async (name: string) => {
+    try {
+      await client.set(name, null);
+      setTools(current => current.filter(tool => tool !== name));
+    } catch (error) {
+      toast(troubleOf(error));
+    }
+  };
+  const blocked = (label: string, remove: () => void) => (
+    <div key={label} className="permission-rule">
+      <Row label={label} note="Blocked in your previous settings">
+        <button className="pill is-quiet" disabled={busy} aria-label={`Clear block on ${label}`} onClick={remove}>Clear</button>
+      </Row>
     </div>
   );
+  return <div className="permissions">
+    <Section title="Approvals">
+      <PickRow label="Review mode" name="review-mode" choices={MODE_CHOICES} value={settings.mode} disabled={busy}
+        note={settings.mode === "auto" ? "One reviewer checks actions for all bots." : "Outside events can start actions too. Ask first and Never allow still apply."}
+        onPick={mode => void save({ mode })} />
+      {settings.mode === "auto" && <ReviewerRow model={settings.reviewer === undefined ? settings.inheritedReviewer : settings.reviewer} pick={reviewer => void save({ reviewer })} />}
+    </Section>
+    <p className="rules-intro">The reviewer’s provider can see your rules, the action and its details, and up to four recent messages.</p>
+    <section aria-label="Rules">
+      {lists.map(([key, title]) => (
+        <ExceptionRules key={key} title={title} rules={settings[key] ?? []} ask={key === "askFirst"} busy={busy} save={rules => save({ [key]: rules })}>
+          {key === "neverAllow" && <>
+            {error && <p role="alert">{error} <button className="pill" onClick={() => void load()}>Retry</button></p>}
+            {settings.computer === "deny" && blocked("Files and commands on this computer", () => void save({ computer: "auto" }))}
+            {Object.entries(settings.groups).map(([group, value]) => value === "deny" && blocked(group.replace(/^mcp__/, "").replace(":", " "), () => {
+              const groups = { ...settings.groups };
+              delete groups[group];
+              void save({ groups });
+            }))}
+            {tools.map(tool => blocked(tool, () => void clear(tool)))}
+          </>}
+        </ExceptionRules>
+      ))}
+    </section>
+    <Section><Row label="Approval history">
+      <button className="pill is-quiet" onClick={() => void exportHistory("csv")}>CSV</button>
+      <button className="pill is-quiet" onClick={() => void exportHistory("json")}>JSON</button>
+    </Row></Section>
+  </div>;
+}
+
+export function CloudNetwork() {
+  const { settings, busy, save, pending, setSettings } = usePermissions();
+  const [tailscale, setTailscale] = useState(false);
+  useEffect(() => {
+    void marketplace.overview().then(({ connectors }) => setTailscale(connectors.some(({ enabled, server }) =>
+      enabled && server.type === "tailnet" && server.accounts.some(({ status }) => status === "connected"),
+    )), () => {});
+  }, []);
+  useEffect(() => {
+    if (!settings?.cloud || !settings.routeThroughComputer || isSimulated || busy) return;
+    let current = true;
+    const timer = setInterval(() => {
+      void client.getPermissions().then(({ routeActive }) => {
+        if (current) setSettings(previous => previous && { ...previous, routeActive });
+      }, () => {});
+    }, 5000);
+    return () => { current = false; clearInterval(timer); };
+  }, [settings?.cloud, settings?.routeThroughComputer, busy, setSettings]);
+  if (!settings) return pending;
+  if (!settings.cloud && !tailscale) return null;
+  return <div className="permissions">
+    <Section title="Network">
+      {settings.cloud && <>
+        <Row label="Route through this computer" note="When connected, cloud browsers and commands use this computer’s network.">
+          <Switch large disabled={busy} label="Route through this computer" on={settings.routeThroughComputer}
+            onToggle={() => void save({ routeThroughComputer: !settings.routeThroughComputer })} />
+        </Row>
+        <Row label="Active route" note={settings.routeActive ? "Through this computer" : "Direct cloud internet"} />
+      </>}
+      {tailscale && <Row label="Tailscale" note="Connected in Marketplace" />}
+    </Section>
+    {settings.cloud && <Suspense fallback={<p role="status">Loading certificates…</p>}>
+      <PermissionCertificates certs={settings.certs} busy={busy} save={certs => save({ certs })} />
+    </Suspense>}
+  </div>;
 }

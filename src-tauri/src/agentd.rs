@@ -31,7 +31,7 @@ use tokio::{
 use windows::serves_port;
 
 use crate::{
-    providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -47,11 +47,13 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
+const FOLDER: &str = if crate::NIGHTLY { ".agentd-nightly" } else { ".agentd" };
+
 pub fn home() -> PathBuf {
     env::var_os("AGENTD_HOME")
         .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".agentd")))
-        .unwrap_or_else(|| PathBuf::from(".agentd"))
+        .or_else(|| env::home_dir().map(|home| home.join(FOLDER)))
+        .unwrap_or_else(|| PathBuf::from(FOLDER))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -704,6 +706,11 @@ impl Client {
 
     pub async fn providers(&self) -> Result<Overview, ApiError> {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
+    }
+
+    pub async fn provider_account(&self, provider: &str, action: Value) -> Result<AccountAnswer, ApiError> {
+        let path = path_of(&["providers", provider, "accounts"]);
+        understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
     }
 
     pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {

@@ -17,6 +17,7 @@ type TurnSource =
   | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
 
 type ShownEvent =
+  | (EventBase & { readonly kind: "review_started"; readonly turnId: string })
   | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string })
   | (EventBase & { readonly kind: "chat_cancel"; readonly turnId: string })
   | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly voiceCall?: "standard" | "offline"; readonly assisted?: boolean; readonly card?: Settlement & { readonly callId: string } })

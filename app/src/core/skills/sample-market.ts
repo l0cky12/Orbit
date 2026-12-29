@@ -22,6 +22,9 @@ const packs: Pack[] = [
       { id: "sharpen", name: "Sharpen", description: "Turn a vague request into a clear task.", sha256: "sample" },
       { id: "unslop", name: "Unslop", description: "Cut filler and use clear language.", sha256: "sample" },
       { id: "architect", name: "Architect", description: "Plan the parts of a change before writing code.", sha256: "sample" },
+      { id: "verify", name: "Verify", description: "Check the result through the main entry point.", sha256: "sample" },
+      { id: "review", name: "Review", description: "Inspect a change for regressions.", sha256: "sample" },
+      { id: "document", name: "Document", description: "Write down how the finished change works.", sha256: "sample" },
     ],
   },
 ];

@@ -408,9 +408,9 @@ test("the access review shows the fixed Google source and item limit independent
   const { ReadDetails } = await load("/src/components/routines/suggestions/ReadAccess.tsx");
   const render = (change) => renderToStaticMarkup(createElement(ReadDetails, { read: { ...offer, ...change } }));
   const tasks = render({ prompt: "A new prompt" });
-  for (const part of [offer.source, account, "7 open tasks", offer.provider, offer.model, "Ask before"]) assert.ok(tasks.includes(part), part);
+  for (const part of [offer.source, account, "7 open tasks", offer.provider, offer.model, "Follows your Permissions settings"]) assert.ok(tasks.includes(part), part);
   const agenda = render({ service: "calendar", source: "planning@example.test", approval: "allow", tool: calendar });
-  for (const part of ["planning@example.test", "7 events", "America/Chicago", "without asking"]) assert.ok(agenda.includes(part), part);
+  for (const part of ["planning@example.test", "7 events", "America/Chicago", "Follows your Permissions settings"]) assert.ok(agenda.includes(part), part);
 });
 
 test("an expired or withdrawn review keeps the fields but cannot create a routine", async () => {

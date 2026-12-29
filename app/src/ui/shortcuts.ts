@@ -39,7 +39,7 @@ export const shortcuts: readonly { readonly title: string; readonly rows: readon
   ] },
   { title: "Panels", rows: [
     { label: "Details", binds: [["Ctrl Alt B", "details"]] },
-    { label: "Connect apps", binds: [["Ctrl Shift M", "apps"], ["Ctrl Shift W", "apps"]], joiner: "or" },
+    { label: "Apps", binds: [["Ctrl Shift M", "apps"], ["Ctrl Shift W", "apps"]], joiner: "or" },
   ] },
   { title: "Desktop window", rows: [
     { label: "Zoom", binds: [["Ctrl +"], ["Ctrl −"], ["Ctrl 0"]], joiner: "/" },

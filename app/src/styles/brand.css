@@ -1,0 +1,18 @@
+.skydocked-mark {
+  display: block;
+  flex: none;
+  width: 32px;
+  aspect-ratio: 1;
+  background: url("../assets/brand/symbol-dark.svg") center / contain no-repeat;
+}
+.skydocked-signature {
+  width: 138px;
+  aspect-ratio: 174 / 140;
+  margin: 0 auto 6px;
+  background: url("../assets/brand/stacked-dark.svg") center / contain no-repeat;
+}
+[data-theme="light"] .skydocked-mark { background-image: url("../assets/brand/symbol-light.svg"); }
+[data-theme="light"] .skydocked-signature { background-image: url("../assets/brand/stacked-light.svg"); }
+.people .skydocked-mark { width: 28px; }
+.loading .skydocked-mark { width: 44px; }
+.apps-templates .skydocked-mark { width: 22px; }

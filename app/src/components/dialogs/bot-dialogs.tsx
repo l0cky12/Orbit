@@ -9,6 +9,7 @@ import { providers, useProviders } from "../../ui/models";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { chatChange, core, home, useWorld } from "../../ui/session";
+import { AccountSelect } from "../models/AccountSelect";
 import { Icon } from "../Icon";
 import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
@@ -82,7 +83,7 @@ export function openEditAvatar(botId: string) {
   if (bot) openDialog({ className: "dialog-create is-avatar", title: `${bot.name}'s avatar`, body: <EditAvatar bot={bot} /> });
 }
 
-type ModelId = Omit<Selection, "effort">;
+type ModelId = Pick<Selection, "provider" | "model">;
 const SELECT = {
   display: "block", width: "100%", height: 37, padding: "0 10px", marginBottom: 6,
   border: "1px solid var(--field-border)", borderRadius: 12, background: "var(--menu)", color: "var(--text)",
@@ -95,7 +96,7 @@ function useModelChoices(current: ModelId | undefined): readonly { key: string; 
     if (!providers.get().overview) void providers.load();
   }, []);
   const listed = (overview ? modelsOf(overview) : []).flatMap(({ key, provider, name, selection }) =>
-    selection ? [{ key, label: `${brandOf(provider)?.name ?? provider} · ${name}`, selection }] : []);
+    selection ? [{ key, label: `${overview?.cli.find((cli) => cli.provider === provider)?.name ?? brandOf(provider)?.name ?? provider} · ${name}`, selection }] : []);
   if (!current || listed.some(({ key }) => key === keyOf(current))) return listed;
   return [{ key: keyOf(current), label: current.model, selection: current }, ...listed];
 }
@@ -105,6 +106,8 @@ function Manage({ bot }: { bot: Bot }) {
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
   const [model, setModel] = useState(bot.selection ? keyOf(bot.selection) : "");
   const choices = useModelChoices(bot.selection);
+  const selection = choices.find(({ key }) => key === model)?.selection;
+  const [account, setAccount] = useState(bot.selection?.account ?? "");
   const allowed = { ...bot.apps, ...changed };
   const save = (form: FormData) =>
     core.updateBot({
@@ -113,7 +116,11 @@ function Manage({ bot }: { bot: Bot }) {
         name: textIn(form, "name").trim() || bot.name,
         about: textIn(form, "about").trim(),
         instructions: textIn(form, "instructions").trim(),
-        selection: choices.find(({ key }) => key === model)?.selection,
+        selection: selection && {
+          provider: selection.provider, model: selection.model,
+          ...(bot.selection?.effort && keyOf(bot.selection) === model && { effort: bot.selection.effort }),
+          ...(account && { account }),
+        },
         apps: allowed,
       },
     });
@@ -135,13 +142,18 @@ function Manage({ bot }: { bot: Bot }) {
         <span>Model</span>
         <select
           name="model" aria-label="Model" aria-describedby="model-note" style={SELECT}
-          value={model} onChange={(event) => setModel(event.target.value)}
+          value={model} onChange={(event) => {
+            const key = event.target.value;
+            if (choices.find((each) => each.key === key)?.selection.provider !== selection?.provider) setAccount("");
+            setModel(key);
+          }}
         >
           <option value="">agentd's configured model</option>
           {choices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
         </select>
         <span id="model-note">A model you pick in the chat bar comes first.</span>
       </label>
+      {selection && <AccountSelect provider={selection.provider} account={account} onChange={setAccount} />}
       <div className="field">
         <span>Can use</span>
         <ul className="app-switches">
@@ -191,17 +203,6 @@ export const confirmReset = () =>
     confirm: "Reset",
     danger: true,
     onSubmit: startOver,
-  });
-
-export const askNewSection = (botId: string) =>
-  ask({
-    title: "New section",
-    fields: <Field label="Name" name="name" maxLength={30} required />,
-    confirm: "Create",
-    onSubmit: (form) => {
-      const section = textIn(form, "name").trim();
-      if (section) core.moveBot({ botId, section });
-    },
   });
 
 export const askRoutine = (botId: string, routine?: Routine, onSaved?: (routineId: string) => void) =>

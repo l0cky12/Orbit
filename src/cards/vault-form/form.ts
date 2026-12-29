@@ -51,7 +51,7 @@ export const secretName = ({ name, fields }: VaultForm, field: string): string =
 
 /* Redaction replaces a secret wherever it appears, also in the names and types of saved events, so a secret that is one of these words would make a conversation unreadable. */
 const WORDS_IN_EVENTS = [
-  'session_created segment_started turn_started assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended',
+  'session_created segment_started turn_started review_started revision authorized_secret ordinary assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended call_ended call_report call_closed startedAt endedAt',
   'sessionId turnId callId created_at stopReason stopDetail contextTokens outputTokens selection provider instructions decision inputSchema scheduledFor memory context content',
   'userStarted assisted restrictedRead summaryCall failedCall estimated revision',
   'completed cancelled interrupted needs_approval rejected max_tokens end_turn tool_use unsupported tool_use_id is_error thinking redacted_thinking signature',

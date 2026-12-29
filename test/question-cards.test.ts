@@ -227,6 +227,7 @@ it('lists and settles the same stored cards as full replay across a lost respons
     { kind: 'segment_started', system: 'Help the user', tools: [], summary: null },
     { kind: 'turn_steered', turnId: redacted, text: 'Check this first' },
     { kind: 'request_rejected', turnId: redacted },
+    { kind: 'review_started', turnId: redacted },
     { kind: 'model_deferred', turnId: redacted, retryAt: 1_700_000_000_000 },
     { kind: 'chat_pending', turnId: 'follow-up', text: 'Check this next' },
     { kind: 'chat_cancel', turnId: 'follow-up' },

@@ -117,6 +117,7 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'chat_pending':
       case 'chat_cancel':
+      case 'review_started':
       case 'model_deferred':
       case 'call_ended':
       case 'call_report':
@@ -168,7 +169,7 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   return { kind: 'call_model' };
 }
 
-const isSameModel = (one?: Selection, other?: Selection) => one?.provider === other?.provider && one?.model === other?.model;
+const isSameModel = (one?: Selection, other?: Selection) => one?.provider === other?.provider && one?.model === other?.model && one?.account === other?.account;
 
 function withoutForeignThinking(events: AgentEvent[]): AgentEvent[] {
   const created = events.find((event) => event.kind === 'session_created');

@@ -23,6 +23,8 @@ const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name:
 type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
 
 export type CliTool = {
+  account?: string;
+  loginEnv?: Record<string, string>;
   kind: CliKind;
   name: string;
   program: string;

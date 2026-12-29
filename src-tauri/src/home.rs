@@ -240,26 +240,37 @@ impl Device {
     }
 }
 
+/// Settings for a daemon that can run beside another one. A daemon that has settings keeps them.
+fn choose_free_port(daemon: &Path, cloud_url: Option<&str>) -> io::Result<()> {
+    create_private_dir(daemon)?;
+    let config = daemon.join("config.json");
+    if config.try_exists()? {
+        return Ok(());
+    }
+    let mut settings = json!({"port":0});
+    if let Some(url) = cloud_url {
+        settings["cloudUrl"] = json!(url);
+    }
+    replace_file(&config, &settings.to_string())
+}
+
 impl Connection {
     pub fn open(root: PathBuf, local: PathBuf) -> io::Result<Self> {
         let file = root.join("home.json");
         let saved = read_selection(&file)?;
         let configured = cloud_url(&local);
         let (data, local_daemon) = match &saved.target {
-            Target::Local if saved.generation == 0 => (root, Some(local)),
+            Target::Local if saved.generation == 0 => {
+                if crate::NIGHTLY {
+                    choose_free_port(&local, configured.as_deref())?;
+                }
+                (root, Some(local))
+            }
             Target::Local => {
                 // A successful move froze the old daemon and its matching desktop history.
                 let data = root.join(format!("local-{}", saved.generation));
                 let daemon = data.join("agentd");
-                create_private_dir(&daemon)?;
-                let config = daemon.join("config.json");
-                if !config.try_exists()? {
-                    let mut settings = json!({"port":0});
-                    if let Some(url) = &configured {
-                        settings["cloudUrl"] = json!(url);
-                    }
-                    replace_file(&config, &settings.to_string())?;
-                }
+                choose_free_port(&daemon, configured.as_deref())?;
                 (data, Some(daemon))
             }
             Target::Home { server, device } => {
@@ -298,7 +309,19 @@ impl Connection {
                     () = self.watch_account(endpoint.clone(), &device.account.id) => {}
                     () = async {
                         #[cfg(unix)]
-                        crate::home_route::serve(endpoint).await;
+                        {
+                            // Start routing only after account verification. Drop active routes if the link changes.
+                            let mut link = self.client.link();
+                            loop {
+                                if link.wait_for(|state| matches!(state, Link::Connected(_))).await.is_err() {
+                                    break;
+                                }
+                                tokio::select! {
+                                    () = crate::home_route::serve(endpoint.clone()) => break,
+                                    _ = link.changed() => {}
+                                }
+                            }
+                        }
                         #[cfg(windows)]
                         std::future::pending::<()>().await;
                     } => {}

@@ -82,7 +82,7 @@ describe('the tool draft_external_message', () => {
     await connectGmail(api);
     const card = await draftIn(api, { gmail: { ...mail, cc: ['lee@example.com'], bcc: ['max@example.com'], threadId: 't1' } });
     expect(card).toMatchObject({ state: 'pending', revision: 0, error: null, sentAt: null });
-    expect(card.draft).toEqual({ service: 'gmail', account: '', to: 'kim@example.com', cc: 'lee@example.com', bcc: 'max@example.com', subject: 'Friday', body: 'See you at nine.', threadId: 't1' });
+    expect(card.draft).toEqual({ service: 'gmail', account: ANA.email, to: 'kim@example.com', cc: 'lee@example.com', bcc: 'max@example.com', subject: 'Friday', body: 'See you at nine.', threadId: 't1' });
     expect(google.requests).toEqual([]);
   });
 
@@ -548,7 +548,7 @@ describe('a private check on a sent Gmail draft', () => {
     await schedule(api, card);
     const blocked = await checked(api, card.id);
     expect(blocked.followUp?.status).toBe('unknown');
-    await api.call('PUT', path, { rule: 'allow' });
+    expect(await api.call('DELETE', path)).toEqual({ removed: true });
     await api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
     await connectGmail(api);
     expect((await act(api, blocked, { action: 'check' })).followUp?.status).toBe('unknown');

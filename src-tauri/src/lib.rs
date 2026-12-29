@@ -89,6 +89,11 @@ use crate::{
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
+/// Skydocked Nightly keeps its own name, data and port, so it can run beside Skydocked.
+const NIGHTLY: bool = cfg!(feature = "nightly");
+#[cfg(windows)]
+const NAME: &str = if NIGHTLY { "Skydocked Nightly" } else { "Skydocked" };
+
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
 

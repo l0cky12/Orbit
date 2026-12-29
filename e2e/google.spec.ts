@@ -7,7 +7,7 @@ for (const service of services.slice(1)) {
   test(`${service} connects individually`, async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+Shift+M");
-    const apps = page.getByRole("dialog", { name: "Connect apps" });
+    const apps = page.getByRole("dialog", { name: "Apps" });
     await apps.getByRole("combobox").fill(service);
     const card = apps.locator("[data-google-service]").filter({ hasText: service });
     await expect(card.locator(".app-tile svg")).toBeVisible();
@@ -26,7 +26,7 @@ test("every Google app has its own Connect button, there is no connect-all contr
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openApp(page);
   await page.keyboard.press("Control+Shift+M");
-  const apps = page.getByRole("dialog", { name: "Connect apps" });
+  const apps = page.getByRole("dialog", { name: "Apps" });
   const search = apps.getByRole("combobox");
   const drive = apps.locator('[data-google-service="drive"]');
   await expect(apps.getByRole("button", { name: "Connect all Google apps" })).toHaveCount(0);
@@ -37,17 +37,32 @@ test("every Google app has its own Connect button, there is no connect-all contr
   await apps.screenshot({ path: info.outputPath("google-apps.png") });
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
   await allowGoogleSharing(page);
-  for (const service of services.slice(1)) await apps.getByRole("button", { name: `Connect ${service}`, exact: true }).click();
+  await expect(apps.getByText("ana@example.com · Default")).toHaveCount(1);
+  for (const [index, service] of services.slice(1).entries()) {
+    await apps.getByRole("button", { name: `Connect ${service}`, exact: true }).click();
+    await page.getByRole("button", { name: "Use ana@example.com" }).click();
+    await expect(apps.getByText("ana@example.com · Default")).toHaveCount(index + 2);
+  }
   await expect(apps.getByText("ana@example.com · Default")).toHaveCount(9);
   await drive.getByRole("button", { name: "Add another account to Google Drive" }).click();
   await drive.getByRole("button", { name: "Make bo@example.com the default Google Drive account" }).click();
   await expect(drive.getByText("bo@example.com · Default")).toBeVisible();
   await expect(apps.getByText("ana@example.com · Default")).toHaveCount(8);
   await expect(apps.getByText("Connected", { exact: true })).toHaveCount(10);
+  await drive.getByRole("button", { name: "Edit nickname for bo@example.com" }).click();
+  const rename = page.getByRole("dialog", { name: "Edit account nickname" });
+  await rename.getByRole("textbox", { name: "Nickname" }).fill("work");
+  await rename.screenshot({ path: info.outputPath("rename.png") });
+  await rename.getByRole("button", { name: "Save" }).click();
+  await expect(drive.getByText("work", { exact: true })).toBeVisible();
   await drive.screenshot({ path: info.outputPath("drive-accounts.png") });
+  await drive.getByRole("button", { name: "Edit nickname for ana@example.com" }).click();
+  await rename.getByRole("textbox", { name: "Nickname" }).fill("personal");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await expect(apps.getByText("personal", { exact: true })).toHaveCount(9);
   await drive.getByRole("button", { name: "Remove bo@example.com from Google Drive" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(apps.getByText("ana@example.com · Default")).toHaveCount(9);
+  await expect(drive.getByText("ana@example.com · Default")).toBeVisible();
   await expect(apps.getByText("Connected", { exact: true })).toHaveCount(9);
 });
 

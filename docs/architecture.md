@@ -415,7 +415,9 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | `src/multi-agent/` | The inbox, the list of Bots, rooms, workers, their tools and their routes |
 | `src-tauri/src/multi_agent.rs` | One command, `multi_agent`, with one fixed route for each action |
 | `app/src/native/roster.ts` | Sends the Bots to `agentd`, with the instructions and the model that a message from the composer would carry |
-| `app/src/components/multi-agent/` | The room pane, the list of rooms, and the worker pills |
+| `app/src/components/multi-agent/` | The room pane, the cards of the rooms, and the worker pills |
+| `app/src/core/arrangement.ts` | The sections of the sidebar and the order of its cards. The place of a Bot is in the list of Bots, which Skydocked Home shares. Rooms, empty sections and folded sections are kept on the device |
+| `app/src/components/sidebar/drag.ts` | Dragging a card on another one, between two, or on a section |
 | `apps/mobile/src/rooms/` | The same for the iPhone |
 
 The sync gives each Bot a session, so a Bot can get a message before the user has written to it. These sessions also show in the chats of the iPhone.

@@ -1,4 +1,4 @@
-# Skydocked
+# <img src="src-tauri/icons/icon.svg" width="36" alt=""> Skydocked
 
 Skydocked is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
@@ -15,6 +15,7 @@ Three programs make up Skydocked:
 ## Install
 
 For the Windows 11 desktop preview, see [Build and run Skydocked on Windows](docs/windows.md).
+To try each day's changes in a separate app, see [Use nightly builds](docs/nightly.md).
 
 These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
@@ -38,8 +39,8 @@ You need an Anthropic API key, or the Claude Code or Codex program with a subscr
 
 3. Connect one model service.
 
-	- With an Anthropic API key, choose **Set up** next to Anthropic, paste the key, and choose **Save key**. You do not need to restart anything.
-	- With a Claude or ChatGPT subscription, choose **Sign in** next to Claude Code or Codex, and follow the steps. Then close the settings and pick one of its models in the message field.
+	- With an Anthropic API key, open **Anthropic**, paste the key, and choose **Save key**. You do not need to restart anything.
+	- With a Claude or ChatGPT subscription, open **Claude Code** or **Codex**, choose **Sign in**, and follow the steps. Then close the settings and pick one of its models in the message field.
 
 4. Close the settings, type a message, and press **Enter**.
 
@@ -59,6 +60,14 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Use multiple model accounts
+
+Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. **Main** keeps your existing sign-in or key. You can rename it. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.
+
+Choose **Set default** to change the account used by chats and Bots that follow this provider’s default. The model list comes from that account. For a specific account, choose a model and **Account** in the chat bar or **Manage Bot**. A chat bar choice takes priority over the Bot setting. A pinned account stays selected when the default changes. If you remove it, choose another account before continuing.
+
+Additional API keys are stored in the private, unencrypted `secrets.json` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
+
 ## Control a local Linux desktop
 
 Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
@@ -67,7 +76,7 @@ before each step. [Setup, privacy and test recording](docs/computer-use/README.m
 
 ## Get a Bot template
 
-Open **Connect apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://www.skydocked.com/bots). Choose **Add bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
+Open **Apps** and choose **Bot templates**. Your browser opens the [Skydocked catalog](https://www.skydocked.com/bots). Choose **Add bot** and let your browser open Skydocked. Skydocked adds the bot automatically on a return to the same profile within 15 minutes, even after a restart. If you started in the browser or the return code expired, confirm the first install in Skydocked. Choosing the same template again keeps your edits.
 
 The catalog also has Email Inbox Manager, Overheard, Projects Manager, Researchy and Tradbot. Adding one connects no apps and starts no routines.
 

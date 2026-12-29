@@ -222,9 +222,9 @@ describe.skipIf(program === null)('the live view of a browser', { concurrent: pr
     await view.shows('Moving');
     const before = view.views.length;
     await sleep(2_000);
-    const pictures = view.views.length - before;
-    expect(pictures).toBeGreaterThan(1);
-    expect(pictures).toBeLessThan(25);
+    expect(view.views.length - before).toBeLessThan(25);
+    // A busy computer can draw one picture in that time, but they have to go on.
+    await until('two more pictures', () => view.views.length >= before + 2);
   });
 
   it('refuses an action on a page that the person did not see, and addresses that are not public', async ({ expect }) => {

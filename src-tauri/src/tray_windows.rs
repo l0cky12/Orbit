@@ -6,6 +6,7 @@ use tauri::{
 use tokio::sync::{mpsc, watch};
 
 use crate::{
+    NAME,
     agentd::Link,
     desktop::{Action, Desktop, Layout},
 };
@@ -49,9 +50,9 @@ fn menu(app: &AppHandle, desktop: &Desktop, status: &str) -> tauri::Result<Menu<
         }
     }
     menu.append(&item("point", "Point & Chat")?)?;
-    menu.append(&item("main", "Open Skydocked")?)?;
+    menu.append(&item("main", &format!("Open {NAME}"))?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&item("quit", "Quit Skydocked")?)?;
+    menu.append(&item("quit", &format!("Quit {NAME}"))?)?;
     Ok(menu)
 }
 
@@ -84,8 +85,8 @@ pub async fn run(
                 .bots
                 .iter()
                 .find(|bot| bot.waiting || bot.unread)
-                .map(|bot| format!("Skydocked: {} {}", bot.name, if bot.waiting { "needs approval" } else { "has unread replies" }))
-                .unwrap_or_else(|| format!("Skydocked: {status}"));
+                .map(|bot| format!("{NAME}: {} {}", bot.name, if bot.waiting { "needs approval" } else { "has unread replies" }))
+                .unwrap_or_else(|| format!("{NAME}: {status}"));
             if let Some(tray) = &icon {
                 tray.set_menu(Some(menu))?;
                 tray.set_tooltip(Some(tip))?;
@@ -98,7 +99,7 @@ pub async fn run(
                 let settings = desktop.clone();
                 icon = Some(
                     TrayIconBuilder::new()
-                        .icon(tauri::include_image!("icons/tray.png"))
+                        .icon(if crate::NIGHTLY { tauri::include_image!("icons/nightly/tray.png") } else { tauri::include_image!("icons/tray.png") })
                         .tooltip(tip)
                         .menu(&menu)
                         .show_menu_on_left_click(false)

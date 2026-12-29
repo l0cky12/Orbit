@@ -17,7 +17,10 @@ export function agentdClient(send?: typeof fetch): ConnectorsClient {
     async startLogin(name, attempt, account) {
       const started = await change("POST", `${account === undefined ? at(name) : accountAt(name, account)}/login`, { attempt });
       const { login } = started;
-      if (started.preset === "github" && login?.state === "pending" && login.phase === "authorize" && login.url?.startsWith("https://"))
+      const { server, preset } = started;
+      const browser = preset === "github" ? login?.phase === "authorize"
+        : preset && server.type === "http" && server.auth.type === "oauth" && !server.auth.hasClient;
+      if (browser && login?.state === "pending" && login.url?.startsWith("https://"))
         window.open(login.url, "_blank", "noopener,noreferrer");
       return started;
     },

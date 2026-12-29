@@ -1,7 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { emptyLayout, groupsOf, isPinned } from "../../core/arrangement";
 import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
+import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
 import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
@@ -9,8 +11,10 @@ import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
 import { Icon } from "../Icon";
-import { Rooms } from "../multi-agent/Rooms";
-import { openAccountMenu, openBotMenu } from "./menus";
+import { RoomPolling, RoomRow } from "../multi-agent/Rooms";
+import { roomsWork, team, useTeam } from "../multi-agent/state";
+import { startDrag } from "./drag";
+import { openAccountMenu, openBotMenu, openRoomMenu, openSectionMenu } from "./menus";
 
 interface EntryProps {
   bot: Bot;
@@ -92,15 +96,28 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
   );
 }
 
-const isPinned = (bot: Bot) => bot.primary || bot.pinned;
-
 function openMenuAtPointer(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
-  const id = event.target.closest("[data-bot]")?.getAttribute("data-bot");
-  const bot = core.snapshot().bots.find((each) => each.id === id);
-  if (!bot) return;
   event.preventDefault();
-  openBotMenu({ x: event.clientX, y: event.clientY }, bot);
+  const at = { x: event.clientX, y: event.clientY };
+  const card = event.target.closest<HTMLElement>("[data-bot], [data-room], [data-section]");
+  const bot = core.snapshot().bots.find(({ id }) => id === card?.dataset.bot);
+  const room = team.get().rooms.find(({ id }) => id === card?.dataset.room);
+  if (bot) openBotMenu(at, bot);
+  else if (room) openRoomMenu(at, room);
+  else openSectionMenu(at, card?.dataset.section);
+}
+
+function SectionHead({ name, open, unread }: { name: string; open: boolean; unread: boolean }) {
+  return (
+    <h3 className="roster-section" data-key={`section-${name}`} data-section={name}>
+      <button data-action="toggle-section" aria-expanded={open} onClick={() => toggleSection(name)}>
+        <Icon name="chevronRight" size={12} />
+        <span>{titleOf(name)}</span>
+        {!open && unread && <i className="unread" aria-label="Unread" />}
+      </button>
+    </h3>
+  );
 }
 
 function Archived({ bots, selected, compact }: { bots: readonly Bot[]; selected: string | undefined; compact: boolean }) {
@@ -130,26 +147,38 @@ function Bots() {
   const selected = useCurrentBot()?.id;
   const { compact } = useLayout();
   const pinned = visible.filter(isPinned);
-  const roster = visible.filter((bot) => !isPinned(bot));
+  const rooms = useTeam((value) => value.rooms);
+  const openRoom = useTeam((value) => value.open);
+  const layout = useView((v) => v.sidebar) ?? emptyLayout;
+  const groups = groupsOf(bots, rooms.map(({ id }) => id), layout);
+  useEffect(keepSections, [bots]);
+  const botById = new Map(bots.map((bot) => [bot.id, bot]));
+  const roomById = new Map(rooms.map((room) => [room.id, room]));
+  // The narrow rail has no room for the headings, so nothing is folded away there.
+  const isOpen = (name: string) => compact || groups.length === 1 || !layout.collapsed.includes(name);
   return (
-    <div className="sidebar-scroll" onContextMenu={openMenuAtPointer}>
+    <div className="sidebar-scroll" onContextMenu={openMenuAtPointer} onPointerDown={({ nativeEvent }) => startDrag(nativeEvent)}>
+      {roomsWork() && <RoomPolling />}
       <div className="pinned" id="pinned" style={cssVars({ "--n": String(pinned.length) })}>
         {pinned.map((bot, index) => (
           <Pin key={bot.id} bot={bot} selected={bot.id === selected} index={index} />
         ))}
       </div>
       <nav className="roster" id="roster" aria-label="All Bots">
-        {roster.flatMap((bot, index) => [
-          bot.section && bot.section !== roster[index - 1]?.section && (
-            <h3 key={`section-${bot.id}`} className="roster-section" data-key={`section-${bot.section}`}>
-              {bot.section}
-            </h3>
+        {groups.flatMap(({ name, entries }) => [
+          groups.length > 1 && (
+            <SectionHead key={`section-${name}`} name={name} open={isOpen(name)} unread={entries.some(({ id }) => botById.get(id)?.unread)} />
           ),
-          <Row key={bot.id} bot={bot} selected={bot.id === selected} compact={compact} />,
+          groups.length > 1 && entries.length === 0 && isOpen(name) && <p key={`empty-${name}`} className="roster-empty">Drag Bots or rooms here</p>,
+          ...(isOpen(name) ? entries : []).map(({ kind, id }) => {
+            const bot = kind === "bot" ? botById.get(id) : undefined;
+            const room = kind === "room" ? roomById.get(id) : undefined;
+            if (bot) return <Row key={id} bot={bot} selected={id === selected} compact={compact} />;
+            return room && <RoomRow key={`room-${id}`} room={room} selected={id === openRoom} compact={compact} />;
+          }),
         ])}
       </nav>
       {archived.length > 0 && <Archived bots={archived} selected={selected} compact={compact} />}
-      <Rooms />
     </div>
   );
 }
@@ -193,22 +222,20 @@ export const Sidebar = () => (
         <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
           <Icon name="plus" size={20} />
         </button>
-        <button className="rail-button" data-action="open-apps" aria-label="Connect apps" onClick={openApps}>
+        <button className="rail-button" data-action="open-apps" aria-label="Apps" onClick={openApps}>
           <Icon name="apps" size={18} />
         </button>
       </div>
       <button
-        className="account"
+        className="account skydocked-mark"
         data-action="account-menu"
         aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
         aria-haspopup="menu"
         onClick={(event) => openAccountMenu(event.currentTarget)}
-      >
-        <span>{mode.kind === "home" ? mode.account.email.slice(0, 2).toUpperCase() : account.initials}</span>
-      </button>
+      />
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>
-          Connect apps
+          Apps
         </button>
         <button
           className="round update"

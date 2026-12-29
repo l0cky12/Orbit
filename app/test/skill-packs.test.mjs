@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 const { createSampleSkills } = await load("/src/core/skills/sample.ts");
 const { createMarket } = await load("/src/core/skills/market.ts");
-const { hasUpdate, initialSelection, matchesPack, packChange, packEntries, toggleId, visibleToBot } = await load("/src/core/skills/packs.ts");
+const { hasUpdate, matchesPack, packChange, packEntries, visibleToBot } = await load("/src/core/skills/packs.ts");
 
 async function fixture() {
   const service = createSampleSkills();
@@ -29,17 +29,14 @@ test("search finds a pack by title, author, individual skill or category", async
   assert.deepEqual(found("unrelated"), []);
 });
 
-test("every skill and all bots start checked and empty selections block approval", async () => {
+test("a whole-pack decision includes every skill and all bots", async () => {
   const { entry, service } = await fixture();
-  const all = initialSelection(entry);
-  assert.deepEqual(all, { bots: null, skills: entry.pack.skills.map(({ id }) => id) });
+  const all = { bots: null, skills: entry.pack.skills.map(({ id }) => id) };
   assert.deepEqual(packChange(entry, all, false), {
     repository: entry.repository, packId: entry.pack.id, version: entry.pack.version, kind: "download", previous: null, ...all,
   });
   assert.equal(packChange(entry, { ...all, bots: [] }, false), null);
   assert.equal(packChange(entry, { ...all, skills: [] }, false), null);
-  assert.deepEqual(toggleId(all.skills, "sharpen"), ["unslop", "architect"]);
-  assert.deepEqual(toggleId(["ada"], "bo"), ["ada", "bo"]);
   assert.deepEqual((await service.listSkillPacks()).downloads, []);
 });
 
@@ -57,7 +54,6 @@ test("preview does not download a skill, and approval changes only the chosen bo
   assert.deepEqual(slugs("ada"), ["meeting-notes", "pstack-sharpen", "weekly-report"]);
   assert.deepEqual(slugs("bo"), ["meeting-notes", "weekly-report"]);
   const reopened = packEntries(market.get().market).find(({ pack }) => pack.id === entry.pack.id);
-  assert.deepEqual(initialSelection(reopened), selected);
   assert.equal(packChange(reopened, selected, false), null);
   const grant = packChange(reopened, { ...selected, bots: null }, false);
   assert.equal(grant.kind, "access");
@@ -100,7 +96,6 @@ test("an update never widens the chosen skills or replaces a saved copy during a
   const pack = { ...entry.pack, version: "changed", skills: [...entry.pack.skills, { id: "new-skill" }] };
   const [updated] = packEntries({ catalogs: [{ repository: entry.repository, packs: [pack], templates: [] }], downloads, problems: [] });
   assert.equal(hasUpdate(updated), true);
-  assert.deepEqual(initialSelection(updated), selected);
   assert.equal(packChange(updated, selected, false), null);
   assert.equal(packChange(updated, { ...selected, skills: ["new-skill"] }, false), null);
   const access = packChange(updated, { ...selected, bots: null }, false);

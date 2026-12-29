@@ -33,6 +33,7 @@ export type ModelCall = { usage: Usage; model: string; provider?: string };
 export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
+  | { kind: 'review_started'; turnId: string }
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }

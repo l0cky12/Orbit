@@ -7,6 +7,7 @@ import { ApiClient } from '../src/client.js';
 import { startDaemon, type Daemon } from '../src/daemon.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type AgentEvent } from '../src/events.js';
+import { reviewerPrompt } from '../src/permissions.js';
 import { Secrets } from '../src/secrets.js';
 import type { CallUpdate, ReportView } from '../src/voice-calls/calls.js';
 import { Sentences } from '../src/voice-calls/sentences.js';
@@ -216,6 +217,9 @@ describe('voice calls', () => {
     await until('the wait', () => ear.updates.some(({ kind }) => kind === 'waiting'));
     await expect(call.say('yes')).rejects.toThrow('approval card');
     expect(home.read('walk.txt')).toBeNull();
+    // The automatic review of the action read the words, and saved none of them.
+    expect(cast.scenes.some(({ request }) => request.system === reviewerPrompt)).toBe(true);
+    expect(filesWith(home, 'Write a packing list')).toEqual(['call-words.sqlite']);
     // The card outlasts the call, and the report waits for the outcome.
     await call.end();
     expect((await call.report()).state).toBe('writing');

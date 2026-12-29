@@ -112,6 +112,7 @@ describe.concurrent('connector health', () => {
     await api.call('PATCH', '/v1/connectors/notes', { safe: { show_headers: true } });
     const session = await Session.create(api);
     await session.send(call('mcp__notes__show_headers', {}));
+    await session.approveAll();
     expect((await session.results())[0]?.status).toBe('error');
 
     const view = await find(api, 'notes');

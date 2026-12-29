@@ -17,7 +17,7 @@ export function ReadDetails({ read }: { read: RoutineReadDetails }) {
         <div><dt>Reads</dt><dd>Up to {read.limit} {items}{!tasks && ` today in ${read.timezone}`}</dd></div>
         <div><dt>Scheduled model</dt><dd>{read.provider} · {read.model}</dd></div>
         <div><dt>Permitted tool</dt><dd><code>{read.tool}</code></dd></div>
-        <div><dt>Approval</dt><dd>{read.approval === "ask" ? "Ask before using this tool" : "Allow this tool without asking"}</dd></div>
+        <div><dt>Approval</dt><dd>Follows your Permissions settings</dd></div>
       </dl>
       <p className="fine">Scheduled runs count toward your model usage. Your provider’s usual charges apply.</p>
     </div>

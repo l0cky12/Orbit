@@ -19,7 +19,7 @@ import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
 import { HomeCloud, HomeSettings, SharedWorkspaceLink } from "./home-settings";
 import { Memory } from "./memory";
-import { Permissions } from "./permissions";
+import { CloudNetwork, Permissions } from "./permissions";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
@@ -129,7 +129,7 @@ function General() {
 const Account = () => (
   <>
     <Section title="Profile">
-      <Fact label="Name" value={account.name} />
+      <Fact lead={<Icon name="skydocked" size={24} />} label="Name" value={account.name} />
       <Fact label="Plan" value={account.plan} note="This person is fictional" />
     </Section>
     <Section>
@@ -166,16 +166,17 @@ interface PageProps {
 
 /** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
 const OrbitCloud = ({ go }: PageProps) =>
-  mode.kind === "home" ? <HomeCloud go={go} /> : (
+  mode.kind === "home" ? <><HomeCloud go={go} /><CloudNetwork /></> : (
     <>
       <CloudPage />
+      <CloudNetwork />
       {build.desktopSettings && <SharedWorkspaceLink go={go} />}
     </>
   );
 
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<PageProps> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
-  { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
+  { id: "providers", label: "Providers", title: "", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
   { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },

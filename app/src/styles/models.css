@@ -9,6 +9,7 @@
 }
 .picker-trigger:hover, .picker-trigger[aria-expanded="true"] { background: var(--composer-button-fill); color: var(--text); }
 .picker-trigger > span:not(.brand-logo) { overflow: hidden; text-overflow: ellipsis; }
+.picker-trigger > .picker-account { flex: none; max-width: 46%; }
 .picker-trigger > small { flex: none; color: var(--text-faint); font-size: 12px; }
 .picker-trigger > .icon { flex: none; }
 .picker-trigger[data-look="b"] { width: 28px; padding: 0; --logo: 16px; }
@@ -96,8 +97,8 @@
 .provider-row small { overflow-wrap: anywhere; }
 .provider-row small + small { margin-top: 3px; }
 .providers .provider-problem, .providers .key-trouble { color: var(--danger); }
-.provider > :not(.setting-row) { margin-left: 32px; }
-.provider > :last-child:not(.setting-row) { margin-bottom: 12px; }
+.provider > :not(.setting-row, .account-summary) { margin-left: 32px; }
+.provider > :last-child:not(.setting-row, .account-summary) { margin-bottom: 12px; }
 .provider-chip { color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
 .provider-chip[data-tone="good"] { color: var(--good); }
 .provider-chip[data-tone="bad"] { color: var(--danger); }

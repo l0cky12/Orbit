@@ -36,8 +36,8 @@ export class GoogleDataWithheld extends Error {
 
 function sharingGuidance({ label, unavailable }: Recipient) {
   return unavailable
-    ? 'Choose a provider already allowed under Google data and AI in Connect apps. For OpenCode, only the configured service can be approved. Choose a model from that service.'
-    : `Allow ${label} under Google data and AI in Connect apps or choose a provider you already allowed.`;
+    ? 'Choose a provider already allowed under Google data and AI in Apps. For OpenCode, only the configured service can be approved. Choose a model from that service.'
+    : `Allow ${label} under Google data and AI in Apps or choose a provider you already allowed.`;
 }
 
 export const hiddenGoogleNote = (recipient: Recipient) =>

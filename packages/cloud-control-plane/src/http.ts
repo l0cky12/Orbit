@@ -177,7 +177,9 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     const common = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' };
     if ('page' in answer) {
       response.writeHead(200, { ...common, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'" });
-      response.end(`<!doctype html><title>Skydocked Cloud</title><p>${answer.page}</p>`);
+      response.end(`<!doctype html><title>Skydocked Cloud</title>
+<svg width="40" height="40" viewBox="0 0 100 100" role="img" aria-label="Skydocked Cloud"><path fill="#583ddd" d="M75 13.75A44 44 0 1 0 94 50V27L78 39Q69 36 60 39L43 28V51Q43 62 54 68C26 73 20 49 31 32Q44 14 75 13.75Z"/></svg>
+<p>${answer.page}</p>`);
       return;
     }
     response.writeHead(answer.status ?? 200, { ...common, 'content-type': 'application/json' });

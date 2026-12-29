@@ -243,7 +243,7 @@
   for (const list of Object.values(conversations)) for (const item of list) item.id = `m${serial++}`;
 
   Orbit.data = {
-    account: { name: "Sam Okafor", initials: "SO", plan: "Local profile" },
+    account: { name: "Sam Okafor", plan: "Local profile" },
     bots, conversations, library, voices, languages, apps,
     nextId: () => `m${serial++}`,
   };

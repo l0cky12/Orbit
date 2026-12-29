@@ -104,7 +104,7 @@ function RoomView({ id }: { id: string }) {
           onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={
             room ? (
-              <Notice icon="person.3" title="Nothing said yet" text="A message that names nobody goes to the first Bot. Tap a name below to write an @ for it." />
+              <Notice icon="person.3" title="Nothing said yet" text="Every Bot answers each message. Tap a name below to ask only that Bot." />
             ) : error ? (
               <Trouble error={error} onRetry={() => void reload()} />
             ) : (

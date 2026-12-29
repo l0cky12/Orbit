@@ -37,7 +37,7 @@ export function approvalOutcome({ state, rule }: ApprovalItem): string | null {
 /** A rule can approve a call without a waiting_approval event, which would have supplied the body. */
 export function hasChatCard(item: ApprovalItem | ToolItem): boolean {
   if (item.kind === "approval") return item.state !== "allowed" || item.body !== undefined || !!item.vaultForm;
-  return !!(item.pageCall?.page || item.draftCardId);
+  return !!(item.blocked || item.pageCall?.page || item.draftCardId);
 }
 
 export function messageReceipt(item: ToolItem, name = item.teammateMessage?.to): string {

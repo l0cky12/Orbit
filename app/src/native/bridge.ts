@@ -17,7 +17,7 @@ import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/remi
 import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
-import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
@@ -246,6 +246,9 @@ export interface PermissionSettings {
   mode: "auto" | "run";
   askFirst: string[];
   neverAsk: string[];
+  neverAllow: string[];
+  reviewer?: { provider: string; model: string } | null;
+  readonly inheritedReviewer?: { provider: string; model: string };
   computer: PermissionChoice;
   groups: Record<string, PermissionChoice>;
   routeThroughComputer: boolean;
@@ -338,7 +341,8 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string; replyTo?: string }) =>
     invoke<void>("send_message", message),
-  reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] }>("chat_reminders", { botId, action }),
+  /** Null comes from a shell that does not know the command. */
+  reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] } | null>("chat_reminders", { botId, action }),
   reminderChoices: (botId: string, source: ReadSource) => invoke<Choices>("chat_reminders", { botId, action: { kind: "choices", source } }),
   claimReminders: () => invoke<{ bots: string[]; delay?: number }>("claim_reminders"),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
@@ -385,6 +389,7 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
@@ -510,7 +515,9 @@ export const shell = {
   setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
   startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
+  renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
+  uninstallGoogleApp: (service: GoogleServiceId) => invoke<GoogleOverview>("uninstall_google_app", { service }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 
   slackOverview: () => invoke<SlackOverview>("slack_overview"),

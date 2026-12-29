@@ -132,3 +132,17 @@ test('queued requests wait for their turn to show a phrase and replies keep thei
   expect(completed.entries.at(-1)).toMatchObject({ kind: 'assistant', text: 'Ready' });
   expect(statusOf(completed)).toBe('Grabbing PDFs…');
 });
+
+test('shows review progress and a short reason for a blocked action in chat', () => {
+  const replay = events(
+    { kind: 'turn_started', text: 'Write a note' },
+    { kind: 'review_started' },
+    { kind: 'tool_call', callId: 'a', tool: 'write_file', input: {}, access: 'rejected' },
+    { kind: 'tool_result', callId: 'a', status: 'denied', output: 'Not run: the user set a rule that never runs write_file.' },
+  );
+  const pending = addEvents(emptyTranscript, replay.slice(0, 2));
+  expect(statusOf(pending)).toBe('Checking…');
+  const done = addEvents(pending, replay.slice(2));
+  expect(statusOf(done)).not.toBe('Checking…');
+  expect(chatEntries(done).at(-1)).toMatchObject({ state: 'blocked', reason: 'Your rule blocks this action.' });
+});

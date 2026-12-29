@@ -194,7 +194,7 @@ describe.concurrent('skills in a session', () => {
     const home = makeHome({}, { API: 'super-secret-value' });
     const session = await Session.create((await startInProcess(home)).api);
     const save = call('skill_save', { slug: 'weekly-report', ...REPORT, instructions: 'Use {{secret:API}}' });
-    expect(await session.send(save)).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'skill_save', reason: expect.stringContaining('saves a skill') as string }] });
+    expect(await session.send(save)).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'skill_save', reason: 'I could not verify this action.' }] });
     await session.decideNext('deny');
     expect(existsSync(skillPath(home, 'weekly-report'))).toBe(false);
     await session.send(save);

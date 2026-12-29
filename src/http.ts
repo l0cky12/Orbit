@@ -27,7 +27,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { CalendarOptions } from './google/calendar.js';
-import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { homeRouteFor } from './home-route.js';
@@ -41,6 +41,7 @@ import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
+import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
@@ -346,6 +347,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const settings = policy.permissions;
   const permissionsView = () => ({
     ...settings.current,
+    inheritedReviewer: engine.inheritedReviewer,
     certs: trustedCAs(settings.home),
     routeActive: homeRouteFor(settings.home)?.active() === 'home',
     cloud: !!homeRouteFor(settings.home) || !!process.env.ORBIT_BOX_PORT,
@@ -461,7 +463,8 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const { certs, routeActive: _active, cloud: _cloud, ...next } = await request.body(Permissions.extend({
+      const { certs, routeActive: _active, cloud: _cloud, inheritedReviewer: _inherited, ...next } = await request.body(Permissions.extend({
+        inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
       }));
       const previous = trustedCAs(settings.home);
@@ -490,6 +493,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         const { rule } = await request.body(SetRule);
         const refusal = rule === 'allow' ? allowRefusal(name) : null;
         if (refusal !== null) throw new HttpError(400, `${name} cannot be set to allow. ${refusal}`);
+        if (rule !== 'deny') throw new HttpError(400, 'Only deny is supported for individual tools. Use plain-English rules in Permissions.');
         policy.set(name, rule);
         engine.closeDeniedApprovals();
         return ok({ tool: await ruleView(name) });
@@ -497,6 +501,14 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    [
+      'POST', '/v1/providers/:provider/accounts',
+      async (request) => {
+        const provider = param(request, 'provider');
+        if (home && findCliTool(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
+        return ok(await orRefuse(providers.changeAccount(provider, await request.body(AccountAction))));
+      },
+    ],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
     ['GET', '/v1/providers/:provider/login', (request) => ok({ login: logins.view(cliTool(request)) })],
@@ -598,7 +610,9 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
+    ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
+    ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
     ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
@@ -1049,7 +1063,9 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
     'content-security-policy': "default-src 'none'",
     'referrer-policy': 'no-referrer',
   });
-  response.end(`<!doctype html><title>Skydocked</title><p>${text}</p>`);
+  response.end(`<!doctype html><title>Skydocked</title>
+<svg width="40" height="40" viewBox="0 0 100 100" role="img" aria-label="Skydocked"><path fill="#583ddd" d="M75 13.75A44 44 0 1 0 94 50V27L78 39Q69 36 60 39L43 28V51Q43 62 54 68C26 73 20 49 31 32Q44 14 75 13.75Z"/></svg>
+<p>${text}</p>`);
 }
 
 export function createApi(deps: ApiDeps): Server {

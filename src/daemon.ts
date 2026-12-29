@@ -68,6 +68,7 @@ import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { ProviderAccounts } from './provider-accounts.js';
 import { Orchestrator } from './multi-agent/orchestrator.js';
 import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
@@ -235,7 +236,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null, ...(commandProxy && { commandProxy }) });
   const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
-  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
   const sorting = new AbortController();
   releases.push(() => sorting.abort());
   pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null), sorting.signal));
@@ -285,7 +286,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
-  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
