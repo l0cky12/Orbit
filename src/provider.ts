@@ -33,6 +33,9 @@ export interface Provider {
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+// Small cuts to reusable history can cost more than reading the same prefix from cache.
+export const MIN_CONTEXT_SAVING = 2_000;
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
 export type ApiKey = { name: string; value: string };

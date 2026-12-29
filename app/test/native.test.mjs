@@ -565,6 +565,16 @@ test("a Bot keeps a model that runs with an API key after a restart", async () =
   assert.deepEqual(saved.bots.find(({ id }) => id === bot).selection, selection);
 });
 
+test("tool activity distinguishes edits and full writes", () => {
+  for (const [tool, input, title] of [
+    ["write_file", { path: "a.md", find: "old", replace: "new" }, "Edit a.md"],
+    ["write_file", { path: "a.md", content: "new" }, "Write a.md"],
+  ]) {
+    const chat = addEvents(emptyChat, [started(1, "hi"), { seq: 2, at: at(0), kind: "tool_call", callId: "a", tool, input, access: "safe" }]);
+    assert.equal(chat.items.at(-1).title, title);
+  }
+});
+
 test("a call to the browser names the page, or the control and its site", () => {
   const card = (tool, input) => addEvents(emptyChat, [started(1, "hi"), { seq: 2, at: at(0), kind: "tool_call", callId: "a", tool, input, access: "needs_approval" }]);
   const control = { site: "shop.example", element: 7, label: "Pay now" };

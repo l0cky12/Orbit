@@ -22,10 +22,11 @@ const SNAPSHOT_BYTES = 4 * 1024 * 1024;
 type DatabaseVersion = { local: bigint; external: bigint };
 type Snapshot = DatabaseVersion & { expires: number; rows: WeakMap<object, readonly Memory[]>; timer: NodeJS.Timeout };
 
+export const WORKING_STYLE = 'How the user likes you to work:';
 const HEADINGS: Record<MemoryCategory, string> = {
   user_profile: 'About the user:',
   world: 'About the world:',
-  behavior: 'How the user likes you to work:',
+  behavior: WORKING_STYLE,
   workstream: 'Ongoing work:',
 };
 
