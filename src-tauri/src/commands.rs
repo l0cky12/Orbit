@@ -579,7 +579,7 @@ async fn chat_follow_ups(
 client_commands! {
     weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
-    provider_overview() -> Answer<Overview> => providers();
+    provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
     act_on_skill_packs(action: PackAction) -> Answer<Value> => act_on_skill_packs(action);

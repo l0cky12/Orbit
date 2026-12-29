@@ -20,7 +20,7 @@ const asks = (seq, callId) => [
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-async function openCore({ saved, ...answers } = {}) {
+async function openCore({ saved, opensFirst, ...answers } = {}) {
   const calls = [];
   const follows = new Map();
   const news = [];
@@ -43,6 +43,7 @@ async function openCore({ saved, ...answers } = {}) {
       resetConversations: answer("resetConversations"),
     },
     saved: { read: () => saved, write: (world) => written.push(world) },
+    ...(opensFirst && { opensFirst: () => opensFirst }),
     onRefused: (message, error) => refused.push([message, error]),
     onArrived: (message) => arrived.push(message),
     onTrouble: (error) => troubles.push(error),
@@ -54,8 +55,41 @@ async function openCore({ saved, ...answers } = {}) {
   const other = core.snapshot().bots[1].id;
   const update = (value, id = bot) => follows.get(id)(value);
   const events = (...list) => update({ kind: "events", events: list });
-  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
+  return { core, bot, other, follows, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
 }
+
+const firstBot = roster().bots[0].id;
+const others = roster().bots.length;
+
+test("the open chat loads before the history of any other Bot", async () => {
+  const { follows, update, events, conversation } = await openCore({ opensFirst: firstBot });
+  assert.deepEqual([...follows.keys()], [firstBot]);
+  update({ kind: "opening", lastSeq: 2 });
+  events(started(1, "Hello"));
+  await settled();
+  assert.equal(conversation().phase, "loading");
+  assert.equal(follows.size, 1);
+  events(said(2, "Hi"));
+  assert.equal(conversation().phase, "ready");
+  assert.equal(follows.size, 1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(follows.size, others);
+});
+
+test("the other Bots do not wait for a chat that has no history, loses its connection or is not here", async () => {
+  for (const start of [
+    ({ update }) => update({ kind: "opening", lastSeq: 0 }),
+    ({ update }) => update({ kind: "disconnected" }),
+    ({ core, other }) => core.open(other),
+  ]) {
+    const opened = await openCore({ opensFirst: firstBot });
+    assert.equal(opened.follows.size, 1);
+    start(opened);
+    await settled();
+    assert(opened.follows.size > 1);
+  }
+  assert.equal((await openCore({ opensFirst: "gone" })).follows.size, others);
+});
 
 test("a voice call leaves one line in the chat, and its actions leave no status behind", async () => {
   const over = { seq: 9, at: at(4), kind: "call_ended", callId: "call-1", startedAt: at(0), endedAt: at(4) };

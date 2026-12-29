@@ -522,7 +522,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       },
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
-    ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    ['GET', '/v1/providers', async ({ url }) => ok(await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' }))],
     [
       'POST', '/v1/providers/:provider/accounts',
       async (request) => {

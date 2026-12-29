@@ -27,7 +27,7 @@ export function makeClockRig() {
   const provider = new FakeProvider();
   const workspace = new Workspace(config.workspace);
   const tools = new ToolRegistry(
-    builtInTools({ config, workspace, secrets, memory, skills, availableSkills: skills, canRunCommands: false }),
+    builtInTools({ config, workspace, secrets, memory, skills, availableSkills: skills }),
     new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
   const engine = new Engine({ log, tools, memory, skills, secrets, providers: { configured: 'fake', resolve: () => provider }, sharing: { refused: () => null, holdsGoogleData: () => false }, attachments: new Attachments(workspace), limits: config, logger });

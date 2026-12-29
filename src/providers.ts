@@ -175,10 +175,12 @@ export class Providers {
     }
   }
 
-  async overview(): Promise<Overview> {
+  /** One slow CLI holds back the whole list, so a caller that only needs the configured provider can ask for it alone. */
+  async overview({ configuredOnly = false } = {}): Promise<Overview> {
+    const isWanted = (kind: string) => !configuredOnly || kind === this.#config.kind;
     const [api, cli] = await Promise.all([
-      Promise.all(this.#configs.filter(isApiProvider).map((config) => this.#view(config))),
-      Promise.all(Object.values(CLI_TOOLS).map((tool) => this.#viewCli(tool))),
+      Promise.all(this.#configs.filter(isApiProvider).filter(({ kind }) => isWanted(kind)).map((config) => this.#view(config))),
+      Promise.all(Object.values(CLI_TOOLS).filter(({ kind }) => isWanted(kind)).map((tool) => this.#viewCli(tool))),
     ]);
     const accounts = this.#configs.flatMap((config) => {
       if (config.kind === 'fake' || (config.kind === 'openai-compatible' && !config.baseURL)) return [];

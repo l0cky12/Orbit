@@ -415,7 +415,7 @@ export const shell = {
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
-  providerOverview: () => invoke<Overview>("provider_overview"),
+  providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),

@@ -587,7 +587,7 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
         let saved = serde_json::to_value(shell.client.save_key("xai", key).await.unwrap()).unwrap();
         assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("secrets.json")));
         assert!(secrets().contains(key));
-        let overview = serde_json::to_value(shell.client.providers().await.unwrap()).unwrap();
+        let overview = serde_json::to_value(shell.client.providers(false).await.unwrap()).unwrap();
         assert!(overview["api"].as_array().unwrap().contains(&saved));
         replies += &format!("{saved}{overview}");
     }
@@ -1026,7 +1026,7 @@ async fn a_fake_daemon_that_takes_the_port_of_a_connected_one_gets_nothing() {
     let url = shell.connected().await;
     let (_link, not_yet_checked_again) = watch::channel(shell.link.borrow().clone());
     let client = Client::new(not_yet_checked_again, Sessions::open(home.path().join("sessions.json")).unwrap());
-    client.providers().await.unwrap();
+    client.providers(false).await.unwrap();
     let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
     shell.quit().await;
     let Some(squatter) = Squatter::listen(url.rsplit(':').next().unwrap().parse().unwrap()).await else { return };

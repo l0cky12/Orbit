@@ -1,4 +1,7 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { closeSync, openSync, readSync, writeSync } from 'node:fs';
+import type { Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +17,65 @@ type StorageRequest =
 
 const powershellQuote = (path: string) => `'${path.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
 
+const HELPER_STARTS_WITHIN_MS = 10_000;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+type StorageReply = { output?: string; error?: string; notPrivate?: boolean };
+
+/**
+ * One helper process that answers every storage request, because Windows can take 150 ms to start a process for each.
+ * A request blocks this thread, so callers can check a path right before they use it.
+ */
+class StorageHelper {
+  readonly #pipe = `\\\\.\\pipe\\agentd-storage-${randomUUID()}`;
+  readonly #child = spawn(windowsHelper, ['serve', this.#pipe.slice('\\\\.\\pipe\\'.length)], { cwd: dirname(windowsHelper), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  #connection: number | undefined;
+
+  constructor() {
+    this.#child.on('error', () => {});
+    this.#child.unref();
+    (this.#child.stdin as Socket).unref();
+  }
+
+  ask(request: object): StorageReply {
+    const connection = (this.#connection ??= this.#connect());
+    writeSync(connection, `${JSON.stringify(request)}\n`);
+    const parts: Buffer[] = [];
+    while (parts.at(-1)?.at(-1) !== 0x0a) {
+      const part = Buffer.alloc(4096);
+      const length = readSync(connection, part);
+      if (length === 0) throw new Error('the storage helper stopped');
+      parts.push(part.subarray(0, length));
+    }
+    return JSON.parse(Buffer.concat(parts).toString()) as StorageReply;
+  }
+
+  close(): void {
+    this.#child.kill();
+    if (this.#connection !== undefined) closeSync(this.#connection);
+  }
+
+  #connect(): number {
+    const { pid } = this.#child;
+    if (pid === undefined) throw new Error('Skydocked private storage is missing. Reinstall Skydocked or run npm run build.');
+    const end = Date.now() + HELPER_STARTS_WITHIN_MS;
+    for (;;) {
+      try {
+        return openSync(this.#pipe, 'r+');
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT') || Date.now() > end) throw error;
+        Atomics.wait(pause, 0, 0, 1);
+      }
+    }
+  }
+}
+
+let storageHelper: StorageHelper | undefined;
+
+/** Starts the helper without waiting for it. The first request waits for what is left. */
+export function startWindowsStorage(): void {
+  storageHelper ??= new StorageHelper();
+}
+
 export function windowsPrivateStorage(paths: string[], request: StorageRequest): Buffer {
   const payload = {
     paths: paths.map((path) => resolve(path)),
@@ -23,16 +85,23 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
     key: request.action === 'protect' ? request.key.toString('base64') : undefined,
     keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,
   };
-  const { status, stdout, stderr, error } = spawnSync(windowsHelper, { input: JSON.stringify(payload), windowsHide: true, timeout: 10_000 });
-  if (error && 'code' in error && error.code === 'ENOENT') throw new Error('Skydocked private storage is missing. Reinstall Skydocked or run npm run build.');
-  if (status === 2) {
+  const helper = (storageHelper ??= new StorageHelper());
+  let reply: StorageReply;
+  try {
+    reply = helper.ask(payload);
+  } catch (error) {
+    helper.close();
+    storageHelper = undefined;
+    reply = { error: errorMessage(error) };
+  }
+  if (reply.notPrivate) {
     const problem = `${paths.join(', ')} is open to other users, has a different owner or is a link`;
     if (request.action !== 'unprotect') throw new Error(problem);
     const directory = dirname(resolve(request.keyPath));
     throw new Error(`${problem}. To restrict your own keychain in PowerShell, run: & ${powershellQuote(windowsHelper)} repair-keychain ${powershellQuote(directory)}`);
   }
-  if (status !== 0) throw new Error(`Windows private storage failed to ${request.action} ${paths.join(', ')}: ${stderr.toString().trim() || errorMessage(error)}`);
-  return stdout;
+  if (reply.error !== undefined) throw new Error(`Windows private storage failed to ${request.action} ${paths.join(', ')}: ${reply.error}`);
+  return Buffer.from(reply.output ?? '', 'base64');
 }
 
 type FileRequest =

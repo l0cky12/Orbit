@@ -149,6 +149,7 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
+      opensFirst: () => view.get().selected,
       ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {

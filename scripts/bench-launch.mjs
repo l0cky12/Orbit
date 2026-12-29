@@ -69,7 +69,7 @@ const freePort = () => new Promise((done) => {
 });
 
 /** Makes one profile per app with that app's own agentd, so both sides hold the same data in the format they expect. */
-async function makeProfile({ name, folder }) {
+async function makeProfile({ name }) {
   const root = join(work, `${name}-${options.profile}`);
   const paths = { root, home: join(root, 'agentd'), data: join(root, 'data'), web: join(root, 'webview') };
   if (existsSync(join(root, 'made'))) return { ...paths, isNew: false };
@@ -148,6 +148,8 @@ class Page {
 /** Runs in the page. A mark is the time after the frame that shows it: A is real content, B is saved chats and a usable chat box. */
 function watchPage(lastReply) {
   if (window.orbitBench) return;
+  // A document that was already loading gets the binding a moment later.
+  if (!window.orbitMark) return void setTimeout(watchPage, 5, lastReply);
   const seen = (window.orbitBench = {});
   const now = () => performance.timeOrigin + performance.now();
   const stamp = (name) => {
@@ -242,6 +244,18 @@ async function quietPC(waits = true) {
   return { scanner: Number(scanner), busy: Number(busy), quiet: quiet === 'True' };
 }
 
+/** When Windows created each process of this launch, in ms after the start. */
+async function processStarts(pid, start) {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', `
+    $all = Get-CimInstance Win32_Process
+    $ids = @(${pid}); do { $n = $ids.Count; $ids = @(${pid}) + @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { $_.ProcessId }) } while ($ids.Count -ne $n)
+    $all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object {
+      $type = if ($_.CommandLine -match '--type=(\\S+)') { $Matches[1] }; if ($_.CommandLine -match '--utility-sub-type=(\\w+)') { $type = $Matches[1] }
+      '{0}{1}={2}' -f ($_.Name -replace '\\.exe$'), $(if ($type) { ':' + $type }), [long](([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() - ${start})
+    }`]);
+  return Object.fromEntries(stdout.trim().split(/\r?\n/).map((line) => line.split('=')).map(([name, at]) => [name, Number(at)]));
+}
+
 async function launch(app, profile, isTimed) {
   const { stdout } = await run('tasklist.exe', ['/fo', 'csv', '/nh', '/fi', `imagename eq ${program}`]);
   assert(!stdout.includes(program), 'Skydocked Nightly is open already. Quit it first.');
@@ -270,8 +284,9 @@ async function launch(app, profile, isTimed) {
       return targets.find(({ type, url }) => type === 'page' && url.startsWith('http://tauri.localhost'));
     });
     page = await Page.open(target.webSocketDebuggerUrl);
-    await page.send('Runtime.addBinding', { name: 'orbitMark' });
+    // A document made between these two calls would miss the binding in the other order.
     await page.send('Runtime.enable');
+    await page.send('Runtime.addBinding', { name: 'orbitMark' });
     const watch = `(${watchPage})(${JSON.stringify(options.profile === 'large' ? LAST_REPLY : '')})`;
     // The window can still show its first empty document, so the watcher also runs in the document that replaces it.
     await page.send('Page.enable');
@@ -291,9 +306,10 @@ async function launch(app, profile, isTimed) {
     for (const name of ['attached', 'navigated']) record[name] = Math.round(page.marks[name] - start);
     record.A = Math.round(page.marks.a - start);
     record.B = Math.round(page.marks.b - start);
-    record.lock = fileTime(join(profile.home, 'agentd.lock'), start);
     record.endpoint = fileTime(join(profile.home, 'endpoint.json'), start);
     await until('the message shows in the chat', () => page.evaluate(`document.getElementById('messages').textContent.includes(${JSON.stringify(nonce)})`), 10_000);
+    record.calls = await page.evaluate(`performance.getEntriesByType('resource').filter(({ name }) => name.includes('ipc.localhost')).map(({ name, startTime, responseEnd }) => [name.split('/').pop(), Math.round(performance.timeOrigin + startTime - ${start}), Math.round(performance.timeOrigin + responseEnd - ${start})])`);
+    record.processes = await processStarts(child.pid, start);
     record.scannerCpu = (await quietPC(false)).scanner - before.scanner;
     await sleep(Number(options.hold));
   } catch (error) {

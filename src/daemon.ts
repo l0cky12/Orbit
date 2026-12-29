@@ -88,7 +88,7 @@ import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillAccess } from './skills/skill-access.js';
 import { sortSkills } from './skills/sorter.js';
 import { SkillStore } from './skills/skills.js';
-import { builtInTools, ToolRegistry } from './tools.js';
+import { builtInTools, commandTools, ToolRegistry } from './tools.js';
 import { initializeTrustedCAs } from './trusted-ca.js';
 import { webSearch } from './web-search.js';
 import { addVaultRoutes } from './vault/routes.js';
@@ -215,8 +215,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const ready = vaultStore.ready;
   const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', { error: errorMessage(error) })).then(vaultStore.ready);
   readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', { error: errorMessage(error) }));
-  const problem = await sandboxProblem(config.home, config.workspace);
-  if (problem !== null) logger.error(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`, { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
@@ -229,14 +227,34 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const availableSkills = new AvailableSkills(skills, pulledSkills, packs, skillAccess);
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
-  const commandProxy = homeRoute && problem === null ? join(config.home, 'command-egress.sock') : undefined;
-  if (commandProxy) {
-    rmSync(commandProxy, { force: true });
-    const proxy = await startPublicProxy(isBrowsable, homeRoute?.dial, commandProxy);
-    releases.push(() => proxy.close());
-  }
-  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null, ...(commandProxy && { commandProxy }) });
+  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
   const tools = new ToolRegistry([...builtIn, webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const stopping = new AbortController();
+  releases.push(() => stopping.abort());
+  const checkedCommandTools = async () => {
+    const problem = await sandboxProblem(config.home, config.workspace, stopping.signal);
+    if (stopping.signal.aborted) return [];
+    if (problem !== null) {
+      logger.error(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`, { reason: problem });
+      return [];
+    }
+    const commandProxy = homeRoute && join(config.home, 'command-egress.sock');
+    if (commandProxy) {
+      rmSync(commandProxy, { force: true });
+      const proxy = await startPublicProxy(isBrowsable, homeRoute.dial, commandProxy);
+      releases.push(() => proxy.close());
+    }
+    return commandTools({ config, workspace, secrets, ...(commandProxy && { commandProxy }) });
+  };
+  // The check starts processes, which takes a while on Windows. agentd already answers, but no Bot takes a step before the check ends.
+  tools.addLater(checkedCommandTools().catch((error: unknown) => {
+    logger.error('run_command is off, because its proxy cannot start', { reason: errorMessage(error) });
+    return [];
+  }));
+  const readyForBots = async () => {
+    await tools.settled;
+    await ready();
+  };
   const dictionary = new Dictionary(db, secrets);
   const sorting = new AbortController();
   releases.push(() => sorting.abort());
@@ -260,7 +278,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const chrome = findChromium(config.browser.path, true);
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
@@ -384,13 +402,14 @@ async function start(config: Config, override: Override, releases: (() => void)[
     async stop() {
       clearInterval(timer);
       dispatch.close();
+      stopping.abort();
       await moves.close();
       team.stop();
       calls.close();
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);

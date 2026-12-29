@@ -4,6 +4,8 @@ import type { AccountAction, ApiProvider, Cli, CliStatus, Install, Login, LoginM
 
 interface Providers {
   readonly overview: Overview | null;
+  /** Only the provider that agentd is set up with, for the time before the overview. */
+  readonly configured: Overview | null;
   readonly checkedAt?: number;
   readonly checking: boolean;
   readonly trouble: string | null;
@@ -35,7 +37,7 @@ const withKey = (overview: Overview, changed: ApiProvider): Overview => ({
 });
 
 export function createProviders(service: ProviderService, troubleOf: (error: unknown) => string) {
-  const store = createStore<Providers>({ overview: null, checking: false, trouble: null });
+  const store = createStore<Providers>({ overview: null, configured: null, checking: false, trouble: null });
   let loading: Promise<void> | null = null;
   /* An overview takes seconds, so a sign-in or a key can change after agentd answered. What was seen since the request began wins. */
   let changes: ((overview: Overview) => Overview)[] = [];
@@ -70,6 +72,12 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       loading = null;
     });
     return loading;
+  }
+
+  /** Without an answer the overview still comes, and it reports the trouble. */
+  async function loadConfigured() {
+    const configured = await service.providerOverview(true).catch(() => null);
+    if (configured) store.set({ configured });
   }
 
   /** A sign-in changes what the CLI reports, so an overview that was already on its way is out of date. */
@@ -150,6 +158,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
   return {
     ...store,
     load,
+    loadConfigured,
     account,
     start: async (provider: Cli, method: LoginMethod) => settle(provider, await service.startLogin(provider, method)),
     submit: async (provider: Cli, code: string) => settle(provider, await service.submitLoginCode(provider, code)),

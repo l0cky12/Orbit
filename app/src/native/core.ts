@@ -40,6 +40,8 @@ export interface NativeOptions {
     | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun" | "settleQuestionCard"
   >;
   readonly saved: SavedCopy;
+  /** The Bot whose chat the window shows at the start. */
+  opensFirst?(): string;
   readonly hasSession?: (id: string) => boolean;
   readonly routineSuggestions?: RoutineSuggestions;
   onRefused(message: Outgoing, error: unknown): void;
@@ -135,7 +137,9 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
+const OTHERS_WAIT_MS = 3_000;
+
+export function createNative({ shell, saved, opensFirst, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -144,6 +148,8 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
   let listing: Listing | null = null;
   let listingFollower: ((next: Listing) => void) | null = null;
   let viewing = "";
+  /** At the start, one page draws the open chat about a second sooner when it does not read the history of every Bot at the same time. */
+  let othersWait = true;
   let resets = 0;
   let offline: Conversation | null = null;
 
@@ -210,8 +216,11 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         finishHistory(link);
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
+        // A history that stalls must not hold back the others.
+        setTimeout(followOthers, link.history ? OTHERS_WAIT_MS : 0);
         break;
       case "disconnected":
+        followOthers();
         routineSuggestions?.update(botId, update);
         return;
       case "cleared":
@@ -241,6 +250,8 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
           if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) {
             finishHistory(link);
             show(botId, link, false);
+            // The open chat is painted first.
+            setTimeout(followOthers, 50);
           }
           routineSuggestions?.update(botId, update);
           return;
@@ -260,7 +271,16 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     if (links.has(id)) return;
     const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
     links.set(id, link);
-    start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
+    start(id, (update) => onUpdate(id, link, update)).catch((error: unknown) => {
+      onTrouble(error);
+      followOthers();
+    });
+  }
+
+  function followOthers() {
+    if (!othersWait) return;
+    othersWait = false;
+    followAll();
   }
 
   function unfollow(id: string) {
@@ -272,7 +292,9 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     const { bots, runs } = mock.inspect();
     const known = new Set([...bots, ...runs].map(({ id }) => id));
     for (const id of links.keys()) if (!known.has(id)) unfollow(id);
-    for (const { id } of bots) if (!hasSession || hasSession(id)) follow(id, shell.follow);
+    const followed = bots.filter(({ id }) => !hasSession || hasSession(id));
+    othersWait &&= followed.some(({ id }) => id === viewing);
+    for (const { id } of followed) if (!othersWait || id === viewing) follow(id, shell.follow);
     for (const run of runs) if (isActive(run)) follow(run.id, shell.followRun);
     publish();
   }
@@ -313,6 +335,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     },
 
     async load() {
+      viewing = opensFirst?.() ?? "";
       await mock.load();
       followAll();
       showListing();
@@ -320,6 +343,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     open(botId) {
       viewing = botId;
       mock.open(botId);
+      if (othersWait && links.size) followAll();
     },
     reset() {
       if (hasSession) return;
