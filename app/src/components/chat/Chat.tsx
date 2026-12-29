@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import type { Bot, Item } from "../../core/types";
 import { firstLine } from "../../core/text";
+import { paths, type IconName } from "../../lib/icon-paths";
 import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
@@ -38,11 +39,25 @@ function copyCode({ target }: MouseEvent) {
   void copyText(target.closest(".code")?.querySelector("code")?.textContent ?? "", "Copied code");
 }
 
+function actionMask(name: IconName) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+const actionMasks = cssVars({
+  "--action-react": actionMask("smile"),
+  "--action-reply": actionMask("reply"),
+  "--action-copy": actionMask("copy"),
+  "--action-play": actionMask("play"),
+  "--action-stop": actionMask("stop"),
+  "--action-more": actionMask("more"),
+});
+
 export function Transcript({ bot, items, offer }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   return (
     <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
-      <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
+      <div className="chat-column" id="messages" style={actionMasks} role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
         {ready ? <Messages botId={bot.id} items={items} key={bot.id}
           after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
         /> : <Loading label="Loading conversation" bot={bot} />}

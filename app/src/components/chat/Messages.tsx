@@ -139,6 +139,9 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
     );
   }
   const reaction = item.kind === "text" && item.reaction;
+  // Large height corrections during a Find jump can move the match out of view.
+  const simple = item.kind === "text" && !reaction && !item.replyTo && !item.author &&
+    item.md.length <= 100 && !item.md.includes("\n") && !mayContainUrl(item.md);
   const isInterview = isInterviewLine(item);
   const onContextMenu = (event: MouseEvent) => {
     if (isInterview || String(getSelection()).trim()) return;
@@ -147,7 +150,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   };
   return (
     <article
-      className={cx(`msg from-${sideOf(item)}`, entering)}
+      className={cx(`msg from-${sideOf(item)}`, entering, simple && "is-simple")}
       data-kind={item.kind}
       data-id={item.id}
       tabIndex={-1}
@@ -182,21 +185,15 @@ type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
 function MessageActions({ item, botId }: { item: Said; botId: string }) {
   return (
     <div className="msg-actions">
-      <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
-        <Icon name="smile" size={15} />
-      </button>
-      <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
-        <Icon name="reply" size={15} />
-      </button>
+      <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)} />
+      <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)} />
       {item.kind === "text" && item.from === "bot" && <ReplyActions item={item} />}
       <button
         data-action="message-menu"
         aria-label="More"
         aria-haspopup="menu"
         onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
-      >
-        <Icon name="more" size={15} />
-      </button>
+      />
     </div>
   );
 }
