@@ -4,15 +4,15 @@ Documentation and public USD list prices checked December 26, 2026. These exampl
 
 ## Available in Settings > Voice
 
-Pick recognition and playback separately. Keys use agentd's existing provider key store. Environment keys take precedence. Keys saved here live in the user-only secrets.json file, which is unencrypted. The UI reads configuration status, never a saved key. Consumer chat subscriptions and existing CLI sign-ins do not grant speech API access. No supported delegated consumer sign-in for these speech endpoints was established. Use API keys.
+Pick recognition in Settings > Voice and the voice of each Bot in its side panel. Keys use agentd's existing provider key store. Environment keys take precedence. Keys saved here live in the user-only secrets.json file, which is unencrypted. The UI reads configuration status, never a saved key. Consumer chat subscriptions and existing CLI sign-ins do not grant speech API access. No supported delegated consumer sign-in for these speech endpoints was established. Use API keys.
 
 | Provider | Recognition | Read aloud and calls |
 |---|---|---|
-| xAI | Grok Voice Transcribe 2.0 | Eve |
-| Google | Unavailable | Gemini Flash TTS, Kore |
+| xAI | Grok Voice Transcribe 2.0 | The voices of the account, Eve first |
+| Google | Unavailable | Gemini Flash TTS, 30 voices, Kore first |
 | OpenAI | gpt-transcribe | Unavailable |
-| ElevenLabs | Scribe v2 | Flash v2.5, George |
-| Deepgram | Nova-3 | Aura-2, Thalia |
+| ElevenLabs | Scribe v2 | Flash v2.5, the voices of the account, George first |
+| Deepgram | Nova-3 | Aura-2, 41 English voices, Thalia first |
 
 [Recognition requests](../../src/speech.ts) and [playback requests](../../src/voice/speech.ts) use separate adapters. The rates below include comparison services such as live transcription. Check the exact model on each linked pricing page. The app submits individual utterances and buffers each spoken passage.
 

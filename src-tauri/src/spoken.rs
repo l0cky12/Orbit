@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
     agentd::{ApiError, Client, path_of, understood},
@@ -52,15 +52,33 @@ impl Client {
         understood(answer?["text"].take())
     }
 
-    pub async fn speech(&self, provider: PlaybackProvider, text: &str) -> Result<Vec<u8>, ApiError> {
-        let asked = json!({ "provider": provider, "text": text });
-        let answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech", Some(asked)).await?;
-        Ok(answer.bytes().await?.into())
+    pub async fn speech(&self, provider: PlaybackProvider, voice: &str, text: &str) -> Result<Vec<u8>, ApiError> {
+        self.sound("/v1/voice/speech", json!({ "provider": provider, "voice": voice, "text": text })).await
+    }
+
+    /// agentd keeps the sound, so only the first request for a voice costs anything.
+    pub async fn voice_sample(&self, provider: PlaybackProvider, voice: &str) -> Result<Vec<u8>, ApiError> {
+        self.sound("/v1/voice/sample", json!({ "provider": provider, "voice": voice })).await
+    }
+
+    async fn sound(&self, path: &str, asked: Value) -> Result<Vec<u8>, ApiError> {
+        Ok(self.answer_within(SPOKEN_WITHIN, Method::POST, path, Some(asked)).await?.bytes().await?.into())
+    }
+
+    /// The voices of each account, by provider.
+    pub async fn hosted_voices(&self) -> Result<Value, ApiError> {
+        Ok(self.call(Method::GET, "/v1/voice/voices", None).await?["voices"].take())
     }
 
     /// Gives whole 16-bit samples as they arrive. It ends early when nobody takes them any more.
-    pub async fn stream_speech(&self, provider: PlaybackProvider, text: &str, mut part: impl FnMut(Vec<u8>) -> bool) -> Result<(), ApiError> {
-        let asked = json!({ "provider": provider, "text": text });
+    pub async fn stream_speech(
+        &self,
+        provider: PlaybackProvider,
+        voice: &str,
+        text: &str,
+        mut part: impl FnMut(Vec<u8>) -> bool,
+    ) -> Result<(), ApiError> {
+        let asked = json!({ "provider": provider, "voice": voice, "text": text });
         let mut answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech?stream=1", Some(asked)).await?;
         let mut waiting = Vec::new();
         while let Some(chunk) = answer.chunk().await? {

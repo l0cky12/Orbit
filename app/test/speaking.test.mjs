@@ -304,7 +304,9 @@ test("truncated or invalid local audio never starts playback", async () => {
 const { liveVoice } = await load("/src/native/live-speaking.ts");
 
 /** One second of sound for each clip, after a tenth of a second of silence. */
-function openLive(provider = "xai") {
+const EVE = { source: "xai", id: "eve", name: "Eve", speed: 1 };
+function openLive(voice = EVE) {
+  const bot = { voice };
   let now = 0;
   const parts = [];
   globalThis.AudioContext = class extends globalThis.AudioContext {
@@ -318,9 +320,12 @@ function openLive(provider = "xai") {
   };
   const placed = [];
   globalThis.AudioBufferSourceNode = class {
+    constructor(_, { playbackRate }) {
+      this.rate = playbackRate;
+    }
     connect() {}
     start(from, skipped) {
-      placed.push({ from: Number(from.toFixed(2)), skipped: Number(skipped.toFixed(2)), node: this });
+      placed.push({ rate: this.rate, from: Number(from.toFixed(2)), skipped: Number(skipped.toFixed(2)), node: this });
     }
     stop() {
       this.isStopped = true;
@@ -339,10 +344,10 @@ function openLive(provider = "xai") {
     },
   };
   const changes = [];
-  const voice = liveVoice(provider, 1, () => ({ pack: "kokoro", voice: "af_heart" }), { onChange: () => changes.push(1), onTrouble: (trouble) => heard.push({ trouble }) });
+  const live = liveVoice(() => bot.voice, { onChange: () => changes.push(1), onTrouble: (trouble) => heard.push({ trouble }) });
   let index = 0;
   const deliver = () => parts.at(-1)({ message: second(), index: index++ });
-  return { voice, placed, deliver, move: (time) => (now = time), nextClip: () => { index = 0; asked.at(-1).finish(); } };
+  return { bot, voice: live, placed, deliver, move: (time) => (now = time), nextClip: () => { index = 0; asked.at(-1).finish(); } };
 }
 
 test("a call plays each part as it arrives, skips the silence before an answer, and keeps the pauses inside it", async () => {
@@ -376,5 +381,44 @@ test("cutting a call's voice stops the sound and tells how much was heard", asyn
   assert.equal(voice.isBusy, false);
   voice.next();
   assert.equal(voice.wasHeard, false);
+  voice.close();
+});
+
+test("a call speaks with the voice and speed of the Bot, and a new voice waits for the next answer", async () => {
+  const { bot, voice, placed, deliver, nextClip } = openLive({ source: "deepgram", id: "aura-2-zeus-en", name: "Zeus", speed: 1.2 });
+  voice.say(["One.", "Two."]);
+  await settled();
+  deliver();
+  assert.equal(placed[0].rate, 1.2);
+  bot.voice = { source: "kokoro", id: "bm_george", name: "George", speed: 0.9 };
+  nextClip();
+  await settled();
+  deliver();
+  nextClip();
+  assert.deepEqual(asked.map(([command, { provider, voice: id, text }]) => [command, provider, id, text]), [
+    ["stream_speech", "deepgram", "aura-2-zeus-en", "One."], ["stream_speech", "deepgram", "aura-2-zeus-en", "Two."],
+  ]);
+  voice.cut();
+  voice.next();
+  voice.say(["Three."]);
+  await settled();
+  const [command, { pack, voice: id, speed }] = asked.at(-1);
+  assert.deepEqual([command, pack, id, speed], ["speak_kokoro", "kokoro", "bm_george", 0.9]);
+  voice.close();
+});
+
+test("a call can change to the voice of this computer and back", async () => {
+  const { bot, voice } = openLive({ source: "system", id: "system", name: "System voice", speed: 1.1 });
+  voice.say(["From this computer."]);
+  await settled();
+  assert.deepEqual(queue.map(({ text, rate }) => [text, rate]), [["From this computer.", 1.1]]);
+  assert.equal(asked.length, 0);
+  assert.ok(voice.isBusy);
+  bot.voice = EVE;
+  voice.cut();
+  voice.next();
+  voice.say(["From the service."]);
+  await settled();
+  assert.deepEqual(asked.map(([command, { voice: id }]) => [command, id]), [["stream_speech", "eve"]]);
   voice.close();
 });

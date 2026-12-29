@@ -1,6 +1,6 @@
 import type { CallVoice } from "../core/voice/call";
 import { localSpeed, type LocalSpeech } from "../core/voice/local-speech";
-import type { HostedSpeech, SpeechProvider } from "../core/voice/read-aloud";
+import { hostedOf, packOf, speechOf, type BotVoice } from "../core/voice/voices";
 import { shell } from "./bridge";
 import { bufferOf, NO_SOUND, speak, START_MS, type Speaking } from "./speaking";
 
@@ -17,6 +17,7 @@ export interface LiveVoice extends CallVoice {
 /** One sentence. `from` and `to` are times of the sound output, and stay open until its sound is known. */
 interface Clip {
   readonly text: string;
+  readonly voice: BotVoice;
   from: number | null;
   to: number;
   isWhole: boolean;
@@ -40,15 +41,43 @@ const partOf = (text: string, share: number) => {
   return words.slice(0, Math.floor(words.length * share)).join(" ");
 };
 
-/** Speaks sentences as they arrive, over one sound output that stays open for the whole call. */
-export function liveVoice(provider: Exclude<SpeechProvider, "off">, speed: number, local: () => LocalSpeech, events: LiveEvents): LiveVoice {
-  return provider === "system" ? systemVoice(speed, events) : pcmVoice(provider, speed, local, events);
+/**
+ * Speaks sentences as they arrive. The voice of the Bot can change during a call, also between this computer's own voice
+ * and the others. One answer keeps the voice it began with.
+ */
+export function liveVoice(voiceNow: () => BotVoice, events: LiveEvents): LiveVoice {
+  let chosen: BotVoice | null = null;
+  const voice = () => (chosen ??= voiceNow());
+  const samples = pcmVoice(voice, events);
+  const system = systemVoice(voice, events);
+  const both = [samples, system];
+  let current: LiveVoice = samples;
+  return {
+    get wasHeard() {
+      return current.wasHeard;
+    },
+    get isBusy() {
+      return current.isBusy;
+    },
+    say(sentences) {
+      if (!chosen) current = voice().source === "system" ? system : samples;
+      current.say(sentences);
+    },
+    pause: () => both.forEach((each) => each.pause()),
+    resume: () => both.forEach((each) => each.resume()),
+    cut: () => current.cut(),
+    next() {
+      chosen = null;
+      both.forEach((each) => each.next());
+    },
+    close: () => both.forEach((each) => each.close()),
+  };
 }
 
-function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () => LocalSpeech, { onChange, onTrouble }: LiveEvents): LiveVoice {
+/** One sound output stays open for the whole call. */
+function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): LiveVoice {
   const context = new AudioContext({ latencyHint: "interactive" });
   const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
-  const rate = provider === "kokoro" ? 1 : speed;
   let clips: Clip[] = [];
   let sources = new Set<AudioBufferSourceNode>();
   let free = 0;
@@ -62,6 +91,8 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
   const isBusy = () => clips.some(({ isWhole }) => !isWhole) || isPlaying();
 
   function schedule(clip: Clip, buffer: AudioBuffer, mine: number) {
+    // An offline voice was already told how fast to speak.
+    const rate = packOf(clip.voice.source) ? 1 : clip.voice.speed;
     const source = new AudioBufferSourceNode(context, { buffer, playbackRate: rate });
     source.connect(context.destination);
     // Between sentences, the silence is the pause that the voice wants.
@@ -80,13 +111,14 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
   }
 
   async function make(clip: Clip, mine: number) {
-    if (provider === "kokoro") {
+    const hosted = hostedOf(clip.voice.source);
+    if (!hosted) {
       pending = { id: crypto.randomUUID(), text: clip.text };
-      const pcm = await shell.speakKokoro(clip.text, local(), localSpeed(speed), pending.id).finally(() => { pending = null; });
+      const pcm = await shell.speakKokoro(clip.text, speechOf(clip.voice) as LocalSpeech, localSpeed(clip.voice.speed), pending.id).finally(() => { pending = null; });
       if (mine === epoch) schedule(clip, bufferOf(context, pcm, true), mine);
       return;
     }
-    await shell.streamSpeech(provider, clip.text, (pcm) => {
+    await shell.streamSpeech(hosted, clip.voice.id, clip.text, (pcm) => {
       if (mine === epoch && !isClosed) schedule(clip, bufferOf(context, pcm, false), mine);
     });
   }
@@ -94,11 +126,13 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
   async function run() {
     if (isMaking) return;
     isMaking = true;
+    let isLocal = false;
     try {
       await started;
       if (context.state !== "running" && !isHeld && !isClosed) throw new Error(NO_SOUND);
       for (let clip = clips.find(({ isWhole }) => !isWhole); clip && !isClosed; clip = clips.find(({ isWhole }) => !isWhole)) {
         const mine = epoch;
+        isLocal = packOf(clip.voice.source) !== null;
         try {
           await make(clip, mine);
         } catch (error) {
@@ -108,7 +142,7 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
       }
       onChange();
     } catch (error) {
-      const missing = provider === "kokoro" && typeof error === "object" && error !== null && "kind" in error && error.kind === "missing";
+      const missing = isLocal && typeof error === "object" && error !== null && "kind" in error && error.kind === "missing";
       if (!isClosed) onTrouble(error, missing);
     } finally {
       isMaking = false;
@@ -133,7 +167,7 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
       return isBusy();
     },
     say(sentences) {
-      clips.push(...sentences.map((text) => ({ text, from: null, to: 0, isWhole: false })));
+      clips.push(...sentences.map((text) => ({ text, voice: voice(), from: null, to: 0, isWhole: false })));
       void run();
     },
     pause() {
@@ -169,7 +203,7 @@ function pcmVoice(provider: HostedSpeech | "kokoro", speed: number, local: () =>
 }
 
 /** The voices of the web view speak one text at a time, and only report which sentence they reached. */
-function systemVoice(speed: number, { onChange, onTrouble }: LiveEvents): LiveVoice {
+function systemVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): LiveVoice {
   let waiting: string[] = [];
   let heard: string[] = [];
   let speaking: Speaking | null = null;
@@ -179,7 +213,7 @@ function systemVoice(speed: number, { onChange, onTrouble }: LiveEvents): LiveVo
     if (speaking || isHeld || waiting.length === 0) return;
     const batch = waiting;
     waiting = [];
-    speaking = speak("system", batch, speed, {
+    speaking = speak("system", batch, voice().speed, {
       onPassage(index) {
         heard.push(batch[index] ?? "");
         onChange();

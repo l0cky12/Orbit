@@ -117,7 +117,38 @@ async fn downloads_and_speaks_with_the_real_kokoro_heart() {
     let warm = kokoro.speak("Heart is speaking this second sentence locally.", None, None).await.unwrap();
     assert_pcm(&cold);
     assert_pcm(&warm);
-    exercise_voices(kokoro, &["af_heart", "af_bella", "am_michael", "bf_emma", "bm_george"]).await;
+    exercise_voices(
+        kokoro,
+        &[
+            "af_heart",
+            "af_alloy",
+            "af_aoede",
+            "af_bella",
+            "af_jessica",
+            "af_kore",
+            "af_nicole",
+            "af_nova",
+            "af_river",
+            "af_sarah",
+            "af_sky",
+            "am_adam",
+            "am_echo",
+            "am_eric",
+            "am_fenrir",
+            "am_liam",
+            "am_michael",
+            "am_onyx",
+            "am_puck",
+            "bf_alice",
+            "bf_emma",
+            "bf_isabella",
+            "bf_lily",
+            "bm_daniel",
+            "bm_george",
+            "bm_lewis",
+        ],
+    )
+    .await;
     assert_ne!(cold, warm);
     println!("Downloaded {} bytes. Synthesized {} and {} PCM samples.", last.total, cold.len() / 2, warm.len() / 2);
     kokoro.remove().await.unwrap();

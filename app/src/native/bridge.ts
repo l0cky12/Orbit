@@ -31,6 +31,7 @@ import type { Microphone } from "../core/voice/microphones";
 import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
 import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
+import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
@@ -442,9 +443,11 @@ export const shell = {
   endVoiceCall: (callId: string) => invoke<void>("end_voice_call", { callId }),
   followVoiceCall: (callId: string, onUpdate: (update: CallUpdate) => void) => invoke<void>("follow_voice_call", { callId, updates: channelTo(onUpdate) }),
   callReport: (callId: string) => invoke<CallReport>("call_report", { callId }),
-  streamSpeech: (provider: HostedSpeech, text: string, onPart: (pcm: ArrayBuffer) => void) =>
-    invoke<void>("stream_speech", { provider, text, parts: channelTo((raw: ArrayBuffer | number[]) => onPart(bytesOf(raw))) }),
-  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
+  streamSpeech: (provider: HostedSpeech, voice: string, text: string, onPart: (pcm: ArrayBuffer) => void) =>
+    invoke<void>("stream_speech", { provider, voice, text, parts: channelTo((raw: ArrayBuffer | number[]) => onPart(bytesOf(raw))) }),
+  synthesizeSpeech: (provider: HostedSpeech, voice: string, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, voice, text }).then(bytesOf),
+  voiceSample: (provider: HostedSpeech, voice: string) => invoke<ArrayBuffer | number[]>("voice_sample", { provider, voice }).then(bytesOf),
+  hostedVoices: () => invoke<Listed>("hosted_voices"),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 

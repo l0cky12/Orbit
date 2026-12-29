@@ -92,7 +92,9 @@ To browse templates from your configured GitHub catalogs without leaving Skydock
 
 ## Call a Bot
 
-In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices and download the pack that Skydocked recommends for your computer. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has five US and UK voices for a computer with four or more cores. All of them run on the processor and speak English. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the Offline voices button beside Mute to change the next reply.
+In Settings > Voice, the Models tab chooses how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. On the Read aloud tab, download the voice model that Skydocked recommends for your computer, or add the key of an online service. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has 26 US and UK voices for a computer with four or more cores. All of them run on the processor and speak English.
+
+Each Bot has its own voice for calls and Play. Open the Bot's side panel and choose Voice to hear samples, choose a voice and set the speed. New Bots start with the first voice of the voice model in use. During a call, use Change voice beside Mute to change the next reply.
 
 Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. The Bot starts to answer with its first sentence, while it still writes the rest. Speak again to interrupt. If you pause inside a sentence and go on, the Bot takes it as one message. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Skydocked reports that echo cancellation is unavailable.
 
@@ -100,7 +102,7 @@ The words of a call stay out of the chat. After you hang up, the chat shows one 
 
 For the fastest answers, pick a model with an API key, because the Claude Code, Codex, Grok and OpenCode programs give a reply only when it is complete. On a computer without a fast processor, Piper answers sooner than Kokoro.
 
-For a fully local call, download both speech models, select an installed Ollama model on this computer and enable Offline calls only. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
+For a fully local call, download both speech models, select an installed Ollama model on this computer and turn on Offline calls only under Advanced. The Bot needs a downloaded voice. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
