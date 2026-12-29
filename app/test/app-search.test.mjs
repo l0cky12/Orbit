@@ -24,3 +24,24 @@ test("the Obsidian preview lists the skills shipped in the bundle", async () => 
   const bundle = JSON.parse(await readFile(new URL("../../src/skills/obsidian.json", import.meta.url), "utf8"));
   assert.deepEqual(obsidianSkills.map(([name]) => name).sort(), Object.keys(bundle.skills).sort());
 });
+
+test("orders populated app categories before additional pack categories", async () => {
+  const { catalogCategories } = await load("/src/components/connectors/app-search.ts");
+  const items = ["Writing", "Finance", "Skills", "Communication", "Productivity", "Writing"]
+    .map(category => ({ category }));
+  assert.deepEqual(catalogCategories(items), ["Productivity", "Communication", "Finance", "Writing"]);
+});
+
+test("filters apps and packs together and keeps managed entries available", async () => {
+  const { filterCatalog, RECOMMENDED } = await load("/src/components/connectors/app-search.ts");
+  const matches = query => !query || query === "notes";
+  const app = { category: "Productivity", recommended: true, matches };
+  const pack = { category: "Productivity", pack: true, managed: true, matches };
+  const items = [app, pack];
+  assert.deepEqual(filterCatalog(items, "Productivity", "notes"), items);
+  assert.deepEqual(filterCatalog(items, "Communication", "notes"), []);
+  assert.deepEqual(filterCatalog(items, "All", "mail"), []);
+  assert.deepEqual(filterCatalog(items, "Skills", ""), [pack]);
+  assert.deepEqual(filterCatalog(items, "Connected", ""), [pack]);
+  assert.deepEqual(filterCatalog(items, RECOMMENDED, ""), [app]);
+});

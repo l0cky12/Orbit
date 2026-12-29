@@ -7,7 +7,7 @@ for (const service of services.slice(1)) {
   test(`${service} connects individually`, async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+Shift+M");
-    const apps = page.getByRole("dialog", { name: "Connect apps" });
+    const apps = page.getByRole("dialog", { name: "Apps" });
     await apps.getByRole("combobox").fill(service);
     const card = apps.locator("[data-google-service]").filter({ hasText: service });
     await expect(card.locator(".app-tile svg")).toBeVisible();
@@ -26,7 +26,7 @@ test("every Google app has its own Connect button, there is no connect-all contr
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openApp(page);
   await page.keyboard.press("Control+Shift+M");
-  const apps = page.getByRole("dialog", { name: "Connect apps" });
+  const apps = page.getByRole("dialog", { name: "Apps" });
   const search = apps.getByRole("combobox");
   const drive = apps.locator('[data-google-service="drive"]');
   await expect(apps.getByRole("button", { name: "Connect all Google apps" })).toHaveCount(0);

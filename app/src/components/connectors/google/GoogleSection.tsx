@@ -1,4 +1,3 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
 import calendar from "../../../assets/google/calendar.svg?raw";
 import contacts from "../../../assets/google/contacts.svg?raw";
 import docs from "../../../assets/google/docs.svg?raw";
@@ -9,10 +8,7 @@ import sites from "../../../assets/google/sites.svg?raw";
 import slides from "../../../assets/google/slides.svg?raw";
 import tasks from "../../../assets/google/tasks.svg?raw";
 import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
-import { moveTab } from "../../move-tab";
-import { ConnectorDetail } from "../ConnectorDetail";
-import { useOverview } from "../state";
-import { AppDetail, AppRow, openAppDetail } from "../AppDetail";
+import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
 import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
@@ -21,6 +17,7 @@ import { connectGoogle } from "./Sharing";
 import { cancelSignIn, changeGoogle, onlyAccount, useGoogle } from "./state";
 
 export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
+const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 
 const permissions: Record<GoogleServiceId, string> = {
   gmail: "Read email, manage drafts and send mail.",
@@ -33,8 +30,6 @@ const permissions: Record<GoogleServiceId, string> = {
   slides: "Read, create, edit and delete presentations.",
   contacts: "Read your contacts.",
 };
-
-const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
 
 const confirmRemove = ({ id, label }: GoogleService, account: GoogleAccount) =>
   ask({
@@ -92,7 +87,7 @@ function AccountRow({ service, account, login, configured }: { service: GoogleSe
   );
 }
 
-function ServiceCard({ service, login, configured, detail = false, trouble }: { detail?: boolean; trouble?: string | null; service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
+function ServiceCard({ service, login, configured, detail = false, trouble, openDetail }: { openDetail?: OpenAppDetail; detail?: boolean; trouble?: string | null; service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
   const { id, label, description, accounts } = service;
   const pending = login?.state === "pending";
   const current = login?.service === id ? login : null;
@@ -134,11 +129,11 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
     </>
   );
   if (detail) return (
-    <AppDetail label={label} note={description} lead={lead} action={connect}>
+    <AppDetail appId={`google:${id}`} label={label} note={description} lead={lead} action={connect}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section title="Permissions">
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
-        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Connect apps.">{null}</Row>
+        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Apps.">{null}</Row>
       </Section>
       {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
@@ -151,65 +146,33 @@ function ServiceCard({ service, login, configured, detail = false, trouble }: { 
   );
   return (
     <div className="setting-card google-service" data-google-service={id}>
-      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label)}>{connect}</AppRow>
+      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, openDetail)}>{connect}</AppRow>
       {accountRows}
     </div>
   );
 }
 
-type GoogleTab = GoogleServiceId | "google-workspace";
-const tabOrder: readonly GoogleTab[] = ["google-workspace", "gmail", "calendar", "drive", "docs", "sheets", "slides", "sites", "tasks", "contacts"];
-
-function GoogleDetail({ initial, label, connection }: { initial: GoogleTab; label: string; connection: string | undefined }) {
+function GoogleDetail({ id }: { id: GoogleServiceId }) {
   const { overview, trouble } = useGoogle(false);
-  const workspace = useOverview()?.presets.find(preset => preset.id === "google-workspace");
-  const [selected, select] = useState(initial);
-  const panel = useId();
-  const list = useRef<HTMLDivElement>(null);
-  const services = new Map(overview?.services.map(item => [item.id, item]));
-  const service = selected === "google-workspace" ? undefined : services.get(selected);
-  const tabs = tabOrder.filter(id => id === selected || (id === "google-workspace" ? workspace : services.has(id)));
-  const title = selected === initial ? label : selected === "google-workspace" ? "Google Workspace" : service?.label ?? "Google apps";
-  useLayoutEffect(() => {
-    list.current?.closest("dialog")?.setAttribute("aria-label", title);
-  }, [title]);
-
-  return (
-    <div className="google-details">
-      <div ref={list} className="google-tabs" role="tablist" aria-label="Google apps" onKeyDown={moveTab}>
-        {tabs.map(id => {
-          const name = id === "google-workspace" ? "Workspace" : services.get(id)?.label ?? id;
-          return (
-            <button key={id} role="tab" id={panel + id} aria-controls={panel} aria-selected={selected === id}
-              tabIndex={selected === id ? 0 : -1} onClick={() => select(id)}>
-              {name.replace(/^Google /, "")}
-            </button>
-          );
-        })}
-      </div>
-      <div key={selected} role="tabpanel" id={panel} aria-labelledby={panel + selected} className="scrolls">
-        {selected === "google-workspace" ? (
-          <ConnectorDetail presetId={selected} {...(connection && { name: connection })} />
-        ) : service && overview ? (
-          <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />
-        ) : <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>}
-      </div>
-    </div>
-  );
+  const service = overview?.services.find(item => item.id === id);
+  return service && overview ? (
+    <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />
+  ) : <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>;
 }
 
-export const openGoogleDetail = (id: GoogleTab, label: string, connection?: string) =>
-  openAppDetail(label, <GoogleDetail initial={id} label={label} connection={connection} />);
+export const openGoogleDetail = (
+  id: GoogleServiceId, label: string, open: OpenAppDetail = openAppDetail,
+) => open(label, <GoogleDetail id={id} />);
 
-export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
-  <>
-    {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
-    {configured && services.some((service) => service.configured === false) && <p className="connector-note">Some Google apps are unavailable on this computer.</p>}
-    {services.map((service) => (
-      <ServiceCard key={service.id} service={service} login={login} configured={service.configured ?? configured} />
-    ))}
-  </>
-);
+export const GoogleServiceRow = ServiceCard;
+
+export function GoogleAvailability({ overview }: { overview: GoogleOverview }) {
+  if (!overview.configured) return <p className="connector-note">{NOT_INCLUDED}</p>;
+  if (overview.services.some(service => service.configured === false)) {
+    return <p className="connector-note">Some Google apps are unavailable on this computer.</p>;
+  }
+  return null;
+}
 
 export const GoogleTrouble = ({ trouble }: { trouble: string }) => (
   <Section title="Google">

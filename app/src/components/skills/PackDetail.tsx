@@ -5,6 +5,7 @@ import { openDialog, toast } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
 import { market, useSkills } from "../../ui/skills";
 import { ask } from "../dialogs/form";
+import type { OpenAppDetail } from "../connectors/AppDetail";
 import { BotPicker } from "./BotAccess";
 import "./packs.css";
 
@@ -40,7 +41,7 @@ function All({ label, selected, total, all = selected === total, onChange }: {
   );
 }
 
-function PackDetail({ entry }: { entry: PackEntry }) {
+function PackDetail({ entry, done }: { entry: PackEntry; done?: () => void }) {
   const { repository, download, offline } = entry;
   const bots = useWorld((world) => world.bots);
   const saved = useSkills().list?.skills ?? [];
@@ -81,7 +82,8 @@ function PackDetail({ entry }: { entry: PackEntry }) {
     setTrouble(undefined);
     try {
       await market.change(change);
-      root.current?.closest("dialog")?.close();
+      if (root.current && done) done();
+      else root.current?.closest("dialog")?.close();
       toast(change.kind === "remove" ? `Removed ${pack.name}` : `${pack.name} · ${summary}`);
     } catch (error) {
       setTrouble(troubleOf(error));
@@ -181,6 +183,7 @@ function PackDetail({ entry }: { entry: PackEntry }) {
   );
 }
 
-export function openPack(entry: PackEntry) {
+export function openPack(entry: PackEntry, openDetail?: OpenAppDetail, done?: () => void) {
+  if (openDetail) return openDetail(entry.pack.name, <PackDetail entry={entry} {...(done && { done })} />);
   openDialog({ className: "dialog-pack", label: entry.pack.name, body: <PackDetail entry={entry} /> });
 }

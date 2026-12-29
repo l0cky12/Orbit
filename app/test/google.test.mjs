@@ -12,7 +12,7 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 
 const { agentdGoogle, google } = await load("/src/components/connectors/google/client.ts");
 const { sampleGoogle } = await load("/src/components/connectors/google/sample.ts");
-const { GoogleServices } = await load("/src/components/connectors/google/GoogleSection.tsx");
+const { GoogleAvailability, GoogleServiceRow } = await load("/src/components/connectors/google/GoogleSection.tsx");
 const { cancelSignIn, changeGoogle, signIn } = await load("/src/components/connectors/google/state.ts");
 const { allowSharing, stopSharing } = await load("/src/components/connectors/google/state.ts");
 const { askToShare, connectGoogle, GoogleSharingCard } = await load("/src/components/connectors/google/Sharing.tsx");
@@ -23,10 +23,9 @@ const ana = { id: "1001", email: "ana@example.com", problem: null };
 const bo = { id: "1002", email: "bo@example.com", problem: "Google ended this sign-in." };
 const service = (id, label, accounts = []) => ({ id, label, description: `About ${label}`, accounts });
 const overview = (more = {}) => ({ configured: true, services: [service("gmail", "Gmail", [ana, bo]), service("docs", "Google Docs", [ana]), service("sites", "Google Sites")], login: null, ...more });
-const cardsOf = (view) => {
-  const [, ...cards] = renderToStaticMarkup(createElement(GoogleServices, { overview: view })).split('data-google-service="');
-  return Object.fromEntries(cards.map((card) => [card.slice(0, card.indexOf('"')), card]));
-};
+const cardsOf = ({ configured, services, login }) => Object.fromEntries(services.map(service => [
+  service.id, renderToStaticMarkup(createElement(GoogleServiceRow, { service, login, configured: service.configured ?? configured })),
+]));
 const count = (text, part) => text.split(part).length - 1;
 
 test("each service lists its own accounts, with Remove and a way to add another", () => {
@@ -101,7 +100,8 @@ test("a sign-in that waits or failed shows in its own service", () => {
 });
 
 test("without an OAuth client nothing can be connected, and no field asks for one", () => {
-  const markup = renderToStaticMarkup(createElement(GoogleServices, { overview: overview({ configured: false, services: [service("gmail", "Gmail")] }) }));
+  const view = overview({ configured: false, services: [service("gmail", "Gmail")] });
+  const markup = renderToStaticMarkup(createElement(GoogleAvailability, { overview: view })) + cardsOf(view).gmail;
   assert.match(markup, /Google sign-in isn&#x27;t included in this build of Skydocked\. Check for an update\./);
   assert.match(markup, /data-google-connect="gmail"[^>]*disabled/);
   assert.doesNotMatch(markup, /<input|agentd|OAuth|docs\//);
@@ -196,7 +196,7 @@ test("without approval the sign-in waits for a consent that names the provider, 
   assert.match(text, /routines/);
   assert.match(text, /past chat results/);
   assert.match(text, /rule out training shared models/);
-  assert.match(text, /Stop sharing in Connect apps/);
+  assert.match(text, /Stop sharing in Apps/);
   assert.match(text, /href="https:\/\/www\.skydocked\.com\/privacy#sharing"/);
   assert.match(text, /Allow Claude \(Anthropic\) and continue to Google/);
   assert.match(text, />Cancel</);
