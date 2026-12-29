@@ -280,7 +280,7 @@ On a desktop without that portal, a key can run `orbit --quick-chat` instead, an
 Skydocked shows an example for the Hyprland configuration, and never edits the file.
 The example is in Lua when the user has a `hyprland.lua`, and in the older syntax otherwise.
 
-The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library.
+The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library. The `.deb` still depends on `libayatana-appindicator3-1`, and the AppImage contains it. The Tauri CLI adds it, because it reads the `tray-icon` feature of the Windows dependencies on Linux too.
 Closing the main window keeps Skydocked in the tray, and quits when no bar shows the tray.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
