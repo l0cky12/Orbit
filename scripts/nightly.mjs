@@ -55,9 +55,9 @@ const day = (stamp) => `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(
 const listed = (changes) => changes.map(({ number, title }) => `- ${plain(title)}${number ? ` (#${number})` : ''}`).join('\n') || '- Nothing new.';
 const linked = ({ name, url }) => `[${day(INSTALLER.exec(name)[1])}](${url})`;
 
-export function page({ outcome, good, changes, isFirst, failures, runUrl }) {
+export function page({ outcome, good, changes, compared, failures, runUrl }) {
   const [newest, ...older] = good;
-  const since = isFirst ? 'This is the first nightly, so these are the latest changes on main.' : 'Since the last good nightly:';
+  const since = compared ? 'Since the last good nightly:' : 'These are the latest changes in this build.';
   const parts = [];
   if (outcome === 'failed') {
     parts.push(`## The last build failed\n\nThere is no new installer. ${newest ? `Stay on the one from ${linked(newest)}.` : 'There is no good nightly yet.'}`);
@@ -93,11 +93,12 @@ function goodNightlies() {
   return good;
 }
 
-function changesSince(last) {
+export function changesSince(last, head) {
   // A force push can remove the last good build from the branch.
-  const kept = last && spawnSync('git', ['merge-base', '--is-ancestor', last, sha]).status === 0;
-  const range = kept ? [`${last}..${sha}`] : ['-10', sha];
-  return readChanges(execFileSync('git', ['log', '--first-parent', '--format=%H%x09%s%x09%b%x00', ...range], { encoding: 'utf8' }));
+  const kept = last && spawnSync('git', ['merge-base', '--is-ancestor', last, head]).status === 0;
+  const range = kept ? [`${last}..${head}`] : ['-10', head];
+  const log = execFileSync('git', ['log', '--first-parent', '--format=%H%x09%s%x09%b%x00', ...range], { encoding: 'utf8' });
+  return { changes: readChanges(log), compared: Boolean(kept) };
 }
 
 function assertHealthy() {
@@ -139,11 +140,11 @@ function savePage(body, news) {
 function report() {
   const outcome = process.env.OUTCOME;
   const good = goodNightlies();
-  const since = process.env.SINCE;
-  const changes = changesSince(since).map((change) => ({ ...change, steps: change.number ? stepsIn(api(`pulls/${change.number}`).body) : [] }));
+  const { changes, compared } = changesSince(process.env.SINCE, sha);
+  const withSteps = changes.map((change) => ({ ...change, steps: change.number ? stepsIn(api(`pulls/${change.number}`).body) : [] }));
   const failures = outcome === 'failed' ? failuresOf() : [];
   const runUrl = `${server}/${repo}/actions/runs/${runId}`;
-  const body = page({ outcome, good, changes, isFirst: !since, failures, runUrl });
+  const body = page({ outcome, good, changes: withSteps, compared, failures, runUrl });
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
   // A pull request only shows what the page would say.
   if (isMain) savePage(body, body);
