@@ -32,6 +32,7 @@ export function sampleTriggers({ now = () => Date.now() } = {}): TriggersClient 
       const poll = event.source.kind === "webhook" ? null : { checkedAt: new Date(at - POLLED_AGO_MS).toISOString(), problem: null };
       return { events, hook, poll };
     },
+    async reviewSkipped() {},
     async rotateSecret(id) {
       withSecret.add(id);
       return secret();

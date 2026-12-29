@@ -21,10 +21,10 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, prompt, schedule, paused, updatedAt, restrictedRead, changeAlerts, comparisonValue, nextRunAt }) => ({
+        .map(({ id, title, prompt, schedule, paused, updatedAt, restrictedRead, changeAlerts, comparisonValue, nextRunAt, health }) => ({
           id, title, ...((restrictedRead || prompt !== title) && { prompt }), when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }),
           ...(restrictedRead && { restrictedRead }), ...(schedule.kind === "event" && { event: schedule }),
-          ...(changeAlerts && { changeAlerts }), ...(comparisonValue && { comparisonValue }), ...(nextRunAt && { nextRunAt }),
+          ...(changeAlerts && { changeAlerts }), ...(comparisonValue && { comparisonValue }), ...(nextRunAt && { nextRunAt }), ...(health && { health }),
         })),
     })),
     runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({

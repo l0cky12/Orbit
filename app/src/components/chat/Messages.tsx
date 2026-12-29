@@ -25,6 +25,7 @@ import { PageCard } from "../pages/PageCard";
 import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
+import { useComments } from "../reminders/Reminders";
 import { ReplyActions } from "./ReplyActions";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -67,6 +68,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   items: readonly Item[];
   after?: { itemId: string; content: ReactNode } | undefined;
 }) {
+  const comments = useComments(botId, items);
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   // Filter before computing gaps, but keep the full evidence for link previews.
@@ -85,9 +87,11 @@ export const Messages = memo(function Messages({ botId, items, after }: {
       {list.map((item, i) => (
         <Fragment key={item.id}>
           <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} />
+          {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>
       ))}
+      {comments.due}
     </VouchedUrls>
   );
 });

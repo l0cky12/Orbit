@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { DraftWorkspace, SlackDestination } from '../../connectors/slack/apps.js';
 import type { Db } from '../../db.js';
+import type { GoogleApps } from '../../google/apps.js';
 import { errorMessage } from '../../logger.js';
+import type { ToolRules } from '../../policy.js';
 import type { Secrets } from '../../secrets.js';
-import { NotSent, type DraftConnectors, type PreparedSlackDraft } from './connectors.js';
+import { NotSent, type DraftConnectors, type GmailReceipt, type PreparedSlackDraft } from './connectors.js';
 import { Draft, DraftCardProblem, readyToSend, type SlackMessage } from './draft.js';
+import { GmailFollowUps, type FollowUp } from './follow-ups.js';
 
 const SEND_TIMEOUT_MS = 45_000;
 
@@ -43,6 +46,7 @@ export type DraftCard = {
   /** Skydocked asked the service to send at least once, and does not know whether it did. A later try that fails does not change that. */
   unconfirmed: boolean;
   sentAt: string | null;
+  followUp?: FollowUp;
   slackWorkspaces?: DraftWorkspace[];
   slackDelivery?: SlackDelivery & { url: string };
 };
@@ -64,13 +68,14 @@ function slackLink({ workspace, channel, messageTs }: SlackDelivery, threadTs: s
 }
 
 export class DraftCards {
+  readonly followUps: GmailFollowUps;
   readonly #db: Db;
   readonly #secrets: Secrets;
   readonly #connectors: DraftConnectors;
   readonly #closing = new AbortController();
   readonly #sending = new Set<Promise<void>>();
 
-  constructor(deps: { db: Db; secrets: Secrets; connectors: DraftConnectors }) {
+  constructor(deps: { db: Db; secrets: Secrets; connectors: DraftConnectors; google?: GoogleApps; policy?: ToolRules }) {
     this.#db = deps.db;
     this.#secrets = deps.secrets;
     this.#connectors = deps.connectors;
@@ -81,6 +86,7 @@ export class DraftCards {
         this.#db.exec('ALTER TABLE draft_cards ADD COLUMN slack_delivery TEXT');
       }
     }).immediate();
+    this.followUps = new GmailFollowUps(deps.db, deps.google, deps.secrets, deps.policy);
     for (const { id, draft } of this.#rows(`state = 'sending'`)) this.#finish(id, mayBeSent(draft.service, 'Skydocked stopped while it was sending.'));
   }
 
@@ -182,9 +188,12 @@ export class DraftCards {
     }
   }
 
-  async #deliver(id: string, service: Draft['service'], post: () => Promise<string | void>): Promise<DraftCard> {
+  async #deliver(id: string, service: Draft['service'], post: () => Promise<string | GmailReceipt | void>): Promise<DraftCard> {
     const sending = post().then(
-      (ts) => this.#finish(id, null, ts),
+      (receipt) => this.#db.transaction(() => {
+        this.#finish(id, null, typeof receipt === 'string' ? receipt : undefined);
+        if (typeof receipt === 'object') this.followUps.record(id, receipt);
+      }).immediate(),
       (error: unknown) => {
         const reason = this.#secrets.redact(errorMessage(error));
         this.#finish(id, error instanceof NotSent ? { error: reason, unconfirmed: false } : mayBeSent(service, `The send was not confirmed (${reason}).`));
@@ -206,7 +215,7 @@ export class DraftCards {
 
   async close(): Promise<void> {
     this.#closing.abort(new Error('Skydocked stopped'));
-    await Promise.allSettled(this.#sending);
+    await Promise.allSettled([...this.#sending, this.followUps.close()]);
   }
 
   #finish(id: string, failure: Failure | null, ts?: string | void): void {
@@ -243,7 +252,10 @@ export class DraftCards {
     return rows.map(({ draft: raw, delivery: info, unconfirmed, ...row }) => {
       const draft = JSON.parse(raw) as Draft;
       const card = { ...row, draft, unconfirmed: unconfirmed === 1 };
-      if (draft.service !== 'slack') return card;
+      if (draft.service !== 'slack') {
+        const followUp = card.state === 'sent' && this.followUps.view(row.id);
+        return followUp ? { ...card, followUp } : card;
+      }
       const delivery = info === null ? null : JSON.parse(info) as SlackDelivery;
       return { ...card, slackWorkspaces: this.#connectors.slack.workspaces(), ...(delivery && { slackDelivery: { ...delivery, url: slackLink(delivery, draft.threadTs) } }) };
     });

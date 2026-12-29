@@ -444,6 +444,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
+| `POST /v1/sessions/:id/calendar/:callId` | `{calendars?, slot?}` to check availability, then `{token}` to approve | A preview with overlaps and a five-minute token, then `{result: "decided"}`. The Bot rechecks before saving. |
+| `POST /v1/sessions/:id/reminders` | `{bot, action}` with a [reminder action](../src/reminders/reminders.ts) | `{items}` for the conversation, or `{binding, items}` for Google choices. Edits require the current reminder ID and version. |
+| `POST /v1/reminders/claim` | `{}` | Claims pending desktop notifications and returns `{bots, delay?}` with the next delay in milliseconds. |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
@@ -464,7 +467,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routine-owners` | An array of 1 to 200 `{routineId, botId}` pairs | Desktop only. Returns `{restored}`. Skips missing routines, unknown Bots and routines that already have an owner. |
 | `GET /v1/routines/suggestions/settings` | | `{enabled}`. Suggestions default to off. |
 | `PUT /v1/routines/suggestions/settings` | `{enabled, resetDismissals?}` | `{enabled}` |
-| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone}` | `{suggestion}` with a draft for an eligible read, or `null` for the suggestion. |
+| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone, count?}` | `{suggestion, eligible?, counted?}`. Pass `count: true` when the user chooses to count an eligible read. The suggestion can be `null`. |
 | `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `{}` | `{dismissed: true}` |
 | `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `{botId, title, prompt, schedule, changeAlerts?}` | 201 and the timed routine with `restrictedRead: true` |
 | `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
@@ -476,6 +479,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/routines/:id/events` | | `{events, hook, poll}`, for a routine that starts on events. `events` has the 100 newest. `hook.hasSecret` is null while the keychain does not open. |
+| `POST /v1/routines/:id/review-skipped` | `{through}` from the routine’s `health` | `{reviewed: true}`. Later skips stay visible. No runs start. |
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
@@ -498,6 +502,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
 | `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
+| `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
 | `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -631,7 +636,7 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 ### Draft & Send cards
 
 A Bot calls `draft_external_message` to write an email or a Slack message for the user. The call makes a card, and its result names the card in `draftCard`.
-The tool can only make a card. A message leaves the computer only through `POST /v1/draft-cards/:id/send`, which the Send button calls.
+The tool can only make a card. The Send button calls `POST /v1/draft-cards/:id/send` for the original message. A Gmail follow-up requires separate review and a `send` action on `POST /v1/draft-cards/:id/follow-up`.
 
 A card has a `draft`, a `state`, a `revision` that grows with every change, an `error`, `unconfirmed`, and the time in `sentAt`.
 
