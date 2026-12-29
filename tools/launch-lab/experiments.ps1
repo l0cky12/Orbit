@@ -28,7 +28,7 @@ switch ($Name) {
     foreach ($side in $Sides) {
       foreach ($state in 'fresh', 'warm') {
         $start = "wpr.exe -start GeneralProfile -start DiskIO -start FileIO -filemode; wpr.exe -start `"`$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules\DefenderPerformance\MSFT_MpPerformanceRecording.wprp!Scans.Light`" -filemode -instancename MSFT_MpPerformanceRecording"
-        $extra = if ($state -eq 'fresh') { @('--fresh-copy') } else { @() }
+        [string[]]$extra = if ($state -eq 'fresh') { '--fresh-copy' }
         node scripts/bench-launch.mjs --app "$side=artifacts/apps/$side" --seed artifacts/apps/seed/agentd/dist --profile large --label "trace-$state" --out "$out/trace.jsonl" --runs 1 --before-each $start @extra
         wpr.exe -stop "$PWD\$out\$side-$state.etl"
         wpr.exe -stop "$PWD\$out\$side-$state-defender.etl" -instancename MSFT_MpPerformanceRecording
