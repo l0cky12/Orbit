@@ -53,7 +53,7 @@ const found = (change) => ({ packs: [], keys: {}, system: false, listed: {}, ...
 test("only voices that can speak now are offered, with the account's own list where there is one", () => {
   assert.deepEqual(readyVoices(found({ packs: null, system: null })), []);
   assert.deepEqual(readyVoices(found({ packs: ["piper"] })).map(({ name }) => name), ["Kristin"]);
-  assert.equal(readyVoices(found({ packs: ["piper", "kitten", "kokoro"], keys: { xai: true, gemini: false } })).length, 40);
+  assert.equal(readyVoices(found({ packs: ["piper", "kitten", "kokoro"], keys: { xai: true, gemini: false } })).length, 38);
   const listed = { elevenlabs: [{ id: "mine", name: "My clone" }, { id: "CwhRBWXzGAHq8TQ4Fs17", name: "Roger" }] };
   assert.deepEqual(readyVoices(found({ keys: { elevenlabs: true }, listed })).map(({ name, note }) => [name, note]), [["My clone", ""], ["Roger", "Casual, easygoing"]]);
 });

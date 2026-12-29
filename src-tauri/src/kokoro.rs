@@ -51,6 +51,7 @@ impl Pack {
         // Each list starts with the default. IDs follow the verified voices.bin rows,
         // which differ from the order of names on the upstream model cards.
         // KittenTTS rows 1 and 6, Bella and Leo, speak too slowly for a conversation.
+        // Kokoro rows 19 and 25, Santa and Fable, run sentences together.
         let voices: &[(&str, i32)] = match self {
             Self::Legacy => &[("af_maple", 0)],
             Self::Piper => &[("kristin", 0)],
@@ -75,13 +76,11 @@ impl Pack {
                 ("am_michael", 16),
                 ("am_onyx", 17),
                 ("am_puck", 18),
-                ("am_santa", 19),
                 ("bf_alice", 20),
                 ("bf_emma", 21),
                 ("bf_isabella", 22),
                 ("bf_lily", 23),
                 ("bm_daniel", 24),
-                ("bm_fable", 25),
                 ("bm_george", 26),
                 ("bm_lewis", 27),
             ],

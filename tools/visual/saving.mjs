@@ -4976,7 +4976,7 @@ check("a sample plays without a choice, one at a time, and Tab reaches one card 
   await t.evaluate(`localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
   await t.act("voice-menu");
-  await t.until(`document.querySelectorAll(".voice-card").length === 28`);
+  await t.until(`document.querySelectorAll(".voice-card").length === 26`);
   equal(await t.evaluate("document.activeElement.type"), "range", "focus when the picker opens");
   equal(await has(t, '[data-action="language-menu"]'), false, "the Language row");
   const active = `[document.activeElement.closest("[data-voice]")?.dataset.voice, document.activeElement.className]`;

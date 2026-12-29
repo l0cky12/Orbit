@@ -83,7 +83,7 @@ To browse templates from your configured GitHub catalogs without leaving Skydock
 
 ## Call a Bot
 
-In Settings > Voice, the Models tab chooses how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. On the Read aloud tab, download the voice model that Skydocked recommends for your computer, or add the key of an online service. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has 28 US and UK voices for a computer with four or more cores. All of them run on the processor and speak English.
+In Settings > Voice, the Models tab chooses how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. On the Read aloud tab, download the voice model that Skydocked recommends for your computer, or add the key of an online service. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has 26 US and UK voices for a computer with four or more cores. All of them run on the processor and speak English.
 
 Each Bot has its own voice for calls and Play. Open the Bot's side panel and choose Voice to hear samples, choose a voice and set the speed. New Bots start with the first voice of the voice model in use. During a call, use Change voice beside Mute to change the next reply.
 

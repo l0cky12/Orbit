@@ -367,7 +367,7 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 | --- | --- | --- |
 | `piper` | Piper medium | Kristin |
 | `kitten` | KittenTTS nano 0.8, 8-bit | Six of its eight. The other two speak too slowly |
-| `kokoro` | Kokoro v1.0, full precision | All 28 English voices. It also has 26 in other languages, which Skydocked does not offer |
+| `kokoro` | Kokoro v1.0, full precision | 26 of its 28 English voices. The other two, Santa and Fable, run sentences together. Skydocked does not offer its voices in other languages |
 | `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
 
 - **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what a Skydocked that ended early left there.

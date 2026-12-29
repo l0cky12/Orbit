@@ -41,9 +41,9 @@ const ENTRIES: Readonly<Record<VoiceSource, readonly Entry[]>> = {
     ["af_sarah", "Sarah", "Bright, even", "US"], ["af_sky", "Sky", "Low, easy", "US"], ["am_adam", "Adam", "Level, firm", "US"],
     ["am_echo", "Echo", "Deep, unhurried", "US"], ["am_eric", "Eric", "Light, steady", "US"], ["am_fenrir", "Fenrir", "Brisk, strong", "US"],
     ["am_liam", "Liam", "Low, varied", "US"], ["am_michael", "Michael", "Low, steady", "US"], ["am_onyx", "Onyx", "Deep, steady", "US"],
-    ["am_puck", "Puck", "Quick, light", "US"], ["am_santa", "Santa", "High, lively", "US"], ["bf_alice", "Alice", "High, unhurried", "UK"],
+    ["am_puck", "Puck", "Quick, light", "US"], ["bf_alice", "Alice", "High, unhurried", "UK"],
     ["bf_emma", "Emma", "Even, clear", "UK"], ["bf_isabella", "Isabella", "Bright, measured", "UK"], ["bf_lily", "Lily", "Light, slow", "UK"],
-    ["bm_daniel", "Daniel", "Low, measured", "UK"], ["bm_fable", "Fable", "Low, slow", "UK"], ["bm_george", "George", "Calm, slow", "UK"],
+    ["bm_daniel", "Daniel", "Low, measured", "UK"], ["bm_george", "George", "Calm, slow", "UK"],
     ["bm_lewis", "Lewis", "Deep, measured", "UK"],
   ],
   kitten: [
