@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -47,7 +47,11 @@ export const hiddenGoogleNote = (recipient: Recipient) =>
 export const googleToolRefusal = (recipient: Recipient) =>
   `Not run: Skydocked does not share Google data with ${recipient.label}. Tell the user: ${sharingGuidance(recipient)}`;
 
-const Saved = z.object({ decisions: z.record(z.string(), z.boolean()) });
+type SharingChoices = Map<string, boolean | 'default'>;
+const Saved = z.object({
+  decisions: z.record(z.string(), z.boolean()),
+  defaults: z.array(z.string()).default([]),
+});
 export const SharingChange = z.strictObject({ recipient: z.string().min(1).max(200), allowed: z.boolean() });
 
 const GOOGLE_CALL = googleToolPrefixes.map((prefix) => `json_extract(body, '$.tool') GLOB '${prefix}*'`).join(' OR ');
@@ -103,17 +107,14 @@ export function restoreGoogleHistory(db: Db, ids?: string[]) {
 export class GoogleSharing implements GoogleGate {
   readonly #path: string;
   readonly #recipients: Recipients;
-  readonly #decisions: Map<string, boolean>;
+  readonly #choices: SharingChoices | null;
   readonly #own;
   readonly #links;
 
   constructor(deps: { home: string; db: Db; recipients: Recipients }) {
     this.#path = join(deps.home, 'google-sharing.json');
     this.#recipients = deps.recipients;
-    const current = new Set(deps.recipients.recipients().list.map(({ id }) => id));
-    const saved = Object.entries(this.#read());
-    this.#decisions = new Map(saved.filter(([id, allowed]) => !allowed || current.has(id)));
-    if (this.#decisions.size !== saved.length) this.#write();
+    this.#choices = this.#load();
     const { db } = deps;
     createTables(db);
     // Older chats did not mark facts and transcripts. Once Google data was available, even a
@@ -140,33 +141,32 @@ export class GoogleSharing implements GoogleGate {
       UNION SELECT ${TEAMMATE_ID} FROM agent_inbox WHERE session_id = @id AND kind = 'teammate'`).pluck();
   }
 
-  overview() {
-    const { list, defaultId } = this.#recipients.recipients();
-    const shareOnConnect = defaultId && !this.#decisions.has(defaultId) ? defaultId : undefined;
-    return { shareOnConnect, recipients: list.map(({ id, label }) => ({ id, label, allowed: this.#decisions.get(id) === true })), defaultId };
+  #allowed(id: string): boolean {
+    const choice = this.#choices?.get(id);
+    return choice === true || choice === 'default';
   }
 
-  afterSignIn(recipient: string) {
-    // A saved no, including one made while the browser was open, wins over Connect.
-    if (this.overview().shareOnConnect === recipient) this.change({ recipient, allowed: true });
+  overview() {
+    const { list, defaultId } = this.#recipients.recipients();
+    return { recipients: list.map(({ id, label }) => ({ id, label, allowed: this.#allowed(id) })), defaultId };
   }
 
   change({ recipient, allowed }: z.infer<typeof SharingChange>) {
     if (!this.#recipients.recipients().list.some(({ id }) => id === recipient)) throw new HttpError(404, 'There is no such AI provider on this computer.');
-    // A failed save must never enable a provider, even until the next restart.
-    const next = new Map(this.#decisions).set(recipient, allowed);
+    if (!this.#choices) throw new HttpError(503, 'Google sharing is off. Check that Skydocked can read and save google-sharing.json, then restart Skydocked.');
+    const next = new Map(this.#choices).set(recipient, allowed);
     try {
       this.#write(next);
     } catch {
       throw new HttpError(500, 'Skydocked could not save your choice. Google sharing has not changed. Check that Skydocked can write to its folder and try again.');
     }
-    this.#decisions.set(recipient, allowed);
+    this.#choices.set(recipient, allowed);
     return this.overview();
   }
 
   refused(selection: Selection | null, voiceCall?: VoiceCall): Recipient | null {
     const recipient = this.#recipients.recipient(selection, voiceCall);
-    if (!recipient || this.#decisions.get(recipient.id) === true) return null;
+    if (!recipient || this.#allowed(recipient.id)) return null;
     if (recipient.id.startsWith('opencode-cli:') && !this.#recipients.recipients().list.some(({ id }) => id === recipient.id)) {
       return { ...recipient, unavailable: true };
     }
@@ -187,18 +187,49 @@ export class GoogleSharing implements GoogleGate {
     return false;
   }
 
-  #read(): Record<string, boolean> {
-    if (!existsSync(this.#path)) return {};
+  #load(): SharingChoices | null {
+    const choices: SharingChoices = new Map();
     try {
-      return Saved.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).decisions;
-    } catch {
-      // An unreadable decision could be a Stop sharing. Require manual approval.
-      return Object.fromEntries(this.#recipients.recipients().list.map(({ id }) => [id, false]));
+      const saved = Saved.parse(JSON.parse(readFileSync(this.#path, 'utf8')));
+      for (const id of saved.defaults) choices.set(id, 'default');
+      for (const [id, allowed] of Object.entries(saved.decisions)) choices.set(id, allowed);
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) return null;
     }
+
+    const current = new Set(this.#recipients.recipients().list.map(({ id }) => id));
+    const knownKinds = new Set([...choices.keys()].map(id => id.split(':')[0]));
+    let changed = false;
+    for (const [id, choice] of choices) {
+      if (choice !== false && !current.has(id)) {
+        choices.set(id, false);
+        changed = true;
+      }
+    }
+    for (const id of current) {
+      if (!knownKinds.has(id.split(':')[0])) {
+        choices.set(id, 'default');
+        changed = true;
+      }
+    }
+    if (changed) {
+      try {
+        this.#write(choices);
+      } catch {
+        return null;
+      }
+    }
+    return choices;
   }
 
-  #write(decisions = this.#decisions): void {
-    writePrivateJson(this.#path, { decisions: Object.fromEntries(decisions) });
+  #write(choices: SharingChoices): void {
+    const decisions: Record<string, boolean> = {};
+    const defaults: string[] = [];
+    for (const [id, choice] of choices) {
+      if (choice === 'default') defaults.push(id);
+      else decisions[id] = choice;
+    }
+    writePrivateJson(this.#path, { decisions, defaults });
   }
 }
 

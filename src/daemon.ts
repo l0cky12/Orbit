@@ -200,7 +200,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
   const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   const google = new GoogleApps({
-    sharing,
     config,
     mcp,
     secrets,

@@ -72,9 +72,6 @@ async function rig(config: Record<string, unknown> = {}) {
   const home = makeHome({ googleKeepAliveDays: 0, ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
   const reader = new Reader();
   const { daemon, api } = await startInProcess(home, reader, { google: { urls: google.urls } });
-  // Reader stands in for a real provider, so it needs the grant that a user gives in Connect apps.
-  const { recipients } = await api.call<{ recipients: Array<{ id: string }> }>('GET', '/v1/google/sharing');
-  for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
   const session = await Session.create(api);
   const agent = { id: 'orbit-bot', sessionId: session.id, name: 'Skydocked Bot', instructions: 'Private instructions', selection: null };
   await api.call('PUT', '/v1/agents', { agents: [agent] });
