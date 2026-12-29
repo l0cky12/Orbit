@@ -40,6 +40,7 @@ function desktopShell(form) {
   const answers = {
     home_status: () => ({ kind: 'local' }),
     load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
+    chat_reminders: () => ({ items: [] }),
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: true, notifications: null, hyprland: null, openAtLogin: false }),
     follow({ updates }) {
       send = callbacks.get(updates.id);

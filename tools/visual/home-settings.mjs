@@ -49,6 +49,7 @@ function desktop(options) {
       sessionStorage.setItem("doc:" + key, text);
     },
     load_documents: documents,
+    chat_reminders: () => ({ items: [] }),
     cloud_view: () => options.cloud ?? { state: "signed_out" },
     act_on_cloud: () => options.cloud ?? { state: "signed_out" },
     desktop_status: () => ({ agentd: { state: "connected", url: "https://orbit.test" }, shortcut: { state: "off" } }),

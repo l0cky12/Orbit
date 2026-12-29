@@ -71,7 +71,7 @@ test.describe("simulated app", () => {
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await expect(consentFor(page)).toBeVisible();
     await consentFor(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(consentFor(page)).toHaveCount(0);
+    await expect(page.locator("dialog.dialog-google-sharing")).toHaveCount(0);
     await expect(apps(page).getByText("Connecting...")).toHaveCount(0);
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
     await allowGoogleSharing(page);
