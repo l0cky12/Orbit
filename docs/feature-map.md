@@ -618,7 +618,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Browse an index and preview one skill | `GET /v1/skill-packs`, `POST /v1/skill-packs/refresh`, `POST /v1/skill-packs/preview` | `npx vitest run test/skill-packs.test.ts -t "browses metadata only"` |
 | Keep a downloaded pack offline and review an update before using it | Connect apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |
 | Limit a pack to selected Bots in chats and routines | `skill_list`, `skill_load` | `npx vitest run test/skill-packs.test.ts -t "checks the acting bot"`, `npx vitest run test/skill-packs.test.ts -t "uses the routine owner"` |
-| Add a bundled Bot template from the website | Connect apps, Bot templates, `orbit-bot://install/<id>/<version>` | `node --test app/test/bot-templates.test.mjs` |
+| Add a bundled or newly published Bot template from the website | Connect apps, Bot templates, `orbit-bot://install/<id>/<version>` | `node --test app/test/live-templates.test.mjs` |
 | Edit a Bot template before creating a Bot | Connect apps, Bot templates | `node --test app/test/native.test.mjs` |
 | Create, edit and delete skills | Connect apps, Skills | `node tools/visual/saving.mjs "Connect apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | Turn a category or a provider skill on or off, pick its Bots, read it and move it | Settings, Skills | `node tools/visual/saving.mjs "provider skills are on in Settings" "the Skills page"` |
