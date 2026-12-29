@@ -28,7 +28,7 @@ A host is the software that runs the boxes. Skydocked looks for Docker, VirtualB
 1. Select **New computer**, type a name, and choose the host.
 2. Check the review, then create it.
 
-You do not prepare a VM or an image. Skydocked creates everything and shows what it is doing. The first box on a Docker host takes several minutes, because the host builds the image when it cannot download it. The next ones take seconds. A new VM takes about ten minutes or more, and it needs the internet.
+Skydocked creates everything and shows what it is doing. Only TrueNAS and vCenter first need [something from you](vm-hosts.md#the-image). The first box on a Docker host takes several minutes, because the host builds the image when it cannot download it. The next ones take seconds. A new VM takes about ten minutes or more, and it needs the internet.
 
 **Stop** keeps the files of a box. **Delete** removes its files and sign-ins. Move the Bots that use a box to another one before you delete it.
 
