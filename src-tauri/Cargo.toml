@@ -13,6 +13,10 @@ name = "orbit_desktop"
 name = "orbit"
 path = "src/main.rs"
 
+[features]
+# Skydocked Nightly, which runs beside Skydocked. nightly.json has the rest of its identity.
+nightly = []
+
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 

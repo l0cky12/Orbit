@@ -47,11 +47,13 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
+const FOLDER: &str = if crate::NIGHTLY { ".agentd-nightly" } else { ".agentd" };
+
 pub fn home() -> PathBuf {
     env::var_os("AGENTD_HOME")
         .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".agentd")))
-        .unwrap_or_else(|| PathBuf::from(".agentd"))
+        .or_else(|| env::home_dir().map(|home| home.join(FOLDER)))
+        .unwrap_or_else(|| PathBuf::from(FOLDER))
 }
 
 #[derive(Clone, PartialEq, Eq)]
