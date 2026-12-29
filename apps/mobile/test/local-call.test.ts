@@ -10,7 +10,7 @@ function fixture(result: Awaited<ReturnType<CallAudio['start']>> = 'ready', perm
   let listener: ((event: Input) => void) | undefined;
   const audio = {
     start: vi.fn(async () => result),
-    speak: vi.fn(async (_text: string) => {}),
+    speak: vi.fn<(text: string) => Promise<void>>(async () => {}),
     interrupt: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     addListener(_name: 'input', handle: (event: Input) => void) {
