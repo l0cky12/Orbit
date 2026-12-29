@@ -8,6 +8,7 @@ const SAVED_AS = 'orbit.notifications';
 /** The background task runs without the app's own connection, which the phone cannot read while it is locked. So this entry has a copy. */
 const Saved = z.object({ deviceId: z.string(), url: z.string(), token: z.string(), account: Account.optional(), shown: z.array(z.string()) });
 type Saved = z.infer<typeof Saved>;
+export type RegisteredDevice = Device & { backgroundUnavailable: boolean };
 export type Computer = Pick<Saved, 'url' | 'token' | 'account'>;
 
 export type Phone = {
@@ -55,14 +56,16 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
         if (!isMissing(error)) throw error;
       });
 
-  async function register(saved: Saved, change: Partial<NotificationSettings> = {}): Promise<Device> {
+  async function register(saved: Saved, change: Partial<NotificationSettings> = {}): Promise<RegisteredDevice> {
     const known = (await api(saved).devices()).find(({ id }) => id === saved.deviceId);
     const { webhook, mutedBots, quietHours, showPreview } = known ?? DEFAULTS;
     const device = await api(saved).register(saved.deviceId, { webhook, mutedBots, quietHours, showPreview, ...change, apnsToken: await phone.pushToken() });
     const before = await read();
     if (!known && before && before.url !== saved.url) await removeFrom(before).catch(() => {});
     await save(saved);
-    return device;
+    // A registration can survive a failed scheduling attempt, including across app launches.
+    const backgroundUnavailable = await phone.watch().then(() => false, () => true);
+    return { ...device, backgroundUnavailable };
   }
 
   async function forget() {
@@ -77,9 +80,7 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
         if (!(await phone.allow())) return null;
         const saved = await read();
         const previous = saved && sameAccount(saved, computer) ? saved : { deviceId: newId(), shown: [] };
-        const device = await register({ ...previous, ...computer });
-        await phone.watch();
-        return device;
+        return register({ ...previous, ...computer });
       }),
     /** Registers again at each start, because Apple can replace the push token and the computer can lose its list. */
     refresh: (computer: Computer) =>

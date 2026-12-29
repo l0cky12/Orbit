@@ -205,13 +205,14 @@ export class Orchestrator {
       const agent = this.roster.ofSession(sessionId);
       return agent ? personaOf(agent) : undefined;
     },
-    open: (sessionId, turnId, askedInTurn) => {
+    open: (sessionId, turnId, askedInTurn, topic) => {
       if (askedInTurn !== undefined) {
         if (this.rooms.isSeat(sessionId)) this.#inbox.adopt(turnId, sessionId, askedInTurn);
         else this.subagents.resume(sessionId);
       }
       const item = this.#inbox.find(turnId);
-      const queued = this.#inbox.takeQueued(sessionId, turnId).map(({ source, text }) => JSON.stringify({ from: nameOf(source), text }));
+      const parent = topic ? this.roster.ofSession(sessionId)?.sessionId : undefined;
+      const queued = this.#inbox.takeQueued(sessionId, turnId, parent).map(({ source, text }) => JSON.stringify({ from: nameOf(source), text }));
       const context = [
         ...(this.subagents.isWorker(sessionId) ? [WORKER_CONTEXT] : []),
         ...(item ? [...this.rooms.contextFor(item), ...framingOf(item)] : []),

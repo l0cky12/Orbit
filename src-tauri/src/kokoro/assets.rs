@@ -213,6 +213,33 @@ fn available_space(folder: &Path) -> io::Result<u64> {
     if read == 0 { Err(io::Error::last_os_error()) } else { Ok(available) }
 }
 
+fn prepare_stage(parent: &Path, pack: Pack, total: u64, space: impl FnOnce(&Path) -> io::Result<u64>) -> Answer<TempDir> {
+    let staging_error = |error| format!("Could not prepare the {} download: {error}", pack.label());
+    fs::create_dir_all(parent).map_err(staging_error)?;
+    // The caller holds the installation lock. Reclaim abandoned downloads before counting free space.
+    let mut cleanup_error = None;
+    for entry in fs::read_dir(parent).map_err(staging_error)? {
+        let entry = entry.map_err(staging_error)?;
+        if entry.file_name().to_string_lossy().starts_with(STAGE)
+            && let Err(error) = fs::remove_dir_all(entry.path())
+        {
+            cleanup_error.get_or_insert(error);
+        }
+    }
+    let available = space(parent).map_err(staging_error)?;
+    // Both archives may be present while extracting. Allow room for both unpacked trees.
+    let required = total + pack.extraction_budget() + 60_000_000;
+    if available < required {
+        let cleanup = cleanup_error.map_or_else(String::new, |error| format!(" Could not remove a previous download: {error}"));
+        return Err(format!(
+            "Not enough disk space to install {}. Free at least {} MB and try again.{cleanup}",
+            pack.label(),
+            (required - available).div_ceil(1_000_000),
+        ));
+    }
+    tempfile::Builder::new().prefix(STAGE).tempdir_in(parent).map_err(staging_error)
+}
+
 pub async fn install(
     folder: &Path,
     runtime: Runtime,
@@ -223,25 +250,7 @@ pub async fn install(
     let parent = folder.parent().ok_or("Offline voices have no data folder.")?;
     let model = pack.source();
     let total = model.bytes + runtime.source.bytes;
-    let staging_error = |error| format!("Could not prepare the {} download: {error}", pack.label());
-    fs::create_dir_all(parent).map_err(staging_error)?;
-    let available = available_space(parent).map_err(staging_error)?;
-    // Both archives may be present while extracting. Allow room for both unpacked trees.
-    let required = total + pack.extraction_budget() + 60_000_000;
-    if available < required {
-        return Err(format!(
-            "Not enough disk space to install {}. Free at least {} MB and try again.",
-            pack.label(),
-            (required - available).div_ceil(1_000_000),
-        ));
-    }
-    // The caller holds the only installation lock, so what is left here comes from a Skydocked that ended during a download.
-    for entry in fs::read_dir(parent).map_err(staging_error)?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(STAGE) {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-    let stage = tempfile::Builder::new().prefix(STAGE).tempdir_in(parent).map_err(staging_error)?;
+    let stage = prepare_stage(parent, pack, total, available_space)?;
     let http = reqwest::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
@@ -450,6 +459,30 @@ mod tests {
         }
         assert!(!data.path().join("escaped").exists());
         assert!(!data.path().join("model/link").exists());
+    }
+
+    #[test]
+    fn retry_counts_space_after_reclaiming_abandoned_downloads() {
+        let data = tempfile::tempdir().unwrap();
+        let old = data.path().join(format!("{STAGE}old"));
+        let pack = Pack::Piper;
+        let required = 1 + pack.extraction_budget() + 60_000_000;
+        for reclaimed in [required, required - 1] {
+            fs::create_dir(&old).unwrap();
+            fs::write(old.join("partial"), b"unfinished").unwrap();
+            let stage = prepare_stage(data.path(), pack, 1, |_| Ok(if old.exists() { 0 } else { reclaimed }));
+            assert!(!old.exists());
+            if reclaimed == required {
+                assert!(stage.unwrap().path().is_dir());
+            } else {
+                assert!(stage.unwrap_err().contains("Free at least 1 MB"));
+            }
+        }
+        // A file with the staging prefix cannot be removed as a directory.
+        fs::write(&old, b"unrelated").unwrap();
+        let error = prepare_stage(data.path(), pack, 1, |_| Ok(0)).unwrap_err();
+        assert!(error.contains("Not enough disk space") && error.contains("Could not remove a previous download"), "{error}");
+        assert_eq!(fs::read(&old).unwrap(), b"unrelated");
     }
 
     #[tokio::test]

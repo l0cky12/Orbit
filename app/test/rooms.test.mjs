@@ -226,6 +226,40 @@ test("a room opens, closes when a Bot is chosen, and is gone when agentd forgets
   assert.equal(state.team.get().open, null);
 });
 
+test("room drafts survive navigation and only the submitted draft enters the outbox", async () => {
+  const post = Promise.withResolvers();
+  answers.answer = ({ kind }) => kind === "postToRoom" ? post.promise : { rooms: [] };
+  state.openRoom("r1");
+  state.writeRoomDraft("r1", "  First ");
+  state.openRoom("r2");
+  state.writeRoomDraft("r2", "Second");
+  selectBot(core.snapshot().bots[0].id);
+  state.openRoom("r1");
+  const draft = () => state.team.get().drafts.get(state.team.get().open);
+  assert.equal(draft(), "  First ");
+  const sending = state.postMessage("r1", draft().trim());
+  assert.equal(draft(), undefined);
+  const [outgoing] = state.team.get().outgoing;
+  assert.equal(outgoing.text, "First");
+  state.writeRoomDraft("r1", "First");
+  post.reject(new Error("Offline"));
+  await sending;
+  assert.equal(state.team.get().outgoing[0].error, "Offline");
+  state.openRoom("r2");
+  assert.equal(draft(), "Second");
+  answers.answer = () => ({ rooms: [] });
+  await state.postMessage("r1", outgoing.text, outgoing.id);
+  assert.equal(state.team.get().drafts.get("r1"), "First");
+  state.writeRoomDraft("r1", "");
+  assert.equal(state.team.get().drafts.has("r1"), false);
+  answers.answer = () => { throw new Error("Offline"); };
+  await assert.rejects(state.removeRoom("r2"), /Offline/);
+  assert.equal(draft(), "Second");
+  answers.answer = () => ({ rooms: [] });
+  await state.removeRoom("r2");
+  assert.equal(state.team.get().drafts.has("r2"), false);
+});
+
 test("an agentd without rooms hides the section, and any other trouble keeps what was shown", async () => {
   answers.answer = ({ kind }) => (kind === "listRooms" ? { rooms: [{ id: "r1", title: "Plan", members: [], lastMessage: null }] } : {});
   await state.refreshRooms();

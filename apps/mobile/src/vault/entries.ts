@@ -110,7 +110,7 @@ export const newDraft = (category: Category, preset: { id: string; keyName: stri
 });
 
 export function draftOf(entry: Entry): Draft {
-  const isBillingSame = entry.category === 'contact' && entry.shipping !== null && entry.billing !== null && addressText(entry.shipping) === addressText(entry.billing);
+  const isBillingSame = entry.category === 'contact' && entry.shipping !== null && entry.billing !== null && addressFields.every(({ key }) => entry.shipping?.[key] === entry.billing?.[key]);
   return { category: entry.category, provider: entry.category === 'api_key' ? entry.provider : null, values: savedValues(entry), isBillingSame, dropsTotp: false };
 }
 

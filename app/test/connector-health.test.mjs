@@ -44,3 +44,21 @@ test("the simulated connector records a check", async () => {
   assert.equal(typeof health.latencyMs, "number");
   assert.ok(Date.parse(health.checkedAt) > 0);
 });
+
+test("a simulated health check preserves a sign-in attempt and respects cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const cancel of [false, true]) {
+    const client = sampleClient({ signInMs: 10, connectMs: 1 });
+    await client.add({ preset: "github", values: {} });
+    await client.startLogin("github");
+    const { health } = await client.check("github");
+    if (cancel) await client.cancelLogin("github");
+    t.mock.timers.tick(10);
+    t.mock.timers.tick(1);
+    const [result] = (await client.overview()).connectors;
+    assert.equal(result.login, null);
+    assert.deepEqual(result.health, health);
+    assert.equal(result.server.auth.signedIn, !cancel);
+    assert.equal(result.status, cancel ? "needs_sign_in" : "connected");
+  }
+});

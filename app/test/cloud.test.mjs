@@ -8,7 +8,7 @@ globalThis.location = new URL("http://orbit.test/");
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.requestAnimationFrame = setImmediate;
 const { agentdCloud, client } = await load("/src/components/cloud-subscription/client.ts");
-const { newBoxName, noteOfPlan, quotaOf, whyNoBox } = await load("/src/components/cloud-subscription/words.ts");
+const { canRestart, newBoxName, noteOfPlan, quotaOf, whyNoBox } = await load("/src/components/cloud-subscription/words.ts");
 const { CloudPage } = await load("/src/components/cloud-subscription/CloudPage.tsx");
 const { act, refresh } = await load("/src/components/cloud-subscription/state.ts");
 
@@ -71,6 +71,16 @@ test("a failed payment asks for a new card, and stops new boxes only", async () 
   assert.match(html, /Your last payment failed/);
   assert.match(buttonOf(html, "cloud-create"), /disabled/);
   assert.match(html, /data-open-box="b1"/);
+});
+
+test("a failed creation waits for payment while existing boxes can restart", async () => {
+  const waiting = { ...box(1, "failed"), paymentDue: true };
+  assert.equal(canRestart(waiting), false);
+  assert.equal(canRestart(box(2, "failed")), true);
+  assert.equal(canRestart(box(3)), true);
+  const html = await pageOf(signedIn({ standing: "past_due", boxes: [waiting] }));
+  assert.match(html, /Payment due/);
+  assert.doesNotMatch(html, /Trying again/);
 });
 
 test("an ended plan shows paused boxes that cannot be opened, and the plans to choose from", async () => {
@@ -158,4 +168,33 @@ test("the box that Skydocked Home runs on cannot be opened or deleted from the p
   await refresh();
   await act({ kind: "delete_box", id: "b1" });
   assert.deepEqual(sent.map(({ kind }) => kind), ["restart_box", "delete_box"]);
+});
+
+test("a pending Create disables More and reports stale Restart and Delete actions", async () => {
+  const view = signedIn({ boxes: [box(1), box(2)] });
+  await pageOf(view);
+  const pending = Promise.withResolvers();
+  const sent = [];
+  client.act = async (action) => {
+    sent.push(action);
+    if (action.kind === "create_box") await pending.promise;
+    return view;
+  };
+  const more = () => renderToStaticMarkup(createElement(CloudPage)).match(/<button[^>]*aria-label="More for Box 2"[^>]*>/)?.[0];
+  const create = { kind: "create_box", name: "Box 3" };
+  const restart = { kind: "restart_box", id: "b2" };
+  const remove = { kind: "delete_box", id: "b2" };
+  const creating = act(create);
+  assert.match(more(), /disabled/);
+  for (const action of [restart, remove]) {
+    await act(action);
+    assert.match(renderToStaticMarkup(createElement(CloudPage)), /role="alert">[^<]*in progress/);
+  }
+  assert.deepEqual(sent, [create]);
+  pending.resolve();
+  await creating;
+  assert.doesNotMatch(more(), /disabled/);
+  await act(restart);
+  await act(remove);
+  assert.deepEqual(sent, [create, restart, remove]);
 });

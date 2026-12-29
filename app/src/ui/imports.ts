@@ -1,3 +1,4 @@
+import { WEB_COPIES_MB } from "../core/transfer";
 import { MB, parseCopies, previewImport, type ImportedConversation, type ImportedCopy } from "../core/import";
 import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
@@ -12,7 +13,7 @@ const TROUBLE = {
 } satisfies Record<StorageTrouble, string>;
 
 /** The limit for one file and for all copies together. In a browser the copies share about 5 MB with the conversations. */
-export const MAX_COPIES_MB = isNative ? 50 : 2;
+export const MAX_COPIES_MB = isNative ? 50 : WEB_COPIES_MB;
 
 const KEY = "orbit-imports";
 const saved = params.frozen

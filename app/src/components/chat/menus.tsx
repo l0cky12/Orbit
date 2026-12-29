@@ -11,7 +11,7 @@ import { openReminder } from "../reminders/Editor";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
 import { canReadAloud, readAloud } from "./reading";
-import { markdownOf, resendOf } from "./resend";
+import { canReply, markdownOf, resendOf } from "./resend";
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
 const EMOJI = "😀 😄 😁 😂 🤣 🙂 😉 😍 🥰 😘 😎 🤓 🤔 🫡 😴 🥳 😮 😢 😭 😤 🙃 🫠 🤯 🥶 👍 👎 👏 🙌 🙏 💪 👀 🫶 ❤️ 🧡 💛 💚 💙 💜 🔥 ✨ 🎉 🎊 🚀 ⭐ ✅ ❌ 💡 📌 🌊 🌱 ☕ 🍋".split(" ");
@@ -119,7 +119,7 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
   openMenu(anchor, [
     { body: <Reactions anchor={anchor} botId={botId} itemId={item.id} /> },
     "-",
-    { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
+    ...(canReply(item, !!native) ? [{ label: "Reply", icon: "reply" as const, run: () => replyTo(item.id) }] : []),
     ...(remindersEnabled && message && core.snapshot().bots.some((bot) => bot.id === botId && !bot.shared)
       ? [{ label: "Remind me", icon: "clock" as const, run: () => openReminder({ botId, source: { message }, label: plainText(item) }) }] : []),
     ...(count ? [{ label: words.label, icon: "again" as const, run: () => void count().then((ok) => toast(ok ? words.ok : words.failed)) }] : []),

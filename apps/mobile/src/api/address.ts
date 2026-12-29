@@ -18,9 +18,8 @@ function isPrivateLink(host: string): boolean {
 
 function withScheme(typed: string): string {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(typed)) return typed;
-  const hasPort = /:\d+\/?$/.test(typed) && !/^[0-9a-f:]+$/i.test(typed);
   const host = typed.replace(/\/+$/, '');
-  if (hasPort) return `http://${host}`;
+  if (/^(?:[^:/]+|\[[^\]]+\]):\d+$/.test(host)) return `http://${host}`;
   return host.toLowerCase().endsWith('.ts.net') ? `https://${host}` : `http://${host}:${RELAY_PORT}`;
 }
 

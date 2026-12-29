@@ -56,7 +56,7 @@ const seg = encodeURIComponent;
 const FollowUps = z.object({
   sessionId: z.string(),
   paused: z.boolean(),
-  messages: z.array(z.object({ id: z.string(), text: z.string() })),
+  messages: z.array(z.object({ id: z.string(), text: z.string(), revision: z.string().optional() })),
 });
 export type FollowUps = z.infer<typeof FollowUps>;
 
@@ -127,8 +127,8 @@ export class DaemonClient {
   followUps = (id: string) => this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps);
   enqueueFollowUp = (id: string, message: { id: string; text: string; selection?: Selection | undefined }) =>
     this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps, { method: 'POST', body: message });
-  editFollowUp = (id: string, messageId: string, text: string) =>
-    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'PATCH', body: { text } });
+  editFollowUp = (id: string, messageId: string, text: string, revision: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'PATCH', body: { text, revision } });
   cancelFollowUp = (id: string, messageId: string) =>
     this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'DELETE' });
   setFollowUpsPaused = (id: string, paused: boolean) =>
@@ -173,12 +173,12 @@ export class DaemonClient {
   removeSkill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, z.unknown(), { method: 'DELETE' });
 
   draftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer)).card;
-  saveDraftCard = async (id: string, changes: Changes) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes } })).card;
+  saveDraftCard = async (id: string, changes: Changes, revision: number) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes, revision } })).card;
   reviewDraftCard = async (id: string, draft: Draft, revision: number) =>
     (await this.#call(`/v1/draft-cards/${seg(id)}/review`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
   sendDraftCard = async (id: string, draft: Draft, revision: number) =>
     (await this.#call(`/v1/draft-cards/${seg(id)}/send`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
-  discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;
+  discardDraftCard = async (id: string, revision: number) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: { revision } })).card;
 
   createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
   updateRoutine = (id: string, { baseUpdatedAt, ...change }: Partial<RoutineDraft> & { paused?: boolean; baseUpdatedAt?: string | undefined }) =>

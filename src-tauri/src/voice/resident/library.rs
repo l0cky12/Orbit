@@ -62,13 +62,13 @@ impl Engine {
         }
     }
 
-    pub fn hear(&self, sound: &[u8]) -> String {
+    pub fn hear(&self, sound: &[u8]) -> Answer<String> {
         let samples: Vec<f32> = sound.as_chunks::<2>().0.iter().map(|sample| f32::from(i16::from_le_bytes(*sample)) / 32768.0).collect();
         // SAFETY: the engine owns a live handle. The stream and its result are freed here, after the text was copied.
         unsafe {
             let stream = (self.create_stream)(self.handle.as_ptr());
             if stream.is_null() {
-                return String::new();
+                return Err("The speech recognizer could not open a stream".into());
             }
             (self.accept)(stream, SAMPLES_PER_SECOND as i32, samples.as_ptr(), samples.len() as i32);
             (self.decode)(self.handle.as_ptr(), stream);
@@ -79,7 +79,7 @@ impl Engine {
                 (self.free)(heard);
             }
             (self.destroy_stream)(stream);
-            text.unwrap_or_default()
+            text.ok_or_else(|| "The speech recognizer returned no result".into())
         }
     }
 }
@@ -239,3 +239,84 @@ const _: () = {
     assert!(offset_of!(Config, canary) == 256);
     assert!(offset_of!(Config, decoding_method) == 544);
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::voice::{
+        Recognizer, child,
+        resident::{Resident, serve},
+    };
+    use std::{fs, os::unix::fs::PermissionsExt, process::Stdio};
+
+    extern "C" fn ignore(_: *const c_void) {}
+    extern "C" fn accept(_: *const c_void, _: i32, _: *const f32, _: i32) {}
+    extern "C" fn decode(_: *const c_void, _: *const c_void) {}
+    extern "C" fn free(_: *const Heard) {}
+    extern "C" fn no_stream(_: *const c_void) -> *const c_void {
+        ptr::null()
+    }
+    extern "C" fn stream(handle: *const c_void) -> *const c_void {
+        handle
+    }
+    extern "C" fn no_result(_: *const c_void) -> *const Heard {
+        ptr::null()
+    }
+    extern "C" fn result(handle: *const c_void) -> *const Heard {
+        handle.cast()
+    }
+
+    #[tokio::test]
+    async fn missing_handles_retry_once_but_silence_does_not() {
+        let silence = Heard { text: c"".as_ptr() };
+        for (create_stream, read, retry) in
+            [(no_stream as CreateStream, result as Read, true), (stream, no_result, true), (stream, result, false)]
+        {
+            // The fake stream borrows the result for the lifetime of this engine.
+            let engine = Engine {
+                handle: NonNull::from(&silence).cast(),
+                create_stream,
+                read,
+                accept,
+                decode,
+                free,
+                destroy: ignore,
+                destroy_stream: ignore,
+                _library: libloading::os::unix::Library::this().into(),
+            };
+            let mut reply = vec![];
+            let request = [4, 0, 0, 0, 1, 2, 3, 4];
+            let served = serve(&|sound| engine.hear(sound), &mut &request[..], &mut reply);
+            assert_eq!(served.is_err(), retry);
+
+            // Replay the worker's actual reply over a pipe, closing it after one recording.
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join("reply"), reply).unwrap();
+            let mut command = child(Path::new("/bin/sh"));
+            command
+                .current_dir(dir.path())
+                .args(["-c", "head -c 1 reply; head -c 8 > request; tail -c +2 reply"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped());
+            let loaded = Resident::start(command.spawn().unwrap()).await.unwrap();
+            let count = dir.path().join("attempts");
+            let program = dir.path().join("sherpa");
+            let fallback = r#"#!/bin/sh
+printf x >> "$3"
+tail -c 4 "$4" > "$3.pcm"
+echo '{"text":"recovered"}'
+"#;
+            fs::write(&program, fallback).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            let recognizer = Recognizer::Model { program, arguments: vec![count.clone().into_os_string()], loaded: Some(loaded) };
+            assert_eq!(recognizer.transcribe(&request[4..]).await.unwrap(), if retry { "recovered" } else { "" });
+            assert_eq!(fs::read(dir.path().join("request")).unwrap(), request);
+            if retry {
+                assert_eq!(fs::read(&count).unwrap(), b"x");
+                assert_eq!(fs::read(count.with_extension("pcm")).unwrap(), request[4..]);
+            } else {
+                assert!(!count.exists());
+            }
+        }
+    }
+}

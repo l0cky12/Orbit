@@ -3,6 +3,7 @@ import type { GoogleAccount, GoogleLogin, GoogleOverview, GoogleRecipient, Googl
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
+import { coalescePoll } from "../../../ui/polled";
 import { routineSuggestions } from "../../../ui/session";
 import { google, type GoogleClient } from "./client";
 
@@ -124,12 +125,14 @@ export async function changeGoogle(run: (client: GoogleClient) => Promise<unknow
   await refresh();
 }
 
+const pollOverview = coalescePoll(refresh);
+
 export function useGoogle(active = true): Shown {
   const pause = useStore(shown, ({ overview }) => (overview?.login?.state === "pending" ? WAITING_POLL_MS : IDLE_POLL_MS));
   useEffect(() => {
     if (!active) return;
-    void refresh();
-    const polls = window.setInterval(() => void refresh(), pause);
+    pollOverview();
+    const polls = window.setInterval(pollOverview, pause);
     return () => clearInterval(polls);
   }, [active, pause]);
   return useStore(shown, (value) => value);

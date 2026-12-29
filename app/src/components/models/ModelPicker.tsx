@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
 import { brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
 import type { Effort, Overview } from "../../core/providers/types";
-import { chooseModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
+import { chooseModel, clearModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
+import { useView } from "../../ui/session";
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
@@ -168,6 +169,7 @@ export function ModelPicker() {
   const models = overview ? modelsOf(overview) : [];
   const favorites = saved.map((key) => listedKeyOf(key, models));
   const choice = useChoice();
+  const hasOverride = useView(({ prefs }) => !!prefs.model && !prefs.picksModel);
   const current = currentOf(choice, overview);
   const effort = current?.effort ?? null;
   const listedChoice = models.find(({ key }) => key === current?.key);
@@ -187,6 +189,10 @@ export function ModelPicker() {
   const off = enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
   const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
+  const restoreDefaults = () => {
+    clearModel();
+    focusIn(root.current, "input");
+  };
   const pickShelf = (next: Shelf) => {
     setPicked(next);
     setSearch("");
@@ -198,6 +204,7 @@ export function ModelPicker() {
     if (shelf === "favorites" && !query) focusIn(root.current, "input");
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
     const { key, ctrlKey, altKey, metaKey, shiftKey, target } = event;
     if (target instanceof HTMLSelectElement && key !== "Tab") return;
     const plainCtrl = ctrlKey && !altKey && !metaKey && !shiftKey;
@@ -245,6 +252,7 @@ export function ModelPicker() {
           </ul>
           {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
+        {hasOverride && <button className="pill is-quiet" data-stop onClick={restoreDefaults}>Use Bot defaults</button>}
       </section>
       <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />
     </div>

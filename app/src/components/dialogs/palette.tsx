@@ -10,6 +10,7 @@ import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { core, useCurrentBot, useWorld, view } from "../../ui/session";
 import { skills as skillStore, useBotSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
+import { team } from "../multi-agent/state";
 import { askNewSection } from "../sidebar/section-dialogs";
 import { Icon } from "../Icon";
 import { openObsidian } from "../connectors/ObsidianDetail";
@@ -66,22 +67,41 @@ const skillResult = (skill: SkillSummary): Result => ({
   key: `skill ${skill.slug}`, group: "Skills", label: skill.name, note: skill.description, face: "page", run: () => openSkill(skill),
 });
 
-let stopWaiting = () => {};
+const JUMP_TIMEOUT_MS = 10_000;
+let stopWaiting: (() => void) | undefined;
 
 function openMessage(botId: string, itemId: string) {
-  stopWaiting();
+  stopWaiting?.();
   /* The new chat scrolls to its end as it renders, so it must render before the jump. */
   flushSync(() => selectBot(botId));
   if (jumpToMessage(itemId)) return;
   /* agentd can find a message before its event reaches this window. */
-  const stop = core.subscribe(() => {
-    if (view.get().selected !== botId) return stop();
-    if (core.snapshot().conversations[botId]?.phase !== "ready") return;
-    requestAnimationFrame(() => {
+  let frame: number | undefined;
+  function stop() {
+    if (stopWaiting !== stop) return;
+    stopWaiting = undefined;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    unsubscribe();
+    unwatchView();
+    unwatchTeam();
+  }
+  function checkNavigation() {
+    if (view.get().selected !== botId || team.get().open !== null) stop();
+  }
+  function retry() {
+    if (frame !== undefined || core.snapshot().conversations[botId]?.phase !== "ready") return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
       if (stopWaiting === stop && jumpToMessage(itemId)) stop();
     });
-  });
+  }
+  const unsubscribe = core.subscribe(retry);
+  const unwatchView = view.subscribe(checkNavigation);
+  const unwatchTeam = team.subscribe(checkNavigation);
+  const timer = setTimeout(stop, JUMP_TIMEOUT_MS);
   stopWaiting = stop;
+  retry();
 }
 
 interface Searched extends Pick<World, "bots" | "conversations" | "library"> {
@@ -213,6 +233,21 @@ function useAgentdSearch(query: string): FoundMessages | undefined {
   return answer?.query === query ? answer.found : undefined;
 }
 
+export function paletteKeyDown(event: KeyboardEvent, results: readonly Result[], at: number, setChosen: (key: string) => void) {
+  if (event.nativeEvent.isComposing) return;
+  const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+  const chosen = results[at];
+  const next = (at + step + results.length) % results.length;
+  const neighbor = results[next];
+  if (step && neighbor) {
+    setChosen(neighbor.key);
+    document.getElementById(rowId(next))?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter") {
+    if (chosen) run(chosen);
+  } else return;
+  event.preventDefault();
+}
+
 function Palette() {
   const bots = useWorld((world) => world.bots);
   const conversations = useWorld((world) => world.conversations);
@@ -240,20 +275,6 @@ function Palette() {
   const marked = chosen ?? (found?.total ? undefined : first);
   const at = Math.max(0, results.findIndex(({ key }) => key === marked));
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    const chosen = results[at];
-    const next = (at + step + results.length) % results.length;
-    const neighbor = results[next];
-    if (step && neighbor) {
-      setChosen(neighbor.key);
-      document.getElementById(rowId(next))?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter") {
-      if (chosen) run(chosen);
-    } else return;
-    event.preventDefault();
-  };
-
   return (
     <>
       <label className="palette-field">
@@ -273,7 +294,7 @@ function Palette() {
             setFirst(null);
             setChosen(undefined);
           }}
-          onKeyDown={onKeyDown}
+          onKeyDown={event => paletteKeyDown(event, results, at, setChosen)}
         />
       </label>
       <div className="palette-list scrolls" id="palette-list" role="listbox">

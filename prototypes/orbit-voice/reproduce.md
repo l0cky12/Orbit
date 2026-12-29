@@ -1,6 +1,6 @@
 # Replaying the voice lab
 
-All commands below run in this directory on Linux. The lab scripts use files and arrays. The desktop harness uses a private virtual output and a file-backed recorder. Reruns replace generated measurements, so use a copy to keep the original evidence. No provider accounts are required. Tests depend on Linux network namespaces, FFmpeg, the WebRTC audio processing development package, and Node 24.x and npm as required by Skydocked. A CUDA GPU is required for the Qwen voice and a Vulkan GPU for the 4B chat run. The other profiles run on CPU. Skip GPU commands on CPU hosts and compare only the resulting subsets.
+All commands below run in this directory on Linux. The lab scripts use files and arrays. The desktop harness uses a private virtual output and a file-backed recorder. Reruns replace generated measurements, so use a copy to keep the original evidence. No provider accounts are required. Tests depend on Linux network namespaces, FFmpeg, the WebRTC audio processing development package, and Node 24.x and npm as required by Skydocked. A CUDA GPU is required for the Qwen voice and a Vulkan GPU for the 4B chat run. The other profiles run on CPU. On CPU hosts use the [CPU replay](#cpu-replay) below.
 
 ## Inspect the saved data
 
@@ -10,6 +10,7 @@ With Python 3.12, NumPy and SoundFile installed, run `python verify.py`. This ch
 
 ```sh
 export LAB="$HOME/.cache/orbit-call-lab"
+export ORBIT_LAB="$LAB"
 mkdir -p "$LAB/models" "$LAB/orbit"
 uv venv --python 3.12 "$LAB/env"
 uv pip sync --python "$LAB/env/bin/python" requirements.lock
@@ -24,6 +25,21 @@ The model files are outside Git. [File checksums](evidence/files.sha256) are rel
 - Under `$LAB/models` put [Kokoro's ONNX model and voices](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1), [Silero VAD](https://github.com/snakers4/silero-vad/tree/master/src/silero_vad/data) as `vad.onnx`, [Piper LibriTTS-R Medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/libritts_r/medium) as `v.onnx` plus `v.onnx.json`, and the complete [Qwen CustomVoice directory](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice) as `qwen3-tts-0.6b`. Use a separate Python 3.12 environment for [Qwen dependencies](evidence/qwen-versions.txt), with a compatible CUDA build of PyTorch. Set `QPY` to its Python executable.
 - In `~/.cache/voice-cleanup-lab/llm` put the Unsloth Q4_K_M files for [0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF), [1.7B](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF) and [4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF), renamed as in the checksum file. Build [llama.cpp at 1d113fe](https://github.com/ggml-org/llama.cpp/tree/1d113fe07aaf9ab8cd2348b386df10c6df711374) with Vulkan into `~/.cache/voice-cleanup-lab/src/llama-build`. Set `ORBIT_GPU` to the correct llama.cpp device ID on your machine. This machine used Vulkan1. Check the log for layer offload.
 - For [LibriSpeech test-clean](https://www.openslr.org/12), copy the four original FLACs named in the checksum file into `~/.cache/voice-lab/dl-libri`, keeping the FLAC bytes but using the listed .wav filenames. Extract each matching reference from the chapter transcript without its ID or trailing newline. SoundFile detects the format from the header. The four generated Pepper questions are separate from this accuracy set.
+
+## CPU replay
+
+For this subset, prepare the lab environment and question WAVs above, Moonshine, the older Parakeet snapshot, Kokoro, Piper, Silero VAD and the 0.6B and 1.7B chat models. Build the same llama.cpp revision with Vulkan disabled. Skip the Qwen voice, 4B model, CUDA environment and GPU device setup.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+"$PY" voices.py --cpu-only kokoro
+"$PY" voices.py --cpu-only piper
+"$PY" listen.py --cpu-only
+unshare -Urn sh -ec 'ip link set lo up; "$PY" resident.py --cpu-only'
+"$PY" verify.py --cpu-only
+```
+
+The CPU replay writes only its own measurements and reels under `$ORBIT_LAB/cpu-replay`. The verifier checks 21 rows per voice, ten audit rows, two WAV reels and 22 resident rows for the compact and medium profiles. It does not read the archived GPU runs, desktop recordings or other experiments. Use the same lab directory throughout. Each new replay replaces the previous CPU subset.
 
 ## Reproduce the tests
 

@@ -53,14 +53,33 @@ describe('Gmail', () => {
 });
 
 describe('Google Calendar', () => {
-  it('adds a whole day and a timed event, and escapes the ID of the calendar', async ({ expect }) => {
-    const event = { calendarId: 'team#1@example.com', title: 'Trip', start: '2026-05-01', end: '2026-05-02T10:00:00+02:00', attendees: ['bo@example.com'] };
+  it.for([
+    ['date', '2026-05-01', '2026-05-02'],
+    ['dateTime', '2026-05-01T10:00:00+02:00', '2026-05-02T10:00:00+02:00'],
+  ] as const)('adds an event with two %s endpoints and escapes the calendar ID', async ([kind, start, end], { expect }) => {
+    const event = { calendarId: 'team#1@example.com', title: 'Trip', start, end, attendees: ['bo@example.com'] };
     const { asked } = await run('calendar', 'create_event', event, { id: 'e1' });
-    expect(asked[0]).toMatchObject({
+    const other = kind === 'date' ? 'dateTime' : 'date';
+    expect(asked).toMatchObject([{
+      method: 'POST',
       path: '/calendars/team%231%40example.com/events',
       query: { sendUpdates: 'all' },
-      body: { summary: 'Trip', start: { date: '2026-05-01' }, end: { dateTime: '2026-05-02T10:00:00+02:00' }, attendees: [{ email: 'bo@example.com' }] },
+      body: { summary: 'Trip', start: { [kind]: start, [other]: null }, end: { [kind]: end, [other]: null }, attendees: [{ email: 'bo@example.com' }] },
+    }]);
+  });
+
+  it.for([
+    ['create_event', { title: 'Trip', start: '2026-05-01', end: '2026-05-02T10:00:00+02:00' }],
+    ['update_event', { eventId: 'e1', start: '2026-05-01T10:00:00+02:00', end: '2026-05-02' }],
+  ] as const)('rejects mixed date and timestamp endpoints before dispatch of %s', async ([operation, event], { expect }) => {
+    const tool = TOOLS.calendar.find(({ name }) => name === operation)!;
+    const asked: Request[] = [];
+    const submit = async () => tool.run(event, async (request) => {
+      asked.push(request);
+      return { id: 'e1' };
     });
+    await expect(submit()).rejects.toThrow(/start and end must both be dates or both be timestamps/i);
+    expect(asked).toEqual([]);
   });
 
   it('changes only the fields that it gets', async ({ expect }) => {

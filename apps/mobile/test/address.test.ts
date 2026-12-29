@@ -4,6 +4,10 @@ import { parseAddress } from '../src/api/address';
 test.each([
   ['100.101.102.103', 'http://100.101.102.103:7718'],
   ['  100.101.102.103:9000/ ', 'http://100.101.102.103:9000'],
+  ['cafe:8000', 'http://cafe:8000'],
+  ['cafe:8000/', 'http://cafe:8000'],
+  ['cafe', 'http://cafe:7718'],
+  ['[::1]:8000/', 'http://[::1]:8000'],
   ['my-computer', 'http://my-computer:7718'],
   ['my-computer.tail1234.ts.net', 'https://my-computer.tail1234.ts.net'],
   ['my-computer.tail1234.ts.net:7718', 'http://my-computer.tail1234.ts.net:7718'],

@@ -84,7 +84,7 @@ const ConfigFile = z.strictObject({
   maxModelCallsPerTurn: z.number().int().positive().default(50),
   compactAtTokens: z.number().int().positive().default(150_000),
   memoryTokenBudget: z.number().int().positive().default(8_000),
-  commandTimeoutMs: z.number().int().positive().default(60_000),
+  commandTimeoutMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
   publicUrl: z.url({ protocol: /^https?$/ }).optional(),

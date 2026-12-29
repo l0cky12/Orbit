@@ -9,7 +9,7 @@ Object.assign(globalThis, {
   location: new URL("http://orbit.test/"), document: { getElementById: () => null }, matchMedia: () => ({ matches: false }), requestAnimationFrame: (run) => setTimeout(run),
 });
 
-const { createDraftEditor } = await load("/src/components/cards/draft-send/editor.ts");
+const { createDraftEditor, sharedEditor } = await load("/src/components/cards/draft-send/editor.ts");
 const { DraftSendView } = await load("/src/components/cards/draft-send/DraftSendCard.tsx");
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 
@@ -34,12 +34,23 @@ async function open() {
   };
   const editor = createDraftEditor({
     draftCard: answer("load"),
-    saveDraftCard: answer("save", (changes) => set({ draft: { ...card.draft, ...changes } })),
+    saveDraftCard: answer("save", (changes, revision) => {
+      if (card.state === "discarded" || (card.draft.service === "slack" && card.unconfirmed)) return card;
+      if (revision !== card.revision) throw { kind: "busy", message: "Draft changed" };
+      return set({ draft: { ...card.draft, ...changes } });
+    }),
     sendDraftCard: answer("send", (draft, revision) => {
       if (revision !== card.revision) throw { message: "This draft changed on another device. Check it, then send again." };
       return set({ draft, state: "sent", sentAt: "2026-11-01T09:00:00.000Z" });
     }),
-    discardDraftCard: answer("discard", () => set({ state: "discarded" })),
+    discardDraftCard: answer("discard", revision => {
+      if (revision !== card.revision) throw { kind: "busy", message: "Draft changed" };
+      return set({ state: "discarded" });
+    }),
+    followUpDraftCard: answer("follow", ({ action, draft, revision }) => {
+      if (revision !== card.followUp.revision) throw { kind: "busy", message: "Follow-up changed" };
+      return set({ followUp: { ...card.followUp, status: action === "review" ? "reviewed" : "available", body: draft?.body ?? "", revision: revision + 1 } });
+    }),
   }, ID);
   editor.sync();
   await settled();
@@ -77,10 +88,10 @@ test("saves only the fields that changed, and a send waits for that save", async
   editor.edit({ body: "three" });
   const sending = editor.send();
   await settled();
-  assert.deepEqual(calls, [["save", { body: "two" }]]);
+  assert.deepEqual(calls, [["save", { body: "two" }, 0]]);
   await release();
   await sending;
-  assert.deepEqual(calls.slice(0, 2), [["save", { body: "two" }], ["send", { ...mail, body: "three" }, 1]]);
+  assert.deepEqual(calls.slice(0, 2), [["save", { body: "two" }, 0], ["send", { ...mail, body: "three" }, 1]]);
   assert.equal(editor.store.get().card.state, "sent");
 });
 
@@ -142,7 +153,7 @@ test("a flush during a save is saved as soon as that save ends", async () => {
   editor.edit({ body: "two" });
   editor.flush();
   await release();
-  assert.deepEqual(calls, [["save", { body: "one" }], ["save", { body: "two" }]]);
+  assert.deepEqual(calls, [["save", { body: "one" }, 0], ["save", { body: "two" }, 1]]);
 });
 
 test("keeps the words typed here and the field another device changed", async () => {
@@ -153,15 +164,19 @@ test("keeps the words typed here and the field another device changed", async ()
   assert.deepEqual([shown().body, shown().to], ["typed here", "lee@example.com"]);
 });
 
-test("saves at once when the page goes away, also during another save", async () => {
+test("serializes page exit with a delayed save and keeps the latest edit until acknowledged", async () => {
   const { editor, calls, hold } = await open();
   const release = hold("save");
   editor.edit({ body: "one" });
   editor.flush();
   editor.edit({ body: "two" });
   editor.leave();
-  assert.deepEqual(calls, [["save", { body: "one" }], ["save", { body: "two" }]]);
+  assert.deepEqual(calls, [["save", { body: "one" }, 0]]);
+  assert.deepEqual(editor.store.get().unsaved, { body: "two" });
   await release();
+  assert.deepEqual(calls, [["save", { body: "one" }, 0], ["save", { body: "two" }, 1]]);
+  assert.deepEqual(editor.store.get().unsaved, {});
+  assert.equal(editor.store.get().card.draft.body, "two");
 });
 
 test("asks for the card once while agentd does not answer", async () => {
@@ -273,4 +288,169 @@ test("only a reviewed follow-up offers Send and always names the original accoun
   for (const status of ["available", "unknown", "ready", "uncertain", "answered", "ambiguous", "draft", "sent"]) {
     assert.doesNotMatch(show(status), /Send follow-up/);
   }
+});
+
+test("conflicting edits keep both values and pause autosave until resolved", async () => {
+  const { editor, calls, set, sync } = await open();
+  editor.edit({ body: "Local words", subject: "Local title" });
+  set({ draft: { ...mail, body: "Remote words" } });
+  await sync();
+  await sync();
+  await editor.send();
+  assert.equal(calls.filter(([name]) => name === "save").length, 1);
+  assert.equal(calls.some(([name]) => name === "send"), false);
+  const html = render(editor.store.get());
+  assert.match(html, /Remote words/);
+  assert.match(html, /Local words/);
+  editor.resolve("remote");
+  await sync();
+  assert.deepEqual(editor.store.get().card.draft, { ...mail, body: "Remote words", subject: "Local title" });
+});
+
+test("one warning and no more writes after a remote unconfirmed Slack send", async () => {
+  const { editor, calls, set, sync } = await open();
+  set({ draft: slack });
+  await sync();
+  editor.edit({ body: "Local copy" });
+  set({ state: "failed", error: "Check Slack.", unconfirmed: true });
+  await sync();
+  await sync();
+  editor.leave();
+  await new Promise(resolve => setTimeout(resolve, 130));
+  assert.equal(calls.filter(([name]) => name === "save").length, 1);
+  const html = render(editor.store.get());
+  assert.equal(html.match(/role="alert"/g)?.length, 1);
+  assert.match(html, /Local copy/);
+  assert.match(html, /Check.*Slack/);
+  assert.match(html, /Standup moved/);
+  assert.doesNotMatch(html, /data-action="draft-send-send"/);
+});
+
+test("stale discard refreshes the draft before another click", async () => {
+  const { editor, set, calls } = await open();
+  set({ draft: { ...mail, body: "Edited elsewhere" } });
+  await editor.discard();
+  await settled();
+  assert.equal(editor.store.get().card.state, "pending");
+  assert.equal(editor.store.get().card.draft.body, "Edited elsewhere");
+  await editor.discard();
+  assert.deepEqual(calls.filter(([name]) => name === "discard"), [["discard", 0], ["discard", 1]]);
+  assert.equal(editor.store.get().card.state, "discarded");
+});
+
+test("retains an unreviewed follow-up across remount and requires review after remote changes", async () => {
+  const { editor, set, sync, failures, calls } = await open();
+  const followUp = { email: "ana@example.com", threadId: "t9", status: "ready", revision: 1, dueAt: null, body: "" };
+  set({ state: "sent", followUp });
+  await sync();
+  editor.editFollowUp("Local text");
+  assert.match(render(editor.store.get()), /Local text/);
+  set({ followUp: { ...followUp, status: "reviewed", revision: 2, body: "Remote text" } });
+  await sync();
+  const html = render(editor.store.get());
+  assert.match(html, /Local text/);
+  assert.match(html, /Remote text/);
+  assert.match(html, /changed/);
+  assert.doesNotMatch(html, /Send follow-up/);
+  const draft = { ...mail, body: "Local text", account: followUp.email, threadId: followUp.threadId };
+  await editor.followUp({ action: "send", revision: 2, draft });
+  assert.equal(calls.some(([name]) => name === "follow"), false);
+  failures.set("follow", "Offline");
+  await editor.followUp({ action: "review", revision: 2, draft });
+  assert.equal(editor.store.get().pendingFollowUp.text, "Local text");
+  failures.clear();
+  await editor.followUp({ action: "review", revision: 2, draft });
+  assert.equal(editor.store.get().pendingFollowUp, null);
+  assert.match(render(editor.store.get()), /Send follow-up/);
+  editor.editFollowUp("Another edit");
+  editor.discardFollowUpEdit();
+  assert.equal(editor.store.get().pendingFollowUp, null);
+});
+
+test("evicts old inactive cards but keeps subscribed, dirty and unreviewed editors", async () => {
+  const active = sharedEditor("active");
+  const off = active.store.subscribe(() => {});
+  const dirty = sharedEditor("dirty");
+  dirty.store.set({ card: cardWith({}), unsaved: { body: "keep" } });
+  const pending = sharedEditor("pending");
+  pending.store.set({ pendingFollowUp: { revision: 2, text: "Local" } });
+  const cycle = prefix => Array.from({ length: 160 }, (_, i) => {
+    const editor = sharedEditor(prefix + i);
+    editor.store.subscribe(() => {})();
+    return editor;
+  });
+  const first = cycle("a");
+  await Promise.resolve();
+  assert.equal(first.filter((editor, index) => sharedEditor("a" + index) === editor).length, 32);
+  assert.equal(sharedEditor("active"), active);
+  assert.equal(sharedEditor("dirty"), dirty);
+  assert.equal(sharedEditor("pending"), pending);
+  off();
+  cycle("b");
+  await Promise.resolve();
+  assert.notEqual(sharedEditor("active"), active);
+});
+
+test("a reopened page recovers the latest edit when the old page never receives the acknowledgement", async t => {
+  const values = new Map();
+  const previous = globalThis.localStorage;
+  t.after(() => { globalThis.localStorage = previous; });
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  let card = cardWith({});
+  const calls = [];
+  const client = {
+    draftCard: async () => card,
+    saveDraftCard: async (id, changes, revision) => {
+      calls.push([changes, revision]);
+      assert.equal(revision, card.revision);
+      card = { ...card, draft: { ...card.draft, ...changes }, revision: revision + 1 };
+      if (revision === 0) await new Promise(() => {});
+      return card;
+    },
+  };
+  const old = createDraftEditor(client, ID);
+  old.sync();
+  await settled();
+  old.edit({ body: "First" });
+  old.flush();
+  old.edit({ body: "Latest" });
+  old.leave();
+  assert.equal(values.size, 1);
+  assert.equal(calls.length, 1);
+  const fresh = createDraftEditor(client, ID);
+  fresh.sync();
+  await settled();
+  assert.deepEqual(fresh.store.get().unsaved, { body: "Latest" });
+  assert.deepEqual(fresh.store.get().conflicts, []);
+  fresh.flush();
+  await settled();
+  assert.deepEqual(calls, [[{ body: "First" }, 0], [{ body: "Latest" }, 1]]);
+  assert.equal(card.draft.body, "Latest");
+  assert.equal(values.size, 0);
+});
+
+test("a remote closure still shows the unsaved copy until dismissed", async () => {
+  const { editor, set, sync } = await open();
+  editor.edit({ body: "Keep these words" });
+  set({ state: "discarded" });
+  await sync();
+  assert.match(render(editor.store.get()), /Keep these words/);
+  assert.equal(editor.store.get().card.state, "discarded");
+  editor.resolve("remote");
+  assert.deepEqual(editor.store.get().unsaved, {});
+  assert.doesNotMatch(render(editor.store.get()), /Keep these words/);
+});
+
+test("a transcript larger than the idle cache shares its follow-up edits after navigation", async () => {
+  const cards = Array.from({ length: 60 }, (_, index) => sharedEditor("batch-" + index));
+  const first = cards[0];
+  assert.equal(sharedEditor("batch-0"), first);
+  await Promise.resolve();
+  const leave = first.store.subscribe(() => {});
+  first.store.set({ card: cardWith({ state: "sent", followUp: { revision: 5, status: "ready", body: "" } }) });
+  first.editFollowUp("Keep my reply");
+  leave();
+  await Promise.resolve();
+  assert.deepEqual(sharedEditor("batch-0").store.get().pendingFollowUp, { revision: 5, text: "Keep my reply" });
+  first.discardFollowUpEdit();
 });

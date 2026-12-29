@@ -40,6 +40,8 @@ type Live = {
   aside: (Line & { owner: string | null }) | null;
   /** The end of the last request to take a turn. */
   taken: Promise<void>;
+  /** Retry ids belong to the whole call, including all side questions. */
+  accepted: Set<string>;
   updates: Numbered[];
   followers: number;
   left: NodeJS.Timeout | undefined;
@@ -110,7 +112,7 @@ export class VoiceCalls {
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
     this.#live.set(callId, {
-      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), updates: [], followers: 0, left: undefined, wake: new Set(),
+      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), accepted: new Set(), updates: [], followers: 0, left: undefined, wake: new Set(),
     });
     this.#lease(callId);
     return { callId };
@@ -127,11 +129,16 @@ export class VoiceCalls {
   async #take(callId: string, turn: NewTurn): Promise<void> {
     const { engine, log } = this.#deps;
     const live = this.#running(callId);
+    if (live.accepted.has(turn.turnId)) return;
     const { status, lastTurn } = engine.view(callId) ?? {};
     if (turn.aside && live.mode === 'standard' && (status === 'running' || status === 'waiting_approval')) return this.#askAside(callId, live, turn);
     if (status === 'waiting_approval') throw new HttpError(409, 'Answer the approval card in the chat first.');
     await this.#quiet(live);
-    if (status === 'running') await engine.stopTurn(callId);
+    this.#running(callId);
+    if (status === 'running') {
+      await engine.stopTurn(callId);
+      this.#running(callId);
+    }
     const isFirst = !lastTurn && status !== 'running';
     const context: string[] = [];
     if (!isFirst && turn.joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
@@ -145,6 +152,7 @@ export class VoiceCalls {
   async #askAside(callId: string, live: Live, turn: NewTurn): Promise<void> {
     const { engine } = this.#deps;
     await this.#quiet(live);
+    this.#running(callId);
     let { aside } = live;
     const context: string[] = [];
     if (aside?.owner === live.main.turnId) {
@@ -168,6 +176,7 @@ export class VoiceCalls {
     line.sentences = this.#sentences();
     const result = this.#deps.engine.post(line.sessionId, text, turnId, live.selection, live.persona, undefined, live.mode, undefined, 'user', undefined, context);
     if (result !== 'started' && result !== 'duplicate') throw new HttpError(409, 'The Bot could not take this turn. Start the call again.');
+    live.accepted.add(turnId);
   }
 
   async *follow(callId: string, after: number, closed: AbortSignal): AsyncGenerator<string> {
@@ -198,9 +207,11 @@ export class VoiceCalls {
   async end(callId: string): Promise<void> {
     const live = this.#live.get(callId);
     if (!live) return;
+    // Removing the call closes admission, including for turns resuming after a stop.
     this.#live.delete(callId);
     clearTimeout(live.left);
     for (const ring of live.wake) ring();
+    await live.taken;
     await this.#quiet(live);
     if (this.#deps.engine.view(callId)?.status === 'running') await this.#deps.engine.stopTurn(callId);
     this.#finish(callId, new Date().toISOString());

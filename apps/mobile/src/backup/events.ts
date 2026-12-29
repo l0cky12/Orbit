@@ -49,9 +49,9 @@ function describe(tool: string, input: unknown): { title: string; app: string; p
   }
 }
 
-function userMessage(seq: number, text: string): Item {
+function userMessage({ seq, text, turnId }: Extract<AgentEvent, { kind: 'turn_started' | 'chat_pending' }>): ItemOf<'text'> {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
-  const message = { id: `t${seq}`, kind: 'text', from: 'user' } as const;
+  const message = { id: `t${seq}`, kind: 'text', from: 'user', turnId } as const;
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
@@ -69,6 +69,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
+  const pending = new Map<string, string>();
   const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
   let clock: Intl.DateTimeFormat | undefined;
   let lastAt = 0;
@@ -84,16 +85,36 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
   for (const event of events) {
     const at = Date.parse(event.at);
     switch (event.kind) {
-      case 'turn_started':
+      case 'chat_pending': {
+        const message = userMessage(event);
+        if (event.notice !== undefined) {
+          add({ ...message, replyable: false });
+          add({ id: `notice${event.seq}`, kind: 'text', from: 'bot', md: event.notice, replyable: false });
+        } else {
+          add(message);
+          pending.set(event.turnId, message.id);
+        }
+        break;
+      }
+      case 'chat_cancel':
+        pending.delete(event.turnId);
+        add({ id: `end${event.seq}`, kind: 'note', label: 'Stopped' });
+        break;
+      case 'turn_started': {
         if (at - lastAt > GAP_MS) {
           clock ??= new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
           add({ id: `time${event.seq}`, kind: 'time', label: clock.format(at), at });
         }
-        if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event.seq, event.text));
+        const queued = pending.get(event.turnId);
+        if (queued) {
+          pending.delete(event.turnId);
+          edit('text', queued, () => ({ startedId: `t${event.seq}` }));
+        } else if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event));
         break;
+      }
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');
-        if (md) add({ id: `t${event.seq}`, kind: 'text', from: 'bot', md });
+        if (md) add({ id: `t${event.seq}`, kind: 'text', from: 'bot', md, turnId: event.turnId });
         break;
       }
       case 'tool_call': {

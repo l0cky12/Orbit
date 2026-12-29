@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CliLogin, NewConnector, Preset, PresetField, ServerInput } from "../../core/connectors/types";
 import { troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
+import { openDialog, toast, topDialog } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { client } from "./client";
 import { openConnector, openGitHubPage } from "./ConnectorDialog";
@@ -10,8 +10,10 @@ import { change, changeOrTell, connectorNow, useConnector, useOverview } from ".
 import { LEGACY_WORKSPACE, oauthOf, readLines, readPairs, TAILNET } from "./words";
 
 async function addAndOpen(connector: NewConnector, closeForm = true) {
+  const dialog = topDialog();
   const added = await change((client) => client.add(connector));
-  if (closeForm) closeDialog();
+  if (dialog !== topDialog()) return toast(`Added ${added.name} to Apps`);
+  if (closeForm) dialog?.close();
   openConnector(added.name);
   if (oauthOf(added.server)) changeOrTell((client) => client.startLogin(added.name));
 }

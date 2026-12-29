@@ -12,7 +12,54 @@ from test_wayland_harness import sym_name, xkb
 from computer_use import wl_portal
 from computer_use.wl_capture import Layout, Output
 from computer_use.wl_keys import Keymap, char_key, resolve_key
-from computer_use.wl_wire import WaylandError, WaylandUnsupported
+from computer_use.wl_wire import Connection, Proxy, WaylandDisconnected, WaylandError, WaylandUnsupported
+
+
+class WireWriteTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = Connection.__new__(Connection)
+        self.conn.closed = False
+        self.conn.sock = mock.Mock()
+
+    def test_unwritable_socket_disconnects_at_the_roundtrip_deadline(self):
+        self.conn.display = Proxy(self.conn, 1, "wl_display", 1)
+        self.conn.objects = {}
+        self.conn.next_id = 2
+        self.conn.sock.sendmsg.side_effect = [BlockingIOError(), AssertionError("retried after timeout")]
+        with mock.patch("select.select", return_value=([], [], [])) as wait:
+            with self.assertRaises(WaylandDisconnected):
+                self.conn.roundtrip(0.1)
+        self.assertLessEqual(wait.call_args.args[-1], 0.1)
+        self.conn.sock.close.assert_called_once()
+        self.assertTrue(self.conn.closed)
+
+    def test_readiness_without_progress_cannot_extend_the_deadline(self):
+        self.conn.sock.sendmsg.side_effect = [BlockingIOError(), AssertionError("deadline expired")]
+        with mock.patch("time.monotonic", return_value=0) as clock, mock.patch("select.select") as wait:
+            def delayed_readiness(read, write, errors, timeout):
+                clock.return_value += timeout
+                return [], write, []
+
+            wait.side_effect = delayed_readiness
+            with self.assertRaises(WaylandDisconnected):
+                self.conn._write(b"data", [])
+        self.assertTrue(self.conn.closed)
+
+    def test_zero_byte_send_disconnects(self):
+        self.conn.sock.sendmsg.side_effect = [0, AssertionError("retried zero byte send")]
+        with self.assertRaises(WaylandDisconnected):
+            self.conn._write(b"data", [])
+        self.assertTrue(self.conn.closed)
+
+    def test_partial_write_retries_only_unsent_bytes_and_sends_the_fd_once(self):
+        self.conn.sock.sendmsg.side_effect = [2, BlockingIOError(), 2]
+        with mock.patch("select.select", return_value=([], [self.conn.sock], [])) as wait:
+            self.conn._write(b"data", [42])
+        wait.assert_called_once()
+        calls = self.conn.sock.sendmsg.call_args_list
+        self.assertEqual([bytes(call.args[0][0]) for call in calls], [b"data", b"ta", b"ta"])
+        self.assertEqual([bool(call.args[1]) for call in calls], [True, False, False])
+        self.assertFalse(self.conn.closed)
 
 
 class ResolveKeyTests(unittest.TestCase):

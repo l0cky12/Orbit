@@ -37,6 +37,7 @@ export interface Model {
   readonly defaultEffort: Effort | null;
   readonly selection: Pick<Selection, "provider" | "model"> | null;
   readonly isConfigured: boolean;
+  readonly configuredEffort?: Effort | null;
 }
 
 /** What the next message will use. */
@@ -64,7 +65,7 @@ export function modelsOf({ configured, cli, api = [] }: Overview): readonly Mode
   const listed = [...cli, ...api].flatMap(listedBy);
   const configuredKey = listedKeyOf(keyOf(configured.provider, configured.model ?? ""), listed);
   if (listed.some(({ key }) => key === configuredKey)) {
-    return listed.map((model) => ({ ...model, isConfigured: model.key === configuredKey }));
+    return listed.map((model) => model.key === configuredKey ? { ...model, isConfigured: true, configuredEffort: configured.effort } : model);
   }
   const ready: Model = {
     key: configuredKey,
@@ -99,9 +100,10 @@ export function currentOf(choice: ModelChoice | undefined, overview: Overview | 
 }
 
 /** An explicit empty account follows the provider default even when the Bot has a pin. */
-export function choose({ name, efforts, defaultEffort, selection, isConfigured }: Model, wanted: Effort | null, account?: string): ModelChoice | null {
+export function choose({ name, efforts, defaultEffort, selection, isConfigured, configuredEffort }: Model, wanted: Effort | null, account?: string): ModelChoice | null {
   if (!selection || (isConfigured && !wanted && account === undefined)) return null;
-  const effort = wanted && efforts.includes(wanted) ? wanted : defaultEffort;
+  const fallback = configuredEffort !== undefined ? configuredEffort : defaultEffort;
+  const effort = wanted && efforts.includes(wanted) ? wanted : fallback;
   return { ...selection, name, ...(account && { account }), ...(effort && { effort }) };
 }
 

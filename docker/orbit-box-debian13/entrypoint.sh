@@ -28,7 +28,9 @@ if [[ ! -v ORBIT_HOME_ACCOUNT_ID ]]; then
   x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -rfbport 0 -rfbportv6 0 -unixsock "$ORBIT_RUN/vnc.sock" -forever -shared -nopw -quiet &
   services+=($!)
   openbox --config-file /opt/orbit/docker/orbit-box-debian13/desktop/openbox.xml &
+  services+=($!)
   tint2 -c /opt/orbit/docker/orbit-box-debian13/desktop/tint2rc &
+  services+=($!)
 fi
 
 node /opt/orbit/dist/main.js &

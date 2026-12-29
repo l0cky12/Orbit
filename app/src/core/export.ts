@@ -1,7 +1,8 @@
+import { MAX_IMPORT_CONVERSATIONS, WEB_COPIES_MB, planTransfer, type TransferFile } from "./transfer";
 import { gapIn } from "./activity";
 import { plainQuestions } from "./question-card";
 import { approvalOutcome } from "./text";
-import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
+import type { ApprovalItem, Bot, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
 const MAX_NAME = 60;
 
@@ -152,15 +153,26 @@ export function loadedItems({ conversations }: World, botId: string): readonly I
   return conversation.items.flatMap((item): readonly Item[] => (item.kind === "question" && item.card ? plainQuestions(item.card) : [item]));
 }
 
-export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date()): ExportFile | null {
+type Conversation = { bot: Pick<Bot, "id" | "name">; items: readonly Item[] };
+
+/** An imported copy adds a timestamp and four decimal Uint32s joined with hyphens. */
+const copyOf = (conversation: Conversation, exportedAt: string) => ({
+  ...conversation, exportedAt, importedAt: exportedAt, id: "4294967295-4294967295-4294967295-4294967295",
+});
+
+export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date(), maxMb = WEB_COPIES_MB): TransferFile | null {
   const bot = world.bots.find(({ id }) => id === botId);
   const items = loadedItems(world, botId);
   if (!bot || !items) return null;
   const { id, name } = bot;
   const fileName = `orbit-${safeName(name)}.${format}`;
   if (format === "json") {
-    const saved = { format: CONVERSATION_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), bot: { id, name }, items };
-    return { name: fileName, type: "application/json", text: `${JSON.stringify(saved, null, 2)}\n` };
+    const exportedAt = now.toISOString();
+    const author = { id, name };
+    return planTransfer(items, (part) => {
+      const saved = { format: CONVERSATION_FORMAT, version: EXPORT_VERSION, exportedAt, bot: author, items: part };
+      return { name: fileName, type: "application/json", text: `${JSON.stringify(saved, null, 2)}\n` };
+    }, { maxMb, count: Infinity, noun: "items", copies: (part) => [copyOf({ bot: author, items: part }, exportedAt)] });
   }
   const nameOf = (author: string) => world.bots.find((other) => other.id === author)?.name;
   const dateLabel = createDateLabel();
@@ -168,18 +180,28 @@ export function exportConversation(world: World, botId: string, format: ExportFo
   return { name: fileName, type: "text/markdown", text: `${parts.join("\n\n")}\n` };
 }
 
-export function exportWorkspace(world: World, now = new Date()): ExportFile | null {
-  const conversations = [];
+export function exportWorkspace(world: World, now = new Date(), maxMb = WEB_COPIES_MB): TransferFile | null {
+  const conversations: Conversation[] = [];
   for (const { id, name } of world.bots) {
     const items = loadedItems(world, id);
     if (!items) return null;
     conversations.push({ bot: { id, name }, items });
   }
   if (!conversations.length) return null;
-  const saved = { format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), conversations };
-  return {
-    name: `orbit-backup-${fileTime(now)}.json`,
-    type: "application/json",
-    text: `${JSON.stringify(saved, null, 2)}\n`,
-  };
+  const exportedAt = now.toISOString();
+  return planTransfer(conversations, (part) => {
+    const saved = { format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt, conversations: part };
+    return {
+      name: `orbit-backup-${fileTime(now)}.json`,
+      type: "application/json",
+      text: `${JSON.stringify(saved, null, 2)}\n`,
+    };
+  }, {
+    maxMb, count: MAX_IMPORT_CONVERSATIONS, noun: "conversations",
+    splitOne: ({ bot, items }) => {
+      const at = Math.ceil(items.length / 2);
+      return items.length > 1 ? [{ bot, items: items.slice(0, at) }, { bot, items: items.slice(at) }] : null;
+    },
+    copies: (part) => part.filter(({ items }) => items.length).map((entry) => copyOf(entry, exportedAt)),
+  });
 }

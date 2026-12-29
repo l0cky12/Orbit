@@ -1,11 +1,20 @@
-// node e2e/bench-tool-history.mjs <baseline-events.ts> <turns> <batch> [cpu-rate]
+// node e2e/bench-tool-history.mjs <baseline-checkout>/app/src/native/events.ts <turns> <batch> [cpu-rate]
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 
 const [, , baseline, turns, batch, rate] = process.argv;
-const modules = [baseline, 'app/src/native/events.ts'].map((path) =>
-  'data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(readFileSync(path, 'utf8'))).toString('base64'));
+const { build } = createRequire(new URL('../app/package.json', import.meta.url))('vite');
+async function bundle(path) {
+  const [{ output }] = await build({
+    configFile: false,
+    logLevel: 'error',
+    build: { lib: { entry: resolve(path), formats: ['es'] }, write: false, minify: false },
+  });
+  assert.ok(output.length === 1 && output[0].type === 'chunk', `Expected one module for ${path}`);
+  return 'data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64');
+}
+const modules = await Promise.all([baseline, 'app/src/native/events.ts'].map(bundle));
 
 async function measure({ modules, turns, batch }) {
   const folds = await Promise.all(modules.map((url) => import(url)));

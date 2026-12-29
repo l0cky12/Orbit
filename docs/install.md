@@ -150,7 +150,15 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Skydocked
 
-Skydocked contains an updater, but the app does not look for updates and has no button for it yet. Until it does, install each new version yourself.
+Open **Settings > Updates**, choose a channel and click **Check**. Skydocked does not check in the background. **Stable** (the default) checks the latest full release. **Nightly** checks the rolling `nightly` tag for earlier, less tested builds. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
+
+- **Skydocked is up to date** means the selected channel has no newer version. If an update appears, read the notes and choose **Update and restart** when ready.
+- **This build cannot check for updates** means the build lacks the verification key. The default source build has a placeholder. Install manually.
+- **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Try the other channel if appropriate, check again later, or install a package manually when available.
+
+### Install an update manually
+
+Use these steps for Arch, which updates through `makepkg`, and for builds without a working updater. [Back up your data](release-runbook.md#a-user-goes-back-to-an-older-version) before updating.
 
 1. Quit Skydocked from its tray menu.
 
@@ -173,7 +181,7 @@ Skydocked contains an updater, but the app does not look for updates and has no 
 
 ### How Skydocked checks an update
 
-The updater reads `latest.json` from the latest release on GitHub, over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
+The updater reads `latest.json` from the selected channel on GitHub over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
 
 1. The version in `latest.json` must be newer than the installed one. A beta such as `1.2.0-beta.3` is older than `1.2.0`.
 
@@ -244,17 +252,4 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 ### Release a version
 
-1. Set the same version in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`, and merge that change into `main`.
-
-2. Push a tag for that version, for example `v1.0.0`. The workflow fails if the tag does not match.
-
-3. When the workflow is done, download its files and publish them. Skydocked looks for `latest.json` in the latest release, so upload it with the packages.
-
-	```sh
-	gh run download <run-id> --dir release
-	gh release create v1.0.0 --verify-tag release/{orbit-desktop,orbit-linux}/* release/updater/latest.json
-	```
-
-The workflow does not make `SHA256SUMS` or its signature yet. Add both to the release, because [Check your download](#check-your-download) tells people to use them.
-
-`latest.json` lists the `.deb` and the AppImage only. The Arch package updates through `makepkg`.
+Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. The workflow does not publish a release or sign the checksum list.

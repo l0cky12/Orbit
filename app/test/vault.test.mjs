@@ -105,3 +105,36 @@ test("a finished import says what it did", () => {
   assert.equal(savedText({ added: 2, updated: 1, unchanged: 0 }), "2 added, 1 updated");
   assert.equal(savedText({ added: 0, updated: 0, unchanged: 0 }), "Nothing to save");
 });
+
+test("a late Vault read or preview cannot change which rows Save replaces", async () => {
+  const { importReader } = await load("/src/core/vault.ts");
+  for (const delay of ["read", "preview", "error"]) {
+    const slow = Promise.withResolvers();
+    const calls = [];
+    const seen = [];
+    const errors = [];
+    const previewA = { rows: [{ index: 0, status: "changed", isSuggested: false }] };
+    const previewB = { rows: [{ index: 0, status: "new", isSuggested: true }, { index: 1, status: "changed", isSuggested: false }] };
+    const choose = importReader({
+      previewImport: (text) => text === "A" ? slow.promise : previewB,
+      importRows: (...args) => calls.push(args),
+    }, (read) => seen.push(read), (error) => errors.push(error));
+    const first = choose({ size: 1, text: () => delay === "read" ? slow.promise : Promise.resolve("A") });
+    await Promise.resolve();
+    await choose(new File(["B"], "b.csv"));
+    if (delay === "error") slow.reject(new Error("late failure"));
+    else slow.resolve(delay === "read" ? "A" : previewA);
+    await first;
+    assert.deepEqual(errors, []);
+    assert.deepEqual(seen.map(({ preview }) => preview), [previewB]);
+    const [read] = seen;
+    await read.save(read.suggested);
+    await read.save(new Set([...read.suggested, 1]));
+    assert.deepEqual(calls, [["B", [0], []], ["B", [0, 1], [1]]]);
+    if (delay === "preview") {
+      await choose("A");
+      assert.notEqual(seen[1].id, read.id);
+      assert.deepEqual([...seen[1].suggested], []);
+    }
+  }
+});

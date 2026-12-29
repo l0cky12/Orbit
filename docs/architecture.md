@@ -324,7 +324,8 @@ The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no sp
 **Use** downloads a missing model, and sherpa-onnx with the first one. The shell checks each file against its SHA-256 before it moves the file into place. The model files come from a fixed commit on Hugging Face.
 The user can also name the folder of a model that another app downloaded. The shell checks its files in the same way and links to them.
 
-`detect_hardware` reads `/proc`, and the answer stays on the computer.
+`detect_hardware` reads `/proc` on Linux and uses Windows system APIs and the processor registry key on Windows.
+The answer stays on the computer and includes whether the offline voice runtime supports this platform.
 `recommend.ts` picks the most accurate model that is not slow on this hardware and knows the language of the user. A model may use half of the memory.
 The speed and memory numbers are estimates.
 

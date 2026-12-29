@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Shown } from "./editor";
 import { readLocal } from "../../../core/reminders";
 import type { FollowUp, GmailAction, GmailDraft } from "../../../core/cards/draft-send";
 
@@ -22,14 +23,18 @@ interface Props {
   original: GmailDraft;
   followUp: FollowUp;
   busy: boolean;
+  pending: Shown["pendingFollowUp"];
+  setText(text: string): void;
+  discardEdit(): void;
   act(action: GmailAction): Promise<void>;
 }
 
-export function GmailFollowUp({ original, followUp, busy, act }: Props) {
+export function GmailFollowUp({ original, followUp, busy, act, pending, setText, discardEdit }: Props) {
   const { email, threadId, revision, status, dueAt, body } = followUp;
   const [editingTime, setEditingTime] = useState(false);
   const [time, setTime] = useState("");
-  const [text, setText] = useState(body);
+  const text = pending?.text ?? body;
+  const changed = pending && pending.revision !== revision;
   const [later, setLater] = useState(false);
   let first = NaN;
   let second = NaN;
@@ -43,7 +48,7 @@ export function GmailFollowUp({ original, followUp, busy, act }: Props) {
   const validTime = due > Date.now();
   const draft = { ...original, account: email, threadId, cc: "", bcc: "", body: text };
   const composing = ["ready", "reviewed", "refused"].includes(status);
-  const reviewed = status === "reviewed" && text === body;
+  const reviewed = status === "reviewed" && !pending;
   const active = !["available", "sending", "sent", "uncertain"].includes(status);
   const thread = `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}#all/${encodeURIComponent(threadId)}`;
   return (
@@ -67,16 +72,24 @@ export function GmailFollowUp({ original, followUp, busy, act }: Props) {
         <p role="status">{messages[status]} {status === "scheduled" && dueAt && <time dateTime={dueAt}>{new Date(dueAt).toLocaleString()}</time>}</p>
         <a className="link-button" href={thread} target="_blank" rel="noreferrer">Open thread in Gmail</a>
       </>}
+      {pending && <>
+        {changed && <>
+          <p role="alert">This follow-up changed elsewhere. Compare your edit with the saved message before reviewing it.</p>
+          <div className="draft-text">{body || "(empty)"}</div>
+        </>}
+        {!composing && <div className="draft-text">{text}</div>}
+        <button className="link-button" disabled={busy} onClick={discardEdit}>Discard local edit</button>
+      </>}
       {composing && <>
         {!text && <button className="link-button" disabled={busy} onClick={() => setText("Hi, did you get a chance to look at my last message?")}>Draft a follow-up</button>}
         <p>From {email} to {draft.to} only</p>
         <p>Subject: {draft.subject}</p>
         <textarea className="draft-text" aria-label="Follow-up message" rows={4} disabled={busy} value={text} onChange={event => setText(event.target.value)} />
       </>}
-      {!composing && body && <div className="draft-text">{body}</div>}
+      {!composing && !changed && body && <div className="draft-text">{body}</div>}
       {active && <footer className="card-actions">
-        <button className="pill is-bare" disabled={busy} onClick={() => void act({ action: "cancel", revision })}>{body ? "Discard follow-up" : "Stop check"}</button>
-        {status !== "scheduled" && <button className="pill is-bare" disabled={busy || text !== body} onClick={() => void act({ action: "check", revision })}>Check again</button>}
+        <button className="pill is-bare" disabled={busy} onClick={() => void act({ action: "cancel", revision })}>{body || pending ? "Discard follow-up" : "Stop check"}</button>
+        {status !== "scheduled" && <button className="pill is-bare" disabled={busy || !!pending} onClick={() => void act({ action: "check", revision })}>Check again</button>}
         {composing && <button className="pill is-solid" disabled={busy || !text.trim()} onClick={() => void act({ action: reviewed ? "send" : "review", revision, draft })}>
           {reviewed ? "Send follow-up" : "Review follow-up"}
         </button>}

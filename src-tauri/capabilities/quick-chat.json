@@ -15,6 +15,7 @@
     "allow-discard-draft-card",
     "allow-draft-card",
     "allow-follow",
+    "allow-unfollow",
     "allow-hide-quick-chat",
     "allow-home-profile",
     "allow-home-revision",

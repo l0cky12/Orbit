@@ -115,6 +115,10 @@ pub struct Kokoro {
     interruptions: broadcast::Sender<String>,
 }
 
+pub(crate) fn available() -> bool {
+    Runtime::current().is_ok()
+}
+
 impl Kokoro {
     pub fn new(legacy: PathBuf, executable: PathBuf) -> Self {
         // Keep one model in memory, even when a caller auditions every pack.

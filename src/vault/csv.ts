@@ -13,7 +13,7 @@ export function parseCsv(text: string): string[][] {
     if (row.some((value) => value !== '')) rows.push(row);
     row = [];
   };
-  const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const source = text.replace(/^\uFEFF/, '');
   for (let at = 0; at < source.length; at++) {
     const letter = source[at] ?? '';
     if (isQuoted) {
@@ -22,8 +22,10 @@ export function parseCsv(text: string): string[][] {
       else isQuoted = false;
     } else if (letter === '"' && field === '') isQuoted = true;
     else if (letter === ',') endField();
-    else if (letter === '\n') endRow();
-    else field += letter;
+    else if (letter === '\r' || letter === '\n') {
+      endRow();
+      if (letter === '\r' && source[at + 1] === '\n') at++;
+    } else field += letter;
   }
   endRow();
   return rows;

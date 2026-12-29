@@ -48,6 +48,7 @@ const JOBS = [
   [/windows \(\d+\)/, 'A test of the Bot engine failed'],
   [/plan/i, 'main was not ready to build'],
   [/offer/i, 'The installer could not be stored'],
+  [/publish/i, 'The website upload failed'],
 ];
 export const explain = (job) => JOBS.find(([name]) => name.test(job))?.[1] ?? `The step "${plain(job)}" failed`;
 
@@ -55,7 +56,7 @@ const day = (stamp) => `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(
 const listed = (changes) => changes.map(({ number, title }) => `- ${plain(title)}${number ? ` (#${number})` : ''}`).join('\n') || '- Nothing new.';
 const linked = ({ name, url }) => `[${day(INSTALLER.exec(name)[1])}](${url})`;
 
-export function page({ outcome, good, changes, compared, failures, runUrl }) {
+export function page({ outcome, good, changes, compared, failures, runUrl, website }) {
   const [newest, ...older] = good;
   const since = compared ? 'Since the last good nightly:' : 'These are the latest changes in this build.';
   const parts = [];
@@ -66,6 +67,11 @@ export function page({ outcome, good, changes, compared, failures, runUrl }) {
     parts.push(`[See the whole run](${runUrl})`);
   } else if (newest) {
     parts.push(`## [Download the nightly of ${day(INSTALLER.exec(newest.name)[1])}](${newest.url})\n\nVersion \`${INSTALLER.exec(newest.name)[0].slice(18, -4)}\`. Sign in to GitHub first. It installs beside Skydocked, with its own chats.`);
+    if (website) {
+      parts.push(website === 'success'
+        ? 'GitHub has the installer. The [website](https://www.skydocked.com/download) upload succeeded.'
+        : `GitHub has the installer. The [website upload](${runUrl}) did not finish. Use the GitHub download above. The next scheduled run will retry if main is unchanged.`);
+    }
     parts.push(`**What changed**\n\n${since}\n\n${listed(changes)}`);
     parts.push(`**What to try**\n\n${stepsFor(changes).map((step, i) => `${i + 1}. ${step}`).join('\n')}`);
   }
@@ -81,14 +87,22 @@ const isMain = ref === 'refs/heads/main';
 const api = (path, ...more) => JSON.parse(execFileSync('gh', ['api', `repos/${repo}/${path}`, ...more], { encoding: 'utf8', maxBuffer: 1 << 28 }));
 const output = (values) => appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
 
-/** Only a night that passed every check stores an installer, so an installer marks a good night. */
+// A website receipt can be in a later run than its checked installer.
 function goodNightlies() {
-  const good = [];
   const { workflow_runs: runs } = api(`actions/workflows/nightly.yml/runs?branch=${encodeURIComponent(branch)}&per_page=100`);
+  const good = [];
+  const uploaded = new Set();
   for (const run of runs) {
     if (good.length === KEPT) break;
-    const installers = api(`actions/runs/${run.id}/artifacts?per_page=100`).artifacts.filter(({ name, expired }) => INSTALLER.test(name) && !expired);
-    if (installers[0]) good.push({ name: installers[0].name, sha: run.head_sha, url: `${server}/${repo}/actions/runs/${run.id}/artifacts/${installers[0].id}` });
+    if (isMain && run.event === 'pull_request') continue;
+    const assets = api(`actions/runs/${run.id}/artifacts?per_page=100`).artifacts.filter(asset => !asset.expired);
+    for (const { name } of assets) if (name.startsWith('website-')) uploaded.add(name.slice('website-'.length));
+    const installer = assets.find(({ name }) => INSTALLER.test(name));
+    if (installer) {
+      const { name, id } = installer;
+      const version = name.slice('Skydocked-Nightly-'.length, -4);
+      good.push({ name, version, published: uploaded.has(version), run: run.id, sha: run.head_sha, url: `${server}/${repo}/actions/runs/${run.id}/artifacts/${id}` });
+    }
   }
   return good;
 }
@@ -109,12 +123,16 @@ function assertHealthy() {
 }
 
 function plan() {
-  const [last] = goodNightlies();
-  output({ since: last?.sha ?? '' });
+  const [last, previous] = goodNightlies();
   if (event !== 'workflow_dispatch' && last?.sha === sha) {
+    if (isMain && event === 'schedule' && !last.published) {
+      output({ build: false, retry: last.run, version: last.version, since: previous?.sha ?? '' });
+      return appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Retrying the website upload of the [checked installer](${last.url}).\n`);
+    }
     output({ build: false });
     return appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Nothing was merged since the last good nightly, so there is nothing to build. [Download it again](${last.url})\n`);
   }
+  output({ since: last?.sha ?? '' });
   if (isMain) assertHealthy();
   const stamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()).replaceAll('-', '');
   output({ build: true, version: `${stamp}.${process.env.GITHUB_RUN_NUMBER}` });
@@ -144,7 +162,7 @@ function report() {
   const withSteps = changes.map((change) => ({ ...change, steps: change.number ? stepsIn(api(`pulls/${change.number}`).body) : [] }));
   const failures = outcome === 'failed' ? failuresOf() : [];
   const runUrl = `${server}/${repo}/actions/runs/${runId}`;
-  const body = page({ outcome, good, changes: withSteps, compared, failures, runUrl });
+  const body = page({ outcome, good, changes: withSteps, compared, failures, runUrl, website: isMain ? process.env.WEBSITE : undefined });
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
   // A pull request only shows what the page would say.
   if (isMain) savePage(body, body);

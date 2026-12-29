@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { openWindow } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { markdownOf, resendOf } = await load("/src/components/chat/resend.ts");
 
 const said = (id, from, md, more) => ({ id, kind: "text", from, md, ...more });
-const question = said("u1", "user", "Plan the **trip**");
-const answer = said("b1", "bot", "# Trip\n\nTake the train.");
-const followUp = said("u2", "user", "And the `hotel`?", { replyTo: "Trip" });
-const lastAnswer = said("b2", "bot", "Near the harbour.");
+const question = said("u1", "user", "Plan the **trip**", { turnId: "one" });
+const answer = said("b1", "bot", "# Trip\n\nTake the train.", { turnId: "one" });
+const followUp = said("u2", "user", "And the `hotel`?", { replyTo: "Trip", turnId: "two" });
+const lastAnswer = said("b2", "bot", "Near the harbour.", { turnId: "two" });
 const chat = [question, answer, followUp, lastAnswer];
 
 test("Copy as Markdown copies the source of a text message", () => {
@@ -54,9 +57,84 @@ test("Ask again is gone once a newer reply arrives", () => {
 test("a reply to no message, or to files, offers nothing", () => {
   const files = { id: "f1", kind: "files", from: "user", items: [{ name: "plan.pdf" }] };
   assert.equal(resendOf([answer], "b1"), null);
-  assert.equal(resendOf([question, files, answer], "b1"), null);
+  assert.equal(resendOf([{ ...question, turnId: "earlier" }, files, answer], "b1"), null);
 });
 
 test("a message that is not in the chat offers nothing", () => {
   assert.equal(resendOf(chat, "gone"), null);
+});
+
+const event = (seq, kind, turnId, more) => ({ seq, at: "2026-12-01T09:00:00Z", kind, turnId, ...more });
+const reply = (seq, turnId) => event(seq, "assistant_message", turnId, { content: [{ type: "text", text: "Done" }] });
+
+test("Ask again follows the originating turn across out-of-order replies and queued follow-ups", () => {
+  const first = addEvents(emptyChat, [
+    event(1, "turn_started", "a", { text: "A" }),
+    event(2, "turn_started", "b", { text: "B" }),
+    reply(3, "b"), event(4, "turn_ended", "b", { status: "completed" }),
+    reply(5, "a"), event(6, "turn_ended", "a", { status: "completed" }),
+  ]);
+  assert.deepEqual(resendOf(first.items, "t5"), { label: "Ask again", text: "A" });
+  const waiting = addEvents(first, [
+    event(7, "chat_pending", "next", { text: "> Done\n\nFollow up" }),
+    event(8, "turn_started", "other", { text: "Different" }),
+  ]);
+  const { items } = addEvents(waiting, [
+    event(9, "turn_started", "next", { text: "> Done\n\nFollow up" }), reply(10, "next"),
+  ]);
+  assert.deepEqual(items.filter(item => item.turnId === "next").map(item => item.id), ["t7", "t10"]);
+  assert.deepEqual(resendOf(items, "t10"), { label: "Ask again", text: "> Done\n\nFollow up" });
+});
+
+test("Ask again refuses missing or ambiguous turn associations", () => {
+  const prompt = event(1, "turn_started", "a", { text: "A" });
+  for (const events of [
+    [prompt, reply(2, undefined)],
+    [prompt, reply(2, "b")],
+    [prompt, { ...prompt, seq: 2, text: "B" }, reply(3, "a")],
+  ]) {
+    const { items } = addEvents(emptyChat, events);
+    assert.equal(resendOf(items, items.at(-1).id), null);
+  }
+});
+
+test("neither side of a routing notice offers Reply or an inferred Ask again", async () => {
+  const { canReply } = await load("/src/components/chat/resend.ts");
+  const { items } = addEvents(emptyChat, [
+    event(1, "turn_started", "a", { text: "A" }), reply(2, "a"),
+    event(3, "chat_pending", "b", { text: "More" }),
+    event(4, "chat_pending", "c", { text: "Which?", notice: "Which request?" }),
+  ]);
+  assert.equal(resendOf(items, "notice4"), null);
+  assert.deepEqual(items.filter(item => canReply(item, true)).map(item => item.id), ["t1", "t2", "t3"]);
+
+  openWindow("?freeze");
+  globalThis.Element = class {};
+  document.querySelectorAll = () => [];
+  document.getElementById = () => ({});
+  const { Messages } = await load("/src/components/chat/Messages.tsx");
+  const { openMessageMenu } = await load("/src/components/chat/menus.tsx");
+  const { overlays } = await load("/src/ui/overlay-state.ts");
+  for (const item of items.filter(item => item.kind === "text")) {
+    const html = renderToStaticMarkup(createElement(Messages, { botId: "pip", items: [item] }));
+    const expected = ["t1", "t2", "t3"].includes(item.id);
+    assert.equal(html.includes('data-action="reply"'), expected);
+    openMessageMenu({ x: 0, y: 0 }, "pip", item);
+    assert.equal(overlays.get().menus[0].entries.some(entry => entry.label === "Reply"), expected);
+  }
+});
+
+test("simulated messages retain their turn association after saving", async t => {
+  const { createMock } = await load("/src/core/mock.ts");
+  const { parseWorld } = await load("/src/core/saved.ts");
+  let saved;
+  const mock = createMock({ saved: { read: () => undefined, write: value => { saved = value; } }, delay: 0 });
+  await mock.load();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mock.send({ botId: "pip", text: "Which train?" });
+  t.mock.timers.tick(2000);
+  await new Promise(resolve => setImmediate(resolve));
+  const items = parseWorld(saved).conversations.pip;
+  const answer = items.at(-1);
+  assert.deepEqual(resendOf(items, answer.id), { label: "Ask again", text: "Which train?" });
 });

@@ -3,7 +3,7 @@ import { DaemonError } from '../src/api/client';
 import { AgentEvent } from '../src/api/schema';
 import { draftStatus, unsentStatus } from '../src/chat/draft-status';
 import { createRoomSend } from '../src/rooms/send';
-import { createChats, type Chat } from '../src/state/chat';
+import { createChats, pauseFor, type Chat } from '../src/state/chat';
 import { createConnection, createDrafts, type Connection } from '../src/state/connection';
 import { fakeFetch, json, memoryVault, randomBytes } from './helpers';
 
@@ -271,8 +271,8 @@ test('an edited message waits while Skydocked cannot be asked, and nothing is lo
 test('the text of a message that is both unsent and a draft, after a crash between the two writes, is one message', async () => {
   const vault = memoryVault();
   const connection = connect(vault);
-  connection.unsent.keep('s1', { turnId: 'earlier', text: 'Pay the bill', problem: 'offline' });
-  connection.drafts.keep('s1', { text: 'Pay the bill' });
+  connection.unsent.keep('s1', { turnId: 'earlier', draftId: 'origin', text: 'Pay the bill', problem: 'offline' });
+  connection.drafts.keep('s1', { id: 'origin', text: 'Pay the bill' });
   await Promise.all([connection.unsent.flush(), connection.drafts.flush()]);
   const { chat } = openChat(connection);
   expect(chat.store.get().outgoing).toMatchObject({ turnId: 'earlier' });
@@ -362,4 +362,168 @@ test('a message that does not come from the message box, such as one from Siri, 
   expect(fake.post).toHaveBeenCalledOnce();
   expect(chat.draft()).toBe('Half of a thought');
   expect(fake.events).not.toHaveBeenCalled();
+});
+
+test('a failed draft read merges edits on retry without overwriting other chats', async () => {
+  const vault = memoryVault({ 'orbit.drafts': JSON.stringify({ a: { text: 'A' }, b: { text: 'B' }, damaged: 7 }) });
+  const drafts = createDrafts(vault);
+  vi.spyOn(vault, 'read').mockRejectedValueOnce(new Error('locked'));
+  await drafts.restore();
+  expect(drafts.store.get().saving).toBe('failed');
+  drafts.keep('c', { text: 'C' });
+  await drafts.flush();
+  expect(drafts.store.get().byChat).toEqual({ a: { text: 'A' }, b: { text: 'B' }, c: { text: 'C' } });
+  expect(JSON.parse(vault.saved['orbit.drafts']!)).toEqual({ ...drafts.store.get().byChat, damaged: 7 });
+});
+
+test('a failed outbox write stops the post and leaves the draft on disk', async () => {
+  const { connection, vault, fetch } = await signedIn();
+  const { chat, fake } = openChat(connection);
+  const write = vault.write;
+  vault.write = async (key, value) => {
+    if (key.startsWith('orbit.unsent')) throw new Error('outbox unavailable');
+    await write(key, value);
+  };
+  chat.type('Keep me');
+  await chat.send('Keep me');
+  expect(fake.post).not.toHaveBeenCalled();
+  await connection.drafts.flush();
+  const next = await restart(vault, fetch);
+  expect(openChat(next).chat.draft()).toBe('Keep me');
+  expect(next.unsent.store.get().byChat).toEqual({});
+});
+
+test('a newer draft and the original message survive a delayed outbox failure', async () => {
+  const { connection, vault, fetch } = await signedIn();
+  const { chat, fake } = openChat(connection);
+  const write = vault.write;
+  let fail!: (error: Error) => void;
+  vault.write = async (key, value) => {
+    if (key.startsWith('orbit.unsent')) {
+      await new Promise<void>((_, reject) => { fail = reject; });
+    }
+    await write(key, value);
+  };
+  chat.type('First');
+  const sending = chat.send('First');
+  await vi.waitFor(() => expect(fail).toBeDefined());
+  chat.type('Second');
+  await connection.drafts.flush();
+  vault.write = write;
+  fail(new Error('locked'));
+  await sending;
+  await connection.unsent.flush();
+  expect(fake.post).not.toHaveBeenCalled();
+  const reopened = openChat(await restart(vault, fetch)).chat;
+  expect(reopened.draft()).toBe('Second');
+  expect(reopened.store.get().outgoing).toMatchObject({ text: 'First', problem: expect.any(String) });
+});
+
+test('a second chat queuing a write does not cancel an in-flight outbox handoff', async () => {
+  const { connection, vault } = await signedIn();
+  const { chat, fake } = openChat(connection);
+  const write = vault.write;
+  let release!: () => void;
+  vault.write = async (key, value) => {
+    if (key.startsWith('orbit.unsent')) {
+      vault.write = write;
+      await new Promise<void>(resolve => { release = resolve; });
+    }
+    await write(key, value);
+  };
+  chat.type('First');
+  const sending = chat.send('First');
+  await vi.waitFor(() => expect(release).toBeDefined());
+  connection.unsent.keep('s2', { turnId: 'second', text: 'Second', problem: 'offline' });
+  release();
+  await sending;
+  await connection.unsent.flush();
+  expect(fake.post).toHaveBeenCalledOnce();
+  expect(chat.draft()).toBe('');
+  expect(connection.unsent.store.get().byChat.s2?.text).toBe('Second');
+});
+
+test('a completed room send leaves a new sender’s draft intact', async () => {
+  const drafts = createDrafts(memoryVault(), '', 0);
+  const open = () => createRoomSend({ client: { postToRoom: async () => ({ result: 'started' }) }, roomId: 'r', drafts });
+  const first = open();
+  first.type('A');
+  const sending = first.send();
+  open().type('B');
+  await sending;
+  expect(open().store.get().text).toBe('B');
+});
+
+test.each([false, true])('editing a failed reply checks earlier delivery and keeps its target (new quote %s)', async (changeQuote) => {
+  const { connection } = await signedIn();
+  const { chat, fake } = openChat(connection);
+  chat.reply('e1', 'Quote');
+  chat.type(chat.draft() + 'Answer');
+  fake.post.mockRejectedValueOnce(offline());
+  await chat.send(chat.draft());
+  await chat.edit();
+  expect(connection.drafts.store.get().byChat.s1?.replyTo).toBe('e1');
+  if (changeQuote) chat.reply('e2', 'Other');
+  await chat.send(chat.draft());
+  expect(fake.events).toHaveBeenCalledOnce();
+  expect(fake.post.mock.calls[1]?.[1]).toMatchObject({ replyTo: changeQuote ? 'e2' : 'e1' });
+});
+
+test('choosing Reply after editing a delivered message still checks the lost acknowledgement', async () => {
+  const sessions: Record<string, AgentEvent[]> = {};
+  const { chat, fake } = openChat(connect(), client(sessions));
+  fake.post.mockRejectedValueOnce(offline());
+  chat.type('Yes');
+  await chat.send(chat.draft());
+  const id = fake.post.mock.calls[0]![1].turnId;
+  sessions.s1 = [turn(1, id, 'Yes'), done(2, id)];
+  await chat.edit();
+  chat.reply('e2', 'Other');
+  await chat.send(chat.draft());
+  expect(chat.store.get().problem).toContain('already reached');
+  expect(fake.post).toHaveBeenCalledOnce();
+});
+
+test.each([undefined, 'older'])('a retry preserves an independent matching draft (original id %s)', async draftId => {
+  const connection = connect();
+  connection.unsent.keep('s1', { draftId, turnId: 't1', text: 'Yes', problem: 'offline' });
+  connection.drafts.keep('s1', { text: 'Yes', id: 'newer' });
+  const { chat } = openChat(connection);
+  expect(chat.draft()).toBe('Yes');
+  await chat.retry();
+  expect(chat.draft()).toBe('Yes');
+});
+
+test('a reply needs a body and a separator, and removing the quote makes the text independent', async () => {
+  const { chat, fake } = openChat(connect());
+  chat.reply('e1', 'Quote');
+  expect(chat.canSubmit(chat.draft())).toBe(false);
+  chat.type('> Quote\nAnswer');
+  expect(chat.canSubmit(chat.draft())).toBe(false);
+  await chat.send(chat.draft());
+  expect(fake.post).not.toHaveBeenCalled();
+  chat.type('> Quote\n\nAnswer');
+  expect(chat.canSubmit(chat.draft())).toBe(true);
+  chat.type('Answer');
+  await chat.send(chat.draft());
+  expect(fake.post.mock.calls[0]?.[1]).not.toHaveProperty('replyTo');
+});
+
+test('retry delays release abort listeners after timeout and abort', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const add = vi.spyOn(controller.signal, 'addEventListener');
+  const remove = vi.spyOn(controller.signal, 'removeEventListener');
+  for (let i = 0; i < 10; ++i) {
+    const wait = pauseFor(100, controller.signal);
+    await vi.advanceTimersByTimeAsync(100);
+    await wait;
+  }
+  const last = pauseFor(100, controller.signal);
+  controller.abort();
+  await last;
+  await pauseFor(100, controller.signal);
+  expect(add).toHaveBeenCalledTimes(11);
+  expect(remove.mock.calls).toEqual(add.mock.calls);
+  expect(vi.getTimerCount()).toBe(0);
 });

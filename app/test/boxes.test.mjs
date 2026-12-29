@@ -67,3 +67,23 @@ test("a simulated box starts, stops and goes away", async () => {
   await client.destroy("homelab", "research");
   assert.equal(await state(), undefined);
 });
+
+test("detaching a simulated host hides its boxes until the same address returns", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = sampleClient({ startMs: 10 });
+  const address = "ssh://orbit@home";
+  await client.attach({ name: "old", address });
+  await client.create("old", "live");
+  await client.create("old", "gone");
+  t.mock.timers.tick(10);
+  await client.destroy("old", "gone");
+  await client.create("old", "booting");
+  await client.detach("old");
+  assert.deepEqual(await client.overview(), []);
+  await client.attach({ name: "old", address: "ssh://orbit@other" });
+  t.mock.timers.tick(10);
+  await client.attach({ name: "new", address });
+  const [other, home] = await client.overview();
+  assert.deepEqual(other.boxes, []);
+  assert.deepEqual(home.boxes, [{ name: "booting", state: "running" }, { name: "live", state: "running" }]);
+});

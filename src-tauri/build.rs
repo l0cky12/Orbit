@@ -79,6 +79,7 @@ const COMMANDS: &[&str] = &[
     "follow_browser",
     "follow_routines",
     "follow_run",
+    "unfollow",
     "forget_bot",
     "get_permissions",
     "google_overview",

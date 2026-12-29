@@ -17,7 +17,7 @@ const STEPS: Readonly<Record<string, (at: number, last: number) => number>> = {
 
 const held = ({ altKey, ctrlKey, metaKey }: KeyboardEvent) => altKey || ctrlKey || metaKey;
 
-const visible = (scope: ParentNode, selector: string) => [...scope.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility());
+const visible = (scope: ParentNode, selector: string) => [...scope.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility({ visibilityProperty: true }));
 
 /** Returns whether the key belongs to the list that has the focus. At either end the focus stays put. */
 export function moveInList(event: KeyboardEvent) {

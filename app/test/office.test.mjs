@@ -24,7 +24,7 @@ test("the composer saves nothing before Send and only delivers selected text", a
       enforce: "pre",
       load(id) {
         if (id.endsWith("/ui/actions.ts")) return "export const requests = [], isReady = () => true, sendMessage = text => requests.push(text), focusComposer = () => {}";
-        if (id.endsWith("/ui/session.ts")) return "export const currentBot = () => ({id:'a'}), view = {get: () => ({drafts:{a:'Read'}})}";
+        if (id.endsWith("/ui/session.ts")) return "export const currentBot = () => ({id:'a'}), state = {drafts:{a:'Read'}, replyTo:null}, view = {get: () => state}";
         if (id.endsWith("/ui/interview.ts")) return "export const isInterviewing = () => false";
         if (id.endsWith("/ui/overlay-state.ts")) return "export const toast = message => {throw Error(message)}";
         if (id.endsWith("/native/documents.ts")) return "export const isMainWindow = true";
@@ -46,6 +46,18 @@ test("the composer saves nothing before Send and only delivers selected text", a
   await assert.rejects(chat.sendWithFiles("a", "Read"), /Select text/);
   chat.selectOffice("a", item, [1]);
   assert.deepEqual(requests, []);
+  const { state } = await server.ssrLoadModule("/src/ui/session.ts");
+  const files = pending.get().files.a;
+  for (const target of ["t2", null]) {
+    state.replyTo = "t1";
+    const sending = chat.sendWithFiles("a", "Read");
+    state.replyTo = target;
+    await assert.rejects(sending, /reply.*send again/i);
+    assert.equal(state.replyTo, target);
+    assert.equal(state.drafts.a, "Read");
+    assert.equal(pending.get().files.a, files);
+    assert.deepEqual(requests, []);
+  }
   await chat.sendWithFiles("a", "Read");
   assert.equal(requests.length, 1);
   assert.deepEqual(JSON.parse(requests[0].split("\n\n")[1]).excerpts, [item.office.rows[1]]);

@@ -11,7 +11,7 @@ const CANNOT_CHECK = 'The earlier version of this message may have reached Skydo
 const REPLAY_LIMIT = 512;
 const REPLAY_MS = 8;
 
-type Delivery = { turnId: string; text: string; problem: string | null; replyTo?: string | undefined; selection?: Selection | undefined };
+type Delivery = { draftId?: string; turnId: string; text: string; problem: string | null; replyTo?: string | undefined; selection?: Selection | undefined };
 export type Outgoing = Delivery & { more?: Delivery[] | undefined };
 export type ChatState = {
   sessionId: string | null;
@@ -27,7 +27,7 @@ export type ChatState = {
 };
 
 type ChatClient = Pick<DaemonClient, 'session' | 'createSession' | 'events' | 'post' | 'stop' | 'decide' | 'settleQuestionCard' | 'stream'>;
-type UnsentMessages = Pick<Unsent, 'store' | 'keep'>;
+type UnsentMessages = Pick<Unsent, 'store' | 'keep' | 'flush'>;
 type DraftMessages = Pick<Drafts, 'store' | 'keep' | 'flush'>;
 type Options = {
   client: ChatClient;
@@ -52,7 +52,10 @@ export type Chat = {
   draft(): string;
   /** Keeps what you type on the phone, in this conversation, until you send or delete it. */
   type(text: string): void;
+  canSubmit(text: string): boolean;
   send(text: string): Promise<void>;
+  resend(text: string): Promise<void>;
+  sendFromInbox(text: string, turnId: string, accepted: () => void): Promise<void>;
   sendSpoken(text: string): string;
   retry(): Promise<void>;
   /** Removes the message that did not arrive, and gives back its text. */
@@ -66,7 +69,7 @@ export type Chat = {
   choose(selection: Selection | null): void;
   dismissProblem(): void;
 };
-export type Chats = { open(options: Omit<Options, 'unsent' | 'drafts'>): Chat };
+export type Chats = { accepted(turnId: string): Promise<string | undefined>; open(options: Omit<Options, 'unsent' | 'drafts'>): Chat };
 
 export const selectionOf = ({ chosen, transcript }: ChatState): Selection | null => (chosen === undefined ? transcript.selection : chosen);
 
@@ -80,24 +83,27 @@ const randomId = () => `phone-${Date.now().toString(36)}-${Math.random().toStrin
 const isApproval = (event: AgentEvent) => event.kind === 'waiting_approval' || event.kind === 'approval_decided' ||
   (event.kind === 'tool_call' && event.access === 'needs_approval');
 
-const pauseFor = (ms: number, signal: AbortSignal) =>
+export const pauseFor = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener('abort', () => {
+    if (signal.aborted) return resolve();
+    const finish = () => {
       clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
       resolve();
-    });
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish);
   });
 
 export function createChat({ client, sessionId, unsent, drafts, selection, newId = randomId, wait = pauseFor, random = Math.random }: Options): Chat {
   const restored = unsent.store.get().byChat[sessionId ?? NEW_CHAT];
   const typedBefore = drafts?.store.get().byChat[sessionId ?? NEW_CHAT];
-  /** A crash between the two writes of a send can leave the text both as unsent and as a draft. It is one message. */
-  if (restored && typedBefore?.text.trim() === restored.text) drafts?.keep(sessionId ?? NEW_CHAT, null);
   const confirmed = new Set<string>();
   const pending = new Map<string, Delivery>();
   if (restored) {
     const { more = [], ...first } = restored;
+    // A crash during a send can leave two copies. Only a shared draft ID proves they are the same message.
+    if (typedBefore?.id && [first, ...more].some(item => item.draftId === typedBefore.id)) drafts?.keep(sessionId ?? NEW_CHAT, null);
     for (const item of [first, ...more]) pending.set(item.turnId, { ...item, problem: item.problem ?? UNCONFIRMED });
   }
   let opening: Promise<string> | undefined;
@@ -246,18 +252,50 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     return kept?.text.trim() === text.trim() ? kept : undefined;
   };
 
+  function canSubmit(text: string) {
+    if (!text.trim()) return false;
+    return !draftFor(text)?.replyTo || /^> [^\n]+\n\n\s*\S/.test(text);
+  }
+
   /** Keeps the message on the phone from the moment it leaves until the computer accepts it, even if the chat is closed by then. */
-  async function deliver(item: Delivery, spoken = false) {
+  async function deliver(item: Delivery, accepted?: () => void) {
     const { turnId, text, selection, replyTo } = item;
+    const previous = pending.get(turnId);
     pending.set(turnId, { ...item, problem: null });
     savePending();
-    if (!spoken && draftFor(text)) drafts?.keep(savedAs(), null);
+    if ((!previous && item.draftId) || accepted) {
+      await unsent.flush();
+      if (!pending.has(turnId)) return;
+      const durable = unsent.store.get();
+      const saved = durable.byChat[savedAs()];
+      if (durable.saving !== 'saved' || !saved || ![saved, ...(saved.more ?? [])].some(entry => entry.turnId === turnId)) {
+        const problem = 'Could not save the outgoing message. Unlock the phone and try again.';
+        // If typing has replaced this draft, the outbox is the only copy left to retry.
+        if (item.draftId && drafts?.store.get().byChat[savedAs()]?.id !== item.draftId) {
+          pending.set(turnId, { ...item, problem });
+        } else {
+          pending.delete(turnId);
+        }
+        savePending();
+        await drafts?.flush();
+        store.set({ problem });
+        return;
+      }
+      if (item.draftId && drafts?.store.get().byChat[savedAs()]?.id === item.draftId) drafts.keep(savedAs(), null);
+      try {
+        accepted?.();
+      } catch (error) {
+        pending.set(turnId, { ...item, problem: UNCONFIRMED });
+        savePending();
+        throw error;
+      }
+    }
     try {
       let id = store.get().sessionId;
       if (id === null) {
         opening ??= client.createSession(titleFrom(text)).then(session => {
           const draft = drafts?.store.get().byChat[NEW_CHAT];
-          if (draft) {
+          if (draft && !turnId.startsWith('inbox-')) {
             drafts?.keep(session.id, draft);
             drafts?.keep(NEW_CHAT, null);
           }
@@ -287,7 +325,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
    */
   async function isAbsent(turnId: string): Promise<boolean> {
     const { sessionId: id } = store.get();
-    if (id === null) return clearReplaced(true);
+    if (id === null) return clearReplaced(turnId, true);
     try {
       let after = store.get().transcript.lastSeq;
       for (;;) {
@@ -304,13 +342,15 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     }
     const arrived = store.get().transcript.entries.some((entry) => entry.kind === 'user' && entry.turnId === turnId);
     if (arrived) store.set({ problem: EARLIER_ARRIVED });
-    return clearReplaced(!arrived);
+    return clearReplaced(turnId, !arrived);
   }
 
   /** Whether the earlier version is known to be absent or present, the edited text no longer needs the check. */
-  function clearReplaced(isGone: boolean): boolean {
+  function clearReplaced(turnId: string, isGone: boolean): boolean {
     const earlier = drafts?.store.get().byChat[savedAs()];
-    if (earlier?.replaces) drafts?.keep(savedAs(), { text: earlier.text });
+    if (earlier?.replaces !== turnId) return false;
+    const { replaces: _checked, ...draft } = earlier;
+    drafts?.keep(savedAs(), draft);
     return isGone;
   }
 
@@ -336,8 +376,12 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
       resume();
     },
     draft: () => drafts?.store.get().byChat[savedAs()]?.text ?? '',
+    canSubmit,
     reply(id, quote) {
-      drafts?.keep(savedAs(), { text: '> ' + quote.replace(/\s+/g, ' ').slice(0, 80) + '\n\n' + this.draft(), replyTo: id });
+      const earlier = drafts?.store.get().byChat[savedAs()];
+      const body = earlier?.replyTo ? earlier.text.replace(/^> [^\n]+\n\n/, '') : this.draft();
+      const text = '> ' + quote.replace(/\s+/g, ' ').slice(0, 80) + '\n\n' + body;
+      drafts?.keep(savedAs(), { text, replyTo: id, ...(earlier?.replaces && { replaces: earlier.replaces }) });
     },
     type(text) {
       const earlier = drafts?.store.get().byChat[savedAs()];
@@ -349,27 +393,55 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     sendSpoken(text) {
       const turnId = newId();
       const choice = selectionOf(store.get());
-      void deliver({ turnId, text, problem: null, ...(choice && { selection: choice }) }, true);
+      void deliver({ turnId, text, problem: null, ...(choice && { selection: choice }) });
       return turnId;
+    },
+    async resend(text) {
+      const choice = selectionOf(store.get());
+      await deliver({ turnId: newId(), text, problem: null, ...(choice && { selection: choice }) });
+    },
+    async sendFromInbox(text, turnId, accepted) {
+      const choice = selectionOf(store.get());
+      await deliver({ turnId, text, problem: null, ...(choice && { selection: choice }) }, accepted);
     },
     async send(typed) {
       const text = typed.trim();
-      if (!text || isChecking) return;
+      if (!canSubmit(typed) || isChecking) return;
       if ([...pending.values()].some(item => !item.problem && item.text === text && !draftFor(text))) return;
-      const replyTo = draftFor(text)?.replyTo;
-      if (replyTo && !text.includes('\n\n')) return;
-      if (draftFor(text)?.followUpId) return;
-      const replaces = draftFor(text)?.replaces;
+      const original = draftFor(text);
+      if (original?.id && [...pending.values()].some(item => item.draftId === original.id)) return;
+      const replyTo = original?.replyTo;
+      if (original?.followUpId) return;
+      const replaces = original?.replaces;
       if (replaces) {
         isChecking = true;
         try {
-          if (!(await isAbsent(replaces))) return;
+          if (!(await isAbsent(replaces)) || !draftFor(text)) return;
         } finally {
           isChecking = false;
         }
       }
       const choice = selectionOf(store.get());
-      await deliver({ turnId: newId(), text, problem: null, ...(choice && { selection: choice }), ...(replyTo && { replyTo }) });
+      const turnId = newId();
+      const draft = draftFor(text);
+      const draftId = draft && (draft.id ?? randomId());
+      if (draft && drafts && draftId) {
+        // Save the shared identity first. A restart between the two writes can
+        // then distinguish the original draft from a new one with the same text.
+        if (!draft.id) drafts.keep(savedAs(), { ...draft, id: draftId });
+        isChecking = true;
+        try {
+          await drafts.flush();
+          if (drafts.store.get().saving !== 'saved') {
+            store.set({ problem: 'Could not save this draft. Unlock the phone and try again.' });
+            return;
+          }
+          if (drafts.store.get().byChat[savedAs()]?.id !== draftId) return;
+        } finally {
+          isChecking = false;
+        }
+      }
+      await deliver({ turnId, text, problem: null, ...(draftId && { draftId }), ...(choice && { selection: choice }), ...(replyTo && { replyTo }) });
     },
     async retry() {
       const { outgoing } = store.get();
@@ -387,12 +459,13 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
       const key = savedAs();
       const text = [outgoing.text, drafts?.store.get().byChat[key]?.text].filter(Boolean).join('\n');
       // The earlier send may have reached Skydocked even though the phone never heard, so the edited text remembers it.
-      drafts?.keep(key, { text, replaces: outgoing.turnId });
-      pending.delete(outgoing.turnId);
+      drafts?.keep(key, { text, replaces: outgoing.turnId, ...(outgoing.replyTo && { replyTo: outgoing.replyTo }) });
       // The unsent copy goes only once the draft is safe on the phone.
       await drafts?.flush();
-      if (!drafts || drafts.store.get().saving !== 'failed') savePending();
-      else pending.set(outgoing.turnId, outgoing);
+      if ((!drafts || drafts.store.get().saving === 'saved') && pending.get(outgoing.turnId) === outgoing) {
+        pending.delete(outgoing.turnId);
+        savePending();
+      }
       return text;
     },
     async stop(target) {
@@ -423,6 +496,15 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
 export function createChats(unsent: UnsentMessages, drafts?: DraftMessages): Chats {
   const busy = new Map<string, { client: ChatClient; chat: Chat }>();
   return {
+    async accepted(turnId) {
+      await unsent.flush();
+      const { byChat, saving } = unsent.store.get();
+      if (saving !== 'saved') return;
+      return Object.keys(byChat).find(id => {
+        const item = byChat[id];
+        return item?.turnId === turnId || item?.more?.some(other => other.turnId === turnId);
+      });
+    },
     open(options) {
       const kept = busy.get(options.sessionId ?? NEW_CHAT);
       if (kept?.client === options.client) return kept.chat;

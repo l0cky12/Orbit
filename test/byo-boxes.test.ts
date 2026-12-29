@@ -221,6 +221,30 @@ describe('Fly.io', () => {
 });
 
 describe('Hetzner', () => {
+  it('lists each matching server once across pages and reports a later page failure', async () => {
+    const { clouds, provider } = await signedIn('hetzner');
+    const server = (id: number, name: string, host = name) => ({
+      id, status: 'running', server_type: { name: 'cx23' }, location: { name: 'nbg1' },
+      labels: { 'orbit-box': name, 'orbit-host': `orbit-box-${host}-1234abcd` },
+    });
+    const last = server(1, 'zulu');
+    const pages: string[] = [];
+    let fail = false;
+    clouds.intercept = ({ url }) => {
+      const page = url.searchParams.get('page') ?? '1';
+      pages.push(page);
+      if (url.searchParams.get('label_selector') !== 'orbit-box' || url.searchParams.get('per_page') !== '50') return { status: 400 };
+      if (page === '1') return { status: 200, body: { servers: [last, server(2, 'other', 'wrong')], meta: { pagination: { next_page: 2 } } } };
+      if (fail || page !== '2') return { status: 503 };
+      return { status: 200, body: { servers: [last, server(3, 'alpha'), server(4, 'wrong', 'other')], meta: { pagination: { next_page: null } } } };
+    };
+    expect((await provider.listBoxes()).map(({ name }) => name)).toEqual(['alpha', 'zulu']);
+    expect(pages).toEqual(['1', '2']);
+    fail = true;
+    await expect(provider.listBoxes()).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('HTTP 503') });
+    expect(pages).toEqual(['1', '2', '1', '2']);
+  });
+
   const cloudInitOf = (clouds: FakeClouds) => {
     const [header, ...rest] = (clouds.servers[0]?.userData ?? '').split('\n');
     expect(header).toBe('#cloud-config');

@@ -169,6 +169,10 @@ export interface EventItem extends ItemBase<"event"> {
 }
 
 export interface TextItem extends ItemBase<"text"> {
+  readonly turnId?: string;
+  readonly replyable?: boolean;
+  /** A queued message keeps the ID of chat_pending. Search indexes turn_started. */
+  readonly startedId?: string;
   readonly from: Sender;
   readonly md: string;
   readonly reaction?: string;

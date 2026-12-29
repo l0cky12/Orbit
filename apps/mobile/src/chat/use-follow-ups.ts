@@ -58,7 +58,7 @@ export function useFollowUps(sessionId: string | null, online: boolean) {
 
   return {
     queue: queue?.sessionId === sessionId ? queue : null, busy, problem, enqueue,
-    edit: (messageId: string, text: string) => change((id) => client.editFollowUp(id, messageId, text)),
+    edit: (messageId: string, text: string, revision: string) => change((id) => client.editFollowUp(id, messageId, text, revision)),
     cancel: (messageId: string) => change((id) => client.cancelFollowUp(id, messageId)),
     setPaused: (paused: boolean) => change((id) => client.setFollowUpsPaused(id, paused)),
   };

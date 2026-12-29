@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { describe, it, vi } from 'vitest';
 import { Diagrams, IDLE_MS, MAX_BATCHES, MAX_DRAWINGS } from '../src/pages/diagrams.js';
@@ -208,13 +209,9 @@ const diagrams = new Diagrams();
 for (const label of ['one', 'two']) await diagrams.draw(['graph TD\\nA[' + label + '] --> B'], 5000);
 const drawn = performance.now();
 process.once('beforeExit', () => console.log(performance.now() - drawn));`;
-    const { exit, waited } = await new Promise<{ exit: number | null; waited: number }>((resolve) => {
-      let out = '';
-      const child = execFile(process.execPath, ['--input-type=module', '-e', script], { timeout: 60_000 });
-      child.stdout?.on('data', (chunk: string) => (out += chunk));
-      child.on('exit', (code) => resolve({ exit: code, waited: out.trim() ? Number(out) : Number.NaN }));
-    });
-    expect(exit).toBe(0);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { timeout: 60_000 });
+    expect(stdout.trim()).not.toBe('');
+    const waited = Number(stdout);
     expect(waited).toBeLessThan(IDLE_MS / 2);
   });
 });

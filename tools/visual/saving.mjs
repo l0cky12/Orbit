@@ -4411,7 +4411,7 @@ function localVoice() {
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
-    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
+    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000, offlineVoices: true },
     microphones: [{ id: "laptop", name: "Built-in Audio" }],
     providers: [
       provider("deepgram", "nova-3", "DEEPGRAM_API_KEY"), provider("elevenlabs", "scribe_v2", "ELEVENLABS_API_KEY"),
@@ -5771,13 +5771,25 @@ const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-file
 const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
 
 const savedFiles = `new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Attachment read timed out")), 2500);
+  const fail = (error) => { clearTimeout(timer); reject(error); };
   const opening = indexedDB.open("orbit-attachments");
-  opening.onerror = () => reject(opening.error);
+  opening.onerror = () => fail(opening.error);
   opening.onsuccess = () => {
-    const all = opening.result.transaction("files").objectStore("files").getAll();
-    all.onsuccess = () => { opening.result.close(); resolve(all.result.map(atob)); };
+    const db = opening.result;
+    try {
+      const tx = db.transaction("files");
+      tx.onabort = () => fail(tx.error || new Error("Attachment read aborted"));
+      const all = tx.objectStore("files").getAll();
+      all.onerror = () => fail(all.error);
+      tx.oncomplete = () => { clearTimeout(timer); resolve(all.result); };
+    } catch (error) {
+      fail(error);
+    } finally {
+      db.close();
+    }
   };
-})`;
+}).then((files) => files.map(atob))`;
 
 check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
   await drawFile(t, "drawing.png");
@@ -6038,10 +6050,8 @@ check("an answer to the interview leaves the waiting file out of the memory", as
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
   await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
-  const opened = t.once("Page.fileChooserOpened");
   await t.act("composer-menu");
-  await t.pick("Attach files");
-  const { backendNodeId, mode } = await opened;
+  const [{ backendNodeId, mode }] = await Promise.all([t.once("Page.fileChooserOpened"), t.pick("Attach files")]);
   equal(mode, "selectMultiple", "the picker");
   await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
   await waitsFor(t, 1);

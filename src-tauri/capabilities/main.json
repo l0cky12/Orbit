@@ -85,6 +85,7 @@
     "allow-finish-dictation",
     "allow-finish-microphone-test",
     "allow-follow",
+    "allow-unfollow",
     "allow-follow-browser",
     "allow-follow-routines",
     "allow-follow-run",

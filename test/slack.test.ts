@@ -192,11 +192,24 @@ describe('Socket Mode', () => {
   });
 
   it('opens a new link when Slack asks for one, and loses no event in between', async ({ expect }) => {
-    const { api, slack, routine } = await withTrigger();
-    slack.sockets[0]?.send(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }));
+    const { api, slack, routine, provider } = await withTrigger();
+    const original = slack.sockets[0]!;
+    const tickets = () => slack.requests.filter(({ method }) => method === 'apps.connections.open').length;
+    const before = tickets();
+    const release = slack.hold('apps.connections.open');
+    try {
+      original.send(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }));
+      await until('the replacement connection request', () => tickets() > before);
+      await slack.emit(message('during the refresh'), ACME.team_id, original);
+      expect(await finished(api, routine.id, 1)).toHaveLength(1);
+    } finally {
+      release();
+    }
     await until('a second link', () => slack.sockets.length === 2 && slack.sockets[0]?.readyState === 3);
-    await slack.emit(message('after the refresh'));
-    expect(await finished(api, routine.id, 1)).toHaveLength(1);
+    await slack.emit(message('after the refresh'), ACME.team_id, slack.sockets[1]);
+    expect(await finished(api, routine.id, 2)).toHaveLength(2);
+    const prompts = provider.requests.map(({ messages }) => JSON.stringify(messages));
+    expect(prompts).toEqual([expect.stringContaining('during the refresh'), expect.stringContaining('after the refresh')]);
   });
 
   it('comes back when the link breaks or goes silent, and stops when Slack refuses the token', async ({ expect }) => {

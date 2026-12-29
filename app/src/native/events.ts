@@ -115,15 +115,15 @@ const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 
 const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: "Worker stopped" } as const;
 
-function turnText({ seq, text, from }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
+function turnText({ seq, text, from, turnId }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
   if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
   if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
-  return userMessage(seq, text);
+  return userMessage(seq, text, turnId);
 }
 
-function userMessage(seq: number, text: string): TextItem {
+function userMessage(seq: number, text: string, turnId: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
-  const message = { id: `t${seq}`, kind: "text", from: "user" } as const;
+  const message = { id: `t${seq}`, kind: "text", from: "user", turnId } as const;
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
@@ -179,7 +179,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   }
   let { turnId, status, lastAt } = chat;
 
-  const lookup = callLookup(items, events);
+  let lookup = callLookup(items, events);
   const edit = <K extends CallKind>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
     const at = lookup(id, kind);
     const item = items[at];
@@ -201,26 +201,37 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     const at = Date.parse(event.at);
     const before = status;
     switch (event.kind) {
-      case "chat_pending":
-        items.push(userMessage(event.seq, event.text));
-        if (event.notice) items.push({ kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice });
-        else track(event.turnId, event.text, event.seq, true);
+      case "chat_pending": {
+        const message = userMessage(event.seq, event.text, event.turnId);
+        if (event.notice !== undefined) {
+          items.push({ ...message, replyable: false }, { kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice, replyable: false });
+        } else {
+          items.push(message);
+          track(event.turnId, event.text, event.seq, true);
+        }
         break;
+      }
       case "chat_cancel":
         active.delete(event.turnId);
         if (!active.size) status = null;
         items.push({ id: `end${event.seq}`, kind: "note", label: "Stopped" });
         break;
-      case "turn_started":
+      case "turn_started": {
         if (at - lastAt > GAP_MS) {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        if (!active.get(event.turnId)?.queued) items.push(turnText(event));
+        const pending = active.get(event.turnId);
+        if (pending?.queued) {
+          const index = items.findLastIndex(item => item.id === pending.messageId && item.kind === "text");
+          const message = items[index];
+          if (message?.kind === "text") items[index] = { ...message, startedId: `t${event.seq}` };
+        } else items.push(turnText(event));
         track(event.turnId, event.text, event.seq, false);
         turnId = event.turnId;
         status = THINKING;
         break;
+      }
       case "review_started": {
         const request = active.get(event.turnId);
         if (request) active.set(event.turnId, { ...request, label: "Checking…" });
@@ -228,7 +239,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
-        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md });
+        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) });
         break;
       }
       case "tool_call": {
@@ -326,7 +337,10 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = null;
         break;
     }
+    const length = items.length;
     placeQuestionCard(items, event);
+    // Removing a failed question shifts existing positions and frees a slot for the next tool.
+    if (event.kind === "tool_result" && items.length < length) lookup = callLookup(items, events);
     // The bar of a voice call shows its own status, and no event here would end one.
     if (event.task?.call) status = before;
     lastAt = at;

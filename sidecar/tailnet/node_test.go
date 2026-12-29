@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -32,6 +33,42 @@ type sidecar struct {
 	asked  int64
 }
 
+type brokenAnswers struct{ io.WriteCloser }
+
+func (w brokenAnswers) Write(data []byte) (int, error) {
+	var read line
+	if err := json.Unmarshal(data, &read); err != nil {
+		return 0, err
+	}
+	if read.ID != 0 {
+		return 0, io.ErrShortWrite
+	}
+	return w.WriteCloser.Write(data)
+}
+
+func TestFailedAnswerStopsServingWithInputOpen(t *testing.T) {
+	server := &tsnet.Server{Dir: t.TempDir(), ControlURL: testnet.Start(t), UserLogf: func(string, ...any) {}}
+	in, requests := io.Pipe()
+	defer requests.Close()
+	output, out := io.Pipe()
+	defer output.Close()
+	go io.Copy(io.Discard, output)
+	done := make(chan error, 1)
+	go func() { done <- serve(t.Context(), server, in, brokenAnswers{out}) }()
+	go fmt.Fprintln(requests, `{"id":1,"method":"unknown"}`)
+	select {
+	case err := <-done:
+		if !errors.Is(err, io.ErrShortWrite) {
+			t.Fatalf("expected the answer write error, got %v", err)
+		}
+		if _, err := requests.Write(nil); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("request pipe still open: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sidecar kept waiting for input after a failed answer")
+	}
+}
+
 func start(t *testing.T, controlURL, dir, hostname string) *sidecar {
 	t.Helper()
 	in, requests := io.Pipe()
@@ -40,7 +77,6 @@ func start(t *testing.T, controlURL, dir, hostname string) *sidecar {
 	s := &sidecar{t: t, server: server, in: requests, lines: make(chan line, 100), done: make(chan error, 1)}
 	go func() {
 		s.done <- serve(t.Context(), server, in, out)
-		out.Close()
 	}()
 	go func() {
 		defer close(s.lines)

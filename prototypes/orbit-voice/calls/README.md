@@ -24,7 +24,9 @@ VOICE_PACK=piper ./run whole moonshine-tiny whole.py
 | [crash.py](crash.py) | Does a call survive when the app and the daemon are killed |
 | [compare](compare) | Before and after, in alternating blocks of the builds in `baseline` and `after` |
 
-`compare` prints the load of the computer before each block. Work on another project slows recognition and the voice a lot.
+The recordings use the questions in [phrases.py](phrases.py). Each scenario checks its WAVs before starting the call. If the recorder fails to take a queued clip within ten seconds, check the named run directory.
+
+`compare` prints the load before each block and saves a separate log under `$LAB/runs`. A failed block stops the comparison. To recompute a complete comparison from the latest runs, use `python3 summary.py parakeet-v3 2 11` for two blocks of eleven turns per build. The first turn of each block is reported separately.
 
 ## Offline calls
 
@@ -89,4 +91,4 @@ The aim was a median under one second. The fast setup misses it by 0.15 s. The p
 
 Not measured: a real chat model, a hosted voice, a realtime speech service, a real microphone and a real speaker.
 
-In 15 sentences with a pause of 0.2 to 0.7 s inside, the Bot never talked over the caller and got the whole sentence. An interruption silenced the voice in under 0.05 s.
+In 15 sentences with a pause of 0.2 to 0.7 s inside, the Bot never talked over the caller and got the whole sentence. The original interruption run reported under 0.05 s, but the monitor trace was not retained to confirm playback at onset or sustained silence. Treat that figure as unverified. New runs require active audio at interruption and 300 ms of silence to confirm the stop.

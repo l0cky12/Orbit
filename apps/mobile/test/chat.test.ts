@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DaemonError } from '../src/api/client';
 import { AgentEvent, type Session } from '../src/api/schema';
 import { createChat, createChats, selectionOf, titleFrom } from '../src/state/chat';
-import { createUnsent } from '../src/state/connection';
+import { createDrafts, createUnsent } from '../src/state/connection';
 import { addEvents, emptyTranscript } from '../src/state/transcript';
 import { memoryVault } from './helpers';
 import { createCall, type Input } from '../src/voice/call';
@@ -230,6 +230,9 @@ test('a call posts only recognized text and speaks its own committed reply throu
     expect(client.post.mock.calls).toStrictEqual([['s1', { turnId: 't1', text: 'What time is it?', selection: undefined }]]);
     say({ kind: 'assistant_message', turnId: 'elsewhere', content: [{ type: 'text', text: 'Other reply' }], model: 'm' });
     say({ kind: 'assistant_message', content: [{ type: 'text', text: 'It is noon.' }], model: 'm' });
+    await vi.waitFor(() => expect(texts(state())).toContain('It is noon.'));
+    expect(speak).not.toHaveBeenCalled();
+    say({ kind: 'turn_ended', status: 'completed', reason: '' });
     await vi.waitFor(() => expect(speak).toHaveBeenCalledExactlyOnceWith('It is noon.'));
   } finally {
     call.end();
@@ -486,4 +489,25 @@ test('rapid sends survive delayed acknowledgments and stop only the chosen turn'
   await first;
   expect(unsent.store.get().byChat.s1?.text).toBe('Another');
   chat.pause();
+});
+
+test('confirmation during a failed draft handoff cannot restore a failure row', async () => {
+  const { client, say } = fakeDaemon();
+  const unsent = createUnsent(memoryVault());
+  const vault = memoryVault();
+  const drafts = createDrafts(vault);
+  const chat = createChat({ client, sessionId: 's1', drafts, unsent, newId: () => 'late' });
+  client.post.mockRejectedValueOnce(offline());
+  await chat.send('Hello');
+  let fail!: (error: Error) => void;
+  vault.write = () => new Promise<void>((_, reject) => { fail = reject; });
+  chat.resume();
+  const editing = chat.edit();
+  say({ kind: 'turn_started', turnId: 'late', text: 'Hello' });
+  await vi.waitFor(() => expect(chat.store.get().transcript.turnId).toBe('late'));
+  fail(new Error('locked'));
+  await editing;
+  chat.pause();
+  expect(chat.store.get().outgoing).toBeNull();
+  expect(unsent.store.get().byChat).toEqual({});
 });

@@ -131,7 +131,7 @@ else if (command === 'debug models') {
 } else if (command === 'auth login' || args[0] === 'login') signIn();
 else {
   let prompt = '';
-  for await (const chunk of process.stdin) prompt += chunk;
+  for await (const chunk of process.stdin.setEncoding('utf8')) prompt += chunk;
   const files = { codex: () => JSON.parse(setting('model_instructions_file')), opencode: () => join(process.env.OPENCODE_CONFIG_DIR, 'opencode.json') };
   finishTurn(replies, prompt, files[program]?.() ?? flag('--system-prompt-file'));
 }

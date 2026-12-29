@@ -41,6 +41,10 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
     let mut new_session = false;
     loop {
         let Some(session) = client.sessions.get(bot) else {
+            // A second window can forget this Bot while Quick Chat is hidden.
+            if client.sessions.was_removed(bot) {
+                return;
+            }
             if !opened {
                 emit(Update::Opening { last_seq: 0 });
                 opened = true;
@@ -85,7 +89,7 @@ pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Upd
 }
 
 async fn moved(client: &Client, bot: &str, from: Option<&str>, changes: &mut watch::Receiver<()>) {
-    while client.sessions.get(bot).as_deref() == from {
+    while client.sessions.get(bot).as_deref() == from && !client.sessions.was_removed(bot) {
         if changes.changed().await.is_err() {
             std::future::pending::<()>().await;
         }

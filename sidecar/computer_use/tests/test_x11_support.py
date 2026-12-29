@@ -40,8 +40,16 @@ class Server:
 
     def __init__(self, screen: str = "1280x800x24", composite: bool = True, wm: bool = True):
         self.procs: list[subprocess.Popen] = []
+        self.apps: list[subprocess.Popen] = []
         self.dir = Path(os.environ.get("TMPDIR", "/tmp")) / f"x11test-{os.getpid()}-{time.monotonic_ns()}"
         self.dir.mkdir(parents=True)
+        try:
+            self._start(screen, composite, wm)
+        except BaseException:
+            self.close()
+            raise
+
+    def _start(self, screen: str, composite: bool, wm: bool) -> None:
         self.display = self._start_xvfb(screen, composite)
         self.env = {**os.environ, "DISPLAY": self.display}
         for name in ("WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_HOME"):
@@ -51,7 +59,6 @@ class Server:
             self.procs.append(subprocess.Popen(["openbox"], env=self.env, stdout=subprocess.DEVNULL,
                                                stderr=subprocess.DEVNULL))
             self._wait(lambda: self.run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK").stdout.count("window id"))
-        self.apps: list[subprocess.Popen] = []
 
     def _start_xvfb(self, screen: str, composite: bool) -> str:
         for n in range(90, 190):
@@ -70,6 +77,7 @@ class Server:
                 if p.poll() is not None:
                     break
                 time.sleep(0.05)
+            self._stop(p)
             self.procs.pop()
         raise RuntimeError("could not start Xvfb")
 
@@ -87,9 +95,7 @@ class Server:
 
     def probe(self, title: str = "probe", x: int = 100, y: int = 100, w: int = 400, h: int = 300,
               cls: str = "probeapp", pid: int | None = None) -> "Probe":
-        pr = Probe(self, title, x, y, w, h, cls, pid)
-        self.apps.append(pr.proc)
-        return pr
+        return Probe(self, title, x, y, w, h, cls, pid)
 
     def gtk(self, title: str = "gtkapp"):
         """Start the GTK3 app; returns (process, logfile)."""
@@ -112,15 +118,19 @@ class Server:
         self.apps.append(p)
         return p
 
+    @staticmethod
+    def _stop(p: subprocess.Popen) -> None:
+        if p.poll() is None:
+            p.terminate()
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
     def close(self) -> None:
-        for p in reversed(self.apps + self.procs):
-            if p.poll() is None:
-                p.terminate()
-        for p in reversed(self.apps + self.procs):
-            try:
-                p.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                p.kill()
+        for p in reversed(self.procs + self.apps):
+            self._stop(p)
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def __enter__(self):
@@ -140,10 +150,9 @@ class Probe:
         self.server, self.title = server, title
         self.log = server.dir / f"{abs(hash((title, time.monotonic_ns())))}.log"
         self.log.write_text("")
-        self.proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), str(self.log), title,
-             str(x), str(y), str(w), str(h), "--class", cls, *(["--pid", str(pid)] if pid else [])],
-            env=server.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = server.spawn(
+            sys.executable, str(Path(__file__).resolve()), str(self.log), title,
+            str(x), str(y), str(w), str(h), "--class", cls, *(["--pid", str(pid)] if pid else []))
         Server._wait(lambda: any(e["t"] == "ready" for e in self.events()))
         self.id = int(next(e for e in self.events() if e["t"] == "ready")["id"])
         Server._wait(lambda: self.mapped_geometry() is not None)

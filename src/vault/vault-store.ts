@@ -199,8 +199,12 @@ export class VaultStore implements LiveSecrets {
         if (!before) {
           entries.set(entry.id, { ...entry, handle: freeHandle(entries, entry.fields, entry.id, entry.handle) });
           saved.added++;
-        } else if (isDeepStrictEqual(before.fields, entry.fields) || before.updatedAt >= entry.updatedAt) {
+        } else if (before.updatedAt >= entry.updatedAt) {
           saved.unchanged++;
+        } else if (isDeepStrictEqual(before.fields, entry.fields)) {
+          // The value may have changed and changed back. An intermediate backup is now older.
+          entries.set(before.id, { ...before, updatedAt: entry.updatedAt });
+          saved.updated++;
         } else {
           const isRenamedKey = entry.fields.category === 'api_key' && entry.fields.name !== before.handle;
           const handle = isRenamedKey || entry.fields.category === 'form' ? freeHandle(entries, entry.fields, before.id) : before.handle;

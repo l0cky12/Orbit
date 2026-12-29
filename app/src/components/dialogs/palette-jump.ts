@@ -1,4 +1,3 @@
-import { plainText } from "../../core/text";
 import type { Bot, Item, World } from "../../core/types";
 import type { FoundMessages } from "../../native/bridge";
 import { jumpBy, scroller } from "../chat/scrolling";
@@ -25,7 +24,7 @@ export function findMessages(query: string, { bots, conversations }: Pick<World,
     if (conversation?.phase !== "ready") continue;
     for (const item of conversation.items) {
       if (item.kind !== "text") continue;
-      const text = oneLine(plainText(item));
+      const text = oneLine(item.md);
       const index = text.search(match);
       if (index < 0) continue;
       total++;
@@ -40,34 +39,34 @@ export function findMessages(query: string, { bots, conversations }: Pick<World,
   return { shown, total };
 }
 
-const withoutMarkdown = (part: string) => oneLine(part.replace(/```\w*\n?|[*_`#>|]/g, ""));
-
 /* `addEvents` in native/events.ts names a message after the number of its event. */
 export const foundInAgentd = ({ hits }: FoundMessages, bots: readonly Bot[]) =>
   hits.flatMap(({ botId, seq, snippet }) => {
     const bot = bots.find(({ id }) => id === botId);
-    return bot ? [{ bot, itemId: `t${seq}`, parts: snippet.map(withoutMarkdown) }] : [];
+    return bot ? [{ bot, itemId: `t${seq}`, parts: snippet }] : [];
   });
 
 const COVERED = { top: 120, bottom: 130 };
 const HIGHLIGHT_MS = 2000;
 
-let endHighlight = () => {};
+let endHighlight: (() => void) | undefined;
 
 export function jumpToMessage(itemId: string) {
   const el = scroller();
-  const message = el?.querySelector<HTMLElement>(`[data-id="${CSS.escape(itemId)}"]`);
+  const id = CSS.escape(itemId);
+  const message = el?.querySelector<HTMLElement>(`[data-id="${id}"], [data-started-id="${id}"]`);
   if (!el || !message) return null;
   const box = message.getBoundingClientRect();
   const spare = el.clientHeight - COVERED.top - COVERED.bottom - box.height;
   jumpBy(el, box.top - COVERED.top - Math.max(0, spare / 2));
 
-  endHighlight();
+  endHighlight?.();
   message.dataset.jumped = "";
-  const timer = setTimeout(() => endHighlight(), HIGHLIGHT_MS);
+  const timer = setTimeout(() => endHighlight?.(), HIGHLIGHT_MS);
   endHighlight = () => {
     clearTimeout(timer);
     delete message.dataset.jumped;
+    endHighlight = undefined;
   };
   return message;
 }
