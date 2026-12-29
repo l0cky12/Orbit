@@ -7,7 +7,7 @@ import { providers } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { ProviderRow, type Tone } from "./provider-row";
 
-function chipOf({ path, problem, signedIn, login, install }: CliStatus): [Tone, string] {
+export function chipOf({ path, problem, signedIn, login, install }: CliStatus): [Tone, string] {
   if (install?.run?.state === "pending") return ["wait", "Installing"];
   if (login?.state === "pending") return ["wait", "Signing in"];
   if (!path || problem) {
@@ -34,7 +34,7 @@ const INSTALL_ENDINGS: Readonly<Record<Ending, string>> = {
 
 function useRequest() {
   const [busy, setBusy] = useState(false);
-  const run = async (request: Promise<void>) => {
+  const run = async (request: Promise<unknown>) => {
     setBusy(true);
     await request.catch((error: unknown) => toast(troubleOf(error)));
     setBusy(false);
@@ -42,7 +42,9 @@ function useRequest() {
   return [busy, run] as const;
 }
 
-function CodeForm({ cli }: { cli: CliStatus }) {
+type LoginTarget = CliStatus & { account?: string };
+
+function CodeForm({ cli }: { cli: LoginTarget }) {
   const [code, setCode] = useState("");
   const [busy, run] = useRequest();
   const onSubmit = (event: FormEvent) => {
@@ -50,7 +52,7 @@ function CodeForm({ cli }: { cli: CliStatus }) {
     const typed = code.trim();
     if (!typed) return;
     setCode("");
-    void run(providers.submit(cli.provider, typed));
+    void run(cli.account ? providers.account(cli.provider, { action: "submit", id: cli.account, code: typed }) : providers.submit(cli.provider, typed));
   };
   return (
     <form className="login-code" onSubmit={onSubmit}>
@@ -68,7 +70,7 @@ function CodeForm({ cli }: { cli: CliStatus }) {
   );
 }
 
-function PendingLogin({ cli, login: { url, code, acceptsCode } }: { cli: CliStatus; login: Login }) {
+function PendingLogin({ cli, login: { url, code, acceptsCode } }: { cli: LoginTarget; login: Login }) {
   if (!url) return <p className="login-panel">Waiting for the sign-in page from {cli.name}</p>;
   return (
     <div className="login-panel">
@@ -89,7 +91,7 @@ function PendingLogin({ cli, login: { url, code, acceptsCode } }: { cli: CliStat
   );
 }
 
-function LoginState({ cli }: { cli: CliStatus }) {
+export function LoginState({ cli }: { cli: LoginTarget }) {
   const { login, signedIn } = cli;
   if (login?.state === "pending") return <PendingLogin cli={cli} login={login} />;
   if (!login || login.state === "completed" || (signedIn && login.state !== "failed")) return null;
@@ -108,7 +110,7 @@ const installNoteOf = ({ name, path }: CliStatus, { state, error }: Install) => 
   return error ?? INSTALL_ENDINGS[state];
 };
 
-function InstallState({ cli }: { cli: CliStatus }) {
+export function InstallState({ cli }: { cli: LoginTarget }) {
   const run = cli.install?.run;
   if (!run || (isUsable(cli) && run.state !== "pending")) return null;
   return (
@@ -119,33 +121,44 @@ function InstallState({ cli }: { cli: CliStatus }) {
   );
 }
 
-function CliAction({ cli }: { cli: CliStatus }) {
+export function CliAction({ cli }: { cli: LoginTarget }) {
   const [busy, run] = useRequest();
   const { provider, name, signedIn, login, install, methods: [method] } = cli;
-  const button = (label: string, request: () => Promise<void>) => (
+  const button = (label: string, request: () => Promise<unknown>) => (
     <button className="pill is-quiet" aria-label={`${label}: ${name}`} disabled={busy} onClick={() => void run(request())}>{label}</button>
   );
   if (install?.run?.state === "pending") return button("Cancel", () => providers.cancelInstall(provider));
-  if (login?.state === "pending") return button("Cancel", () => providers.cancel(provider));
+  if (login?.state === "pending") return button("Cancel", () => cli.account ? providers.account(provider, { action: "cancel", id: cli.account }) : providers.cancel(provider));
   if (!isUsable(cli)) return install && button(install.run && install.run.state !== "completed" ? "Try again" : "Install", () => providers.install(provider));
-  return method && button(signedIn ? "Reconnect" : "Sign in", () => providers.start(provider, method));
+  return method && button(signedIn ? "Reconnect" : "Sign in", () => cli.account ? providers.account(provider, { action: "login", id: cli.account, method }) : providers.start(provider, method));
 }
 
-function OtherMethod({ cli }: { cli: CliStatus }) {
+export function OtherMethod({ cli }: { cli: LoginTarget }) {
   const { provider, login, methods: [, other] } = cli;
   const [busy, run] = useRequest();
   if (!isUsable(cli) || !other || login?.state === "pending") return null;
   return (
-    <button className="link-button cli-device" disabled={busy} onClick={() => void run(providers.start(provider, other))}>
+    <button className="link-button cli-device" disabled={busy} onClick={() => void run(cli.account ? providers.account(provider, { action: "login", id: cli.account, method: other }) : providers.start(provider, other))}>
       {other === "device" ? "Use a code on another device" : "Sign in with this computer's browser"}
     </button>
   );
 }
 
-export function CliRow({ cli, models }: { cli: CliStatus; models?: readonly Model[] }) {
-  const { provider, name, path, version, problem, install } = cli;
+export function CliRow({ cli, models }: { cli: LoginTarget; models?: readonly Model[] }) {
+  const { provider, name } = cli;
   const [tone, status] = chipOf(cli);
-  const note = (
+  return (
+    <ProviderRow provider={provider} name={name} note={<CliNote cli={cli} />} tone={tone} status={status} action={<CliAction cli={cli} />} {...(models && { models })}>
+      <InstallState cli={cli} />
+      <OtherMethod cli={cli} />
+      <LoginState cli={cli} />
+    </ProviderRow>
+  );
+}
+
+export function CliNote({ cli }: { cli: CliStatus }) {
+  const { provider, path, version, problem, install } = cli;
+  return (
     <>
       {path && <small>{version && `${version} · `}<code>{path}</code></small>}
       {path && problem && <small className="provider-problem">{problem}</small>}
@@ -154,12 +167,5 @@ export function CliRow({ cli, models }: { cli: CliStatus; models?: readonly Mode
         <small>It can also reach OpenRouter and DeepSeek models once you connect them in a terminal with <code>opencode auth login</code>.</small>
       )}
     </>
-  );
-  return (
-    <ProviderRow provider={provider} name={name} note={note} tone={tone} status={status} action={<CliAction cli={cli} />} {...(models && { models })}>
-      <InstallState cli={cli} />
-      <OtherMethod cli={cli} />
-      <LoginState cli={cli} />
-    </ProviderRow>
   );
 }

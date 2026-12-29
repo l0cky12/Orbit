@@ -63,6 +63,8 @@ pub struct Selection {
     pub provider: Provider,
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
 }
 
@@ -80,6 +82,25 @@ pub struct Overview {
     #[serde(default)]
     api: Vec<ApiProvider>,
     cli: Vec<CliStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accounts: Option<Vec<Account>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Account {
+    provider: String,
+    id: String,
+    label: String,
+    is_default: bool,
+    key: Option<KeyStatus>,
+    login: Option<Login>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AccountAnswer {
+    id: String,
+    login: Option<Login>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

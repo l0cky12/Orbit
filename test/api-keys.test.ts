@@ -280,3 +280,61 @@ describe.concurrent('provider for each turn', () => {
     expect(() => loadConfig(home.path)).toThrow('has more than one entry for the provider openai');
   });
 });
+
+describe.concurrent('named provider accounts', () => {
+  it('replaces the active named key independently of the original key, including after restart', async ({ expect }) => {
+    const server = await startServer(says('before'), says('after'), says('restart'), says('main'));
+    const home = makeHome({ provider: { kind: 'openai', model: 'm', baseURL: server.url } });
+    const daemon = await start(home);
+    const path = '/v1/providers/openai/accounts';
+    const { id } = await daemon.api.call<{ id: string }>('POST', path, { action: 'add', label: 'Work', value: FIRST });
+    await daemon.api.call('POST', path, { action: 'default', id });
+    const session = await Session.create(daemon.api);
+    expect(await ask(daemon.api, session)).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(FIRST);
+    await daemon.api.call('POST', path, { action: 'replace', id, value: SECOND });
+    expect(await ask(daemon.api, session)).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(SECOND);
+    await save(daemon.api, 'openai', FIRST);
+    await daemon.kill('SIGTERM');
+    const restarted = await start(home);
+    const next = await Session.create(restarted.api);
+    expect(await ask(restarted.api, next)).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(SECOND);
+    expect(await ask(restarted.api, next, { provider: 'openai', account: 'primary' })).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(FIRST);
+  });
+
+  it.for(PROVIDERS)('isolates $kind accounts, defaults and explicit selections across restarts', async ({ kind, answer, config, keyName }, { expect }) => {
+    const server = await startServer(answer(SECOND), answer('main'), answer('other'));
+    const home = makeHome({ provider: { kind, baseURL: addressOf(kind, server), model: 'same-model', ...config } });
+    const env = kind === 'anthropic' ? { ANTHROPIC_CUSTOM_HEADERS: 'X-Api-Key: ' + FIRST } : { [keyName]: FIRST };
+    const first = await start(home, env);
+    const path = '/v1/providers/' + kind + '/accounts';
+    const add = { action: 'add', label: 'Work', value: SECOND };
+    const { id } = await first.api.call<{ id: string }>('POST', path, add);
+    await expect(first.api.call('POST', path, { ...add, label: ' WORK ' })).rejects.toThrow('different name');
+    await first.api.call('POST', path, { action: 'default', id });
+    await first.api.call('POST', path, { action: 'rename', id, label: 'Office' });
+    await expect(first.api.call('POST', path, { action: 'remove', id })).rejects.toThrow('another default');
+    await first.kill('SIGTERM');
+    expectPrivateFile(join(home.path, 'secrets.json'));
+    const daemon = await start(home, env);
+    const session = await Session.create(daemon.api);
+    const selection = { provider: kind, model: 'same-model' };
+    expect(await ask(daemon.api, session)).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(SECOND);
+    expect(await session.reply()).not.toContain(SECOND);
+    expect(await ask(daemon.api, session, { ...selection, account: 'primary' })).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(FIRST);
+    await daemon.api.call('POST', path, { action: 'default', id: 'primary' });
+    expect(await ask(daemon.api, session, { ...selection, account: id })).toMatchObject({ status: 'completed' });
+    expect(keySent(server)).toBe(SECOND);
+    const overview = JSON.stringify(await daemon.api.call('GET', '/v1/providers'));
+    expect(overview).toContain('Office');
+    expect(overview).not.toContain(SECOND);
+    await daemon.api.call('POST', path, { action: 'remove', id });
+    expect(await ask(daemon.api, session, { ...selection, account: id })).toMatchObject({ status: 'failed', reason: expect.stringContaining('no longer available') });
+    expect(JSON.stringify(saved(home))).not.toContain(SECOND);
+  });
+});

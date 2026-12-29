@@ -45,7 +45,9 @@ function failureFrom(error: unknown, keyName = ANTHROPIC_KEY_NAME): unknown {
 }
 
 const createClient = (baseURL: string | undefined, key: FoundKey | undefined) =>
-  new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(baseURL !== undefined && { baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
+  new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(baseURL !== undefined && { baseURL }), ...(key?.source === 'secrets.json' && {
+    apiKey: key.value, defaultHeaders: { 'x-api-key': key.value, authorization: null },
+  }) });
 
 function effortsOf({ capabilities }: Anthropic.ModelInfo): ListedModel['efforts'] {
   const levels = capabilities?.effort.supported ? Object.entries(capabilities.effort) : [];

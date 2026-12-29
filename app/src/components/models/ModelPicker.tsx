@@ -6,6 +6,7 @@ import { chooseModel, providers, toggleFavorite, useChoice, useDisabledModels, u
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
+import { AccountSelect } from "./AccountSelect";
 import { BrandLogo } from "./BrandLogo";
 
 const SHORTCUTS = 4;
@@ -96,17 +97,19 @@ interface ReasoningProps {
   readonly name: string;
   readonly model: Model | undefined;
   readonly effort: Effort | null;
+  readonly account: string | undefined;
 }
 
-const Reasoning = ({ name, model, effort }: ReasoningProps) => (
+const Reasoning = ({ name, model, effort, account }: ReasoningProps) => (
   <section className="picker-reasoning" aria-label="Reasoning" data-pane="reasoning">
+    {model?.selection && <AccountSelect provider={model.provider} account={account} onChange={(id) => chooseModel(model, effort, id)} />}
     <header>
       <span>Reasoning</span>
       <span title={name}>{name}</span>
     </header>
     <div className="picker-scroll">
       {model?.efforts.map((each) => (
-        <button data-stop data-effort={each} aria-pressed={each === effort} onClick={() => chooseModel(model, each)} key={each}>
+        <button data-stop data-effort={each} aria-pressed={each === effort} onClick={() => chooseModel(model, each, account)} key={each}>
           <span>{EFFORT_NAMES[each]}</span>
           {each === model.defaultEffort && <small>Default</small>}
           {each === effort && <Icon name="check" size={14} />}
@@ -146,7 +149,11 @@ const SignedOut = ({ listed, overview }: { listed: readonly Model[]; overview: O
   overview.cli
     .filter((cli) => needsSignIn(cli) && listed.some(({ provider }) => provider === cli.provider))
     .map(({ provider, name }) => (
-      <Notice action="Sign in" onAction={manageProviders} key={provider}>{name} is signed out, so its models can't answer yet.</Notice>
+      <Notice action="Sign in" onAction={manageProviders} key={provider}>
+        {overview.accounts?.some((each) => each.provider === provider && !each.isDefault)
+          ? `The default ${name} account is signed out. Choose another account or sign in.`
+          : `${name} is signed out, so its models can't answer yet.`}
+      </Notice>
     ));
 
 export function ModelPicker() {
@@ -160,8 +167,18 @@ export function ModelPicker() {
 
   const models = overview ? modelsOf(overview) : [];
   const favorites = saved.map((key) => listedKeyOf(key, models));
-  const current = currentOf(useChoice(), overview);
+  const choice = useChoice();
+  const current = currentOf(choice, overview);
   const effort = current?.effort ?? null;
+  const listedChoice = models.find(({ key }) => key === current?.key);
+  // A changed default may no longer list the model of a saved account. Keep its account control reachable.
+  const provider = choice?.provider ?? overview?.configured.provider;
+  const modelId = choice?.model ?? overview?.configured.model;
+  const hasAccounts = choice?.account || overview?.accounts?.some((each) => each.provider === provider && !each.isDefault);
+  const selected = listedChoice?.selection || !hasAccounts || !current || !provider || !modelId ? listedChoice : {
+    ...current, selection: { provider, model: modelId }, isConfigured: !choice,
+    efforts: effort ? [effort] : [], defaultEffort: effort,
+  };
   const shelf = picked ?? (current ? brandOf(current.provider)?.id ?? "other" : "favorites");
   const query = search.trim().toLowerCase();
   const enabled = enabledOf(models, disabled);
@@ -169,7 +186,7 @@ export function ModelPicker() {
   const listed = enabled.filter((model) => (query ? matches(model, query) : isOnShelf(model)));
   const off = enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
-  const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort);
+  const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
   const pickShelf = (next: Shelf) => {
     setPicked(next);
     setSearch("");
@@ -182,6 +199,7 @@ export function ModelPicker() {
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, ctrlKey, altKey, metaKey, shiftKey, target } = event;
+    if (target instanceof HTMLSelectElement && key !== "Tab") return;
     const plainCtrl = ctrlKey && !altKey && !metaKey && !shiftKey;
     const nth = plainCtrl && /^[1-9]$/.test(key) ? Number(key) - 1 : key === "Enter" && target instanceof HTMLInputElement ? 0 : null;
     if (nth !== null) {
@@ -228,7 +246,7 @@ export function ModelPicker() {
           {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
       </section>
-      <Reasoning name={current?.name ?? ""} model={models.find(({ key }) => key === current?.key)} effort={effort} />
+      <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />
     </div>
   );
 }
