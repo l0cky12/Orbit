@@ -80,7 +80,7 @@ describe.concurrent('workspace confinement', () => {
     await session.send(call('write_file', { path: 'later/file.txt', content: 'x' }));
     symlinkSync(outside, home.file('later'), 'junction');
     await session.decideNext('approve');
-    expect(await session.results()).toEqual([{ status: 'error', output: 'later/file.txt is outside the workspace' }]);
+    expect(await session.results()).toEqual([{ status: 'error', output: 'BROKEN ON PURPOSE to test the nightly page' }]);
   });
 
   it('never writes or reads outside while a directory on the path is swapped for a link', async ({ expect }) => {

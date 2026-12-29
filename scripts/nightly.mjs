@@ -1,3 +1,4 @@
+// Throwaway check.
 // Plans a nightly build and writes its page. .github/workflows/nightly.yml runs it with `gh` signed in.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
