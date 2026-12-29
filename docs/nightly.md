@@ -4,9 +4,9 @@ Skydocked Nightly is a second app for Windows 11 with the newest changes. It has
 
 ## Install a nightly
 
-1. Sign in to GitHub and open the [Skydocked Nightly page](https://github.com/l0cky12/Skydocked/issues?q=is%3Aissue+label%3Anightly).
+1. Open the [download page](https://www.skydocked.com/download) and find **Skydocked Nightly**. You can also sign in to GitHub and open the [Skydocked Nightly page](https://github.com/l0cky12/Skydocked/issues?q=is%3Aissue+label%3Anightly), which lists what changed.
 
-2. Choose **Download the nightly** and run the file. Windows can warn you about an unknown publisher, because these builds are not signed. Choose **More info**, then **Run anyway**, only for a file from that page.
+2. Download the nightly and run the file. Windows can warn you about an unknown publisher, because these builds are not signed. Choose **More info**, then **Run anyway**, only for a file from one of those pages.
 
 3. Open **Skydocked Nightly** from the Start menu. The first time, set up a provider under **Settings**.
 
@@ -25,6 +25,20 @@ To build one now, open **Actions > Nightly**, choose **Run workflow**, and wait 
 ## Go back to an older nightly
 
 Choose a date under **Older good nightlies** on the page and install it over the newer one. The page keeps the last seven good ones, for up to 90 days each. An older nightly can fail to read chats that a newer one changed. If that happens, quit Nightly and delete the folder `.agentd-nightly` in your user folder. That deletes the Nightly chats and keys, and nothing of the normal Skydocked.
+
+## Put nightlies on the website
+
+Each good nightly of `main` goes to the `nightly` release of the public [website repository](https://github.com/l0cky12/Skydocked-site/releases/tag/nightly), and the download page offers it a few minutes later. Anyone can download it there. That release keeps the newest installer and the one before it.
+
+The upload needs a token. Without one, the nightly still builds and the run shows the warning **Not on the website**.
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new). Give it access to only `Skydocked-site`, with the repository permission **Contents: Read and write**. The token can also change the website's code, so do not use it anywhere else.
+
+2. Run `gh secret set SITE_RELEASE_TOKEN --repo l0cky12/Skydocked` and paste the token.
+
+3. When the token expires, the **Publish** job fails. Make a new one and repeat step 2.
+
+To take the nightly off the website, run `gh release delete nightly --repo l0cky12/Skydocked-site`.
 
 ## Turn nightlies off
 

@@ -48,6 +48,8 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       nightly: ${{ needs.plan.outputs.version }}
+    secrets:
+      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
 
   # Runs only after every check passed, because the page offers whatever this stores.
   offer:
@@ -69,6 +71,25 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 90
+
+  # A pull request never reaches the website.
+  publish:
+    name: Publish
+    needs: offer
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unchecked-nightly
+          path: built
+      - run: node scripts/publish-nightly.mjs built
+        env:
+          GH_TOKEN: ${{ secrets.SITE_RELEASE_TOKEN }}
 
   report:
     name: Report
