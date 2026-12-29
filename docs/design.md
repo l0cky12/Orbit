@@ -15,7 +15,7 @@ The daemon writes `tool_started` to disk before a tool runs, and `tool_result` a
 A crash can leave a call that started and has no result. What happens next depends on the tool:
 
 - A tool that needs approval is not run again. The daemon records the call as `interrupted`, and tells the model to check the current state.
-- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools` or let run without asking, so choose only tools that are safe to repeat.
+- A safe tool is run again, because it only reads. This includes MCP tools listed in `safeTools`, so list only tools that are safe to repeat.
   If you take a tool off that list, a call that has not run yet returns an error, and the model has to ask again.
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.

@@ -1,9 +1,8 @@
-import type { Connector, ConnectorTool, ServerView } from "../../core/connectors/types";
+import type { Connector, ServerView } from "../../core/connectors/types";
 import { isSimulated, troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
-import { Switch } from "../Switch";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
@@ -142,17 +141,12 @@ const ReplaceToken = ({ name }: { name: string }) => (
   </div>
 );
 
-function Tools({ connector: { name, tools } }: { connector: Connector }) {
-  const toggle = (tool: ConnectorTool) => changeOrTell((client) => client.update(name, { safe: { [tool.name]: !tool.safe } }));
+function Tools({ connector: { tools } }: { connector: Connector }) {
   return (
-    <Section title="Tools that run without asking">
+    <Section title="Tools">
       {tools.map((tool) => (
         <Row key={tool.name} label={tool.name} note={tool.description}>
-          {tool.readOnly || tool.safe ? (
-            <Switch large on={tool.safe} label={`Run ${tool.name} without asking`} data={{ "data-tool": tool.name }} onToggle={() => toggle(tool)} />
-          ) : (
-            <span className="fact">Always asks</span>
-          )}
+          <span className="fact">{tool.readOnly ? "Read only" : "Can make changes"}</span>
         </Row>
       ))}
     </Section>
