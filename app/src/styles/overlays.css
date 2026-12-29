@@ -112,7 +112,7 @@
 
 .toast {
   position: fixed;
-  bottom: 84px;
+  bottom: calc(84px + var(--call-space, 0px));
   left: 50%;
   z-index: 30;
   max-width: calc(100vw - 32px);

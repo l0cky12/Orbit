@@ -411,8 +411,28 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .quick .slash-menu { --slash-room: 110px; }
 .slash-menu > :is(.picker-notice, .skill-status:not(:empty)) { padding: 8px 17px; }
 .composer-note { flex: none; margin-right: 10px; color: var(--text-faint); font-size: var(--small-size); }
-.voice-face { display: flex; }
-.composer .is-end { margin-left: 8px; }
+body:has(.call-bar) { --call-space: 60px; padding-bottom: var(--call-space); }
+body:has(.call-bar) .dialog { bottom: var(--call-space); max-height: calc(100vh - 24px - var(--call-space)); animation: none; }
+.call-bar {
+  --fill: var(--accent);
+  position: fixed;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 20px);
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--composer-border);
+  border-radius: 22px;
+  background: var(--composer);
+  box-shadow: var(--shadow-composer);
+}
+.call-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-bar .composer-note { margin: 0; color: var(--text-soft); }
+.call-bar .wave { flex: 0 1 64px; width: 64px; margin: 0; }
+@media (max-width: 420px) { .call-bar .wave { display: none; } }
 .wave { display: flex; align-items: center; justify-content: center; flex: 1; gap: 3px; min-width: 0; height: 24px; margin: 0 12px; overflow: hidden; }
 .wave i { flex: none; width: 2.5px; height: calc(22px * var(--h)); border-radius: 2px; background: var(--fill); animation: wave 900ms ease-in-out calc(var(--i) * -73ms) infinite alternate; }
 .is-muted .wave i { height: 3px; background: var(--text-faint); animation: none; }

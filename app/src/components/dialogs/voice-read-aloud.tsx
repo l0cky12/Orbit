@@ -73,7 +73,7 @@ function askToRemove(pack: VoicePack) {
 
 function Actions({ source, ready }: { source: VoiceSource; ready: boolean | null }) {
   const operation = useStore(library, (state) => state.operation);
-  const calling = useView((v) => v.voiceChat);
+  const calling = useView((v) => v.voiceChat !== null);
   const pack = packOf(source);
   if (!pack) return null;
   const { name } = packs[pack];
@@ -174,7 +174,7 @@ function ModelRow({ source, recommended, arch }: { source: VoiceSource; recommen
 function Preview() {
   const source = useView(({ prefs }) => voiceModelOf(prefs, isNative));
   const ready = isSourceReady(source, useFound());
-  const calling = useView((v) => v.voiceChat);
+  const calling = useView((v) => v.voiceChat !== null);
   const voice = defaultVoice(source);
   const playing = useStore(sample, (state) => state.playing === keyOfVoice(voice));
   const timing = useStore(sample, (state) => state.timing);

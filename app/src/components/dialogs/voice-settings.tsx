@@ -55,6 +55,7 @@ const STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 }
 
 export function Voice({ find }: { find?: string | undefined }) {
   const voice = useView((v) => v.prefs.voice ?? firstVoice);
+  const calling = useView((v) => isNative && v.voiceChat !== null);
   const [tab, setTab] = useState<Tab>(() => TABS.find(([id]) => id === find)?.[0] ?? "models");
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -85,6 +86,7 @@ export function Voice({ find }: { find?: string | undefined }) {
           </button>
         ))}
       </div>
+      {calling && <p className="fine">Changes to speech recognition, microphone priority and offline mode apply to your next call.</p>}
       <div role="tabpanel" id="voice-tab-panel" aria-labelledby={`voice-tab-${tab}`}>{panels[tab]()}</div>
       <Advanced />
     </div>

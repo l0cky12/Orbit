@@ -6,6 +6,7 @@ import type { ModelChoice } from "../core/providers/types";
 import type { RoomPlace, SidebarLayout } from "../core/arrangement";
 import type { Color } from "../core/types";
 import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
+import type { CallMode } from "../core/voice/call";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
 import { SPEECH_PROVIDERS, type SpeechProvider } from "../core/voice/read-aloud";
 import { VOICE_SOURCES, type VoiceSource } from "../core/voice/voices";
@@ -113,7 +114,7 @@ export interface View extends SavedView {
   readonly find: Find | null;
   readonly replyTo: string | null;
   readonly recording: "simulated" | DictationPhase | "cleaning" | null;
-  readonly voiceChat: boolean;
+  readonly voiceChat: { readonly botId: string; readonly mode: CallMode; readonly speech: SpeechProvider } | null;
   readonly callStatus: string;
   readonly voiceMuted: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
@@ -147,9 +148,6 @@ export const freshChat = {
   find: null,
   replyTo: null,
   recording: null,
-  voiceChat: false,
-  callStatus: "",
-  voiceMuted: false,
   reading: null,
 } satisfies Partial<View>;
 

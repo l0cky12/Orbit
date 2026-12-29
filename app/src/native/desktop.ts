@@ -192,6 +192,8 @@ export async function runMainWindow() {
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
   await shell.onMainHidden(() => {
+    // Closing to the tray stops the microphone in the shell.
+    hangUp();
     cancelDictation();
     view.set({ reading: null });
   });

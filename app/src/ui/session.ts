@@ -188,6 +188,9 @@ const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
+  voiceChat: null,
+  callStatus: "",
+  voiceMuted: false,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
   selected: params.bot ?? savedView.selected,
 });

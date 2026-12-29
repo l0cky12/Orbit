@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp, openSettingsPage } from "./helpers";
+import { openApp, openSettingsPage, sendChat } from "./helpers";
 
 test("typing keeps the draft and selection through a live reply", async ({ page }) => {
   await openApp(page);
@@ -20,6 +20,39 @@ test("typing keeps the draft and selection through a live reply", async ({ page 
   await expect(input).toHaveValue("hio world");
   await page.reload();
   await expect(input).toHaveValue("hio world");
+});
+
+test("a call stays with its bot across chats, rooms, Escape and Settings", async ({ page }) => {
+  const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
+  const room = { id: "morning", title: "Morning", members, lastMessage: null, approvals: [], subagents: [] };
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
+  await page.route("**/v1/rooms/morning", (route) => route.fulfill({ json: { room: { ...room, messages: [] } } }));
+  await openApp(page, "/?demo&agentd");
+  await page.getByRole("button", { name: "Start voice chat" }).click();
+  const call = page.getByRole("group", { name: "Call with Marlow" });
+  const mute = call.getByRole("button", { name: "Mute" });
+  await mute.click();
+  await page.locator('#sidebar [data-bot="quill"]').click();
+  await page.keyboard.press("Escape");
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Start voice chat" })).toHaveCount(0);
+  await sendChat(page, "A message for Quill");
+  await expect(page.locator(".msg.from-user").filter({ hasText: "A message for Quill" })).toBeVisible();
+  await page.locator('[data-room="morning"]').click();
+  await page.getByRole("textbox", { name: "Message the room" }).fill("Room draft");
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  const settings = await openSettingsPage(page, "voice");
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "false");
+  await call.getByRole("button", { name: "End voice chat" }).click();
+  await expect(call).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Message the room" })).toHaveValue("Room draft");
+  await page.locator('#sidebar [data-bot="quill"]').click();
+  await expect(page.getByText("Voice chat ended")).toHaveCount(0);
+  await page.locator('#sidebar [data-bot="marlow"]').click();
+  await expect(page.getByText("Voice chat ended")).toHaveCount(1);
 });
 
 test("room and page layout rules follow the active pane", async ({ page }) => {
@@ -55,6 +88,13 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   await expect(details).toBeHidden();
   await expect(page.locator("#composer-input")).toBeVisible();
   await expect(page.locator(".page-panel")).toHaveCSS("width", "1440px");
+  await page.setViewportSize({ width: 390, height: 650 });
+  await page.getByRole("button", { name: "Start voice chat" }).click();
+  const end = page.getByRole("button", { name: "End voice chat" });
+  const dock = await page.locator("#dock").boundingBox();
+  const button = await end.boundingBox();
+  expect(button!.y).toBeGreaterThan(dock!.y + dock!.height);
+  await end.click();
   await page.locator(".page-panel").evaluate((el) => el.remove());
   await expect(chat).toBeVisible();
 });

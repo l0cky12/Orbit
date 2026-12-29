@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type PropsWithChildren } from "react";
 import { closeDialog, keepNotices, removeDialog, type OpenDialog } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Icon } from "../Icon";
 
 const CLOSING_MS = 160;
 
-export function Dialog({ id, className, title, icon, label, body, onClose }: OpenDialog) {
+export function Dialog({ id, className, title, icon, label, body, onClose, children }: PropsWithChildren<OpenDialog>) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressed = useRef<EventTarget | null>(null);
   const [closing, setClosing] = useState(false);
@@ -44,6 +44,7 @@ export function Dialog({ id, className, title, icon, label, body, onClose }: Ope
       <button className="dialog-close" data-action="close-dialog" aria-label="Close" onClick={closeDialog}>
         <Icon name="close" size={18} />
       </button>
+      {children}
     </dialog>
   );
 }

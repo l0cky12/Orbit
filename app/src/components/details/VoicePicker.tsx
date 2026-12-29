@@ -61,7 +61,7 @@ function Card({ bot, voice, users, chosen, reachable }: CardProps) {
   const key = keyOfVoice(voice);
   const playing = useStore(sample, (state) => state.playing === key);
   const loading = useStore(sample, (state) => state.playing === key && !state.started);
-  const calling = useView((v) => v.voiceChat);
+  const calling = useView((v) => v.voiceChat !== null);
   const label = sourceNames[voice.source] + (voice.accent ? ` · ${voice.accent}` : "");
   const tabIndex = reachable ? 0 : -1;
   return (

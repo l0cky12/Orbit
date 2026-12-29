@@ -5,6 +5,7 @@ import { cycle } from "../../ui/cycle";
 import { useWorld } from "../../ui/session";
 import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
+import { CallBar } from "./CallBar";
 import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 
@@ -36,10 +37,11 @@ export function Overlays() {
   useMenusCloseOutside();
   return (
     <>
+      {!dialogs.length && <CallBar />}
       {createPortal(
         dialogs.map((dialog) => (
           <div style={{ display: "contents" }} key={dialog.id}>
-            <Dialog {...dialog} />
+            <Dialog {...dialog}>{dialog === dialogs.at(-1) && <CallBar />}</Dialog>
           </div>
         )),
         overlayRoot(),
