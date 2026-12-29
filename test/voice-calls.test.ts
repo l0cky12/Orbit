@@ -5,9 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Daemon } from '../src/daemon.js';
-import { openDatabase } from '../src/db.js';
-import { EventLog, type AgentEvent } from '../src/events.js';
-import { GoogleSharing } from '../src/google/sharing.js';
+import type { AgentEvent } from '../src/events.js';
 import { reviewerPrompt } from '../src/permissions.js';
 import { Secrets } from '../src/secrets.js';
 import type { CallUpdate, ReportView } from '../src/voice-calls/calls.js';
@@ -373,22 +371,6 @@ describe('voice calls', () => {
     expect(filesWith(home, 'capital of France')).toEqual([]);
   });
 
-  it('gives a question on the side the Google limit of its call', () => {
-    const home = makeHome();
-    const db = openDatabase(join(home.path, 'agentd.sqlite'));
-    onTestFinished(() => void db.close());
-    const log = new EventLog(db, new Secrets({}));
-    const create = (id: string, origin: object) => log.append(id, [{ kind: 'session_created', title: '', origin } as never]);
-    create('chat', { kind: 'chat' });
-    create('call', { kind: 'call', parentSessionId: 'chat' });
-    create('side', { kind: 'call', parentSessionId: 'chat', during: 'call' });
-    const sharing = new GoogleSharing({ home: home.path, db, recipients: { recipient: () => null, recipients: () => ({ list: [], defaultId: null }) } });
-    expect(sharing.holdsGoogleData('side')).toBe(false);
-    log.append('call', [{ kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' }]);
-    expect(sharing.holdsGoogleData('side')).toBe(true);
-    expect(sharing.holdsGoogleData('chat')).toBe(false);
-  });
-
   it('keeps the apps that are blocked for a Bot out of its calls', async () => {
     const mock = await MockHttpMcp.start();
     const cast = new Cast((scene) => (isReport(scene) ? 'Facts' : scene.results.length > 0 ? 'I may not.' : { tool: 'mcp__notes__read_note', input: {} }));
@@ -507,38 +489,6 @@ describe('voice calls', () => {
       expect(body).not.toHaveProperty('tools');
     }
     expect(cloud.received).toEqual([]);
-  });
-
-  it('keeps the Google limits of the chat in a call and its report', async () => {
-    const home = makeHome();
-    const cast = new Cast((scene) => (isReport(scene) ? 'Facts\n- Lunch at noon.' : 'Noted.'));
-    const first = await startInProcess(home, cast);
-    const { Ember } = await enlist(first.api, 'Ember');
-    await first.daemon.stop();
-    const db = openDatabase(join(home.path, 'agentd.sqlite'));
-    new EventLog(db, new Secrets({})).append(Ember!.id, [
-      { kind: 'turn_started', turnId: 'mail', text: 'Read my calendar', context: '' },
-      { kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' },
-      { kind: 'tool_result', turnId: 'mail', callId: 'read', status: 'ok', output: 'Lunch', google: true },
-      { kind: 'turn_ended', turnId: 'mail', status: 'completed', reason: '' },
-    ]);
-    db.close();
-    const { api, daemon } = await startInProcess(home, cast);
-    const { defaultId } = await api.call<{ defaultId: string }>('GET', '/v1/google/sharing');
-    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
-    const chat = new Session(api, Ember!.id);
-    const call = await begin(api, chat);
-    const ear = listen(daemon, call.callId);
-    await call.say('When is lunch?');
-    await call.done(ear);
-    expect(ear.updates).toMatchObject([{ kind: 'ended', status: 'failed' }]);
-    expect(cast.scenes).toEqual([]);
-    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: true });
-    await call.say('And now?');
-    await call.done(ear, 2);
-    await call.end();
-    await call.written();
-    expect((await chat.events()).filter(({ kind }) => kind.startsWith('call_'))).toMatchObject([{ kind: 'call_ended', google: true }, { kind: 'call_report', google: true }]);
   });
 
   it('leaves no line for a call in which nobody spoke', async () => {

@@ -57,23 +57,6 @@ enum SignInState {
     Failed,
 }
 
-/// Which AI providers may receive the Google data of this profile. Separate from the Google sign-ins.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoogleSharing {
-    recipients: Vec<Recipient>,
-    default_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    share_on_connect: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-struct Recipient {
-    id: String,
-    label: String,
-    allowed: bool,
-}
-
 impl GoogleOverview {
     pub fn sign_in_url(&self) -> Option<&str> {
         self.login.as_ref()?.url.as_deref()
@@ -85,27 +68,10 @@ impl Client {
         understood(self.call(Method::GET, "/v1/google", None).await?)
     }
 
-    pub async fn google_sharing(&self) -> Result<GoogleSharing, ApiError> {
-        understood(self.call(Method::GET, "/v1/google/sharing", None).await?)
-    }
-
-    pub async fn set_google_sharing(&self, recipient: &str, allowed: bool) -> Result<GoogleSharing, ApiError> {
-        understood(self.call(Method::PUT, "/v1/google/sharing", Some(json!({ "recipient": recipient, "allowed": allowed }))).await?)
-    }
-
-    pub async fn start_google_login(
-        &self,
-        service: &str,
-        account: Option<&str>,
-        attempt: &str,
-        share_with: Option<&str>,
-    ) -> Result<GoogleOverview, ApiError> {
+    pub async fn start_google_login(&self, service: &str, account: Option<&str>, attempt: &str) -> Result<GoogleOverview, ApiError> {
         let mut body = json!({ "service": service, "attempt": attempt });
         if let Some(account) = account {
             body["account"] = json!(account);
-        }
-        if let Some(recipient) = share_with {
-            body["shareWith"] = json!(recipient);
         }
         understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
     }

@@ -12,10 +12,6 @@ export type Memory = { id: number; text: string; category: MemoryCategory; subje
 export type Fact = { text: string; category?: MemoryCategory | undefined; subject?: string | undefined };
 export type MemoryFilter = { query?: string | undefined; category?: MemoryCategory | undefined; subject?: string | undefined };
 type Source = { sessionId: string; callId: string; scope: Scope };
-/** Tells which saved facts came from a session that held Google data, and whether to leave those out. */
-export type FactOrigins = { isGoogle(sessionId: string): boolean; withhold: boolean };
-/** `google` tells that a kept fact came from a session that held Google data. */
-type Visible = { memories: Memory[]; google: boolean };
 
 export class MemoryRefused extends Error {}
 
@@ -51,28 +47,17 @@ export class MemoryStore {
   }
 
   list(reader: Reader = ALL_SCOPES): Memory[] {
-    return this.#visible(reader).memories;
-  }
-
-  #visible(reader: Reader, origins?: FactOrigins): Visible {
-    type Row = Memory & { sessionId: string };
-    const select = `SELECT ${COLUMNS}, session_id AS sessionId FROM memories`;
+    const select = `SELECT ${COLUMNS} FROM memories`;
     // SQLite binding replaces lone surrogates, which cannot match a decoded scope.
     const scope = typeof reader === 'string' && !/[\uD800-\uDFFF]/u.test(reader) ? reader : null;
     const visible = reader === ALL_SCOPES
-      ? this.#db.prepare<[], Row>(`${select} ORDER BY id`).all()
-      : this.#db.prepare<[Scope], Row>(`${select} WHERE scope IS NULL OR scope = ? ORDER BY id`).all(scope);
-    let google = false;
-    const kept = visible.filter(({ sessionId }) => {
-      if (!origins?.isGoogle(sessionId)) return true;
-      google ||= !origins.withhold;
-      return !origins.withhold;
-    });
-    return { memories: this.#secrets.redactDeep(kept.map(({ sessionId: _, ...memory }) => memory)), google };
+      ? this.#db.prepare<[], Memory>(`${select} ORDER BY id`).all()
+      : this.#db.prepare<[Scope], Memory>(`${select} WHERE scope IS NULL OR scope = ? ORDER BY id`).all(scope);
+    return this.#secrets.redactDeep(visible);
   }
 
   search(filter: MemoryFilter, reader: Reader): Memory[] {
-    if (reader !== ALL_SCOPES) return this.searchFrom(filter, reader).memories;
+    if (reader !== ALL_SCOPES) return this.#matches(filter, this.list(reader));
     return this.#matches(filter, this.#uiRows()).map((memory) => ({ ...memory }));
   }
 
@@ -110,11 +95,6 @@ export class MemoryStore {
       timer: setTimeout(this.#dropSnapshot, SNAPSHOT_MS).unref(),
     };
     return rows;
-  }
-
-  searchFrom(filter: MemoryFilter, reader: Reader, origins?: FactOrigins): Visible {
-    const { memories, google } = this.#visible(reader, origins);
-    return { memories: this.#matches(filter, memories), google };
   }
 
   #matches({ query = '', category, subject }: MemoryFilter, rows: readonly Memory[]): Memory[] {
@@ -183,12 +163,7 @@ export class MemoryStore {
   }
 
   section(reader: Scope): string {
-    return this.sectionFrom(reader).text;
-  }
-
-  sectionFrom(reader: Scope, origins?: FactOrigins): { text: string; google: boolean } {
-    const { memories, google } = this.#visible(reader, origins);
-    return { text: this.#render(memories.sort(newestFirst)), google };
+    return this.#render(this.list(reader).sort(newestFirst));
   }
 
   #render(newest: Memory[]): string {

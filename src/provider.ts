@@ -24,7 +24,7 @@ export class RateLimited extends Error {
 }
 
 /** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
-export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+export type ModelListener = { onText?: (delta: string) => void };
 
 export interface Provider {
   complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
