@@ -37,6 +37,8 @@ An Intel Core Ultra 7 155U without a graphics card, 20 turns for each build afte
 | First text of the stand-in model | 0.40 / 0.40 | 0.40 / 0.40 | 0.40 / 0.40 | 0.40 / 0.40 |
 | First text to first sound | 0.73 / 1.15 | 0.51 / 0.62 | 2.25 / 2.47 | 2.00 / 2.82 |
 
+The fast setup was timed again after the voice for each Bot and the newest `main` were merged in: 1.12 / 1.25 over 15 turns.
+
 The aim was a median under one second. The fast setup misses it by 0.15 s. The pause and recognition take 0.26 s, and the model is assumed to take 0.40 s. The rest is the first sentence being written, spoken by Piper and buffered. With Kokoro, making the first sentence takes most of the wait on this processor.
 
 Not measured: a real chat model, a hosted voice, a realtime speech service, a real microphone and a real speaker.
