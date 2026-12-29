@@ -129,6 +129,7 @@
     "allow-preview-library-file",
     "allow-preview-link",
     "allow-preview-vault-import",
+    "allow-provider-account",
     "allow-provider-overview",
     "allow-reconnect-connector",
     "allow-refresh-pulled-skills",

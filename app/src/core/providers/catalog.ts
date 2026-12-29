@@ -98,11 +98,11 @@ export function currentOf(choice: ModelChoice | undefined, overview: Overview | 
   return model ? { key: model.key, provider: model.provider, name: model.name, effort: overview.configured.effort } : null;
 }
 
-/** No choice means that agentd follows its own configuration, which is what the configured model without a level asks for. */
-export function choose({ name, efforts, defaultEffort, selection, isConfigured }: Model, wanted: Effort | null): ModelChoice | null {
-  if (!selection || (isConfigured && !wanted)) return null;
+/** An explicit empty account follows the provider default even when the Bot has a pin. */
+export function choose({ name, efforts, defaultEffort, selection, isConfigured }: Model, wanted: Effort | null, account?: string): ModelChoice | null {
+  if (!selection || (isConfigured && !wanted && account === undefined)) return null;
   const effort = wanted && efforts.includes(wanted) ? wanted : defaultEffort;
-  return { ...selection, name, ...(effort && { effort }) };
+  return { ...selection, name, ...(account && { account }), ...(effort && { effort }) };
 }
 
 /** Signed out matters only to a CLI that has no model to offer without an account. */
@@ -126,6 +126,6 @@ export function whyEmpty(brand: Brand, overview: Overview): string {
   return [cli && whyCli(cli), api && whyApi(brand.name, api)].filter(Boolean).join(" ") || `agentd reports no ${brand.name} models.`;
 }
 
-export const parseModelChoice = object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) });
+export const parseModelChoice = object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS), account: text });
 
-export const selectionOf = ({ provider, model, effort }: ModelChoice): Selection => ({ provider, model, ...(effort && { effort }) });
+export const selectionOf = ({ provider, model, effort, account }: ModelChoice): Selection => ({ provider, model, ...(account && { account }), ...(effort && { effort }) });

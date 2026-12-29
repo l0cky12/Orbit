@@ -173,7 +173,7 @@ const OrbitCloud = ({ go }: PageProps) =>
 
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<PageProps> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
-  { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
+  { id: "providers", label: "Providers", title: "", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", icon: "mic", Content: Voice },
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
   { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },

@@ -42,8 +42,11 @@ async function look<K extends keyof Found>(name: K, ask: () => Promise<Found[K]>
 async function readKeys(): Promise<Found["keys"]> {
   const [speech] = await Promise.all([shell.speechProviders(), providers.load()]);
   const configured = (id: string) => speech.find((provider) => provider.id === id)?.key?.configured ?? false;
-  const gemini = providers.get().overview?.api?.find(({ provider }) => provider === "gemini");
-  const keys: Partial<Record<HostedSpeech, boolean>> = { xai: configured("xai"), elevenlabs: configured("elevenlabs"), deepgram: configured("deepgram") };
+  const { overview } = providers.get();
+  // xAI speaks with the default account of the chat provider. The speech services only know the first key.
+  const hasXaiAccount = overview?.accounts?.some(({ provider, id, isDefault }) => provider === "xai" && isDefault && id !== "primary") ?? false;
+  const gemini = overview?.api?.find(({ provider }) => provider === "gemini");
+  const keys: Partial<Record<HostedSpeech, boolean>> = { xai: configured("xai") || hasXaiAccount, elevenlabs: configured("elevenlabs"), deepgram: configured("deepgram") };
   return { ...keys, ...(gemini && { gemini: gemini.key?.configured ?? false }) };
 }
 

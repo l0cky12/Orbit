@@ -65,13 +65,37 @@ export interface ApiProvider {
   readonly modelsProblem: string | null;
 }
 
+export interface ProviderAccount {
+  readonly provider: string;
+  readonly id: string;
+  readonly label: string;
+  readonly isDefault: boolean;
+  readonly login: Login | null;
+  readonly key: KeyStatus | null;
+}
+
+export type AccountAction =
+  | { action: "add"; label: string; method?: LoginMethod; value?: string }
+  | { action: "rename"; id: string; label: string }
+  | { action: "default" | "remove" | "status" | "cancel"; id: string }
+  | { action: "login"; id: string; method: LoginMethod }
+  | { action: "submit"; id: string; code: string }
+  | { action: "replace"; id: string; value: string };
+
+export interface AccountAnswer {
+  readonly id: string;
+  readonly login: Login | null;
+}
+
 export interface Overview {
+  readonly accounts?: readonly ProviderAccount[];
   readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
 }
 
 export interface Selection {
+  readonly account?: string;
   readonly provider: string;
   readonly model: string;
   readonly effort?: Effort;
@@ -83,6 +107,7 @@ export interface ModelChoice extends Selection {
 }
 
 export interface ProviderService {
+  providerAccount(provider: string, action: AccountAction): Promise<AccountAnswer>;
   providerOverview(): Promise<Overview>;
   loginStatus(provider: Cli): Promise<Login | null>;
   startLogin(provider: Cli, method: LoginMethod): Promise<Login | null>;

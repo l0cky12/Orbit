@@ -123,6 +123,7 @@ const COMMANDS: &[&str] = &[
     "preview_library_file",
     "preview_link",
     "preview_vault_import",
+    "provider_account",
     "provider_overview",
     "reconnect_connector",
     "refresh_pulled_skills",

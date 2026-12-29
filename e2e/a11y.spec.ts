@@ -98,9 +98,13 @@ test.describe("Skydocked accessibility", () => {
     await page.keyboard.press("Control+,");
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.locator('.settings-nav [data-page="providers"]').click();
-    await expect(page.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Subscriptions" })).toBeVisible();
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
+    await page.getByRole("button", { name: /^Codex/ }).click();
+    await page.getByRole("button", { name: "Add account" }).click();
+    const accounts = await runAxe(page, "settings-provider-add-account");
+    expect(accounts.filter((violation) => violation.impact === "critical")).toEqual([]);
 
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+M");

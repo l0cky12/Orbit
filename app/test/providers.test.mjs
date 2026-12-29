@@ -274,3 +274,50 @@ test("a CLI that Skydocked cannot use after the install gets no sign-in", async 
   assert.equal(cliOf(providers, "opencode-cli").problem, "Skydocked needs OpenCode 2.");
   assert.equal(providers.get().trouble, null);
 });
+
+test("named accounts preserve the configured model and pin across a default change and reload", async () => {
+  const sample = createSampleProviders();
+  const providers = createProviders(sample, troubleOf);
+  await providers.load();
+  const before = modelsOf(providers.get().overview);
+  const provider = "anthropic";
+  const add = { action: "add", label: "Work", value: "example-only-key" };
+  const id = await providers.account(provider, add);
+  await assert.rejects(providers.account(provider, { ...add, label: "work" }), /different name/);
+  await providers.account(provider, { action: "default", id });
+  const configured = before.find((model) => model.isConfigured);
+  const choice = choose(configured, null, id);
+  assert.deepEqual(selectionOf(choose(configured, null, "")), { provider, model: "claude-opus-5-6", effort: "medium" });
+  const saved = parseView(JSON.parse(JSON.stringify({ ...firstView, prefs: { ...firstView.prefs, model: choice } })));
+  assert.deepEqual(selectionOf(saved.prefs.model), { provider, model: "claude-opus-5-6", account: id, effort: "medium" });
+  await providers.account(provider, { action: "default", id: "primary" });
+  await providers.account(provider, { action: "rename", id, label: "Studio" });
+  await providers.load();
+  const overview = providers.get().overview;
+  assert.deepEqual(modelsOf(overview), before);
+  assert.equal(overview.accounts.find((each) => each.id === id).label, "Studio");
+  assert.equal(JSON.stringify(overview).includes(add.value), false);
+  assert.equal(selectionOf(saved.prefs.model).account, id);
+  await providers.account(provider, { action: "remove", id });
+  assert.equal(providers.get().overview.accounts.some((each) => each.id === id), false);
+});
+
+test("two sign-ins to the same CLI can finish and cancel independently while Main stays signed out", async () => {
+  const providers = createProviders(createSampleProviders(), troubleOf);
+  await providers.load();
+  const provider = "codex-cli";
+  const start = (label) => providers.account(provider, { action: "add", label, method: "device" });
+  const [one, two] = await Promise.all([start("Work"), start("Personal")]);
+  await providers.account(provider, { action: "cancel", id: two });
+  assert.equal(isWaiting(providers.get().overview), true);
+  for (let i = 0; i < 5; i++) await providers.poll();
+  const state = (id) => providers.get().overview.accounts.find((each) => each.id === id).login.state;
+  assert.equal(state(one), "completed");
+  assert.equal(state(two), "cancelled");
+  assert.equal(isWaiting(providers.get().overview), false);
+  assert.equal(cliOf(providers, provider).signedIn, false);
+  await providers.account(provider, { action: "default", id: one });
+  assert.equal(cliOf(providers, provider).signedIn, true);
+  await providers.account(provider, { action: "default", id: "primary" });
+  assert.equal(cliOf(providers, provider).signedIn, false);
+});

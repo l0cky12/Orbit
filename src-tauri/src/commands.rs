@@ -34,7 +34,7 @@ use crate::{
     pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
-    providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
@@ -181,6 +181,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         preview_library_file,
         preview_link,
         preview_vault_import,
+        provider_account,
         provider_overview,
         reconnect_connector,
         refresh_pulled_skills,
@@ -555,6 +556,7 @@ async fn chat_follow_ups(
 
 client_commands! {
     weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
+    provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);

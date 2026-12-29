@@ -1,11 +1,11 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { it, vi } from 'vitest';
 import { initHome, loadAccount } from '../src/home/account.js';
-import { startHomeGateway } from '../src/home/gateway.js';
+import { forwardHome, startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { call as toolCall, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
 
@@ -28,6 +28,23 @@ async function start(home: Home, daemon: { url: string; token: string }) {
   onFileFinished(async () => gateway.close());
   return gateway;
 }
+
+it('lets managed boxes add API accounts but keeps local model and CLI setup off the gateway', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome(), undefined, { managedAccountId: randomUUID() });
+  const server = createServer((incoming, outgoing) => {
+    void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
+  });
+  const url = await listen(server, 0);
+  onFileFinished(async () => { server.closeAllConnections(); server.close(); });
+  const add = (provider: string) => fetch(`${url}/v1/providers/${provider}/accounts`, {
+    method: 'POST', body: JSON.stringify({ action: 'add', label: 'Work', value: 'sample-work-api-key' }),
+  });
+  expect((await add('codex-cli')).status).toBe(404);
+  expect((await add('ollama')).status).toBe(404);
+  const response = await add('openai');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ id: expect.any(String), login: null });
+});
 
 it('keeps accounts separate and persists only expiring device hashes across restarts', async ({ expect }) => {
   const a = makeHome();
@@ -177,6 +194,7 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   for (const [method, path] of [
     ['PUT', '/v1/agents'], ['PUT', '/v1/agents?overwrite=true'], ['GET', '/v1/cloud'], ['POST', '/v1/home/move'],
     ['POST', '/v1/home/profile'], ['GET', '/v1/home/import'], ['GET', '/v1/home/other'], ['POST', '/v1/home/cancel/'],
+    ['POST', '/v1/providers/codex-cli/accounts'], ['POST', '/v1/providers/openai/accounts'],
     ['GET', '/identity'], ['POST', '/v1/providers/codex/install'], ['GET', '/v1/boxes'], ['GET', '/v1/vault'],
     ['GET', '/v1/sessions/%2e%2e/cloud'], ['GET', '/v1/sessions/../cloud'], ['GET', '/v1/sessions//x'],
     ['GET', '/v1/sessions/%2Ffoo'], ['GET', '/v1/sessions/%252f'], ['GET', '/v1/sessions/%zz'], ['GET', '/v1/sessions/..\\cloud'],

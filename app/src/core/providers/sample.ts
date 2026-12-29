@@ -1,6 +1,6 @@
 import { EFFORTS } from "./types";
 import type {
-  ApiProvider, Cli, CliStatus, Effort, Install, KeyStatus, ListedModel, Login, LoginMethod, Overview, ProviderService,
+  ApiProvider, Cli, CliStatus, Effort, Install, KeyStatus, ListedModel, Login, LoginMethod, Overview, ProviderAccount, ProviderService,
 } from "./types";
 
 const listed = (id: string, efforts: readonly Effort[] = [], name = id, defaultEffort: Effort | null = null): ListedModel => ({ id, name, efforts, defaultEffort });
@@ -129,7 +129,15 @@ interface SampleProviders extends ProviderService {
 const savesNoKey = () => Promise.reject(new Error("The browser preview saves no keys"));
 
 export function createSampleProviders(first = sampleOverview): SampleProviders {
-  let overview = first;
+  const withAccounts = (source: Overview): Overview => ({
+    ...source,
+    accounts: source.accounts ?? [...source.cli, ...(source.api ?? [])].map((entry) => ({
+      provider: entry.provider, id: "primary", label: "Main", isDefault: true, login: null, key: "key" in entry ? entry.key : null,
+    })),
+  });
+  let overview = withAccounts(first);
+  const primarySignIns = new Map(first.cli.map((each) => [each.provider, each.signedIn]));
+  const accountChecks = new Map<string, number>();
   const checks = new Map<Cli, number>();
   const installs = new Map<Cli, number>();
 
@@ -142,6 +150,7 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
   const failsFirst = (provider: Cli) => provider === "opencode-cli" && installs.get(provider) === 1;
   const patchInstall = (provider: Cli, run: Install, found?: Installed) => {
     const { install } = statusOf(provider);
+    if (found) primarySignIns.set(provider, false);
     patch(provider, { install: install && { ...install, run }, ...(found && { ...found, signedIn: false }) });
     return run;
   };
@@ -149,17 +158,59 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
     overview = { ...overview, cli: overview.cli.map((cli) => (cli.provider === provider ? { ...cli, ...change } : cli)) };
     return statusOf(provider).login;
   };
-  const end = (provider: Cli, login: Login, result: Pick<Login, "state" | "error">) =>
-    patch(provider, {
+  const end = (provider: Cli, login: Login, result: Pick<Login, "state" | "error">) => {
+    if (result.state === "completed") primarySignIns.set(provider, true);
+    return patch(provider, {
       login: { ...login, ...result, url: null, code: null, acceptsCode: false },
-      ...(result.state === "completed" && { signedIn: true }),
+      ...(result.state === "completed" && overview.accounts?.some((each) => each.provider === provider && each.id === "primary" && each.isDefault) && { signedIn: true }),
     });
+  };
 
   return {
     replace(next) {
-      overview = next;
+      overview = withAccounts(next);
+      for (const cli of next.cli) primarySignIns.set(cli.provider, cli.signedIn);
     },
     providerOverview: async () => overview,
+    async providerAccount(provider, action) {
+      const accounts = overview.accounts ?? [];
+      const id = action.action === "add" ? crypto.randomUUID() : action.id;
+      const current = accounts.find((each) => each.id === id && each.provider === provider);
+      if ("label" in action && accounts.some((each) => each.provider === provider && each.id !== id && each.label.toLowerCase() === action.label.toLowerCase())) {
+        throw new Error("Choose a different name for this account.");
+      }
+      const matches = (each: ProviderAccount) => each.provider === provider && each.id === id;
+      let login = current?.login ?? null;
+      if ((action.action === "add" || action.action === "login") && action.method) {
+        accountChecks.set(id, 0);
+        login = { state: "pending", method: action.method, url: LOGIN_PAGE, acceptsCode: provider === "claude-cli", code: action.method === "device" ? "SAMP-LE12" : null, error: null, startedAt: new Date().toISOString() };
+      }
+      if (login?.state === "pending" && (action.action === "cancel" || action.action === "submit" || action.action === "status")) {
+        const seen = (accountChecks.get(id) ?? 0) + 1;
+        accountChecks.set(id, seen);
+        if (action.action !== "status" || (!login.acceptsCode && seen >= DEVICE_CHECKS)) {
+          login = { ...login, state: action.action === "cancel" ? "cancelled" : "completed", acceptsCode: false, url: null, code: null };
+        }
+      }
+      const next = accounts.filter((each) => !(matches(each) && action.action === "remove")).map((each) => {
+        if (action.action === "default" && each.provider === provider) return { ...each, isDefault: each.id === id };
+        return matches(each) ? { ...each, login, ...(action.action === "rename" && { label: action.label }) } : each;
+      });
+      // Only labels and simulated status live in this preview. Keys and codes are discarded.
+      if (action.action === "add") next.push({ id, provider, label: action.label, login, key: null, isDefault: false });
+      const active = next.find((each) => each.provider === provider && each.isDefault);
+      const isMain = active?.id === "primary";
+      overview = {
+        ...overview, accounts: next,
+        cli: overview.cli.map((cli) => cli.provider !== provider ? cli : {
+          ...cli, signedIn: isMain ? primarySignIns.get(cli.provider) ?? null : active?.login?.state === "completed",
+        }),
+        ...(overview.api && { api: overview.api.map((api) => api.provider !== provider ? api : {
+          ...api, key: isMain ? active.key : key(provider, true),
+        }) }),
+      };
+      return { id, login };
+    },
     async loginStatus(provider) {
       const { login } = statusOf(provider);
       if (login?.state !== "pending") return login;

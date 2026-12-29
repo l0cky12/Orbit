@@ -65,10 +65,6 @@ interface ProviderRowProps {
 }
 
 export function ProviderRow({ provider, name, note, tone, status, action, models = [], children }: ProviderRowProps) {
-  const disabled = useDisabledModels();
-  const [open, setOpen] = useState(false);
-  const count = countOf(models, disabled);
-  const id = `models-${provider}`;
   return (
     <li className="provider" data-provider={provider}>
       <div className="setting-row provider-row">
@@ -81,6 +77,18 @@ export function ProviderRow({ provider, name, note, tone, status, action, models
         {action}
       </div>
       {children}
+      <ProviderModels provider={provider} name={name} models={models} />
+    </li>
+  );
+}
+
+export function ProviderModels({ provider, name, models }: { provider: string; name: string; models: readonly Model[] }) {
+  const disabled = useDisabledModels();
+  const [open, setOpen] = useState(false);
+  const count = countOf(models, disabled);
+  const id = `models-${provider}`;
+  return (
+    <>
       {models.length > 0 && (
         <button className="link-button provider-models" aria-expanded={open} aria-controls={id} aria-label={`${name}: ${count}`} onClick={() => setOpen(!open)}>
           {count}
@@ -88,6 +96,6 @@ export function ProviderRow({ provider, name, note, tone, status, action, models
         </button>
       )}
       {open && models.length > 0 && <ModelSwitches id={id} name={name} models={models} />}
-    </li>
+    </>
   );
 }
