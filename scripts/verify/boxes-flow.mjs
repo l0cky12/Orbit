@@ -26,73 +26,166 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await tab.wait(400);
     writeFileSync(join(folder, `${name}.png`), await tab.screenshot());
   };
+  const click = async (selector) => {
+    await shows(selector);
+    await tab.click(selector);
+  };
   const fill = async (name, text) => {
-    await tab.click(`.dialog-boxes [name="${name}"]`);
-    await tab.evaluate(`document.querySelector('.dialog-boxes [name="${name}"]').select()`);
+    await click(`.box-form [name="${name}"]`);
+    await tab.evaluate(`document.querySelector('.box-form [name="${name}"]').select()`);
     await tab.type(text);
   };
-  const submit = () => tab.click('.dialog-boxes [type="submit"]');
-  const isIn = (state) => shows(`[data-box="${box}"][data-state="${state}"]`);
+  const choose = (name, value) => tab.evaluate(`(() => {
+    const select = document.querySelector('.box-form [name="${name}"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  // The form that was checked stays in the page behind the review, so only the visible one counts.
+  const submit = async (confirm) => {
+    const button = `[...document.querySelectorAll('.box-form [type="submit"]')].find((each) => each.offsetParent && !each.disabled && each.textContent === ${JSON.stringify(confirm)})`;
+    await becomes(button);
+    await tab.evaluate(`${button}.click()`);
+  };
+  const pickMore = async (name, label) => {
+    await click(`[data-more="${name}"]`);
+    const item = `[...document.querySelectorAll('[role="menuitem"]')].find((each) => each.textContent === ${JSON.stringify(label)})`;
+    await becomes(item);
+    await tab.evaluate(`${item}.click()`);
+  };
+  const isIn = (state, name = box) => shows(`[data-box="${name}"][data-state="${state}"]`);
+  const placement = async () => (await agent.http('GET', '/v1/boxes/placement')).placement;
+  const hosts = async () => (await agent.http('GET', '/v1/boxes')).hosts;
+  const target = { host: 'homelab', box };
+  const own = `${box}-own`;
+  let bot;
 
-  await step('Settings offers a server and this computer as hosts', async () => {
+  const readLink = async () => {
+    await shows('[data-action="open-desktop"]');
+    const link = await tab.evaluate('document.querySelector(\'[data-action="open-desktop"]\').href');
+    assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/desktop\/vnc\.html#/);
+    return link;
+  };
+  const closeDialog = async () => {
+    await tab.key('Escape');
+    await hides('.dialog-boxes');
+  };
+
+  await step('Settings shows this PC, and leads to other hosts and to BYO Cloud', async () => {
     await tab.evaluate('Orbit.openSettings("boxes")');
-    for (const place of ['remote', 'local']) await shows(`[data-attach="${place}"]`);
+    for (const place of ['[data-host="this-pc"]', '[data-action="add-host"]', '[data-action="byo-cloud"]']) await shows(place);
+    await becomes('!document.querySelector(\'[data-action="scan"]\').disabled');
     await shoot('1-no-hosts');
   });
   await step('a host that does not answer is refused with the reason, and the form stays open', async () => {
-    await tab.click('[data-attach="local"]');
+    await click('[data-action="add-host"]');
+    await shows('.box-form [name="platform"]');
+    await choose('platform', 'docker');
     await fill('name', 'homelab');
     await fill('address', 'unix:///run/no-docker-here.sock');
-    await submit();
-    await says('.dialog-boxes .boxes-trouble', 'Docker is not running at this address');
+    await submit('Check connection');
+    await says('.box-form .boxes-trouble', 'Docker is not running at this address');
     await shoot('2-host-refused');
   });
-  await step('a host that answers is attached', async () => {
+  await step('the check saves nothing, and Save host attaches the host', async () => {
     await fill('address', address);
-    await submit();
-    await shows('[data-create="homelab"]');
-    await hides('.dialog-boxes');
+    await submit('Check connection');
+    await says('.boxes-page', 'Host connected');
+    assert.deepEqual(await hosts(), []);
+    await submit('Save host');
+    await shows('[data-detach="homelab"]');
   });
-  await step('a new box starts and then runs', async () => {
-    await tab.click('[data-create="homelab"]');
+  await step('a new shared computer is reviewed first, and then sets itself up', async () => {
+    await click('[data-action="new-computer"]');
     await fill('name', box);
-    await shoot('3-new-box');
-    await submit();
+    await shoot('3-new-computer');
+    await submit('Review computer');
+    await says('.box-form', 'Assign later');
+    assert.deepEqual((await hosts())[0].boxes.filter(({ name }) => name === box), []);
+    await submit('Create container');
     await isIn('running');
     await shoot('4-running');
   });
+  await step('a new default computer names the Bots that move to it', async () => {
+    await click(`[data-default="${box}"]`);
+    await says('.box-form', 'Bots that follow the default');
+    await shoot('5-change-default');
+    await submit('Change default');
+    await shows(`[data-computer="${box}"] [data-bot]`);
+    bot = await tab.evaluate(`document.querySelector('[data-computer="${box}"] [data-bot]').dataset.bot`);
+    assert.deepEqual((await placement()).defaultBox, target);
+  });
   await step('Connect gives a desktop link on this computer that does not hold the token', async () => {
-    await tab.click(`[data-connect="${box}"]`);
-    await shows('[data-action="open-desktop"]');
-    await shoot('5-connect');
-    const link = await tab.evaluate('document.querySelector(\'[data-action="open-desktop"]\').href');
-    assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/desktop\/vnc\.html#/);
+    await click(`[data-connect="${box}"]`);
+    const link = await readLink();
+    await shoot('6-connect');
     const { connection } = await agent.http('POST', `/v1/boxes/hosts/homelab/boxes/${box}/connect`, {});
     if (connection.phone) assert.ok(!link.includes(connection.phone.token));
-    await tab.key('Escape');
-    await hides('.dialog-boxes');
+    await closeDialog();
+  });
+  await step('a Bot has its own screen', async () => {
+    await click(`[data-screen="${bot}"]`);
+    const link = await readLink();
+    await closeDialog();
     if (realHost) await openDesktop(link);
   });
-  await step('Stop stops the box, and Start runs it again', async () => {
-    await tab.click(`[data-stop="${box}"]`);
+  await step('Stop stops the computer, and Start runs it again', async () => {
+    await pickMore(box, 'Stop');
     await isIn('stopped');
-    await shoot('7-stopped');
-    await tab.click(`[data-start="${box}"]`);
+    await shoot('8-stopped');
+    await click(`[data-start="${box}"]`);
     await isIn('running');
   });
-  await step('Delete asks first, then removes the box', async () => {
-    await tab.click(`[data-delete="${box}"]`);
-    await shoot('8-delete');
-    await isIn('running');
-    await tab.click('dialog[open] form .is-danger');
-    await hides(`[data-box="${box}"]`);
-    assert.deepEqual((await agent.http('GET', '/v1/boxes')).hosts[0].boxes.filter(({ name }) => name === box), []);
+  await step('the default computer is not deleted before its Bots have another place to work', async () => {
+    await pickMore(box, 'Delete');
+    await says('dialog[open].dialog-small', 'Stop using');
+    await shoot('9-in-use');
+    await tab.click('dialog[open].dialog-small form [type="submit"]');
+    await submit('Stop using it');
+    await hides(`[data-computer="${box}"] [data-bot]`);
+    assert.equal((await placement()).defaultBox, null);
+  });
+  await step('a Bot gets a private computer from its own page', async () => {
+    await click('[data-action="roster"]');
+    await click(`.box-group [data-bot="${bot}"]`);
+    await click('.box-option [value="private"]');
+    await fill('name', own);
+    await shoot('10-private');
+    await submit('Review computer');
+    await submit('Create container');
+    await isIn('running', own);
+    const { assignments, privateBoxes } = await placement();
+    const expected = [{ bot, target: { host: 'homelab', box: own } }];
+    assert.deepEqual([assignments, privateBoxes], [expected, expected]);
+  });
+  await step('the Bot moves to the shared computer, and then back to the default', async () => {
+    await click(`[data-computer="${own}"] [data-bot="${bot}"]`);
+    await click('.box-option [value="shared"]');
+    await submit('Review change');
+    await submit('Save assignment');
+    await shows(`[data-computer="${box}"] [data-bot="${bot}"]`);
+    assert.deepEqual((await placement()).assignments, [{ bot, target }]);
+    await click(`[data-computer="${box}"] [data-bot="${bot}"]`);
+    await click('.box-option [value="default"]');
+    await submit('Review change');
+    await submit('Save assignment');
+    await hides(`[data-computer="${box}"] [data-bot="${bot}"]`);
+    assert.deepEqual((await placement()).assignments, []);
+  });
+  await step('Delete asks first, then removes the computer', async () => {
+    for (const name of [own, box]) {
+      await pickMore(name, 'Delete');
+      await shows('dialog[open] form .is-danger');
+      await isIn('running', name);
+      await tab.click('dialog[open] form .is-danger');
+      await hides(`[data-box="${name}"]`);
+    }
+    assert.deepEqual((await hosts())[0].boxes.filter(({ name }) => name === box || name === own), []);
   });
   await step('Detach forgets the host', async () => {
-    await tab.click('[data-detach="homelab"]');
-    await tab.click('dialog[open] form [type="submit"]');
+    await click('[data-detach="homelab"]');
+    await click('dialog[open].dialog-small form [type="submit"]');
     await hides('[data-detach="homelab"]');
-    assert.deepEqual((await agent.http('GET', '/v1/boxes')).hosts, []);
+    assert.deepEqual(await hosts(), []);
   });
   await step('the page reported no error', () => assert.deepEqual(tab.errors, []));
 }
@@ -107,7 +200,7 @@ export const boxesFlow = daemonFlow({
       await desktop.open(link);
       await until('the desktop to appear', () => desktop.evaluate('document.documentElement.classList.contains("noVNC_connected")'));
       await desktop.wait(1_500);
-      writeFileSync(join(folder, '6-desktop.png'), await desktop.screenshot());
+      writeFileSync(join(folder, '7-desktop.png'), await desktop.screenshot());
     };
     try {
       const tab = await browser.page({ width: 1536, height: 912 });

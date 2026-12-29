@@ -3,7 +3,7 @@ import { toast } from "../../ui/overlay-state";
 import { createPolled } from "../../ui/polled";
 import { client, type BoxesClient } from "./client";
 
-const STARTING_POLL_MS = 500;
+const STARTING_POLL_MS = 1_500;
 const IDLE_POLL_MS = 5_000;
 
 const polled = createPolled(
@@ -24,5 +24,5 @@ export async function change(run: (boxes: BoxesClient) => Promise<void>): Promis
 
 export const changeOrTell = (run: (boxes: BoxesClient) => Promise<void>) => change(run).catch((error: unknown) => toast(troubleOf(error)));
 
-export const { usePolling, useTrouble, refresh } = polled;
+export const { usePolling, useTrouble } = polled;
 export const useOverview = () => polled.useValue((data) => data);

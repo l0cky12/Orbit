@@ -1,13 +1,23 @@
-import type { BoxConnection, BoxHost, NewHost } from "../../core/boxes/types";
+import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../../core/boxes/types";
 import { selectClient, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
 
 export interface BoxesClient {
   overview(): Promise<readonly BoxHost[]>;
+  discovery(): Promise<readonly Detection[]>;
+  placement(): Promise<Placement>;
+  /** Without a target, Bots that follow the default work directly on this PC. */
+  setDefault(target: Target | null): Promise<void>;
+  /** Without a target, the Bot follows the default. */
+  assign(bot: string, target: Target | null): Promise<void>;
+  screen(bot: string): Promise<BoxConnection>;
+  /** Reaches the host and saves nothing. */
+  check(host: NewHost): Promise<void>;
   attach(host: NewHost): Promise<void>;
   detach(host: string): Promise<void>;
-  create(host: string, box: string): Promise<void>;
+  /** Resolves when setup begins. The overview then shows how it goes. */
+  provision(host: string, box: string, bot: string | null, isPrivate: boolean): Promise<void>;
   start(host: string, box: string): Promise<void>;
   stop(host: string, box: string): Promise<void>;
   destroy(host: string, box: string): Promise<void>;
@@ -16,9 +26,15 @@ export interface BoxesClient {
 
 const desktopClient: BoxesClient = {
   overview: shell.boxOverview,
+  discovery: shell.discoverBoxHosts,
+  placement: shell.boxPlacement,
+  setDefault: shell.setDefaultBox,
+  assign: shell.assignBox,
+  screen: shell.connectBotScreen,
+  check: shell.checkBoxHost,
   attach: shell.attachBoxHost,
   detach: shell.detachBoxHost,
-  create: shell.createBox,
+  provision: shell.provisionBox,
   start: shell.startBox,
   stop: shell.stopBox,
   destroy: shell.destroyBox,

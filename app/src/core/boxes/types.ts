@@ -2,21 +2,30 @@ export type BoxState = "starting" | "running" | "unhealthy" | "stopped";
 export interface Box {
   readonly name: string;
   readonly state: BoxState;
+  /** The Bot that this computer is kept for. Without it, Bots can share the computer. */
+  readonly privateBot?: string;
+  /** What a computer in setup is doing, or why its setup failed. */
+  readonly detail?: string;
 }
 
 export type Platform = "docker" | "hv" | "pve" | "nas" | "vs" | "vb";
 
-export interface NewHost {
+export type Setting = "image" | "storage" | "template" | "user" | "network" | "node" | "bridge";
+
+interface HostPlace {
   readonly name: string;
   readonly address: string;
+  /** Docker when it is missing. */
   readonly platform?: Platform;
+  readonly settings?: Readonly<Partial<Record<Setting, string>>>;
+}
+export interface NewHost extends HostPlace {
   readonly token?: string;
-  readonly settings?: Record<string, string>;
 }
 export type HostStatus =
   | { readonly state: "ready"; readonly engine: string; readonly hasImage: boolean; readonly phoneReady: boolean }
   | { readonly state: "error"; readonly kind: string; readonly message: string };
-export interface BoxHost extends NewHost {
+export interface BoxHost extends HostPlace {
   readonly status: HostStatus;
   readonly boxes: readonly Box[];
 }
@@ -31,10 +40,15 @@ export interface Target {
   readonly box: string;
 }
 
+interface Assignment {
+  readonly bot: string;
+  readonly target: Target;
+}
 export interface Placement {
+  /** Bots without an assignment work here. Without a default, they work directly on this PC. */
   readonly defaultBox: Target | null;
-  readonly assignments: readonly { bot: string; target: Target }[];
-  readonly privateBoxes: readonly { bot: string; target: Target }[];
+  readonly assignments: readonly Assignment[];
+  readonly privateBoxes: readonly Assignment[];
 }
 
 export interface Detection {

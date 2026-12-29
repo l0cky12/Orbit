@@ -53,6 +53,7 @@ interface StepProps {
   children: ReactNode;
   submit: (form: FormData) => void | Promise<void>;
   confirm: string;
+  /** Replaces the form while the request runs, for one that can take a while. */
   busyLabel?: string;
   disabled?: boolean;
   backLabel?: string;
@@ -79,7 +80,7 @@ export function Step({ flow, children, submit, confirm, busyLabel, disabled, bac
           <Machine local={false} /><Heading title={busyLabel} /><progress aria-label={busyLabel} />
         </div>
       )}
-      <form className="dialog-boxes" hidden={busy && !!busyLabel} onSubmit={(event) => {
+      <form className="box-form" hidden={busy && !!busyLabel} onSubmit={(event) => {
         event.preventDefault();
         void send(new FormData(event.currentTarget));
       }}>

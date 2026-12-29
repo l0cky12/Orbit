@@ -50,8 +50,7 @@ export function Machine({ local }: { local: boolean }) {
       <path d="M8 9 15 5l76 35v44l-7 4Z" fill="#90a6c7"/>
       <path d="M8 9 84 44v44L8 53Z" fill="#243c5b"/>
       <path d="M12 15 80 46v35L12 50Z" fill={`url(#${id})`}/>
-      <path d="M34 32 56 42v21L34 53Z" fill="#e7f7ff"/>
-      <path d="M45 36v23M33 42l24 11" stroke="#448cec" strokeWidth="2"/></>) : (<>
+      <path d="M34 32 56 42v21L34 53Z" fill="#e7f7ff"/></>) : (<>
 <Rack y={10} /><Rack y={-4} />
       <path d="M24 34 49 22 75 34 50 47Z" fill="#3869be" opacity=".2"/><g stroke="#b7ddff" strokeWidth="1">
       <path d="M26 13 49 2l24 11-23 12Z" fill="#80ccff"/>
