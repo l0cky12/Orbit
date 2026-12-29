@@ -233,7 +233,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const sorting = new AbortController();
   releases.push(() => sorting.abort());
-  pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null), sorting.signal));
+  pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null)), sorting.signal);
   const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   await removeChromiumProfile(config.home);
   const program = findChromium(config.browser.path);

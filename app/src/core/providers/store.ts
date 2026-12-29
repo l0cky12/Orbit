@@ -49,7 +49,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
 
   async function read() {
     changes = [];
-    store.set({ checking: true });
+    store.set({ checking: true, trouble: null });
     try {
       const answer = await service.providerOverview();
       show(changes.reduce((overview, change) => change(overview), answer));

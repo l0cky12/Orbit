@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf, type ReleaseChannel, type UpdateProgress } from "../../native/bridge";
 import { createUpdates, explain, type UpdateStep } from "../../native/updates";
-import { toast } from "../../ui/overlay-state";
+import { openDialog, toast } from "../../ui/overlay-state";
 import { uiStorage } from "../../ui/session";
 import { Fact, PickRow, Row, Section, type Choice } from "./setting-rows";
 import "./updates.css";
@@ -13,6 +13,9 @@ const updates = createUpdates({
   onTrouble: (trouble) => trouble === "unsaved" && toast("The update channel is not being saved"),
   troubleOf,
 });
+
+export const useUpdateAvailable = () => useStore(updates, ({ step }) => step.step === "available");
+export const openUpdates = () => openDialog({ label: "Updates", body: <Updates /> });
 
 const CHANNEL_CHOICES: readonly Choice<ReleaseChannel>[] = [
   { value: "stable", label: "Stable" },

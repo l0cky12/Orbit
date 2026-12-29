@@ -201,7 +201,10 @@ test("a failed check keeps the last overview and shows the trouble", async () =>
   await providers.load();
   await providers.poll();
   assert.equal(providers.get().trouble, "no answer");
-  await providers.load();
+  const retry = providers.load();
+  assert.equal(providers.get().checking, true);
+  assert.equal(providers.get().trouble, null);
+  await retry;
   assert.equal(providers.get().trouble, "agentd is not running");
   assert.equal(providers.get().checking, false);
   assert.equal(providers.get().overview.cli.length, 4);
