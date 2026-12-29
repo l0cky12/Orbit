@@ -76,8 +76,8 @@ export class Orchestrator {
       }
       this.roster.replace(agents);
       for (const { sessionId } of removed) this.#dropSession(sessionId);
-      for (const { id } of before) {
-        if (!agents.some((agent) => agent.id === id)) this.rooms.forgetAgent(id);
+      for (const agent of before) {
+        if (!agents.some(({ id }) => id === agent.id)) this.rooms.forgetAgent(agent);
       }
       cleared = removed;
     });
@@ -135,7 +135,7 @@ export class Orchestrator {
   }
 
   reconcile(): void {
-    for (const [name, step] of Object.entries({ subagents: () => this.subagents.settle(), turns: () => this.#settleTurns(), wakes: () => this.#wake() })) {
+    for (const [name, step] of Object.entries({ subagents: () => this.subagents.settle(), turns: () => this.#settleTurns(), gathers: () => this.rooms.finishGathers(), wakes: () => this.#wake() })) {
       try {
         step();
       } catch (error) {
@@ -177,6 +177,8 @@ export class Orchestrator {
         if (result === 'busy') return;
         if (result === 'started' || result === 'duplicate') return this.#inbox.start(item.id);
         logger.error('a message to a session was dropped', { sessionId, kind: item.kind, reason: result });
+        // The room says so, and a speaker that waits for this Bot goes on.
+        if (item.kind === 'room') this.rooms.reply(item, { status: 'failed', reason: 'Its turn could not start.', reply: '' });
         this.#inbox.finish(item.id);
       });
     }

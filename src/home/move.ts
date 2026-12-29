@@ -6,7 +6,7 @@ import type { Db } from '../db.js';
 import { hasGoogleHistory } from '../google/sharing.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
-import { localLinks, pack, type Storage } from './snapshot.js';
+import { hasRoomReplies, localLinks, pack, type Storage } from './snapshot.js';
 
 const MOVE = '/v1/home/move';
 const FOLLOW_UPS = MOVE + '/follow-ups';
@@ -16,7 +16,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional() });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), googleSessions: z.boolean().optional(), roomReplies: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -136,7 +136,8 @@ export class Moves {
         let supported: z.infer<typeof ImportCapabilities> = {};
         const protectedChats = hasGoogleHistory(db);
         const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
-        if (protectedChats || hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+        const roomReplies = hasRoomReplies(db);
+        if (roomReplies || protectedChats || hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
           const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
             if (error instanceof HttpError && error.status === 404) return null;
             throw error;
@@ -144,6 +145,9 @@ export class Moves {
           supported = ImportCapabilities.safeParse(capabilities).data ?? {};
           if (hasRestrictedReads && !supported.restrictedRoutines) {
             throw new HttpError(409, 'Update Skydocked Home before moving routines with reviewed Google access. Your work is still on this device.');
+          }
+          if (roomReplies && !supported.roomReplies) {
+            throw new HttpError(409, 'Update Skydocked Home before moving your rooms. Your work is still on this device.');
           }
           if (protectedChats && !supported.googleSessions) {
             throw new HttpError(409, 'Update Skydocked Home before moving chats with Google data. Your work is still on this device.');

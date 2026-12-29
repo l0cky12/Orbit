@@ -25,6 +25,8 @@ pub enum Action {
     ReadRoom { room: String },
     CreateRoom { title: String, members: Vec<String> },
     UpdateRoom { room: String, title: Option<String>, members: Option<Vec<String>> },
+    /// Without a speaker, every Bot of the room replies.
+    SetSpeaker { room: String, speaker: Option<String> },
     DeleteRoom { room: String },
     PostToRoom { room: String, text: String, id: Option<String> },
     StopRoom { room: String },
@@ -54,6 +56,9 @@ impl Client {
                     .filter_map(|(field, value)| Some((field.to_owned(), value?)))
                     .collect();
                 self.call(Method::PATCH, &path_of(&["rooms", &room]), Some(change.into())).await
+            }
+            Action::SetSpeaker { room, speaker } => {
+                self.call(Method::PATCH, &path_of(&["rooms", &room]), Some(json!({ "speaker": speaker }))).await
             }
             Action::DeleteRoom { room } => self.call(Method::DELETE, &path_of(&["rooms", &room]), None).await,
             Action::PostToRoom { room, text, id } => {
