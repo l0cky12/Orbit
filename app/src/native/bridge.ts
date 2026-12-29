@@ -243,6 +243,7 @@ export interface SpeechProvider {
 export type ToolRuleChoice = "allow" | "ask" | "deny";
 export type PermissionChoice = ToolRuleChoice | "auto";
 export interface PermissionSettings {
+  readonly botBlocks?: Record<string, string[]>;
   mode: "auto" | "run";
   askFirst: string[];
   neverAsk: string[];
@@ -402,7 +403,7 @@ export const shell = {
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
   getPermissions: () => invoke<PermissionSettings>("get_permissions"),
-  setPermissions: (permissions: PermissionSettings) => invoke<PermissionSettings>("set_permissions", { permissions }),
+  setPermissions: (permissions: PermissionSettings | { botId: string; blocked: Record<string, boolean> }) => invoke<PermissionSettings>("set_permissions", { permissions }),
   listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),

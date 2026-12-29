@@ -1322,13 +1322,12 @@ check("Cancel in the avatar dialog changes nothing", async (t) => {
   await cancel(t);
   equal([await shapes(t), await tones(t)], before, "avatar");
 });
-const notes = (t) => t.evaluate(`document.querySelector('dialog[open] [data-app="Notes"]').ariaChecked`);
-check("Manage saves the name, the description and the apps", async (t) => {
+check("Manage saves the name and description without example switches", async (t) => {
   await t.act("manage");
+  await t.see(OPEN_DIALOG, "App access unavailable");
+  equal(await t.evaluate(`document.querySelectorAll("dialog[open] .app-switches button").length`), 0, "example switches");
   await fill(t, "name", "Marla");
   await fill(t, "about", "Paints signs.");
-  equal(await notes(t), "false", "Notes at first");
-  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
   await submit(t);
   for (const again of [false, true]) {
     if (again) await reload(t);
@@ -1336,36 +1335,18 @@ check("Manage saves the name, the description and the apps", async (t) => {
     await t.see(".hero-name", "Marla");
     await t.see(".about", "Paints signs.");
     await t.act("manage");
-    equal(await notes(t), "true", "Notes");
     await cancel(t);
   }
-});
-check("an app switched on for one Bot stays off for the others", async (t) => {
-  await t.act("manage");
-  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
-  await submit(t);
-  await t.select_bot("quill");
-  for (const again of [false, true]) {
-    if (again) await reload(t);
-    await t.act("manage");
-    equal(await notes(t), "false", "Notes for Quill");
-    await cancel(t);
-  }
-  await t.select_bot("marlow");
-  await t.act("manage");
-  equal(await notes(t), "true", "Notes for Marlow");
 });
 check("Cancel in Manage changes nothing", async (t) => {
   const about = await t.evaluate(`document.querySelector(".about").innerText`);
   await t.act("manage");
   await fill(t, "name", "Marla");
   await fill(t, "about", "Paints signs.");
-  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
   await cancel(t);
   await t.see(".hero-name", "Marlow");
   equal(await t.evaluate(`document.querySelector(".about").innerText`), about, "description");
   await t.act("manage");
-  equal(await notes(t), "false", "Notes");
 });
 check("an empty name goes back to the old one", async (t) => {
   await rename(t, "");
