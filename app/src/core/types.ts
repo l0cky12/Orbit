@@ -169,6 +169,8 @@ export interface EventItem extends ItemBase<"event"> {
 }
 
 export interface TextItem extends ItemBase<"text"> {
+  readonly turnId?: string;
+  readonly replyable?: boolean;
   readonly from: Sender;
   readonly md: string;
   readonly reaction?: string;

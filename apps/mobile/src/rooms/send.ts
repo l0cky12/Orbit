@@ -37,8 +37,8 @@ export function createRoomSend({ client, roomId, newId = randomId, drafts }: { c
       remember(store.get());
       try {
         await client.postToRoom(roomId, text, id);
-        store.set(({ text: now }) => (now === typed ? { text: '', id: null, isSending: false } : { id: null, isSending: false }));
-        remember(store.get());
+        store.set((current) => current.id === id ? { text: '', id: null, isSending: false } : { isSending: false });
+        if (drafts?.store.get().byChat[key]?.id === id) drafts.keep(key, null);
         return true;
       } catch (error) {
         store.set({ isSending: false, problem: problemText(error) });

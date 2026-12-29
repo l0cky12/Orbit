@@ -141,14 +141,17 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
         return save({ ...connector, server: { type: "tailnet", accounts: [...accounts.filter(isDefault), ...accounts.filter((account) => !isDefault(account))] } });
       }
       if (change.enabled) return connect({ ...connector, enabled: true });
-      return save({ ...connector, enabled: false, status: "disabled", toolCount: null, tools: [] });
+      return save({ ...connector, enabled: false, login: null, status: "disabled", toolCount: null, tools: [] });
     },
     cliLogin: async (program) => cliLogins[program],
     reconnect: async (name) => connect(find(name)),
     remove: async (name) => void connectors.delete(name),
     async startLogin(name) {
       const waiting = save({ ...find(name), login: { state: "pending", url: "about:blank", error: null, ...(name === "github" && { userCode: "DEMO-CODE" }) } });
-      setTimeout(() => connectors.get(name) === waiting && signIn(waiting), signInMs);
+      setTimeout(() => {
+        const current = connectors.get(name);
+        if (current && current.login === waiting.login) signIn(current);
+      }, signInMs);
       return waiting;
     },
     finishLogin: async (name) => signIn(find(name)),

@@ -55,6 +55,10 @@ export class FakeStripe implements Listening {
   pay(customer?: string): FakeSubscription {
     const checkout = this.checkouts.findLast(({ status, customer: owner }) => status === 'open' && owner === (customer ?? owner));
     if (!checkout) throw new Error('no checkout page is open');
+    return this.#complete(checkout);
+  }
+
+  #complete(checkout: FakeCheckout): FakeSubscription {
     checkout.status = 'complete';
     return this.subscribe(checkout.customer, checkout.price);
   }
@@ -67,7 +71,11 @@ export class FakeStripe implements Listening {
   #visit(method: string, { pathname, searchParams }: URL): Promise<Reply> | null {
     const [, page, id] = /^\/(pay|portal)\/(\w+)$/.exec(pathname) ?? [];
     if (method !== 'GET' || !id) return null;
-    if (page === 'pay') return this.#send('checkout.session.completed', this.pay(this.checkouts.find((each) => each.id === id)?.customer));
+    if (page === 'pay') {
+      const checkout = this.checkouts.find((each) => each.id === id);
+      if (checkout?.status !== 'open') return Promise.resolve({ status: 404 });
+      return this.#send('checkout.session.completed', this.#complete(checkout));
+    }
     const subscription = [...this.subscriptions.values()].findLast(({ customer }) => customer === id);
     if (!subscription) return Promise.resolve({ status: 404 });
     subscription.status = searchParams.get('status') ?? subscription.status;

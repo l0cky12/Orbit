@@ -123,7 +123,7 @@ function Manage({ bot }: { bot: Bot }) {
     });
   };
   return (
-    <SubmitForm confirm="Save" busyLabel="Saving…" troubleClass="fine" submit={save}>
+    <SubmitForm lockFields confirm="Save" busyLabel="Saving…" troubleClass="fine" submit={save}>
       <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
       <label className="field">
         <span>{`What ${bot.name} does`}</span>

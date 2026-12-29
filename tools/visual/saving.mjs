@@ -1872,7 +1872,7 @@ check("the reasoning pane offers only the levels of the chosen model", async (t)
   equal((await savedPrefs(t)).model, { provider: "ollama", model: "qwen2.5:0.5b", name: "qwen2.5:0.5b" }, "the choice");
 });
 
-check("the chosen model and level survive a reload, and the configured model takes them away", async (t) => {
+check("a chosen model survives reload until Use Bot defaults clears the override", async (t) => {
   await openPicker(t);
   await press(t, model("claude-cli:claude-sonnet-5-6"));
   await press(t, effort("extra_high"));
@@ -1883,7 +1883,18 @@ check("the chosen model and level survive a reload, and the configured model tak
   await openPicker(t);
   await press(t, model("anthropic:claude-opus-5-6"));
   await seesChoice(t, "Claude Opus 5.6, Medium reasoning");
-  equal((await savedPrefs(t)).model, undefined, "the choice");
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", effort: "medium" };
+  equal((await savedPrefs(t)).model, configured, "the configured model picked explicitly");
+  await t.key("Escape");
+  await reload(t);
+  equal((await savedPrefs(t)).model, configured, "the saved override");
+  await openPicker(t);
+  await t.act("use-bot-defaults");
+  await t.gone('[data-action="use-bot-defaults"]');
+  await reload(t);
+  const prefs = await savedPrefs(t);
+  equal(prefs.model, undefined, "the cleared override");
+  equal(prefs.picksModel, true, "automatic selection after reload");
 }, SAVED_THEME);
 
 check("the model selector sits between the text and Dictate in all three looks", async (t) => {
@@ -4496,7 +4507,7 @@ function localVoice() {
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
-    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
+    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000, offlineVoices: true },
     microphones: [{ id: "laptop", name: "Built-in Audio" }],
     providers: [
       provider("deepgram", "nova-3", "DEEPGRAM_API_KEY"), provider("elevenlabs", "scribe_v2", "ELEVENLABS_API_KEY"),
@@ -5901,11 +5912,31 @@ const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-file
 const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
 
 const savedFiles = `new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Attachment read timed out")), 2500);
+  const fail = (error) => { clearTimeout(timer); reject(error); };
   const opening = indexedDB.open("orbit-attachments");
-  opening.onerror = () => reject(opening.error);
+  opening.onerror = () => fail(opening.error);
   opening.onsuccess = () => {
-    const all = opening.result.transaction("files").objectStore("files").getAll();
-    all.onsuccess = () => { opening.result.close(); resolve(Promise.all(all.result.map((blob) => blob.text()))); };
+    const db = opening.result;
+    try {
+      const tx = db.transaction("files");
+      tx.onabort = () => fail(tx.error || new Error("Attachment read aborted"));
+      const all = tx.objectStore("files").getAll();
+      all.onerror = () => fail(all.error);
+      tx.oncomplete = async () => {
+        try {
+          const files = await Promise.all(all.result.map((blob) => blob.text()));
+          clearTimeout(timer);
+          resolve(files);
+        } catch (error) {
+          fail(error);
+        }
+      };
+    } catch (error) {
+      fail(error);
+    } finally {
+      db.close();
+    }
   };
 })`;
 
@@ -6173,10 +6204,8 @@ check("an answer to the interview leaves the waiting file out of the memory", as
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
   await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
-  const opened = t.once("Page.fileChooserOpened");
   await t.act("composer-menu");
-  await t.pick("Attach files");
-  const { backendNodeId, mode } = await opened;
+  const [{ backendNodeId, mode }] = await Promise.all([t.once("Page.fileChooserOpened"), t.pick("Attach files")]);
   equal(mode, "selectMultiple", "the picker");
   await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
   await waitsFor(t, 1);

@@ -85,10 +85,12 @@ export class ChatFollowUps {
     const queue = this.db.prepare<[string, string], { paused: number }>(
       'SELECT paused FROM chat_follow_up_queues WHERE owner = ? AND session_id = ?',
     ).get(this.owner, sessionId);
-    const messages = this.db.prepare<[string, string], Pick<Pending, 'id' | 'text'>>(`
-      SELECT id, text FROM chat_follow_ups WHERE owner = ? AND session_id = ? AND text IS NOT NULL ORDER BY position
+    const rows = this.db.prepare<[string, string], ReviewRow>(`
+      SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+      FROM chat_follow_ups WHERE owner = ? AND session_id = ? AND text IS NOT NULL ORDER BY chat_follow_ups.position
     `).all(this.owner, sessionId);
-    return { sessionId, paused: queue?.paused === 1, messages: this.secrets.redactDeep(messages) };
+    const messages = rows.map(row => ({ id: this.secrets.redact(row.id), text: this.secrets.redact(row.text), revision: this.#reviewRevision(row) }));
+    return { sessionId, paused: queue?.paused === 1, messages };
   }
 
   // A second client may still have the old session ID after the desktop drops its mapping.
@@ -129,10 +131,17 @@ export class ChatFollowUps {
     }).immediate();
   }
 
-  edit(sessionId: string, id: string, text: string): boolean {
-    return this.db.prepare(`
-      UPDATE chat_follow_ups SET text = ? WHERE owner = ? AND session_id = ? AND id = ? AND text IS NOT NULL
-    `).run(this.secrets.redact(text), this.owner, sessionId, id).changes === 1;
+  edit(sessionId: string, id: string, text: string, revision: string): 'saved' | 'missing' | 'changed' {
+    return this.db.transaction(() => {
+      const row = this.db.prepare<[string, string, string], ReviewRow>(`
+        SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+        FROM chat_follow_ups WHERE owner = ? AND session_id = ? AND id = ? AND text IS NOT NULL
+      `).get(this.owner, sessionId, id);
+      if (!row) return 'missing';
+      if (this.#reviewRevision(row) !== revision) return 'changed';
+      this.db.prepare('UPDATE chat_follow_ups SET text = ? WHERE position = ?').run(this.secrets.redact(text), row.position);
+      return 'saved';
+    }).immediate();
   }
 
   cancel(sessionId: string, id: string): void {

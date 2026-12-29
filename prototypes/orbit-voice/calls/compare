@@ -1,11 +1,28 @@
 #!/bin/bash
-# Usage: compare <recognizer> <voice pack> <turns per block> <blocks>. Alternates the builds saved in $LAB/baseline and $LAB/after, so that both see the same load.
+# Usage: compare <recognizer> <voice pack> <turns per block> <blocks>. Alternate the builds so that both see the same load.
+set -eu
+if [[ $# != 4 || ! $3 =~ ^[1-9][0-9]*$ || $3 == 1 || ! $4 =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: compare <recognizer> <voice pack> <turns per block >= 2> <blocks >= 1>" >&2
+  exit 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 lab=${LAB:-$HOME/.cache/orbit-call-lab}
 export VOICE_PACK=$2
-for block in $(seq "$4"); do
+mkdir -p "$lab/runs"
+for ((block=1; block<=$4; block++)); do
   echo "load $(cut -d' ' -f1 /proc/loadavg)"
-  ORBIT_BIN=$lab/baseline/orbit ORBIT_AGENTD=$lab/baseline/dist/main.js "$here/run" "before-$1-$block" "$1" turns.py "$3" 6 >/dev/null 2>&1
-  ORBIT_BIN=$lab/after/orbit ORBIT_AGENTD=$lab/after/dist/main.js "$here/run" "after-$1-$block" "$1" turns.py "$3" 6 >/dev/null 2>&1
+  for build in before after; do
+    dir=$lab/$build
+    if [[ $build == before ]]; then dir=$lab/baseline; fi
+    name=$build-$1-$block
+    log=$(mktemp "$lab/runs/$name.XXXXXX.log")
+    if ORBIT_BIN=$dir/orbit ORBIT_AGENTD=$dir/dist/main.js "$here/run" "$name" "$1" turns.py "$3" 6 >"$log" 2>&1; then
+      echo "$name complete, log $log"
+    else
+      status=$?
+      echo "$name failed (exit $status), see $log and $lab/runs/$name.latest" >&2
+      exit "$status"
+    fi
+  done
 done
-python3 "$here/summary.py" "$1" "$4"
+python3 "$here/summary.py" "$1" "$4" "$3"

@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
@@ -363,16 +363,17 @@ describe.concurrent('testing a key', () => {
   });
 
   it.for([
-    ['a refused key', () => Response.json({ error: `bad key ${KEY}` }, { status: 401 }), 'refused'],
-    ['a key that xAI refuses with 400', () => Response.json({ error: 'Incorrect API key provided.' }, { status: 400 }), 'refused'],
-    ['a key with few permissions', () => Response.json({ detail: { status: 'missing_permissions' } }, { status: 401 }), 'works'],
-    ['a check that is not allowed', () => new Response('', { status: 403 }), 'unknown'],
-    ['a rate limit', () => new Response('', { status: 429 }), 'unknown'],
-    ['a provider that is down', () => new Response('', { status: 500 }), 'unknown'],
-    ['no network', () => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), 'unknown'],
-  ] as const)('explains %s without the key', async ([, answer, result], { expect }) => {
-    const { api } = await start(answer);
-    const tested = await test(api, API_KEY);
+    ['a refused key', 'openai', () => Response.json({ error: `bad key ${KEY}` }, { status: 401 }), 'refused'],
+    ['a key that xAI refuses with 400', 'xai', () => Response.json({ error: 'Incorrect API key provided.' }, { status: 400 }), 'refused'],
+    ['a key with few permissions', 'openai', () => Response.json({ detail: { status: 'missing_permissions' } }, { status: 401 }), 'works'],
+    ['a check that is not allowed', 'openai', () => new Response('', { status: 403 }), 'unknown'],
+    ['a rate limit', 'openai', () => new Response('', { status: 429 }), 'unknown'],
+    ['a provider that is down', 'openai', () => new Response('', { status: 500 }), 'unknown'],
+    ['no network', 'openai', () => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), 'unknown'],
+  ] as const)('explains %s without the key', async ([, provider, answer, result], { expect }) => {
+    const { api, asked } = await start(answer);
+    const tested = await test(api, { ...API_KEY, provider });
+    expect(asked.map(({ url }) => new URL(url).host)).toEqual([PROBES.find(([name]) => name === provider)![1]]);
     expect(tested.result).toBe(result);
     expect(tested.message).not.toContain(KEY);
   });
@@ -521,9 +522,22 @@ describe.concurrent('importing', () => {
   });
 
   it('imports 1,000 logins in one write', async ({ expect }) => {
-    const { api } = await startInProcess(makeHome());
+    const home = makeHome();
+    const { api } = await startInProcess(home);
     const rows = Array.from({ length: 1_000 }, (_, index) => `Site ${index},https://site${index}.example/,user${index},Dummy-pass-${index}!x`);
-    expect(await importAll(api, ['name,url,username,password', ...rows].join('\n'))).toEqual({ added: 1_000, updated: 0, unchanged: 0 });
+    const vault = join(home.path, 'vault.enc');
+    const rename = fs.renameSync;
+    let writes = 0;
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (to === vault) writes++;
+    });
+    try {
+      expect(await importAll(api, ['name,url,username,password', ...rows].join('\n'))).toEqual({ added: 1_000, updated: 0, unchanged: 0 });
+      expect(writes).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
     const session = await Session.create(api);
     expect((await session.send('hello Dummy-pass-77!x')).lastTurn).toMatchObject({ status: 'completed' });
     expect(JSON.stringify(await session.events())).not.toContain('Dummy-pass-77!x');

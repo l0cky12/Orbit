@@ -75,6 +75,17 @@ describe('billing pages', () => {
     expect(orbit.stripe.customers).toHaveLength(1);
     expect(orbit.stripe.checkouts.map(({ price, status }) => [price, status])).toEqual([['price_starter', 'expired'], ['price_pro', 'open']]);
     expect(orbit.stripe.checkouts.map(({ methods }) => methods)).toEqual([['card'], ['card']]);
+    orbit.stripe.webhookUrl = `${orbit.service.url}/v1/stripe/webhook`;
+    for (const url of [first.body.url, `${orbit.stripe.url}/pay/cs_unknown`]) {
+      expect((await fetch(url)).status).toBe(404);
+      expect(orbit.stripe.subscriptions.size).toBe(0);
+      expect(orbit.stripe.checkouts[1]?.status).toBe('open');
+      expect((await ada.account()).plan).toBeNull();
+    }
+    expect((await fetch(second.body.url)).status).toBe(200);
+    expect((await ada.account()).plan).toBe('pro');
+    expect((await fetch(second.body.url)).status).toBe(404);
+    expect(orbit.stripe.subscriptions.size).toBe(1);
   });
 
   it('do not sell a second plan, even when the webhook of the first one never came', async () => {

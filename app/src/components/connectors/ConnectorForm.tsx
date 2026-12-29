@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CliLogin, NewConnector, Preset, PresetField, ServerInput } from "../../core/connectors/types";
 import { troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
+import { closeDialog, openDialog, toast, topDialog } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { client } from "./client";
 import { openConnector, openGitHubPage } from "./ConnectorDialog";
@@ -9,9 +9,11 @@ import { Secret } from "./Secret";
 import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
 import { LEGACY_WORKSPACE, oauthOf, readAuth, readLines, readPairs, TAILNET } from "./words";
 
-async function addAndOpen(connector: NewConnector, closeForm?: () => void) {
+async function addAndOpen(connector: NewConnector, closeForm?: () => void | false) {
+  const dialog = topDialog();
   const { name, server } = await change((client) => client.add(connector));
-  closeForm?.();
+  // The user may have left the inline form or opened a different dialog while the request was pending.
+  if (dialog !== topDialog() || closeForm?.() === false) return toast(`Added ${name} to Apps`);
   openConnector(name);
   if (oauthOf(server)) changeOrTell((client) => client.startLogin(name));
   else if (server.type === "http" && server.auth.type === "none")
@@ -22,7 +24,7 @@ async function addAndOpen(connector: NewConnector, closeForm?: () => void) {
     });
 }
 
-function useConnect(closeForm: () => void) {
+function useConnect(closeForm: () => void | false) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
   const connect = async (read: () => NewConnector) => {
@@ -247,7 +249,7 @@ export function CustomForm({ back }: { back: () => void }) {
   const [name, setName] = useState("");
   const [edits, setEdits] = useState(0);
   const [isFilled, setFilled] = useState(false);
-  const { busy, trouble, connect } = useConnect(back);
+  const { busy, trouble, connect } = useConnect(() => form.current ? back() : false);
   const taken = useConnector(name.trim()) !== undefined;
   /* What is required can change with an edit, so this looks at the fields after they are drawn again. */
   useEffect(() => {

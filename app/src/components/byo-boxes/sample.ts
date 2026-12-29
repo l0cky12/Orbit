@@ -25,12 +25,14 @@ const CLOUDS: readonly Cloud[] = [
 
 /** Creates nothing and keeps no token. A change ends after `changeMs`. */
 export function sampleClient({ changeMs = 1_500 } = {}): ByoBoxesClient {
+  const connected = new Set<string>();
   const boxes = new Map<string, readonly CloudBox[]>();
   const put = (cloud: string, box: CloudBox) => boxes.set(cloud, [...(boxes.get(cloud) ?? []).filter(({ name }) => name !== box.name), box]);
   const change = (cloud: string, box: CloudBox, during: BoxState, after: BoxState) => {
-    put(cloud, { ...box, state: during });
+    const pending = { ...box, state: during };
+    put(cloud, pending);
     setTimeout(() => {
-      if (boxes.get(cloud)?.some(({ name }) => name === box.name)) put(cloud, { ...box, state: after });
+      if (boxes.get(cloud)?.includes(pending)) put(cloud, { ...box, state: after });
     }, changeMs);
   };
   const find = (cloud: string, name: string) => {
@@ -39,9 +41,9 @@ export function sampleClient({ changeMs = 1_500 } = {}): ByoBoxesClient {
     return box;
   };
   return {
-    overview: async () => CLOUDS.map((cloud) => ({ ...cloud, status: boxes.has(cloud.id) ? { state: "ready", boxes: boxes.get(cloud.id) ?? [] } : { state: "no_token" } })),
-    saveToken: async (cloud) => void boxes.set(cloud, boxes.get(cloud) ?? []),
-    deleteToken: async (cloud) => void boxes.delete(cloud),
+    overview: async () => CLOUDS.map((cloud) => ({ ...cloud, status: connected.has(cloud.id) ? { state: "ready", boxes: boxes.get(cloud.id) ?? [] } : { state: "no_token" } })),
+    saveToken: async (cloud) => void connected.add(cloud),
+    deleteToken: async (cloud) => void connected.delete(cloud),
     create: async (cloud, { name, region, size }) => change(cloud, { name, region, size, state: "starting" }, "starting", "running"),
     start: async (cloud, name) => change(cloud, find(cloud, name), "starting", "running"),
     stop: async (cloud, name) => change(cloud, find(cloud, name), "stopping", "stopped"),

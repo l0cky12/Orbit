@@ -4,7 +4,7 @@ import { useStore } from "../../../lib/store";
 import { AppLine, Fold, Spinner } from "../../chat/cards";
 import { Icon } from "../../Icon";
 import { GmailFollowUp } from "./GmailFollowUp";
-import { draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from "./editor";
+import { conflictWarning, draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from "./editor";
 import "./draft-send.css";
 
 const POLL_MS = 4_000;
@@ -94,7 +94,7 @@ const SlackLink = ({ url, check = false }: { url: string; check?: boolean }) => 
   <a className="link-button" href={url} target="_blank" rel="noreferrer">{check ? "Check in Slack" : "View message in Slack"}</a>
 );
 
-function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery, followUp }, editor, busy, trouble }: ViewProps) {
+function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery, followUp }, editor, busy, trouble, pendingFollowUp, unsaved, conflicts }: ViewProps) {
   const [open, setOpen] = useState(false);
   const { app, icon, label } = SERVICES[draft.service];
   const isSent = state === "sent";
@@ -127,7 +127,9 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery,
           <div className="draft-text">{draft.body}</div>
         </div>
       </Fold>
-      {draft.service === "gmail" && followUp && <GmailFollowUp key={followUp.revision} original={draft} followUp={followUp} busy={busy !== null} act={editor.followUp} />}
+      {conflicts?.length > 0 && <LocalCopy draft={draft} unsaved={unsaved} conflicts={conflicts} editor={editor} />}
+      {draft.service === "gmail" && followUp && <GmailFollowUp key={followUp.revision} original={draft} followUp={followUp} busy={busy !== null}
+        pending={pendingFollowUp} setText={editor.editFollowUp} discardEdit={editor.discardFollowUpEdit} act={editor.followUp} />}
       {trouble?.from === "followUp" && <p className="draft-send-problem" role="alert">{trouble.text}</p>}
     </section>
   );
@@ -139,17 +141,37 @@ const keepPasteMenu = (event: MouseEvent) => {
 
 interface ViewProps extends Omit<Shown, "card"> {
   readonly card: DraftCard;
-  readonly editor: Pick<DraftEditor, "edit" | "flush" | "review" | "send" | "discard" | "followUp">;
+  readonly editor: DraftEditor;
 }
 
 const FAILED = { note: "Not sent", action: "Send again" };
 const UNCONFIRMED = { note: "Not confirmed", action: "Send anyway" };
 const PENDING = { note: "Draft", action: "Send" };
 
-export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProps) {
+function LocalCopy({ draft, unsaved, conflicts, editor, canMerge = false }: Pick<ViewProps, "unsaved" | "conflicts" | "editor"> & { draft: Draft; canMerge?: boolean }) {
+  return (
+    <div className="draft-send-check">
+      {!canMerge && <p>Copy your local edits before dismissing them.</p>}
+      {conflicts.map(field => (
+        <div key={field} className="draft-send-conflict">
+          <p>Local {field}</p><pre>{unsaved[field] || "(empty)"}</pre>
+          {canMerge && <><p>Saved {field}</p><pre>{Reflect.get(draft, field) || "(empty)"}</pre></>}
+        </div>
+      ))}
+      <footer className="card-actions">
+        {canMerge && <button className="pill is-bare" onClick={() => editor.resolve("local")}>Keep my edits</button>}
+        <button className="pill is-bare" onClick={() => editor.resolve("remote")}>{canMerge ? "Use saved values" : "Dismiss local edits"}</button>
+      </footer>
+    </div>
+  );
+}
+
+export function DraftSendView(props: ViewProps) {
+  const { card, unsaved, busy, trouble, editor, conflicts = [] } = props;
   const [checked, setChecked] = useState<Pick<DraftCard, "id" | "revision">>();
-  if (isSettled(card)) return <SettledCard card={card} unsaved={unsaved} editor={editor} busy={busy} trouble={trouble} />;
-  const draft = draftOnScreen(card, unsaved);
+  if (isSettled(card)) return <SettledCard {...props} />;
+  const blocked = conflicts.length > 0;
+  const draft = blocked && card.unconfirmed ? card.draft : draftOnScreen(card, unsaved);
   const { app, icon, label } = SERVICES[draft.service];
   const isSending = card.state === "sending" || busy === "send";
   const isSlack = draft.service === "slack";
@@ -157,14 +179,14 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
   const checkSent = draft.service === "gmail" && card.unconfirmed;
   const saved = Object.keys(unsaved).length === 0;
   const checkedSent = saved && checked?.id === card.id && checked.revision === card.revision;
-  const disabled = isSending || busy !== null;
+  const disabled = isSending || busy !== null || blocked;
   const locked = disabled || isUnconfirmed;
   const workspaces = card.slackWorkspaces ?? [];
   const reviewed = reviewedSlack(card, unsaved);
   const needsReview = isSlack && !reviewed;
   const canPost = !isSlack || workspaceOf(draft, workspaces) !== "";
   const { note, action } = card.state !== "failed" ? { ...PENDING, note: reviewed ? "Ready to send" : PENDING.note } : card.unconfirmed ? UNCONFIRMED : FAILED;
-  const problems = isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
+  const problems = blocked ? [conflictWarning(card)] : isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
   const lines = { disabled: locked, onEdit: editor.edit };
   return (
     <section className="card draft-send" data-state={isSending ? "sending" : card.state} aria-label={label} onBlur={editor.flush} onContextMenu={keepPasteMenu}>
@@ -195,6 +217,7 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
         onChange={({ target }) => editor.edit({ body: target.value })}
       />
       {problems.map((text) => <p className="draft-send-problem" role="alert" key={text}>{text}</p>)}
+      {blocked && <LocalCopy draft={card.draft} unsaved={unsaved} conflicts={conflicts} editor={editor} canMerge={!isUnconfirmed && !isSending} />}
       {checkSent && !isSending && (
         <div className="draft-send-check">
           <strong>Check Sent</strong>
@@ -249,10 +272,8 @@ export function DraftSendCard({ id, fallback }: { id: string; fallback: ReactNod
     if (!mayChange) return;
     editor.sync();
     const polls = setInterval(editor.sync, POLL_MS);
-    addEventListener("pagehide", editor.leave);
     return () => {
       clearInterval(polls);
-      removeEventListener("pagehide", editor.leave);
       editor.flush();
     };
   }, [editor, mayChange]);

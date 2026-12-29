@@ -3,10 +3,17 @@ import { launch } from "./browser.mjs";
 
 function helpers(tab, url) {
   const until = async (expression, ms = 2500) => {
-    const end = Date.now() + ms;
-    while (!(await tab.evaluate(`Boolean(${expression})`))) {
-      if (Date.now() > end) throw new Error(`Never true: ${expression.slice(0, 200)}`);
-      await tab.wait(25);
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Never true: ${expression.slice(0, 200)}`)), ms);
+    });
+    try {
+      const test = `(async () => Boolean(await (${expression})))()`;
+      while (!await Promise.race([tab.evaluate(test), deadline])) {
+        await Promise.race([tab.wait(25), deadline]);
+      }
+    } finally {
+      clearTimeout(timer);
     }
   };
   const t = Object.assign(Object.create(tab), {
@@ -39,6 +46,24 @@ function helpers(tab, url) {
   return t;
 }
 
+export async function runCase(browser, next, url) {
+  const tab = await browser.page(next);
+  let failure;
+  try {
+    await tab.open(url);
+    await next.run(helpers(tab, url));
+    if (tab.errors.length) throw new Error(`Page error: ${tab.errors.join("; ")}`);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await tab.close();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure) throw failure;
+}
+
 export function suite(page) {
   const cases = [];
   const check = (name, run, { width = 1536, height = 912, query = "theme=dark&demo" } = {}) => cases.push({ name, run, width, height, query });
@@ -55,23 +80,23 @@ export function suite(page) {
     const failures = [];
     async function worker() {
       const browser = await launch();
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const tab = await browser.page(next);
-        const url = `${page}?${next.query}`;
-        try {
-          await tab.open(url);
-          await next.run(helpers(tab, url));
-          if (tab.errors.length) throw new Error(`Page error: ${tab.errors.join("; ")}`);
-        } catch (error) {
-          failures.push(`${next.name}\n    ${error.message.slice(0, 400)}`);
+      try {
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          try {
+            await runCase(browser, next, `${page}?${next.query}`);
+          } catch (error) {
+            failures.push(`${next.name}\n    ${error.message.slice(0, 400)}`);
+          }
         }
-        await tab.close();
+      } finally {
+        await browser.close();
       }
-      await browser.close();
     }
-    const browserCount = Math.min(process.platform === "win32" ? 2 : 8, availableParallelism());
-    await Promise.all(Array.from({ length: browserCount }, worker));
+    const browserCount = Math.min(total, process.platform === "win32" ? 2 : 8, availableParallelism());
+    const workers = await Promise.allSettled(Array.from({ length: browserCount }, worker));
     for (const failure of failures) console.log(`FAIL ${failure}`);
+    const crashed = workers.find((result) => result.status === "rejected");
+    if (crashed) throw crashed.reason;
     console.log(`${total - failures.length} of ${total} checks passed`);
     if (failures.length) process.exitCode = 1;
   }

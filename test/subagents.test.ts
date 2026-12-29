@@ -258,7 +258,10 @@ describe.concurrent('a background worker', () => {
     expect((await workersOf(api, Pip!)).flatMap(({ cards }) => cards)).toEqual([]);
   });
 
-  it('does not wake a deleted Bot when somebody still answers its worker', async ({ expect }) => {
+  it.for([
+    { state: 'answered', answers: [{ questionId: 'way', optionIds: ['train'] }] },
+    { state: 'dismissed' },
+  ])('does not wake a deleted Bot when its worker question is $state', async (settlement, { expect }) => {
     const { api } = await startInProcess(makeHome());
     const bots = await enlist(api, 'Pip', 'Quill');
     const input = { questions: [{ id: 'way', prompt: 'Which way?', options: [{ id: 'train', label: 'Train' }] }] };
@@ -273,7 +276,8 @@ describe.concurrent('a background worker', () => {
     expect((await workersOf(api, bots.Pip!))[0]?.cards).toEqual([]);
 
     const turns = (await turnsOf(bots.Pip!)).length;
-    await api.call('POST', `/v1/sessions/${waiting.sessionId}/question-cards/${waiting.cards[0]!.callId}`, { state: 'dismissed' });
+    expect(await api.call('POST', `/v1/sessions/${waiting.sessionId}/question-cards/${waiting.cards[0]!.callId}`, settlement))
+      .toMatchObject({ result: 'settled', card: settlement });
     await new Session(api, waiting.sessionId).settled();
     await bots.Quill!.send('hello');
     expect((await turnsOf(bots.Pip!)).length).toBe(turns);

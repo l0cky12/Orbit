@@ -39,7 +39,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
-| `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
+| `commandTimeoutMs` | `60000` | The default and the longest time for one command, up to 2,147,483,647 milliseconds. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
@@ -391,7 +391,7 @@ If a Hetzner box starts with `run_command` unavailable, see [Recover command exe
 | Command | Result |
 |---|---|
 | `agentctl new [title]` | Creates a session and prints its ID. |
-| `agentctl send <session> <text>` | Sends a message and follows the turn. |
+| `agentctl send <session> <text>` | Follows only the submitted turn. Exits with code 1 if the turn fails or is cancelled. |
 | `agentctl watch [session]` | Follows the events of one session, or of all. |
 | `agentctl sessions` | Lists the 50 newest sessions. |
 | `agentctl approvals` | Lists the calls that wait for you. |
@@ -437,8 +437,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
-| `GET /v1/sessions/:id` | | The session |
+| `GET /v1/sessions/:id` | Optional `?single=1` to exclude child topics from the status, approvals and event cursor | The session |
 | `POST /v1/sessions/:id/messages` | Optional `?skill=<slug>`, a skill to read before the first model call. `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
+| `GET /v1/sessions/:id/follow-ups` | | `{sessionId, paused, messages}`. Each queued message has `id`, `text` and an opaque `revision` that changes when the daemon restarts. |
+| `PATCH /v1/sessions/:id/follow-ups/:messageId` | `{text, revision}` using the revision shown when editing began | The updated queue. A missing revision returns 400. A changed or removed message returns 409. Reload the queue and let the user compare the versions before replacing newer text. |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
@@ -483,8 +485,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
 | `POST /v1/routines/:id/read-access` | `{review}` from the latest access check | Updates access for the same Google account and source. The routine stays paused until you resume it. |
 | `GET /v1/routines/:id` | | The routine |
-| `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
-| `DELETE /v1/routines/:id` | | `{removed}` |
+| `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?, baseUpdatedAt?}` | The routine or [409 on a stale version](#routines) |
+| `DELETE /v1/routines/:id` | Optional `?baseUpdatedAt=<URL-encoded updatedAt>` | `{removed}` or [409 on a stale version](#routines) |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
@@ -510,11 +512,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/draft-cards/:id` | | `{card}` |
-| `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `PATCH /v1/draft-cards/:id` | `{changes, revision}`, with only the fields that changed | `{card}`. On 409, reload and reapply edits only to fields unchanged since that revision. |
 | `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
 | `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
-| `POST /v1/draft-cards/:id/discard` | | `{card}` |
+| `POST /v1/draft-cards/:id/discard` | `{revision}` | `{card}`. A stale open draft returns 409. Repeating a discard returns the closed card. |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
@@ -704,6 +706,10 @@ If Gmail could not confirm a send, check the Sent folder for that account. Disca
 
 ### Routines
 
+To avoid overwriting another edit, keep the exact `updatedAt` string from the routine you opened with `GET /v1/routines/:id`. For an edit, pause or resume, include it as `baseUpdatedAt` in the PATCH body, for example `{"paused":true,"baseUpdatedAt":"2026-12-20T12:00:00.000Z"}`. For DELETE, URL-encode it in the query, for example `?baseUpdatedAt=2026-12-20T12%3A00%3A00.000Z`.
+
+Omitting the version makes the write unconditional. On a version conflict (HTTP 409), reload the routine and reconcile your changes or confirm that you still want to delete it before retrying with the fresh version.
+
 A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
 
 - `{"kind": "cron", "expression": "0 9 * * 1-5", "timezone": "Europe/Berlin"}`. The default time zone is the daemon's.
@@ -804,7 +810,7 @@ A client that recognizes and speaks by itself uses these requests. The daemon ne
 | Request | Body | Reply |
 |---|---|---|
 | `POST /v1/sessions/:id/voice-calls` | `{voiceCall, selection?, persona?}`. `voiceCall` is `standard` or `offline`. | 201 and `{callId}`. Ends an earlier call in the same chat. |
-| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. Without it, 409 while an approval card waits. |
+| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Reusing a turn ID in the same call acknowledges the earlier request without interrupting any answer. A new ID stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. Without it, 409 while an approval card waits. |
 | `GET /v1/voice-calls/:call/stream?after=` | | Server-sent events, each with a number `n`: `say` with a finished sentence, `waiting` for an approval, `acting` while a tool runs, `resumed` and `ended`. A call ends when nobody has listened for 20 seconds. |
 | `POST /v1/voice-calls/:call/end` | | `{result: "ended"}` |
 | `GET /v1/voice-calls/:call/report` | | `{state: "ready", text}`, `{state: "writing"}` or `{state: "failed", reason}`. A failed report is tried again. |

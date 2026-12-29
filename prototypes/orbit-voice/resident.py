@@ -1,14 +1,8 @@
 """Measure fresh processes, and a longer run retaining a single chat history."""
 
-import json, os, subprocess, sys, time
-from pathlib import Path
+import json, os, subprocess, sys
 from time import perf_counter as now
-
-profiles = {
-    "compact": ("moon", "0.6b", 2),
-    "medium": ("parakeet", "1.7b", 4),
-    "rtx": ("parakeet", "4b", 4),
-}
+from replay import PROFILES, options
 
 
 def measure(profile, count):
@@ -22,7 +16,7 @@ def measure(profile, count):
     from kokoro_onnx import Kokoro
     import re
 
-    asr, size, threads = profiles[profile]
+    asr, size, threads = PROFILES[profile]
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 1
     vad = ort.InferenceSession(str(lab / "models/vad.onnx"), opts, providers=["CPUExecutionProvider"])
@@ -99,13 +93,15 @@ def measure(profile, count):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
+    if sys.argv[1:2] == ["worker"]:
         print(json.dumps(measure(sys.argv[2], int(sys.argv[3]))))
     else:
-        root = Path(__file__).resolve().parent / "results"
-        with (root / "resident.jsonl").open("w") as log:
+        args = options()
+        args.out.mkdir(parents=True, exist_ok=True)
+        with (args.out / "resident.jsonl").open("w") as log:
             for trial in range(11):
-                for profile, (_, _, n) in profiles.items():
+                for profile in args.profiles:
+                    n = PROFILES[profile][2]
                     cpu = list(sorted(os.sched_getaffinity(0)))[:n]
                     cmd = [
                         "taskset",

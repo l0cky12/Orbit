@@ -71,8 +71,9 @@ export function useChatFollowUps(bot: Bot, draft: string) {
 }
 
 export function ChatFollowUpList({ queue, busy, change }: ReturnType<typeof useChatFollowUps>) {
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<ChatFollowUps["messages"][number] | null>(null);
   if (!queue || (!queue.paused && queue.messages.length === 0)) return null;
+  const hasEditor = queue.messages.some(({ id }) => editing?.id === id);
   return (
     <details className="chat-follow-ups">
       <summary>{queue.messages.length} queued {queue.messages.length === 1 ? "message" : "messages"}{queue.paused ? " · Paused" : ""}</summary>
@@ -82,21 +83,24 @@ export function ChatFollowUpList({ queue, busy, change }: ReturnType<typeof useC
         </button>
       </div>
       <ol>
-        {queue.messages.map(({ id, text }, index) => (
+        {queue.messages.map(({ id, text, revision }, index) => (
           <li key={id}>
             {editing?.id === id ? (
-              <textarea aria-label={`Edit queued message ${index + 1}`} value={editing.text} onChange={(event) => setEditing({ id, text: event.target.value })} />
+              <>
+                {editing.revision !== revision && <p role="alert">This message changed. Currently queued: {text}</p>}
+                <textarea aria-label={`Edit queued message ${index + 1}`} disabled={busy} value={editing.text} onChange={(event) => setEditing({ ...editing, text: event.target.value })} />
+              </>
             ) : <p>{text}</p>}
             <div className="chat-follow-up-actions">
               {editing?.id === id ? (
                 <>
                   <button type="button" className="pill is-quiet" disabled={busy || !editing.text.trim()} onClick={async () => {
-                    if (await change({ kind: "edit", id, text: editing.text })) setEditing(null);
-                  }}>Save edit</button>
-                  <button type="button" className="pill is-bare" onClick={() => setEditing(null)}>Discard edit</button>
+                    if (await change({ kind: "edit", id, text: editing.text, revision })) setEditing(null);
+                  }}>{editing.revision === revision ? "Save edit" : "Replace newer message"}</button>
+                  <button type="button" className="pill is-bare" disabled={busy} onClick={() => setEditing(null)}>Discard edit</button>
                 </>
               ) : (
-                <button type="button" className="pill is-bare" disabled={busy} onClick={() => setEditing({ id, text })}>Edit</button>
+                <button type="button" className="pill is-bare" disabled={busy || hasEditor || !revision} onClick={() => setEditing({ id, text, revision })}>Edit</button>
               )}
               <button type="button" className="pill is-bare" disabled={busy} onClick={async () => {
                 if (await change({ kind: "cancel", id }) && editing?.id === id) setEditing(null);

@@ -27,7 +27,14 @@ describe('chat follow-ups', () => {
     expect(lost.statusCode).toBe(202);
     lost.destroy();
     await first.api.call('DELETE', path + '/two');
-    await first.api.call('PATCH', path + '/three', { text: 'edited follow-up' });
+    const read = () => first.api.call<{ messages: { id: string; revision: string }[] }>('GET', path);
+    const [phone, desktop] = await Promise.all([read(), read()]);
+    const revision = phone.messages.find(message => message.id === 'three')!.revision;
+    expect(revision).toEqual(expect.any(String));
+    const stale = desktop.messages.find(message => message.id === 'three')!.revision;
+    await first.api.call('PATCH', path + '/three', { text: 'edited follow-up', revision });
+    await expect(first.api.call('PATCH', path + '/three', { text: 'stale', revision: stale })).rejects.toThrow(/409.*changed/i);
+    await expect(first.api.call('PATCH', path + '/three', { text: 'missing revision' })).rejects.toThrow(/400/);
     expect(await first.api.call('GET', path)).toMatchObject({
       paused: false,
       messages: [messages[0], { id: 'three', text: 'edited follow-up' }, messages[3]],

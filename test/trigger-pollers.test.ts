@@ -10,7 +10,7 @@ import { Triggers, type LoggedEvent } from '../src/triggers/triggers.js';
 import { makeClockRig } from './clock-rig.js';
 import { GITHUB_TOKEN, MockGitHub } from './mock-github.js';
 
-const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
+const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10) + minutes * 60_000);
 const time = (minutes: number) => at(minutes).toISOString();
 const NO_GOOGLE = { watchedRequestsFor: (): { google: Google; current: () => boolean } => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
 
@@ -50,7 +50,7 @@ describe('the GitHub poller', () => {
     connected = false;
     await poll(2);
     expect(events()).toEqual([]);
-    expect(db.prepare('SELECT * FROM trigger_polls').all()).toEqual([]);
+    expect(db.prepare('SELECT cursor FROM trigger_polls').pluck().all()).toEqual([JSON.stringify({ floor: time(0), readAt: time(0) })]);
     connected = true;
     await poll(3);
     expect(typesOf(events())).toEqual(['issue.opened']);
@@ -65,7 +65,7 @@ describe('the GitHub poller', () => {
     github.set('/pulls', [pull(2)]);
     await poll(2);
     expect(events()).toEqual([]);
-    expect(db.prepare('SELECT * FROM trigger_polls').all()).toEqual([]);
+    expect(db.prepare('SELECT cursor FROM trigger_polls').pluck().all()).toEqual([JSON.stringify({ floor: time(0), readAt: time(0) })]);
     locked = false;
     await poll(5);
     expect(typesOf(events())).toEqual(['pull_request.opened']);
@@ -191,8 +191,14 @@ describe('the GitHub poller', () => {
     pollers.tick();
     await pollers.settled();
     github.set('/pulls', [pull(2, { created_at: time(12), updated_at: time(12) }), pull(1)]);
+    const before = github.requests.length;
+    const delivered = events();
+    expect(at(12.5).getTime() - at(12).getTime()).toBe(30_000);
     await poll(12.5);
+    expect(github.requests).toHaveLength(before);
+    expect(events()).toEqual(delivered);
     await poll(13);
+    expect(github.requests.length).toBeGreaterThan(before);
     expect(events().map(({ receivedAt, outcome }) => [receivedAt, outcome])).toEqual([[time(12), 'matched'], [time(13), 'matched']]);
   });
 
@@ -439,4 +445,55 @@ describe('the Gmail poller', () => {
     await poll(0);
     expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'this account is not connected to Gmail; add it in Settings > Connectors' });
   });
+});
+
+it('retries an interrupted first Gmail read from activation after a rename, even across restart', async ({ expect }) => {
+  const mailbox = makeMailbox();
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const { google } = mailbox.google.watchedRequestsFor();
+  const slow: Google = async request => {
+    if (request.path === '/users/me/profile') await blocked;
+    return google(request);
+  };
+  const { poll, events, routines, id, open } = await makeRig(GMAIL, { google: { watchedRequestsFor: () => ({ google: slow, current: () => true }) } });
+  const reading = poll(0);
+  await Promise.resolve();
+  mailbox.receive('before', 'early@example.com', at(-1));
+  mailbox.receive('after', 'new@example.com', at(1));
+  mailbox.answers['/users/me/messages'] = { messages: [{ id: 'after' }, { id: 'before' }] };
+  routines.update(id, { title: 'Renamed' }, at(5));
+  release();
+  await reading;
+  expect(events()).toEqual([]);
+  const restarted = open();
+  await poll(6, restarted);
+  await poll(7, restarted);
+  expect(events()).toMatchObject([{ outcome: 'matched', payload: { id: 'after' } }]);
+  expect(routines.runs(id)).toHaveLength(1);
+});
+
+it('keeps GitHub activation separate from edits after creation, resume and a repository change', async ({ expect }) => {
+  const { github, poll, events, routines, id } = await makeRig(watch('issue'));
+  for (const start of [0, 10, 20]) {
+    if (start === 10) {
+      routines.update(id, { paused: true }, at(8));
+      routines.update(id, { paused: false }, at(start));
+    }
+    if (start === 20) routines.update(id, { schedule: {
+      kind: 'event', source: { kind: 'github', repository: 'ana/other', topics: ['issue'] }, filter: [], cooldownSeconds: 0, maxRunsPerHour: 60,
+    } }, at(start));
+    const repository = start === 20 ? 'ana/other' : 'ana/site';
+    github.answers['/repos/' + repository + '/issues'] = [
+      issue(start + 1, { created_at: time(start + 1), updated_at: time(start + 1) }),
+      issue(start - 1, { created_at: time(start - 1), updated_at: time(start - 1) }),
+    ];
+    const reading = poll(start + 2);
+    routines.update(id, { title: 'Renamed ' + start }, at(start + 3));
+    await reading;
+    await poll(start + 4);
+    await poll(start + 5);
+  }
+  expect(events().map(event => (event.payload as { number: number }).number)).toEqual([1, 11, 21]);
+  expect(routines.runs(id)).toHaveLength(3);
 });

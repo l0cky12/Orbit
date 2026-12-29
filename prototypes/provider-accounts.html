@@ -110,10 +110,14 @@ document.addEventListener('click',event=>{
  if('use'in d&&$('.stack'))$('.stack').scrollTop=scroll;
 });
 document.addEventListener('input',e=>{if(e.target.id!=='search')return;query=e.target.value;render();$('#search').focus();$('#search').setSelectionRange(query.length,query.length)});
-document.addEventListener('change',e=>{if(e.target.tagName==='SELECT'&&!e.target.form){filter=+e.target.value;adding=false;render()}});
+document.addEventListener('change',e=>{
+ if(e.target.tagName!=='SELECT')return;
+ if(e.target.form){e.target.form.elements.label.setCustomValidity('');return}
+ filter=+e.target.value;adding=false;render()});
 document.addEventListener('submit',e=>{e.preventDefault();const formData=new FormData(e.target);const name=formData.get('label').trim();if(!name)return;
- if(variant===3)selected=filter=+formData.get('provider');
- if(items(selected).some(s=>s.toLowerCase()===name.toLowerCase())){const input=e.target.elements.label;input.setCustomValidity('Choose a different account name.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+ const provider=variant===3?+formData.get('provider'):selected;
+ if(items(provider).some(s=>s.toLowerCase()===name.toLowerCase())){const input=e.target.elements.label;input.setCustomValidity('Choose a different account name.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+ if(variant===3)selected=filter=provider;
  records[selected].push(name);adding=false;query='';render();const stack=$('.stack');if(stack)stack.scrollTop=stack.scrollHeight});
 reset();
 </script>

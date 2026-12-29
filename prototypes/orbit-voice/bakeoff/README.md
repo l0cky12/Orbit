@@ -1,6 +1,6 @@
 # First comparison of offline voices
 
-This run narrowed the list. It compared Kokoro, Piper, KittenTTS and Pocket TTS with the same five lines and the same runtime. Other work kept the machine at a load of 10 to 23, so read the times as a ranking and not as the speed of each model. [The later run on a quiet machine](../offline/README.md) has the numbers that Skydocked's choices rest on.
+This run narrowed the list. It compared Kokoro, Piper, KittenTTS and Pocket TTS with the same five lines and the same runtime. One-minute load averages sampled before and after the 42 trials ranged from 8.82 to 43.69. The voices faced different levels of contention, so even their ranking by wall time is uncertain. [The later run on a quiet machine](../offline/README.md) has the numbers that Skydocked's choices rest on.
 
 [Table](results/summary.md) · [Raw rows](results/raw.jsonl) · [Transcripts](results/asr.jsonl)
 
@@ -24,3 +24,5 @@ AMD Ryzen 5 3600 with 10 of 12 threads online, 31 GiB of memory, Linux 7.0.6, no
 ```
 
 It needs `uv`, the network once, and 30 to 60 minutes. The models go to `/tmp/orbit-bakeoff`, or to the folder in `ORBIT_BAKEOFF`. `run.sh` also writes listening clips to `samples/`, which Git ignores. `asr` reads recognizers from `~/.cache/orbit-stt-lab`.
+
+Each `bench.py run` appends a separate run ID and thread count to the raw rows. The summary keeps runs separate. The archived two-thread data predates run IDs. It can be replayed because each voice and trial has a unique load row. Split ambiguous legacy logs using original run records before summarizing. ASR scores are omitted for voices with multiple runs because the saved audio has only the voice name.

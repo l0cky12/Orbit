@@ -45,7 +45,8 @@ function readFields(frontmatter: string): Field[] {
       fields.push({ key: start[1] ?? '', first: (start[2] ?? '').trim(), more: [], source: `${line}\n` });
     } else if (CONTINUES.test(line)) {
       if (!current) continue;
-      current.more.push(line.trim());
+      // Only indented hash-prefixed lines are part of a block scalar.
+      if (!line.startsWith('#')) current.more.push(line.trim());
       current.source += `${line}\n`;
     } else {
       throw invalid(`line ${index + 2} of SKILL.md is in the frontmatter, but it is not "key: value"`);
