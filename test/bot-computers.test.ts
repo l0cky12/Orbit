@@ -207,6 +207,15 @@ describe('setting up a computer in Docker', () => {
     expect(await boxesOf(api)).toEqual([]);
   });
 
+  it('downloads the image once for two computers that are made at the same time', async () => {
+    const { engine, api } = await start();
+    engine.hasImage = false;
+    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+    const made = await Promise.all([provision(api, 'one'), provision(api, 'two')]);
+    expect(made.map((box) => box && box.state)).toEqual(['running', 'running']);
+    expect(engine.asked.filter((line) => line.endsWith('/images/create'))).toHaveLength(1);
+  });
+
   it('makes no container after the user deleted the computer during its setup', async () => {
     const { engine, api } = await start();
     engine.hasImage = false;

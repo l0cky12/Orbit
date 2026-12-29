@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostView } from '../src/boxes/hosts.js';
 import type { BoxConnection, Target } from '../src/boxes/types.js';
 import type { ApiClient } from '../src/client.js';
@@ -10,10 +10,11 @@ import { enlist, type Bots } from './cast.js';
 import { call, makeHome, runEverything, startInProcess, until } from './helpers.js';
 
 const address = process.env.ORBIT_BOX_TEST_HOST;
+const SET_UP_WITHIN_MS = 20 * 60_000;
 
 /** Needs a real Docker host: `ORBIT_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/bot-computers-live.test.ts`. A host without the image builds it from `ORBIT_BOX_SOURCE`. */
 describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => {
-  const home = makeHome();
+  const home = makeHome(process.env.ORBIT_BOX_SOURCE ? { boxSource: process.env.ORBIT_BOX_SOURCE } : {});
   const shared: Target = { host: 'here', box: newBoxName() };
   const own: Target = { host: 'here', box: newBoxName() };
   let api: ApiClient;
@@ -27,7 +28,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
       const found = (await boxes()).find(({ name }) => name === box);
       if (found?.lost) throw new Error(found.detail);
       return found?.state === 'running';
-    }, 170_000);
+    }, SET_UP_WITHIN_MS);
   const bot = (name: string) => {
     const session = bots[name];
     if (!session) throw new Error(`no ${name}`);
@@ -40,6 +41,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   };
 
   beforeAll(async () => {
+    vi.stubEnv('DOCKER_CONFIG', join(home.path, 'docker'));
     ({ api } = await startInProcess(home));
     bots = await enlist(api, 'Ada', 'Ben', 'Cy', 'Dee');
     await runEverything(api);
@@ -48,7 +50,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
     await api.call('POST', '/v1/boxes/hosts/here/provision', { name: own.box, bot: 'bot-cy', isPrivate: true });
     await Promise.all([isRunning(shared), isRunning(own)]);
     for (const name of ['ada', 'ben']) await api.call('PUT', `/v1/boxes/placement/bots/bot-${name}`, { target: shared });
-  }, 180_000);
+  }, SET_UP_WITHIN_MS);
 
   afterAll(async () => {
     for (const { box } of [shared, own]) {

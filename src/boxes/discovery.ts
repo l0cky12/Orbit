@@ -27,7 +27,7 @@ async function docker(address: string, home: string): Promise<Detection[]> {
   const provider = new DockerHostProvider(new DockerHost(parsed, home));
   try {
     const health = await provider.health();
-    return [{ platform: 'docker', address, available: true, detail: `Docker ${health.engine}${health.hasImage ? '' : ' · Image required'}` }];
+    return [{ platform: 'docker', address, available: true, detail: `Docker ${health.engine}` }];
   } catch {
     return [{ platform: 'docker', address, available: false, detail: 'Start Docker and check socket permissions.' }];
   } finally {

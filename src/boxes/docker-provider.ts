@@ -89,6 +89,7 @@ export type ImageSource = { image: string; repository: string };
 
 /** Lives only as long as agentd. After a restart the user creates the box again. */
 type Setup = { box: Box; isCancelled: boolean };
+type ImageWork = { detail: string; listeners: Set<(detail: string) => void>; done: Promise<void> };
 
 /** Docker holds the whole state of the boxes that are set up, so two computers can use one host and Skydocked has nothing to keep in step. */
 export class DockerHostProvider implements BoxProvider {
@@ -96,6 +97,7 @@ export class DockerHostProvider implements BoxProvider {
   readonly #tunnels = new Map<number, Tunnel>();
   readonly #source: ImageSource | undefined;
   readonly #setups = new Map<string, Setup>();
+  #imageWork: ImageWork | null = null;
   #isClosed = false;
 
   constructor(host: DockerHost, source?: ImageSource) {
@@ -141,9 +143,25 @@ export class DockerHostProvider implements BoxProvider {
     else this.#setups.delete(name);
   }
 
-  /** A published image takes seconds. Without one, the host builds the same image from the source of Skydocked. */
+  /** Computers that are made at the same time wait for one image, because the second of two builds fails. */
   async #ensureImage(tell: (detail: string) => void): Promise<void> {
     if ((await this.#inspectHost()).canServeBots) return;
+    if (!this.#imageWork) {
+      const work: ImageWork = { detail: '', listeners: new Set(), done: Promise.resolve() };
+      work.done = this.#getImage((detail) => {
+        work.detail = detail;
+        for (const listener of work.listeners) listener(detail);
+      }).finally(() => (this.#imageWork = null));
+      this.#imageWork = work;
+    }
+    const { detail, listeners, done } = this.#imageWork;
+    listeners.add(tell);
+    tell(detail);
+    await done;
+  }
+
+  /** A published image takes seconds. Without one, the host builds the same image from the source of Skydocked. */
+  async #getImage(tell: (detail: string) => void): Promise<void> {
     if (!this.#source) throw imageMissing();
     const { image, repository } = this.#source;
     tell('Downloading the Skydocked image');
@@ -158,8 +176,10 @@ export class DockerHostProvider implements BoxProvider {
       return;
     }
     tell('Building the Skydocked image. The first computer on a host takes several minutes.');
-    await this.#host.docker(['buildx', 'build', '--load', '--quiet', '--tag', IMAGE, '--file', 'docker/orbit-box-debian13/Dockerfile', repository], IMAGE_WITHIN_MS);
-    if (!(await this.#inspectHost()).canServeBots) throw new BoxError('image_missing', 'the image that the host built is too old for this version of Skydocked');
+    const failure = await this.#host.docker(['buildx', 'build', '--load', '--quiet', '--tag', IMAGE, '--file', 'docker/orbit-box-debian13/Dockerfile', repository], IMAGE_WITHIN_MS).then(() => null, (error: unknown) => error);
+    // Another computer can have built the image on this host in the meantime.
+    if ((await this.#inspectHost()).canServeBots) return;
+    throw failure ?? new BoxError('image_missing', 'the image that the host built is too old for this version of Skydocked');
   }
 
   async createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
