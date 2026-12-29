@@ -31,6 +31,17 @@ const keepModulePaths = {
   },
 };
 
+/** Asks each module for something that it does not have. Node compiles the module, finds that out, and never runs it. */
+const COMPILE = `
+import { enableCompileCache } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const [compiled, ...modules] = process.argv.slice(1);
+enableCompileCache({ directory: compiled, portable: true });
+for (const path of modules) {
+  const importer = 'import { nothingHasThisName } from ' + JSON.stringify(pathToFileURL(path).href);
+  await import('data:text/javascript,' + encodeURIComponent(importer)).then(() => { throw new Error(path + ' ran'); }, (error) => { if (!(error instanceof SyntaxError)) throw error; });
+}`;
+
 /** The licence of each package whose code is in the bundle. */
 function licences(inputs) {
   const folders = new Set(inputs.flatMap((input) => /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+/.exec(input)?.[0] ?? []));
@@ -67,6 +78,8 @@ export async function bundleAgentd(to, node = process.execPath) {
   const home = join(folder, 'home');
   execFileSync(node, [join(dist, 'main.js'), 'diagnostics'], { env: { ...process.env, AGENTD_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] });
   rmSync(home, { recursive: true, force: true });
+  // Node adds what is missing while agentd runs, so the rest is compiled here and the installed folder stays as it is.
+  execFileSync(node, ['--input-type=module', '--eval', COMPILE, join(dist, 'compiled'), ...Object.keys(metafile.outputs).map((path) => join(root, path))], { stdio: ['ignore', 'ignore', 'inherit'] });
   assert(readdirSync(join(dist, 'compiled')).length > 0, `${basename(node)} compiled nothing`);
 }
 

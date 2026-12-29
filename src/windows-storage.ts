@@ -36,13 +36,16 @@ class StorageHelper {
     (this.#child.stdin as Socket).unref();
   }
 
-  ask(request: object): StorageReply {
-    const connection = (this.#connection ??= this.#connect());
-    writeSync(connection, `${JSON.stringify(request)}\n`);
+  send(request: object): void {
+    writeSync((this.#connection ??= this.#connect()), `${JSON.stringify(request)}\n`);
+  }
+
+  receive(): StorageReply {
+    if (this.#connection === undefined) throw new Error('nothing was sent to the storage helper');
     const parts: Buffer[] = [];
     while (parts.at(-1)?.at(-1) !== 0x0a) {
       const part = Buffer.alloc(4096);
-      const length = readSync(connection, part);
+      const length = readSync(this.#connection, part);
       if (length === 0) throw new Error('the storage helper stopped');
       parts.push(part.subarray(0, length));
     }
@@ -72,8 +75,29 @@ class StorageHelper {
 let storageHelper: StorageHelper | undefined;
 
 /** Starts the helper without waiting for it. The first request waits for what is left. */
-export function startWindowsStorage(): void {
-  storageHelper ??= new StorageHelper();
+export function startWindowsStorage(): StorageHelper {
+  return (storageHelper ??= new StorageHelper());
+}
+
+function stopStorage(): void {
+  storageHelper?.close();
+  storageHelper = undefined;
+}
+
+function askStorage(request: object): StorageReply {
+  try {
+    try {
+      startWindowsStorage().send(request);
+    } catch {
+      // The helper can die while nobody asks. It did not get this request, so another one can.
+      stopStorage();
+      startWindowsStorage().send(request);
+    }
+    return startWindowsStorage().receive();
+  } catch (error) {
+    stopStorage();
+    return { error: errorMessage(error) };
+  }
 }
 
 export function windowsPrivateStorage(paths: string[], request: StorageRequest): Buffer {
@@ -85,15 +109,7 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
     key: request.action === 'protect' ? request.key.toString('base64') : undefined,
     keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,
   };
-  const helper = (storageHelper ??= new StorageHelper());
-  let reply: StorageReply;
-  try {
-    reply = helper.ask(payload);
-  } catch (error) {
-    helper.close();
-    storageHelper = undefined;
-    reply = { error: errorMessage(error) };
-  }
+  const reply = askStorage(payload);
   if (reply.notPrivate) {
     const problem = `${paths.join(', ')} is open to other users, has a different owner or is a link`;
     if (request.action !== 'unprotect') throw new Error(problem);
