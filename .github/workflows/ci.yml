@@ -46,9 +46,9 @@ jobs:
       matrix:
         include:
           - suite: specs
-          - suite: unit
+          - suite: pages
             shard: 1/2
-          - suite: interact
+          - suite: pages
             shard: 2/2
     defaults:
       run:
@@ -64,20 +64,22 @@ jobs:
       - run: npm run build
       - run: npm ci && npx playwright install chromium --only-shell
         working-directory: e2e
-      - if: matrix.suite == 'unit'
+      - if: matrix.suite == 'specs'
         run: npm run test:unit
-      - if: ${{ !cancelled() && matrix.suite == 'unit' }}
+      - if: ${{ !cancelled() && matrix.suite == 'specs' }}
         run: npm run test:vault-form && npm run test:home
-      - if: matrix.suite == 'interact'
+      - name: Check shortcuts, pane layout, accounts and Google Meet
+        if: ${{ !cancelled() && matrix.suite == 'specs' }}
+        working-directory: e2e
+        run: npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
+      - if: matrix.suite == 'pages'
         run: npm run test:interact
-      - if: ${{ !cancelled() && matrix.shard }}
+        env:
+          ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
+      - if: ${{ !cancelled() && matrix.suite == 'pages' }}
         run: npm run test:saving
         env:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
-      - name: Check shortcuts, pane layout, accounts and Google Meet
-        if: matrix.suite == 'specs'
-        working-directory: e2e
-        run: npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
 
   box:
     runs-on: ubuntu-26.04

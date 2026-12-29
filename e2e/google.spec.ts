@@ -50,7 +50,8 @@ test("every Google app has its own Connect button, there is no connect-all contr
   await expect(apps.getByText("ana@example.com · Default")).toHaveCount(8);
   await expect(apps.getByText("Connected", { exact: true })).toHaveCount(10);
   await drive.getByRole("button", { name: "Edit nickname for bo@example.com" }).click();
-  const rename = page.getByRole("dialog", { name: "Edit account nickname" });
+  // A closed dialog stays in the page until its animation ends, next to the one that opens after it.
+  const rename = page.getByRole("dialog", { name: "Edit account nickname" }).and(page.locator(":not(.is-closing)"));
   await rename.getByRole("textbox", { name: "Nickname" }).fill("work");
   await rename.screenshot({ path: info.outputPath("rename.png") });
   await rename.getByRole("button", { name: "Save" }).click();
