@@ -17,7 +17,16 @@ export type Color = (typeof COLORS)[number];
 
 export type Scene = "coast" | "berth" | "dawn" | "chart" | "plan";
 
+export interface RoutineHealth {
+  readonly incident: "failing" | "reconnect" | "recovering" | null;
+  readonly checkedAt: string | null;
+  readonly blockedBy: string | null;
+  readonly skipped: number;
+  readonly through: number;
+}
+
 export interface Routine {
+  readonly health?: RoutineHealth;
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
@@ -202,6 +211,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly body?: string;
   readonly detail?: string;
   readonly rule: string;
+  readonly calendar?: { account: string; target: string; start: string; end: string; edit: boolean };
   readonly vaultForm?: VaultForm;
   readonly always?: boolean;
   readonly expanded?: boolean;

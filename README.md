@@ -99,6 +99,19 @@ The Bot groups Meet captions into notes on your computer. To ask questions in th
 
 [Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
 
+## Get a reminder in the original chat
+
+In the main desktop window, open a private message’s menu and choose **Remind me**. Edit the words and choose a local time. You can also select a line under **Remind me about a note** in saved Meet notes. Deleting the notes removes their reminders.
+
+- Choose **Ask if I heard back** for a private check-in, or **Track until done** to say what will count as done. Mark it done yourself or choose **Still waiting**. For a Google task, choose **Watch a Google task** to check its due date and completion automatically.
+- Choose **Prepare for an event** to bring back that message or note before an appointment. Enter the time yourself or pick a timed Google Calendar occurrence in the next 90 days. Only you see the reminder.
+- Linked items are checked every six hours and when due. Skydocked verifies old alerts when you return. Choose **Only if the date changes** to skip ordinary due alerts. Set quiet hours for one reminder, snooze it or stop tracking. You have a minute to undo.
+- On a sent Gmail draft card, choose **Check later for a reply**. At the deadline Skydocked reads the thread’s message metadata. If you choose to follow up, review the text and original To recipients. Sending checks the thread again and leaves out Cc and Bcc.
+- When a Bot asks to create or move a Google Calendar event, choose **Check availability**. You can check additional calendars on the same account. Keep the time, check another time or cancel. Saving requires confirmation and a fresh check.
+- A warning in the Bot’s chat links to routines that need attention. Reviewing skipped matches leaves them skipped. In Settings, **Suggest routines** lets Skydocked offer schedules for repeated reminders and Google checks. Use **Count for routines** on an eligible reply to include a check it missed. Review the days before saving.
+
+Keep the desktop app running for reminder notifications. Missed checks resume when the computer wakes. Reminder records and Gmail checks stay with the daemon where you set them up and do not move with a Home transfer. Private reminders do not call a model. A scheduled Bot routine can use a paid model.
+
 ## Continue on another device
 
 [Skydocked Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Skydocked Cloud. The box runs even when both computers are off. It needs a deployed Skydocked Cloud service and one free box on your plan.

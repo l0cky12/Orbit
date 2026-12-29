@@ -1,7 +1,9 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Db } from '../db.js';
-import { ConnectionChanged, type GoogleApps } from '../google/apps.js';
+import { ConnectionChanged, GoogleSignInFailed, type GoogleApps } from '../google/apps.js';
+import { GrantEnded } from '../google/oauth.js';
+import { failedCheck, successfulCheck } from '../routines/health.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { EventRoutine, Routines } from '../routines/routines.js';
 import type { Secrets } from '../secrets.js';
@@ -18,8 +20,8 @@ const NAMES = { github: 'GitHub', gmail: 'Gmail' } as const;
 const NetworkError = z.object({ cause: z.object({ code: z.string() }) });
 
 type Polled = Exclude<Source, { kind: 'webhook' }>;
-type State = { version: string; nextAt: number; failures: number; checkedAt: string | null; problem: string | null };
-export type PollState = Pick<State, 'checkedAt' | 'problem'>;
+type State = { version: string; nextAt: number; failures: number; problem: string | null };
+export type PollState = { checkedAt: string | null; problem: string | null };
 
 function problemWith(kind: Polled['kind'], error: unknown): string {
   const code = NetworkError.safeParse(error).data?.cause.code;
@@ -54,7 +56,9 @@ export class Pollers {
   }
 
   state(routineId: string): PollState {
-    const { checkedAt = null, problem = null } = this.#states.get(routineId) ?? {};
+    const state = this.#states.get(routineId);
+    const problem = state && state.version === this.#routines.onEvents(routineId)?.updatedAt ? state.problem : null;
+    const { checkedAt = null } = this.#db.prepare<[string], { checkedAt: string | null }>('SELECT checked_at AS checkedAt FROM routine_health WHERE routine_id = ?').get(routineId) ?? {};
     return { checkedAt, problem: problem === null ? null : this.#secrets.redact(problem) };
   }
 
@@ -97,13 +101,18 @@ export class Pollers {
         await nextTurn();
       }
       if (isOutdated()) return;
-      saveCursor(this.#db, id, cursor);
-      this.#states.set(id, { version, nextAt: now.getTime() + POLL_MS, failures: 0, checkedAt: now.toISOString(), problem: null });
+      this.#db.transaction(() => {
+        saveCursor(this.#db, id, cursor);
+        successfulCheck(this.#db, id, now.toISOString());
+      })();
+      this.#states.set(id, { version, nextAt: now.getTime() + POLL_MS, failures: 0, problem: null });
     } catch (error) {
-      if (this.#closing.signal.aborted || error instanceof ConnectionChanged) return;
-      const { failures = 0, checkedAt = null } = this.#states.get(id) ?? {};
+      if (routineChanged() || error instanceof ConnectionChanged) return;
+      failedCheck(this.#db, id, error instanceof GoogleSignInFailed && error.cause instanceof GrantEnded);
+      const before = this.#states.get(id);
+      const failures = before?.version === version ? before.failures : 0;
       const problem = problemWith(source.kind, error);
-      this.#states.set(id, { version, nextAt: this.#clock().getTime() + Math.min(POLL_MS * 2 ** failures, MAX_WAIT_MS), failures: failures + 1, checkedAt, problem });
+      this.#states.set(id, { version, nextAt: this.#clock().getTime() + Math.min(POLL_MS * 2 ** failures, MAX_WAIT_MS), failures: failures + 1, problem });
       if (failures === 0) this.#logger.error('a trigger could not read its source; it tries again', { routineId: id, source: source.kind, error: problem });
     }
   }

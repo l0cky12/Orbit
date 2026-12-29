@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { runReminders } from "./components/reminders/client";
 import { followPointer } from "./components/Avatar";
 import { openPointAndChat, PointAndChatWindow } from "./components/point-and-chat/window";
 import { attachInspector } from "./inspect";
@@ -45,6 +46,7 @@ else if (mode.kind !== "error") {
   if (isQuickChat) void runQuickChat(started);
   else if (isNative) {
     void runMainWindow();
+    void started.then(runReminders);
     void started.then(watchTemplates);
   }
 }

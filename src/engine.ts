@@ -9,6 +9,8 @@ import { CliProvider } from './cli-provider.js';
 import type { SettledCard } from './cards/question/card.js';
 import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import { GoogleDataWithheld, googleToolRefusal, hiddenGoogleNote, type GoogleGate } from './google/sharing.js';
+import type { GoogleApps } from './google/apps.js';
+import { calendarWrite, checkCalendar } from './google/calendar.js';
 import { isGoogleTool } from './google/services.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { FactOrigins, MemoryStore, Scope } from './memory.js';
@@ -37,7 +39,7 @@ export type SessionView = {
   approvals: PendingApproval[];
 };
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot' | 'offline_requires_chat' | 'restricted_run';
-export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
+export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call' | 'calendar_review';
 export type StopResult = 'stopped' | 'not_running';
 
 /** What another module adds to a turn. `open` and `interject` run in the transaction that writes their answer to the log. */
@@ -55,6 +57,9 @@ export type TurnHooks = {
 type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined };
+type CalendarReview = {
+  token: string; expires: number; account: string; generation: string; options: Parameters<typeof checkCalendar>[2]; revision: string; confirmed: boolean;
+};
 type Run = { controller: AbortController; done: Promise<void> };
 
 /** A routine uses its owner's packs without acquiring the owner's private memory or persona. */
@@ -77,6 +82,7 @@ const listed = (names: string[]) => (names.length <= LISTED_NAMES ? names.join('
 function systemPrompt(skills: string, secretNames: string[], origin: SessionOrigin): string {
   return [
     'You are a personal assistant that runs all the time on the user\'s own computer. You work inside one workspace directory through your tools.',
+    'Without a calendar check, compare only times the user supplied and say which times you compared. Never claim a calendar is free. Ask which offset they mean for an ambiguous local hour.',
     'Some tools need the user\'s approval. The approval is handled outside this conversation, so call the tool and wait for its result. If a call is denied, do not try to get the same effect another way.',
     ...(origin.kind === 'task' ? ['This is an independent request in a shared chat. Only save durable facts the user explicitly asks to remember. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
     'Ask for results that do not depend on each other, such as several named files, in one reply. When a call needs an earlier result, wait for it.',
@@ -126,6 +132,8 @@ export class Engine {
   readonly #providers: ProviderChoice;
   readonly #approvalReviewer: Selection | undefined;
   readonly #sharing: GoogleGate;
+  readonly #google: GoogleApps | undefined;
+  readonly #calendar = new Map<string, CalendarReview>();
   readonly #attachments: Attachments;
   readonly #limits: Limits;
   readonly #logger: Logger;
@@ -140,7 +148,7 @@ export class Engine {
   readonly #resources = new Capacity(12,1);
   readonly #workspace: Workspace | undefined;
 
-  constructor(deps: { workspace?: Workspace; approvalReviewer?: Selection | undefined; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
+  constructor(deps: { google?: GoogleApps; workspace?: Workspace; approvalReviewer?: Selection | undefined; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
     this.#models = new Capacity(deps.limits.chatConcurrency ?? 3, deps.limits.chatConcurrency ?? 3, deps.limits.chatProviderLimits);
     this.#workspace = deps.workspace;
     this.#log = deps.log;
@@ -151,6 +159,7 @@ export class Engine {
     this.#providers = deps.providers;
     this.#approvalReviewer = deps.approvalReviewer;
     this.#sharing = deps.sharing;
+    this.#google = deps.google;
     this.#attachments = deps.attachments;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
@@ -279,14 +288,55 @@ export class Engine {
     return call?.kind === 'tool_call' && call.access === 'safe' ? bodies : [];
   }
 
-  decide(sessionId: string, callId: string, decision: Decision, note: string): DecideResult {
+  #calendarAccess(call: Call, turn: Turn) {
+    const read = 'mcp__orbit-calendar__list_events';
+    return !!this.#google && !this.#sharing.refused(turn.selection, turn.voiceCall) &&
+      this.#tools.find(read)?.owner === this.#google && this.#gate(read, {}, turn.origin).rule !== 'deny' &&
+      this.#tools.permissions?.groups['mcp__orbit-calendar:reads'] !== 'deny' &&
+      this.#tools.find(call.tool)?.owner === this.#google && this.#gate(call.tool, call.input, turn.origin).rule !== 'deny';
+  }
+
+  #calendarCurrent(call: Call, turn: Turn, review: CalendarReview) {
+    return review.expires > Date.now() && this.#google?.connection('calendar', review.account)?.generation === review.generation &&
+      this.#calendarAccess(call, turn);
+  }
+
+  async reviewCalendar(sessionId: string, callId: string, options: CalendarReview['options'], signal: AbortSignal) {
+    const { turn } = fold(this.#log.read(sessionId));
+    const call = turn && awaitingApproval(turn).find(c => c.callId === callId);
+    if (!turn || !call || !this.#google || !calendarWrite(call.tool, call.input)) throw new Error('No calendar change is waiting here.');
+    if (this.#secrets.mentionedIn(call.input).length) throw new Error('Remove secret placeholders before reviewing this event.');
+    const permitted = () => this.#calendarAccess(call, turn) && this.view(sessionId)?.approvals.some(c => c.callId === callId) === true;
+    if (!permitted()) throw new Error('Check Calendar read permissions and Google sharing for this account.');
+    const expires = Date.now() + 5 * 60_000;
+    const key = JSON.stringify([sessionId, callId]);
+    this.#calendar.delete(key);
+    const { revision, preview, generation } = await checkCalendar(this.#google, call, options, signal, permitted);
+    for (const [key, saved] of this.#calendar) if (saved.expires <= Date.now()) this.#calendar.delete(key);
+    const token = randomUUID();
+    this.#calendar.set(key, { token, expires, account: preview.account, generation, options, revision, confirmed: false });
+    return { ...preview, token, expires };
+  }
+
+  decide(sessionId: string, callId: string, decision: Decision, note: string, calendarToken?: string): DecideResult {
     const result = this.#log.transaction((): DecideResult => {
       const events = this.#log.read(sessionId);
       const earlier = events.find((event) => event.kind === 'approval_decided' && event.callId === callId);
       if (earlier?.kind === 'approval_decided') return earlier.decision === decision ? 'already_decided' : 'conflict';
       if (events.some((event) => event.kind === 'tool_result' && event.callId === callId && event.status === 'cancelled')) return 'turn_stopped';
       const { turn } = fold(events);
-      if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return 'unknown_call';
+      const call = turn && awaitingApproval(turn).find(c => c.callId === callId);
+      if (!turn || !call) return 'unknown_call';
+      if (calendarWrite(call.tool, call.input)) {
+        const key = JSON.stringify([sessionId, callId]);
+        const review = this.#calendar.get(key);
+        if (decision === 'deny') this.#calendar.delete(key);
+        else {
+          if (!review || review.token !== calendarToken || !this.#calendarCurrent(call, turn, review)) return 'calendar_review';
+          review.confirmed = true;
+          note = review.options.slot ? `Confirmed new time ${review.options.slot.start} to ${review.options.slot.end}` : 'Confirmed requested time after checking availability';
+        }
+      } else if (calendarToken) return 'calendar_review';
       if (decision === 'deny') this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [{ kind: 'approval_decided', turnId: turn.turnId, callId, decision, note }]);
       return 'decided';
@@ -645,7 +695,7 @@ export class Engine {
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input, scope);
-      const reason = approvalReason(rule, tool);
+      const reason = calendarWrite(block.name, block.input) ? 'Check Calendar availability and guest updates before saving.' : approvalReason(rule, tool);
       if (reason !== null) {
         return [
           { ...call, access: 'needs_approval' },
@@ -686,6 +736,7 @@ export class Engine {
     const decision = decide(settings, action);
     if (decision === 'deny') return { ...base, rule: 'deny' };
     if (isRestricted(origin)) return this.#suggestions?.gate(origin, name, input) ?? { tool: null, rule: 'deny' };
+    if (calendarWrite(name, input)) return { ...base, rule: 'ask' };
     if (origin.kind === 'trigger') {
       if (action.secret || settings.askFirst.length || settings.computer === 'ask' && decision === 'ask') return { ...base, rule: 'ask' };
       return base;
@@ -739,6 +790,23 @@ export class Engine {
       };
       signal.throwIfAborted();
       beforeSend();
+      if (calendarWrite(call.tool, call.input)) {
+        const key = JSON.stringify([sessionId, call.callId]);
+        const saved = this.#calendar.get(key);
+        this.#calendar.delete(key);
+        if (!this.#google || !saved?.confirmed || names.length || call.approval?.decision !== 'approve') {
+          return finishCall(turnId, call, 'denied', 'Check availability and confirm the exact calendar change in chat.');
+        }
+        const permitted = () => this.#calendarCurrent(call, turn, saved);
+        if (!permitted()) return finishCall(turnId, call, 'denied', 'Calendar check expired or access changed. Nothing was saved.');
+        const checked = await checkCalendar(this.#google, call, saved.options, signal, permitted)
+          .catch(() => null);
+        if (!checked || checked.revision !== saved.revision || !permitted()) {
+          return finishCall(turnId, call, 'denied', 'Calendar availability or event details changed, or the check failed. Nothing was saved. Ask before trying again.');
+        }
+        const output = await checked.save();
+        return finishCall(turnId, call, 'ok', renderText(JSON.stringify(output), this.#limits.outputLimitBytes, this.#secrets), undefined, true);
+      }
       if (call.tool === 'write_file' && this.#workspace && ((origin.kind === 'task' && !call.revision) ||
           (call.revision && fileVersion(this.#workspace, input) !== call.revision))) {
         return finishCall(turnId, call, 'error', 'The file changed since this edit was prepared. Read it again and reconcile the changes before proposing another edit.');

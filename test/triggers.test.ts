@@ -115,6 +115,24 @@ describe('an event that arrives', () => {
     expect(routines.runs(id)).toHaveLength(3);
   });
 
+  it('counts capped matches beyond retention and reviews only through the count shown', ({ expect }) => {
+    const { triggers, routines, id, open } = makeRig(hook({ maxRunsPerHour: 1 }));
+    const deliver = (n: number) => triggers.ingest(id, event(String(n)), at('10:00:00'));
+    for (let n = 0; n <= 203; n++) deliver(n);
+    expect(deliver(203)).toBe('duplicate');
+    expect(triggers.events(id)).toHaveLength(100);
+    const again = open();
+    expect(again.get(id)?.health).toMatchObject({ skipped: 203, through: 203 });
+    deliver(204);
+    expect(again.reviewSkipped(id, 205)).toBe(false);
+    expect(again.reviewSkipped(id, 203)).toBe(true);
+    expect(again.reviewSkipped(id, 100)).toBe(true);
+    expect(routines.get(id)?.health).toMatchObject({ skipped: 1, through: 204 });
+    expect(again.reviewSkipped(id, 204)).toBe(true);
+    expect(routines.get(id)?.health).toBeUndefined();
+    expect(routines.runs(id)).toHaveLength(1);
+  });
+
   it('starts nothing while the routine is paused or gone', async ({ expect }) => {
     const { triggers, routines, id } = makeRig();
     routines.update(id, { paused: true });

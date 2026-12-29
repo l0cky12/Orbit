@@ -1,12 +1,12 @@
-import { isOpen, type Changes, type Draft, type DraftCard } from "../../../core/cards/draft-send";
+import { isOpen, type Changes, type Draft, type DraftCard, type GmailAction } from "../../../core/cards/draft-send";
 import { createStore, type Store } from "../../../lib/store";
 import { shell, troubleOf, type Shell } from "../../../native/bridge";
 
 const SAVE_EVERY_MS = 100;
 const CHANGED = "This draft changed on another device. Check it, then send again.";
 
-type DraftClient = Pick<Shell, "draftCard" | "saveDraftCard" | "reviewDraftCard" | "sendDraftCard" | "discardDraftCard">;
-type Action = "save" | "review" | "send" | "discard";
+type DraftClient = Pick<Shell, "draftCard" | "saveDraftCard" | "reviewDraftCard" | "sendDraftCard" | "discardDraftCard" | "followUpDraftCard">;
+type Action = "save" | "review" | "send" | "discard" | "followUp";
 
 export interface Shown {
   readonly card: DraftCard | null;
@@ -25,6 +25,7 @@ export interface DraftEditor {
   review(): Promise<void>;
   send(checkedRevision?: number): Promise<void>;
   discard(): Promise<void>;
+  followUp(action: GmailAction): Promise<void>;
 }
 
 export const draftOnScreen = (card: DraftCard, unsaved: Changes): Draft => ({ ...card.draft, ...unsaved });
@@ -141,6 +142,7 @@ export function createDraftEditor(client: DraftClient, id: string): DraftEditor 
       return client.sendDraftCard(id, seen, card.revision);
     }),
     discard: () => settle("discard", () => client.discardDraftCard(id)),
+    followUp: (action) => settle("followUp", () => client.followUpDraftCard(id, action)),
   };
 }
 

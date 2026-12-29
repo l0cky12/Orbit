@@ -45,8 +45,8 @@ function setup(answers = {}) {
     },
     suggestRoutine: async (turn) => {
       calls.push(["suggest", turn]);
-      if (answers.suggest) return answers.suggest();
-      return dismissed ? null : { ...offer };
+      if (answers.check) return answers.check(turn);
+      return { suggestion: answers.suggest ? await answers.suggest() : dismissed ? null : { ...offer } };
     },
     dismissRoutineSuggestion: async (ref) => {
       calls.push(["dismiss", ref]);
@@ -437,11 +437,12 @@ test("the Tauri bridge serializes settings, lookup, dismissal and guarded creati
   const requests = [];
   for (const command of [
     "routine_suggestion_settings", "set_routine_suggestion_settings", "suggest_routine", "dismiss_routine_suggestion", "create_suggested_routine", "routine_read_access",
-  ]) answers[command] = (data) => { requests.push([command, data]); return command === "suggest_routine" ? offer : null; };
+  ]) answers[command] = (data) => { requests.push([command, data]); return command === "suggest_routine" ? { suggestion: offer } : null; };
   await shell.routineSuggestionSettings();
   await shell.setRoutineSuggestionSettings(false, true);
   const turn = { botId: "bot", sessionId: "session", turnId: "turn", timezone: "America/Chicago" };
-  assert.deepEqual(await shell.suggestRoutine(turn), offer);
+  assert.deepEqual(await shell.suggestRoutine(turn), { suggestion: offer });
+  await shell.suggestRoutine({ ...turn, count: true });
   await shell.dismissRoutineSuggestion(ref);
   const draft = { title: offer.title, prompt: offer.prompt, schedule };
   await shell.createSuggestedRoutine(ref, draft);
@@ -451,6 +452,7 @@ test("the Tauri bridge serializes settings, lookup, dismissal and guarded creati
     ["routine_suggestion_settings", {}],
     ["set_routine_suggestion_settings", { enabled: false, resetDismissals: true }],
     ["suggest_routine", turn],
+    ["suggest_routine", { ...turn, count: true }],
     ["dismiss_routine_suggestion", ref],
     ["create_suggested_routine", { ...ref, draft }],
     ["routine_read_access", { routineId: "saved" }],
@@ -472,5 +474,48 @@ test("the chat offer shows the proposed time and explains repeats without exposi
     assert.ok(!row.includes(account) && !row.includes(offer.prompt));
     assert.match(row, /Review routine/);
     assert.match(row, /Dismiss/);
+  }
+});
+
+test("only the verified reply can count a read, once, while consent and the chat remain current", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const reason of ["count", "expired", "switched", "cleared", "off", "ineligible"]) {
+    const { suggestions, calls } = setup({
+      check: ({ count }) => count ? { counted: true, suggestion: { ...offer, kind: "repeat" } } : { eligible: reason !== "ineligible", suggestion: null },
+    });
+    await suggestions.refresh();
+    suggestions.sent("bot", "turn");
+    const read = events("turn");
+    read[0].text = "¿Qué tareas tengo?";
+    emit(suggestions, read);
+    await flush();
+    assert.equal(suggestions.store.get().offer, null);
+    assert.equal(suggestions.countAction("bot", "t13"), undefined);
+    assert.equal(suggestions.countAction("other", "t14"), undefined);
+    const count = suggestions.countAction("bot", "t14");
+    if (reason === "ineligible") {
+      assert.equal(count, undefined);
+      continue;
+    }
+    assert.ok(count);
+    if (reason === "expired") t.mock.timers.tick(600_001);
+    if (reason === "switched") suggestions.setBot("another");
+    if (reason === "cleared") suggestions.update("bot", { kind: "cleared" });
+    if (reason === "off") await suggestions.changeSettings(false);
+    assert.equal(await count(), reason === "count");
+    assert.equal(await count(), false);
+    assert.equal(calls.length, reason === "count" ? 2 : 1);
+    if (reason === "count") {
+      assert.deepEqual(calls[1][1], { ...calls[0][1], count: true });
+      assert.equal(suggestions.store.get().offer.offer.kind, "repeat");
+    }
+  }
+});
+
+test("the routine action follows the device language and has an English fallback", async () => {
+  openWindow("");
+  const { countReadText } = await load("/src/components/chat/menus.tsx");
+  for (const [locale, label] of [["es-MX", "Contar para rutinas"], ["de", "Für Routinen mitzählen"], ["fr-CA", "Compter pour les routines"], ["en", "Count for routines"], ["ja", "Count for routines"]]) {
+    assert.equal(countReadText(locale).label, label);
   }
 });
