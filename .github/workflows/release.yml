@@ -3,7 +3,18 @@ name: Package
 on:
   push:
     tags: ['v*']
+  schedule:
+    - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      preview:
+        type: boolean
+        description: Publish the newest tested Preview from main
+        default: false
+
+concurrency:
+  group: ${{ (github.event_name == 'schedule' || inputs.preview) && 'skydocked-preview' || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -13,7 +24,28 @@ env:
   ORBIT_REQUIRE_GOOGLE_CLIENT: 1
 
 jobs:
+  plan:
+    if: (github.event_name == 'schedule' || inputs.preview) && github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked' && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        run: node scripts/preview.mjs plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   arch:
+    if: github.event_name != 'schedule' && !inputs.preview
     runs-on: ubuntu-26.04
     container: archlinux:base-devel
     timeout-minutes: 40
@@ -70,6 +102,11 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: plan
+    if: ${{ !cancelled() && ((github.event_name != 'schedule' && !inputs.preview) || (needs.plan.result == 'success' && needs.plan.outputs.sha != '')) }}
+    permissions:
+      contents: read
+      pull-requests: read
     # An older glibc than ubuntu-26.04, so the packages run on more distributions.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -79,6 +116,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.plan.outputs.sha || github.sha }}
+          fetch-depth: ${{ needs.plan.outputs.sha && 501 || 1 }}
       - name: Check that the tag matches the app and Arch package versions
         if: github.ref_type == 'tag'
         run: |
@@ -94,6 +133,9 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # Skydocked does not use appindicator. The Tauri CLI needs it, because it reads the tray-icon feature of the Windows dependencies on Linux too.
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf xauth xvfb
+      - name: Install playback plugins for the Preview AppImage
+        if: needs.plan.outputs.sha
+        run: sudo apt-get install --yes --no-install-recommends gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
       - run: npm ci && npm run build && npm run build:tailnet && npm prune --omit=dev --ignore-scripts
         env:
           ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
@@ -102,10 +144,23 @@ jobs:
           ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
       - run: npm ci
         working-directory: app
+      - name: Check the selected revision and build its in-app guide
+        if: needs.plan.outputs.sha
+        env:
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          GH_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: |
+          mkdir -p artifacts/packages
+          node scripts/preview.mjs guide
+          node --test scripts/lint/preview.test.mjs app/test/updates.test.mjs
+          npm --prefix app run build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test updater
       - name: Collect agentd and Node
         run: |
-          mkdir -p artifacts/orbit artifacts/node
-          cp -r dist node_modules package.json "$(command -v node)" artifacts/orbit
+          mkdir -p artifacts/orbit/scripts artifacts/node
+          cp scripts/preview-check.mjs artifacts/orbit/scripts/
+          cp -R dist node_modules package.json "$(command -v node)" artifacts/orbit
           cp "$(dirname "$(command -v node)")/../LICENSE" artifacts/node/LICENSE
           sqlite=artifacts/orbit/node_modules/better-sqlite3
           rm -r "$sqlite"/{build,deps,src}
@@ -119,6 +174,8 @@ jobs:
       - name: Build the .deb and the AppImage
         working-directory: app
         env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PUBLIC_KEY: ${{ vars.SKYDOCKED_PREVIEW_PUBLIC_KEY }}
           PACKAGE_FILES: |
             {"bundle": {"linux": {
               "deb": {
@@ -140,10 +197,19 @@ jobs:
               }
             }}}
         run: |
-          npm run tauri -- build --no-sign --bundles deb,appimage --config "$PACKAGE_FILES" -- --locked
-          mkdir ../artifacts/packages
-          mv ../src-tauri/target/release/bundle/{deb/*.deb,appimage/*.AppImage} ../artifacts/packages
+          mkdir -p ../artifacts/packages
+          if [[ -n "$VERSION" ]]; then
+            test -n "$PUBLIC_KEY"
+            config=$(jq --arg version "$VERSION" --arg key "$PUBLIC_KEY" \
+              '.version = $version | .plugins.updater.pubkey = $key | .bundle.linux.appimage.bundleMediaFramework = true' <<< "$PACKAGE_FILES")
+            npm run tauri -- build --no-sign --bundles appimage --config "$config" -- --locked
+            mv ../src-tauri/target/release/bundle/appimage/*.AppImage "../artifacts/packages/Skydocked-$VERSION-x86_64.AppImage"
+          else
+            npm run tauri -- build --no-sign --bundles deb,appimage --config "$PACKAGE_FILES" -- --locked
+            mv ../src-tauri/target/release/bundle/{deb/*.deb,appimage/*.AppImage} ../artifacts/packages
+          fi
       - name: Install the .deb, check Skydocked and agentd, and remove it
+        if: ${{ !needs.plan.outputs.sha }}
         run: |
           sudo apt-get install --yes ./artifacts/packages/*.deb
           src-tauri/tests/launch.sh /usr/bin/orbit deb.png
@@ -153,9 +219,33 @@ jobs:
           node scripts/verify/managed-browser.mjs /usr/lib/orbit/dist/main.js
           sudo apt-get remove --yes orbit
       - name: Check Skydocked and agentd in the AppImage
+        env:
+          PREVIEW: ${{ needs.plan.outputs.sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PUBLIC_KEY: ${{ vars.SKYDOCKED_PREVIEW_PUBLIC_KEY }}
         run: |
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/artifacts/packages/*.AppImage --appimage-extract > /dev/null)
-          src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
+          images=("$GITHUB_WORKSPACE"/artifacts/packages/*.AppImage)
+          test "${#images[@]}" = 1
+          (cd "$RUNNER_TEMP" && "${images[0]}" --appimage-extract > /dev/null)
+          test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/google/desktop-client.json"
+          if [[ "$PREVIEW" ]]; then
+            test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/mcp/github-app.json"
+            # Test only the shipped plugins. The runner's own plugins could hide a broken package.
+            (
+              export APPDIR="$RUNNER_TEMP/squashfs-root"
+              export LD_LIBRARY_PATH="$APPDIR/usr/lib"
+              export GST_REGISTRY="$RUNNER_TEMP/preview-registry.bin"
+              # shellcheck disable=SC1091
+              source "$APPDIR/apprun-hooks/linuxdeploy-plugin-gstreamer.sh"
+              test "$GST_PLUGIN_SYSTEM_PATH_1_0" = "$APPDIR/usr/lib/gstreamer-1.0"
+              for element in appsrc autoaudiosink pulsesink; do
+                gst-inspect-1.0 "$element" > /dev/null
+              done
+              timeout 15 gst-launch-1.0 -q audiotestsrc num-buffers=1 volume=0 ! audioconvert ! audioresample ! appsink wait-on-eos=false
+            )
+            test "$("$RUNNER_TEMP/squashfs-root/AppRun" --verify-preview)" = "$VERSION $PUBLIC_KEY"
+          fi
+          ORBIT_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: orbit-linux
@@ -169,6 +259,7 @@ jobs:
           if-no-files-found: ignore
 
   updater:
+    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name != 'schedule' && !inputs.preview }}
     needs: linux
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -231,3 +322,53 @@ jobs:
             updater/*.sig
             updater/latest*.json
           if-no-files-found: error
+
+  publish-preview:
+    needs: [plan, linux]
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.sha && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
+    environment: preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      REVISION: ${{ needs.plan.outputs.sha }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - run: npm --prefix app ci --ignore-scripts && sudo apt-get update && sudo apt-get install -y minisign
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orbit-linux
+          path: updater
+      - name: Sign only the tested AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.SKYDOCKED_PREVIEW_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          app/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$PWD/updater/Skydocked-$VERSION-x86_64.AppImage"
+      - name: Verify the signed version and publish the manifest last
+        env:
+          PUBLIC_KEY: ${{ vars.SKYDOCKED_PREVIEW_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package="updater/Skydocked-$VERSION-x86_64.AppImage"
+          base64 -d <<< "$PUBLIC_KEY" > public.key
+          base64 -d < "$package.sig" > signature
+          minisign -V -m "$package" -p public.key -x signature
+          grep -F "version:$VERSION" signature
+          node scripts/preview.mjs manifest
+          if ! gh release view preview >/dev/null 2>&1; then
+            gh release create preview --target "$REVISION" --prerelease --latest=false --title "Skydocked Preview" \
+              --notes "Linux x86_64 AppImage. Early builds can have bugs. The newest version is listed in latest.json."
+          fi
+          gh release upload preview "$package" "$package.sig"
+          gh release upload preview updater/latest.json --clobber
+          node scripts/preview.mjs prune

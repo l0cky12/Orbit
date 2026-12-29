@@ -1,4 +1,13 @@
+.dialog.dialog-updates { width: 560px; }
+.updates-body { max-height: calc(100vh - 90px); overflow-y: auto; padding: 0 16px 16px; }
+.updates-body .update-guide { max-height: none; overflow: visible; }
 .update-notes, .update-trouble { margin: 0 14px; padding: 9px 0 12px; border-top: 1px solid var(--hairline); }
 .update-notes pre { max-height: 220px; margin: 6px 0 0; overflow: auto; color: var(--text-soft); font: var(--label-size)/19px var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
 .update-trouble { color: var(--danger); overflow-wrap: anywhere; }
 .setting-row .update-meter { flex: none; width: 140px; margin: 0; }
+.update-guide { max-height: min(50vh, 480px); overflow: auto; overflow-wrap: anywhere; font-size: var(--label-size); line-height: 1.5; }
+.update-guide article { margin-top: 12px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.update-guide p, .update-guide ol { color: var(--text-soft); margin: 6px 0; }
+.update-guide ol { padding-left: 20px; }
+.update-guide button { margin: 8px 6px 0 0; }
+.update-guide summary { cursor: pointer; font-weight: 600; }
