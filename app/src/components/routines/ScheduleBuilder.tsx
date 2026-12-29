@@ -71,7 +71,8 @@ const dayOf = (run: Date, now = new Date()) =>
     weekday: "short", month: "short", day: "numeric",
     ...(run.getFullYear() !== now.getFullYear() && { year: "numeric" }),
   });
-const timeOf = (run: Date) => run.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const timeOf = (run: Date, seconds: boolean) =>
+  run.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", ...(seconds && { second: "2-digit" }) });
 
 interface SchedulePreviewProps {
   preview: Preview;
@@ -91,6 +92,7 @@ export function SchedulePreview({ preview, kept }: SchedulePreviewProps) {
   }
   const { schedule, summary, runs } = preview;
   const counted = schedule.kind === "interval";
+  const seconds = counted ? schedule.everySeconds % 60 !== 0 : runs.some((run) => run.getSeconds() !== 0);
   if (counted && kept) {
     return (
       <div className="schedule-preview">
@@ -107,7 +109,7 @@ export function SchedulePreview({ preview, kept }: SchedulePreviewProps) {
         {runs.map((run) => (
           <li key={run.getTime()}>
             <time dateTime={run.toISOString()}>
-              <span>{dayOf(run)}</span> <span>{timeOf(run)}</span>
+              <span>{dayOf(run)}</span> <span>{timeOf(run, seconds)}</span>
             </time>
           </li>
         ))}

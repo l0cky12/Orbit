@@ -6,10 +6,37 @@ export const visible = (text: string) =>
   text.replace(UNPRINTABLE, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
 export const oneLine = (text: string) => visible(text).replaceAll("\n", "\\n");
 
+function unformat(text: string): string {
+  if (/^[#>|]/m.test(text)) {
+    text = text.replace(/^(?:#{1,3}|>) /gm, "").replace(/^\|.*$/gm, (row) => row.replaceAll("|", ""));
+  }
+  if (text.includes("**")) text = text.replace(/\*\*(?=\S)(.+?)(?<!\s)\*\*/gs, "$1");
+  if (text.includes("*")) text = text.replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, "$1$2");
+  return text;
+}
+
+function prose(text: string): string {
+  if (!text.includes("`")) return unformat(text);
+  // Protect code before removing emphasis, including when the whole phrase is italic.
+  const literals: string[] = [];
+  const masked = text.replace(/`([^`\n]+)`|\uE000/g, (match, code) => {
+    literals.push(code ?? match);
+    return "\uE000";
+  });
+  let next = 0;
+  return unformat(masked).replace(/\uE000/g, () => literals[next++]!);
+}
+
+export function plainMarkdown(md: string): string {
+  if (!md.includes("```")) return prose(md).trim();
+  // Like the chat renderer, treat everything up to the next fence (or end of reply) as code.
+  return md.trim().split(/^```[^\n]*\n?/m).map((part, i) => i % 2 ? part : prose(part)).join("").trimEnd();
+}
+
 export function plainText(item: Item): string {
   switch (item.kind) {
     case "text":
-      return item.md.replace(/```\w*\n?/g, "").replace(/[*_`#>|]/g, "").trim();
+      return plainMarkdown(item.md);
     case "question":
     case "tool":
     case "approval":

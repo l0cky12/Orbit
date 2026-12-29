@@ -22,5 +22,6 @@ export function placeQuestionCard(items: Item[], event: AgentEvent) {
     if (item?.kind !== "question" || !item.card) return;
     items.pop();
     items[at] = cardItem({ ...item.card, settlement }) ?? item;
+    return item.id;
   }
 }

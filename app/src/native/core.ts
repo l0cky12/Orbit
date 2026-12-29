@@ -160,7 +160,9 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     const conversations = Object.entries(world.conversations).map(([id, conversation]) => {
       const link = links.get(id);
       const shown = link && !link.history ? conversation : LOADING;
-      return [id, offline && !(shown.phase === "ready" && shown.items.length > 0) ? offline : shown] as const;
+      if (offline && !(shown.phase === "ready" && shown.items.length > 0)) return [id, offline] as const;
+      const targets = link?.chat.searchTargets;
+      return [id, shown.phase === "ready" && targets?.size ? { ...shown, searchTargets: targets } : shown] as const;
     });
     return { ...world, conversations: Object.fromEntries(conversations) };
   };

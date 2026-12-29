@@ -14,6 +14,8 @@ interface RequestStatus extends ChatActivity {
 }
 
 export interface Chat {
+  /** Indexed messages shown in an existing row or as an event instead of a bubble. */
+  readonly searchTargets: ReadonlyMap<string, string>;
   readonly active?: readonly RequestStatus[];
   readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
@@ -23,7 +25,7 @@ export interface Chat {
   readonly lastAt: number;
 }
 
-export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0 };
+export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0, searchTargets: new Map() };
 
 const THINKING: Status = { state: "thinking", label: "Thinking" };
 const WORKING: Status = { state: "working", label: "Working" };
@@ -173,6 +175,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     return false;
   });
   const approvalOwners = new Map(chat.approvalOwners);
+  let newTargets: Map<string, string> | undefined;
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
     // A queued turn keeps its original bubble when execution starts.
@@ -202,6 +205,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     }
     const at = Date.parse(event.at);
     const before = status;
+    let target: string | undefined;
     switch (event.kind) {
       case "chat_pending":
         items.push(userMessage(event.seq, event.text));
@@ -213,16 +217,23 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         if (!active.size) status = null;
         items.push({ id: `end${event.seq}`, kind: "note", label: "Stopped" });
         break;
-      case "turn_started":
+      case "turn_started": {
         if (at - lastAt > GAP_MS) {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        if (!active.get(event.turnId)?.queued) items.push(turnText(event));
+        const request = active.get(event.turnId);
+        if (request?.queued) target = request.messageId;
+        else {
+          const item = turnText(event);
+          items.push(item);
+          target = item.id;
+        }
         track(event.turnId, event.text, event.seq, false);
         turnId = event.turnId;
         status = THINKING;
         break;
+      }
       case "review_started": {
         const request = active.get(event.turnId);
         if (request) active.set(event.turnId, { ...request, label: "Checking…" });
@@ -328,19 +339,24 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = null;
         break;
     }
-    placeQuestionCard(items, event);
+    const row = placeQuestionCard(items, event) ?? target;
+    if (row && row !== `t${event.seq}`) {
+      newTargets ??= new Map(chat.searchTargets);
+      newTargets.set(`t${event.seq}`, row);
+    }
     // The bar of a voice call shows its own status, and no event here would end one.
     if (event.task?.call) status = before;
     lastAt = at;
   }
 
   items.push(...drafts.values());
+  const searchTargets = newTargets ?? chat.searchTargets;
   const requests = [...active.values()];
   turnId = requests.at(-1)?.turnId ?? null;
-  if (!turnId) return { items, turnId, status, waiting: false, lastAt };
+  if (!turnId) return { items, turnId, status, waiting: false, lastAt, searchTargets };
   for (const [callId, owner] of approvalOwners) if (!active.has(owner)) approvalOwners.delete(callId);
   return {
-    items, turnId, active: requests, lastAt, waiting: approvalOwners.size > 0,
+    items, turnId, active: requests, lastAt, searchTargets, waiting: approvalOwners.size > 0,
     ...(approvalOwners.size && { approvalOwners }),
     status: chatStatus(requests, new Set(approvalOwners.values())),
   };

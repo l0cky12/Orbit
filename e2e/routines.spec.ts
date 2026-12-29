@@ -10,6 +10,24 @@ async function openRoutines(page: Page, bot: string) {
 }
 
 test.describe("Skydocked routines", () => {
+  test("the preview distinguishes runs within a minute and preserves seconds on save", async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2030, 0, 1, 9, 0, 0));
+    await openApp(page, "/?demo&bot=quill");
+    await page.locator('[data-action="add-routine"]').click();
+    const editor = page.getByRole("dialog", { name: "New routine" });
+    await editor.locator('[name="title"]').fill("Check for jobs");
+    await editor.locator('[name="repeat"][value="advanced"]').click();
+    const when = editor.locator('[name="when"]');
+    const times = editor.locator(".schedule-preview time");
+    await when.fill("Every 90 seconds");
+    await expect(times.first()).toContainText("9:01:30 AM");
+    await when.fill("*/15 * * * * *");
+    await expect(times).toContainText(["9:00:15 AM", "9:00:30 AM", "9:00:45 AM", "9:01:00 AM", "9:01:15 AM"]);
+    await editor.getByRole("button", { name: "Create", exact: true }).click();
+    await page.locator(".routine-text", { hasText: "Check for jobs" }).click();
+    await expect(page.getByRole("dialog", { name: "Edit routine" }).locator('[name="when"]')).toHaveValue("*/15 * * * * *");
+  });
+
   test("lists a Bot's routines and opens one with its run history", async ({ page }) => {
     const dialog = await openRoutines(page, "pip");
     const nav = dialog.getByRole("navigation", { name: "Routines" });
