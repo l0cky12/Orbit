@@ -64,7 +64,8 @@ function desktop(options) {
     update_routine: () => { throw "This routine changed on another device. Reopen it to see the latest version."; },
     provider_overview: () => options.overview ?? { configured: { provider: "fake" }, cli: [] },
     list_dictionary: () => [],
-    chat_reminders: () => ({ items: [] }),
+    connector_overview: () => ({ connectors: [] }),
+    get_permissions: () => ({ mode: "auto", askFirst: [], neverAsk: [], neverAllow: [], computer: "auto", groups: {}, routeThroughComputer: false, routeActive: false, certs: [], cloud: false }),
   };
   Object.assign(globalThis, {
     isTauri: true, calls,

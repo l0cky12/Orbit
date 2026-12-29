@@ -2082,7 +2082,6 @@ function standInShell() {
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
     list_dictionary: () => [],
-    chat_reminders: () => ({ items: [] }),
     list_pulled_skills: () => ({ skills: [], broken: [] }),
     act_on_skill_packs: () => ({ catalogs: [], downloads: [], problems: [] }),
     "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),

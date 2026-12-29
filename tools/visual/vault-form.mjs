@@ -41,7 +41,6 @@ function desktopShell(form) {
     chat_reminders: () => ({ items: [] }),
     claim_reminders: () => ({ bots: [] }),
     home_status: () => ({ kind: 'local' }),
-    chat_reminders: () => ({ items: [] }),
     load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: true, notifications: null, hyprland: null, openAtLogin: false }),
     follow({ updates }) {
