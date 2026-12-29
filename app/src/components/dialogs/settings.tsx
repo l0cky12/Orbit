@@ -129,7 +129,7 @@ function General() {
 const Account = () => (
   <>
     <Section title="Profile">
-      <Fact label="Name" value={account.name} />
+      <Fact lead={<Icon name="skydocked" size={24} />} label="Name" value={account.name} />
       <Fact label="Plan" value={account.plan} note="This person is fictional" />
     </Section>
     <Section>

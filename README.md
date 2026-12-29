@@ -1,4 +1,4 @@
-# Skydocked
+# <img src="src-tauri/icons/icon.svg" width="36" alt=""> Skydocked
 
 Skydocked is a desktop app for personal AI Bots. They run on your computer by default.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.

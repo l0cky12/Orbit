@@ -1,7 +1,7 @@
 .dialog.dialog-onboarding { width: 600px; }
 .onboarding { display: flex; flex-direction: column; max-height: calc(100vh - 26px); }
 .onboarding > header { padding: 30px 60px 18px 30px; }
-.onboarding h2 { outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
+.onboarding h2 { display: flex; align-items: center; gap: 10px; outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
 .onboarding > header p { margin-top: 4px; color: var(--text-soft); font-size: 14px; }
 .onboarding > header .link-button { color: var(--accent); font-size: inherit; text-decoration: underline; }
 .onboarding-body { flex: 1; min-height: 0; padding: 0 30px 6px; }
