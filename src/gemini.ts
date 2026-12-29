@@ -10,7 +10,7 @@ import {
   type AssistantBlock,
   type Message,
   type ModelReply,
-  type ModelRequest,
+  type ModelListener, type ModelRequest,
   type Provider,
   type StopReason,
   type UserBlock,
@@ -80,7 +80,7 @@ export class GeminiProvider implements Provider {
     this.#key = key;
   }
 
-  async complete({ system, tools, messages, allowTools }: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async complete({ system, tools, messages, allowTools }: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: toWire(messages),
@@ -96,7 +96,10 @@ export class GeminiProvider implements Provider {
     for await (const chunk of streamJson({ url: this.#url, body, key: this.#key, authorize: (key) => ({ 'x-goog-api-key': key }), signal }, Chunk)) {
       const candidate = chunk.candidates[0];
       const blocked = chunk.promptFeedback?.blockReason;
-      for (const part of candidate?.content?.parts ?? []) addPart(content, part);
+      for (const part of candidate?.content?.parts ?? []) {
+        addPart(content, part);
+        if (part.text && !part.thought && !part.functionCall) listener?.onText?.(part.text);
+      }
       if (blocked) stop = { reason: 'refusal', detail: `the prompt was blocked: ${blocked}` };
       else if (candidate?.finishReason) stop = { reason: STOP_REASONS.get(candidate.finishReason) ?? 'unsupported', detail: candidate.finishMessage || candidate.finishReason };
       usage = chunk.usageMetadata ?? usage;

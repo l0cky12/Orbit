@@ -566,7 +566,7 @@ impl Client {
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        self.open(&format!("{}?after={after}", path_of(&["sessions", session, "stream"]))).await
+        self.open(&format!("{}?text=1&after={after}", path_of(&["sessions", session, "stream"]))).await
     }
 
     pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
