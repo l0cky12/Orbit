@@ -2,12 +2,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writePrivateJson } from '../config.js';
+import type { Keychain } from '../keychain.js';
 import { errorMessage } from '../logger.js';
+import type { Secrets } from '../secrets.js';
 import { parseHostAddress } from './address.js';
+import { desktopVm } from './desktop-vm.js';
 import { DockerHost } from './docker-host.js';
-import { DockerHostProvider } from './docker-provider.js';
+import { DockerHostProvider, type ImageSource } from './docker-provider.js';
+import { isSameTarget, PlacementFile } from './placement.js';
 import type { BoxProvider } from './provider.js';
-import { BoxError, BoxHost, type Box, type BoxProblem, type HostHealth } from './types.js';
+import { serverVm } from './server-vm.js';
+import { BoxError, BoxHost, type Box, type BoxConnection, type BoxProblem, type BoxRuntime, type HostHealth, type NewHost, type Placement, type Provision, type Target } from './types.js';
+import { MachineFile, VmHostProvider, type VmDriver } from './vm-provider.js';
 
 const HostsFile = z.strictObject({ hosts: z.array(BoxHost) });
 
@@ -16,60 +22,218 @@ export type HostView = BoxHost & {
   boxes: Box[];
 };
 
-type Attached = BoxHost & { provider: BoxProvider };
+type Attached = { host: BoxHost; provider: BoxProvider };
+export type ReadToken = () => Promise<string>;
 
-/** The Docker hosts that the user attached. The file holds addresses only, because ssh keeps the keys. */
+type Options = {
+  home: string;
+  source: ImageSource;
+  secrets: Pick<Secrets, 'hide'>;
+  openKeychain: () => Promise<Keychain>;
+  /** A Bot that was deleted does not hold on to its computer. */
+  hasBot: (bot: string) => boolean;
+  driverOf?: (host: BoxHost, token: ReadToken, home: string) => Promise<VmDriver>;
+};
+
+const needsToken = ({ platform }: BoxHost) => platform === 'pve' || platform === 'nas' || platform === 'vs';
+/* The colon keeps this name out of {{secret:NAME}}, so no tool call of a Bot can ask for one. */
+const tokenEntry = (host: string) => `box-host:${host}`;
+
+async function realDriver({ platform, address, settings = {} }: BoxHost, token: ReadToken, home: string): Promise<VmDriver> {
+  switch (platform) {
+    case 'hv':
+    case 'vb':
+      return desktopVm({ platform, address, settings }, home);
+    case 'pve':
+    case 'nas':
+    case 'vs':
+      return serverVm({ platform, address, settings }, await token());
+    default:
+      throw new Error(`${address} is a Docker host, which makes no virtual machine`);
+  }
+}
+
+/** The hosts that the user attached, and which Bot uses which computer on them. The token of a host is in the keychain only, and ssh keeps the keys. */
 export class BoxHosts {
-  readonly #home: string;
+  readonly #options: Options;
+  readonly #placement: PlacementFile;
+  readonly #machines: MachineFile;
+  readonly #tokens = new Map<string, string>();
   #attached: readonly Attached[];
 
-  constructor(home: string) {
-    this.#home = home;
-    this.#attached = this.#read().map((host) => ({ ...host, provider: this.#connect(host) }));
+  constructor(options: Options) {
+    this.#options = options;
+    this.#placement = new PlacementFile(options.home);
+    this.#machines = new MachineFile(options.home);
+    this.#attached = this.#read().map((host) => ({ host, provider: this.#connect(host) }));
+  }
+
+  get home(): string {
+    return this.#options.home;
   }
 
   overview(): Promise<HostView[]> {
     return Promise.all(this.#attached.map(viewOf));
   }
 
-  async attach(host: BoxHost): Promise<HostView> {
-    const refuseTaken = () => {
-      if (this.#attached.some(({ name }) => name === host.name)) throw new BoxError('exists', `there is already a host named ${host.name}`);
-    };
-    refuseTaken();
-    const attached = { ...host, provider: this.#connect(host) };
-    await attached.provider.health();
-    refuseTaken();
+  /** Tries the connection and saves nothing. */
+  async check({ token, ...host }: NewHost): Promise<void> {
+    this.#refuseTaken(host.name);
+    const provider = this.#connect(host, this.#given(token));
+    try {
+      await provider.health();
+    } finally {
+      provider.close();
+    }
+  }
+
+  async attach({ token, ...host }: NewHost): Promise<HostView> {
+    await this.check({ token, ...host });
+    this.#refuseTaken(host.name);
+    if (token !== undefined && needsToken(host)) {
+      await this.#keychain((keychain) => keychain.set(tokenEntry(host.name), token));
+      this.#tokens.set(host.name, token);
+      this.#refuseTaken(host.name);
+    }
+    const attached = { host, provider: this.#connect(host) };
     this.#save([...this.#attached, attached]);
     return viewOf(attached);
   }
 
-  detach(name: string): boolean {
-    const gone = this.#attached.find((host) => host.name === name);
+  async detach(name: string): Promise<boolean> {
+    const gone = this.#attached.find(({ host }) => host.name === name);
     if (!gone) return false;
-    this.#save(this.#attached.filter((host) => host !== gone));
+    this.#refuseUsed((target) => target.host === name);
+    if (this.#machines.on(name).length > 0) throw new BoxError('in_use', `Skydocked made virtual machines on ${name}. Delete its computers first, or they would keep running without you.`);
+    this.#save(this.#attached.filter((each) => each !== gone));
+    this.#placement.forget((target) => target.host === name);
     gone.provider.close();
+    if (needsToken(gone.host)) {
+      this.#tokens.delete(name);
+      await this.#keychain((keychain) => keychain.delete(tokenEntry(name)));
+    }
     return true;
   }
 
   provider(name: string): BoxProvider {
-    const host = this.#attached.find((attached) => attached.name === name);
-    if (!host) throw new BoxError('missing', `there is no host named ${name}`);
-    return host.provider;
+    const attached = this.#attached.find(({ host }) => host.name === name);
+    if (!attached) throw new BoxError('missing', `there is no host named ${name}`);
+    return attached.provider;
+  }
+
+  /** A Bot that is named here uses the computer from now on, and waits while it is set up. */
+  async provision(host: string, { name, bot, isPrivate }: Provision): Promise<Box> {
+    if (bot !== null) this.#refuseUnknown(bot);
+    if (isPrivate && this.#placement.current.privateBoxes.some((each) => each.bot === bot)) throw new BoxError('exists', 'this Bot has a private computer already');
+    const box = await this.provider(host).provision(name, isPrivate && bot !== null ? bot : undefined);
+    const target = { host, box: name };
+    if (bot !== null) {
+      if (isPrivate) this.#placement.reserve(bot, target);
+      this.#placement.assign(bot, target);
+    }
+    return box;
+  }
+
+  async destroy(target: Target): Promise<void> {
+    const provider = this.provider(target.host);
+    const isLost = await provider.status(target.box).then(({ lost }) => lost === true, (error: unknown) => error instanceof BoxError && error.kind === 'missing');
+    if (!isLost) this.#refuseUsed((used) => isSameTarget(used, target));
+    await provider.destroyBox(target.box);
+    this.#placement.forget((used) => isSameTarget(used, target));
+  }
+
+  placement(): Placement {
+    return this.#placement.current;
+  }
+
+  async setDefault(target: Target | null): Promise<void> {
+    if (target && (await this.#ownerOf(target)) !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
+    this.#placement.setDefault(target);
+  }
+
+  async assign(bot: string, target: Target | null): Promise<void> {
+    this.#refuseUnknown(bot);
+    const owner = target ? await this.#ownerOf(target) : undefined;
+    if (target && owner !== undefined && owner !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
+    this.#placement.assign(bot, target);
+  }
+
+  targetFor(bot: string): Target | null {
+    return this.#placement.targetOf(bot);
+  }
+
+  runtime({ host, box }: Target, bot: string): Promise<BoxRuntime> {
+    return this.provider(host).runtime(box, bot);
+  }
+
+  async screen(bot: string): Promise<BoxConnection> {
+    const target = this.targetFor(bot);
+    if (!target) throw new BoxError('missing', 'this Bot works on this computer, so it has no screen of its own');
+    return this.provider(target.host).connectUrl(target.box, bot);
   }
 
   close(): void {
     for (const { provider } of this.#attached) provider.close();
   }
 
-  #connect({ address }: BoxHost): BoxProvider {
+  async #ownerOf(target: Target): Promise<string | undefined> {
+    return (await this.provider(target.host).status(target.box)).privateBot;
+  }
+
+  #refuseTaken(name: string): void {
+    if (this.#attached.some(({ host }) => host.name === name)) throw new BoxError('exists', `there is already a host named ${name}`);
+  }
+
+  #refuseUnknown(bot: string): void {
+    if (!this.#options.hasBot(bot)) throw new BoxError('missing', 'there is no such Bot');
+  }
+
+  #refuseUsed(isIt: (target: Target) => boolean): void {
+    const { defaultBox, assignments } = this.#placement.current;
+    if (defaultBox && isIt(defaultBox)) throw new BoxError('in_use', `${defaultBox.box} is the default computer. Choose another default first.`);
+    const used = assignments.find(({ bot, target }) => isIt(target) && this.#options.hasBot(bot));
+    if (used) throw new BoxError('in_use', `a Bot uses ${used.target.box}. Move the Bot to another computer first.`);
+  }
+
+  async #keychain<Result>(use: (keychain: Keychain) => Promise<Result>): Promise<Result> {
+    try {
+      return await use(await this.#options.openKeychain());
+    } catch (error) {
+      throw new BoxError('host_denied', `cannot use the keychain: ${errorMessage(error)}`);
+    }
+  }
+
+  #given(token: string | undefined): ReadToken {
+    return () => {
+      if (!token) throw new BoxError('host_denied', 'this platform needs an API token or a password');
+      this.#options.secrets.hide({ BOX_HOST_TOKEN: token });
+      return Promise.resolve(token);
+    };
+  }
+
+  #saved(host: BoxHost): ReadToken {
+    return async () => {
+      const token = this.#tokens.get(host.name) ?? (await this.#keychain((keychain) => keychain.get(tokenEntry(host.name))));
+      if (!token) throw new BoxError('host_denied', `the token of ${host.name} is not in the keychain. Remove the host and add it again.`);
+      this.#options.secrets.hide({ BOX_HOST_TOKEN: token });
+      this.#tokens.set(host.name, token);
+      return token;
+    };
+  }
+
+  #connect(host: BoxHost, token = this.#saved(host)): BoxProvider {
+    const { home, source, driverOf = realDriver } = this.#options;
+    const { name, address, platform = 'docker' } = host;
+    if (platform !== 'docker') {
+      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, repository: source.repository, driver: () => driverOf(host, token, home) });
+    }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, this.#home));
+    return new DockerHostProvider(new DockerHost(parsed, home), source);
   }
 
   get #path(): string {
-    return join(this.#home, 'box-hosts.json');
+    return join(this.#options.home, 'box-hosts.json');
   }
 
   #read(): BoxHost[] {
@@ -82,17 +246,17 @@ export class BoxHosts {
   }
 
   #save(next: readonly Attached[]): void {
-    writePrivateJson(this.#path, { hosts: next.map(({ name, address }) => ({ name, address })) });
+    writePrivateJson(this.#path, { hosts: next.map(({ host }) => host) });
     this.#attached = next;
   }
 }
 
-async function viewOf({ name, address, provider }: Attached): Promise<HostView> {
+async function viewOf({ host, provider }: Attached): Promise<HostView> {
   try {
     const [health, boxes] = await Promise.all([provider.health(), provider.listBoxes()]);
-    return { name, address, status: { state: 'ready', ...health }, boxes };
+    return { ...host, status: { state: 'ready', ...health }, boxes };
   } catch (error) {
     if (!(error instanceof BoxError)) throw error;
-    return { name, address, status: { state: 'error', kind: error.kind, message: error.message }, boxes: [] };
+    return { ...host, status: { state: 'error', kind: error.kind, message: error.message }, boxes: [] };
   }
 }

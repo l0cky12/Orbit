@@ -15,8 +15,9 @@ import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-type
 import { profileOf, type Browser, type BrowserView } from './browser/browser.js';
 import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
+import { discover } from './boxes/discovery.js';
 import type { BoxHosts } from './boxes/hosts.js';
-import { BoxError, BoxHost, BoxName, BoxSpec, type BoxProblem } from './boxes/types.js';
+import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, Target, type BoxProblem } from './boxes/types.js';
 import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { InstallRefusal } from './cli-install.js';
@@ -81,6 +82,7 @@ const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).defaul
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
+const ChooseBox = z.strictObject({ target: Target.nullable() });
 const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
@@ -637,14 +639,30 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
     ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
-    ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
-    ['DELETE', '/v1/boxes/hosts/:host', (request) => removed(boxHosts.detach(param(request, 'host')), 'host')],
+    ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(NewHost)) }, 201)],
+    ['POST', '/v1/boxes/hosts/check', async (request) => {
+      await boxHosts.check(await request.body(NewHost));
+      return ok({});
+    }],
+    ['GET', '/v1/boxes/discovery', async () => ok({ detected: await discover(boxHosts.home) })],
+    ['GET', '/v1/boxes/placement', () => ok({ placement: boxHosts.placement() })],
+    ['PUT', '/v1/boxes/placement/default', async (request) => {
+      await boxHosts.setDefault((await request.body(ChooseBox)).target);
+      return ok({ placement: boxHosts.placement() });
+    }],
+    ['PUT', '/v1/boxes/placement/bots/:bot', async (request) => {
+      await boxHosts.assign(BotKey.parse(param(request, 'bot')), (await request.body(ChooseBox)).target);
+      return ok({ placement: boxHosts.placement() });
+    }],
+    ['POST', '/v1/boxes/placement/bots/:bot/screen', async (request) => ok({ connection: await boxHosts.screen(BotKey.parse(param(request, 'bot'))) })],
+    ['POST', '/v1/boxes/hosts/:host/provision', async (request) => ok({ box: await boxHosts.provision(param(request, 'host'), await request.body(Provision)) }, 202)],
+    ['DELETE', '/v1/boxes/hosts/:host', async (request) => removed(await boxHosts.detach(param(request, 'host')), 'host')],
     ['POST', '/v1/boxes/hosts/:host/boxes', async (request) => ok({ box: await boxProvider(request).createBox(await request.body(BoxSpec)) }, 201)],
     ['GET', '/v1/boxes/hosts/:host/boxes/:box', async (request) => ok({ box: await boxProvider(request).status(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxProvider(request).destroyBox(boxName(request)))],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -1098,6 +1116,7 @@ const BOX_STATUS: Record<BoxProblem, number> = {
   exists: 409,
   not_running: 409,
   no_free_port: 409,
+  in_use: 409,
 };
 
 function toHttpError(error: unknown): HttpError | null {

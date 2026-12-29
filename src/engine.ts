@@ -1,11 +1,15 @@
 import type { Config } from './config.js';
-import { Capacity, exclusiveKey, fileVersion } from './task-capacity.js';
+import { Capacity, exclusiveKey, fileVersion, resourceOf } from './task-capacity.js';
 import type { Workspace } from './workspace.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from './abort.js';
-import type { Attachments } from './attachments.js';
+import { filesNamedIn, type Attachments } from './attachments.js';
+import type { BotComputers } from './boxes/bot-computers.js';
+import { isComputerTool } from './boxes/bot-tools.js';
+import { isSameTarget } from './boxes/placement.js';
+import type { Target } from './boxes/types.js';
 import { CliProvider } from './cli-provider.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
@@ -18,7 +22,7 @@ import type { FactOrigins, MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
 import { appBlocked, decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
 import { approvalReason, deniedByRule, type Gated } from './policy.js';
-import { isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
+import { isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolSpec, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
@@ -105,6 +109,9 @@ function systemPrompt(skills: string, secretNames: string[], origin: SessionOrig
   ].join('\n\n');
 }
 
+const ownComputer = ({ box }: Target) =>
+  `You have a computer of your own, named ${box}. It runs Debian. Your file, command and browser tools work there, not on the computer of the user. Other Bots of the user can share it. The user can open your screen on it in Settings, on the Boxes page.`;
+
 /** The instructions of a conversation when the user has saved no skill and no secret, so they tell nothing about the user. */
 export const blankSystemPrompt = (origin: SessionOrigin) => systemPrompt(NO_SKILLS, [], origin);
 
@@ -165,10 +172,12 @@ export class Engine {
   readonly #models: Capacity;
   readonly #resources = new Capacity(12,1);
   readonly #workspace: Workspace | undefined;
+  readonly #computers: Pick<BotComputers, 'of' | 'run' | 'fileVersion'> | undefined;
 
-  constructor(deps: { google?: GoogleApps; workspace?: Workspace; approvalReviewer?: Config['approvalReviewer']; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
+  constructor(deps: { google?: GoogleApps; workspace?: Workspace; computers?: Pick<BotComputers, 'of' | 'run' | 'fileVersion'>; approvalReviewer?: Config['approvalReviewer']; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
     this.#models = new Capacity(deps.limits.chatConcurrency ?? 3, deps.limits.chatConcurrency ?? 3, deps.limits.chatProviderLimits);
     this.#workspace = deps.workspace;
+    this.#computers = deps.computers;
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
@@ -395,7 +404,8 @@ export class Engine {
 
   #nextStep(sessionId: string, state: SessionState): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
-    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, expectedTools);
+    /* A segment keeps the computer tools of its start, and each request replaces them with those of the computer in use. */
+    return nextStep(state, this.#limits, (name) => isComputerTool(name) || this.#tools.find(name) !== null, expectedTools);
   }
 
   #kick(sessionId: string): void {
@@ -427,7 +437,7 @@ export class Engine {
         // Existing independent command sessions own their own processes. Chat commands
         // share the workspace with this Bot's file edits and run under the same lock.
         const resource = step.kind === 'run_tool' && (turn.origin.kind === 'task' || !step.call.tool.startsWith('run_command'))
-          ? exclusiveKey(step.call) : undefined;
+          ? resourceOf(step.call, skillScope(turn.scope, turn.origin)) : undefined;
         const bodies = resource ? await this.#resources.run(owner, resource, signal, perform)
           : turn.origin.kind === 'task' && (step.kind === 'call_model' || step.kind === 'start_segment')
             ? await this.#models.run(owner, turn.selection?.provider ?? this.#providers.configured, signal, perform)
@@ -483,13 +493,15 @@ export class Engine {
           if (called !== null) conversation.messages = withFirst(conversation.messages, called);
           const offline = voiceCall === 'offline';
           const aside = origin.kind === 'call' && origin.during !== undefined;
+          const computer = this.#computerOf(turn);
           const system = offline ? offlineCallSystem(conversation.system) : [
             conversation.system,
             ...(voiceCall ? [SPOKEN_REPLY] : []),
             ...(aside ? [ASIDE_NO_TOOLS] : []),
+            ...(computer ? [ownComputer(computer)] : []),
           ].join('\n\n');
           const root = this.#rootOrigin(turn.origin);
-          const tools = offline || aside ? [] : conversation.tools.filter(({ name }) => !this.#blocked(name, turn.scope, root));
+          const tools = offline || aside ? [] : this.#toolsAt(computer, conversation.tools).filter(({ name }) => !this.#blocked(name, turn.scope, root));
           const draft = origin.kind === 'chat' || origin.kind === 'task'
             ? this.#log.draft(origin.kind === 'task' ? origin.parentSessionId : sessionId, turnId, signal) : undefined;
           const listener = origin.kind === 'call' ? { onText: (text: string) => this.#calls?.onText(sessionId, turnId, text) } : draft;
@@ -737,14 +749,16 @@ export class Engine {
           );
           continue;
         }
-        const bodies = this.#admitCall(turn, block, reviews[index++]);
+        const computer = isComputerTool(block.name) ? this.#computerOf(turn) : null;
+        const bodies = this.#admitCall(turn, block, reviews[index++], computer);
         const call = bodies[0];
         if (call?.kind === 'tool_call' && this.#workspace && (block.name === 'write_file' || block.name === 'read_file')) {
           const path = (block.input as {path?:unknown} | null)?.path;
           const last = events.findLast(event => event.kind === 'tool_call' && (event.tool === 'read_file' || event.tool === 'write_file')
             && (event.input as {path?:unknown} | null)?.path === path);
           const revision = block.name === 'write_file' && last?.kind === 'tool_call' && last.tool === 'read_file'
-            ? last.revision : fileVersion(this.#workspace, block.input);
+            && isSameTarget(last.computer ?? null, computer)
+            ? last.revision : computer ? await this.#versionAt(computer, turn, path, signal) : fileVersion(this.#workspace, block.input);
           if (revision) call.revision = revision;
         }
         if (call?.kind === 'tool_call' && turn.origin.kind === 'task' && exclusiveKey(call) === 'memory') {
@@ -759,8 +773,8 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin, voiceCall, selection }: Turn, block: ToolUseBlock, review?: Review): EventBody[] {
-    const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(review && { review }) };
+  #admitCall({ turnId, scope, origin, voiceCall, selection }: Turn, block: ToolUseBlock, review?: Review, computer: Target | null = null): EventBody[] {
+    const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(computer && { computer }), ...(review && { review }) };
     if (voiceCall === 'offline') {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
     }
@@ -768,7 +782,7 @@ export class Engine {
     const refused = isGoogleTool(block.name) ? this.#sharing.refused(selection, voiceCall) : null;
     if (refused) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: googleToolRefusal(refused) }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope }, review);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope }, review, computer !== null);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -786,7 +800,7 @@ export class Engine {
       if (reason !== null) {
         return [
           { ...call, access: 'needs_approval' },
-          { kind: 'waiting_approval', turnId, callId: block.id, reason },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: computer ? `${reason} (on the computer ${computer.box}, not on this one)` : reason },
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
@@ -807,7 +821,7 @@ export class Engine {
 
   async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal, google: boolean) {
     if (turn.voiceCall === 'offline') return [];
-    const pending = calls.map(block => this.#gate(block.name, block.input, turn).pending);
+    const pending = calls.map(block => this.#gate(block.name, block.input, turn, undefined, isComputerTool(block.name) && this.#computerOf(turn) !== null).pending);
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
     const messages = events.flatMap(event => {
@@ -844,7 +858,7 @@ export class Engine {
     return appBlocked(settings, scope, name) || appBlocked(settings, owner ?? null, name);
   }
 
-  #gate(name: string, input: unknown, { origin, scope }: Pick<Turn, 'origin' | 'scope'>, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #gate(name: string, input: unknown, { origin, scope }: Pick<Turn, 'origin' | 'scope'>, review?: Review, isInBox = false): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
@@ -855,7 +869,7 @@ export class Engine {
     }
     const restricted = isRestricted(origin) ? this.#suggestions?.gate(origin, name, input) ?? { tool: null, rule: 'deny' as const } : undefined;
     if (restricted?.rule === 'deny') return restricted;
-    const base = this.#tools.gate(name, root);
+    const base = this.#tools.gate(name, root, isInBox);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
     const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent' };
     const key = reviewKey(settings, action);
@@ -875,6 +889,26 @@ export class Engine {
       { kind: 'turn_ended', status: 'failed', turnId, reason }];
   }
 
+  /** Null means the computer that agentd runs on. */
+  #computerOf({ scope, origin }: Pick<Turn, 'scope' | 'origin'>): Target | null {
+    return isRestricted(origin) ? null : this.#computers?.of(skillScope(scope, origin)) ?? null;
+  }
+
+  #toolsAt(computer: Target | null, offered: ToolSpec[]): ToolSpec[] {
+    const others = offered.filter(({ name }) => !isComputerTool(name));
+    return computer ? [...this.#tools.boxSpecs(), ...others] : offered.filter(({ name }) => !isComputerTool(name) || this.#tools.find(name) !== null);
+  }
+
+  #versionAt(computer: Target, turn: Turn, path: unknown, signal: AbortSignal): Promise<string | undefined> {
+    const bot = skillScope(turn.scope, turn.origin);
+    return bot !== null && typeof path === 'string' && this.#computers ? this.#computers.fileVersion(bot, computer, path, signal) : Promise.resolve(undefined);
+  }
+
+  /** The files that the user sent are in the workspace here, so the computer of the Bot needs a copy. */
+  #filesOf(sessionId: string): string[] {
+    return this.#log.read(sessionId).flatMap((event) => (event.kind === 'turn_started' && event.userStarted && !event.from ? filesNamedIn(event.text) : []));
+  }
+
   #memoryVersion(scope: Scope) {
     return createHash('sha256').update(JSON.stringify(this.#memory.list(scope))).digest('hex');
   }
@@ -886,7 +920,8 @@ export class Engine {
     const route = { sessionId, selection: turn.selection, voiceCall: turn.voiceCall };
     const refused = isGoogleTool(call.tool) ? this.#sharing.refused(route.selection, route.voiceCall) : null;
     if (refused) return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', googleToolRefusal(refused));
-    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review);
+    const { computer = null } = call;
+    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review, computer !== null);
     if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', denial ?? deniedByRule(call.tool));
     const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
     if (pending || (call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
@@ -901,7 +936,8 @@ export class Engine {
       if (names.length > 0) this.#secrets.used(names, fold(this.#log.read(sessionId)).title);
       const read = names.length === 0 ? this.#suggestions?.started(tool, call, turn) : null;
       const beforeSend = () => {
-        const live = this.#gate(call.tool, call.input, turn, call.review);
+        if (isComputerTool(call.tool) && !isSameTarget(this.#computerOf(turn), computer)) throw new Error('Not run: this Bot works on another computer now. Look at what is there, then ask again.');
+        const live = this.#gate(call.tool, call.input, turn, call.review, computer !== null);
         if (!live.tool || live.rule === 'deny') throw new Error(live.denial ?? deniedByRule(call.tool));
         if (live.pending || (allowedByARule && live.rule !== 'allow') || (call.access === 'safe' && live.rule === 'ask')) throw new Error(NOW_NEEDS_APPROVAL);
       };
@@ -924,7 +960,10 @@ export class Engine {
         const output = await checked.save();
         return finishCall(turnId, call, 'ok', renderText(JSON.stringify(output), this.#limits.outputLimitBytes, this.#secrets), undefined, true);
       }
-      if (call.tool === 'write_file' && this.#workspace && ((origin.kind === 'task' && !call.revision) ||
+      if (call.tool === 'write_file' && computer && origin.kind === 'task' && !call.revision) {
+        return finishCall(turnId, call, 'error', `${computer.box} did not answer when this edit was prepared. Read the file again, then propose the edit again.`);
+      }
+      if (call.tool === 'write_file' && !computer && this.#workspace && ((origin.kind === 'task' && !call.revision) ||
           (call.revision && fileVersion(this.#workspace, input) !== call.revision))) {
         // A path that left the workspace also has no readable revision.
         tool.check(call.input, scope);
@@ -934,7 +973,11 @@ export class Engine {
         return finishCall(turnId, call, 'error', 'Memory changed since this request was prepared. Check the relevant facts again before proposing a change.');
       }
       const context = { sessionId, callId: call.callId, scope, skillScope: skillScope(scope, origin), signal, factOrigins: this.#factOrigins(route), beforeSend };
-      result = await tool.run(input, context).then(
+      const bot = skillScope(scope, origin);
+      const running = computer && this.#computers && bot !== null && isComputerTool(call.tool)
+        ? this.#computers.run({ bot, target: computer, tool: call.tool, input, context, revision: call.tool === 'write_file' ? call.revision : undefined, files: this.#filesOf(sessionId) })
+        : tool.run(input, context);
+      result = await running.then(
         ({ status, output, packRevision, google }) => ({ status, output: clean(output), ...(packRevision && { packRevision }), ...(google && { google }) }),
         (error: unknown) => {
           throw new Error(clean(errorMessage(error)));

@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { errorMessage } from '../logger.js';
 import { DockerHost, messageOf, type EngineAnswer } from './docker-host.js';
 import type { BoxProvider } from './provider.js';
 import { SECCOMP_PROFILE } from './seccomp.js';
 import { desktopLink } from './ticket.js';
 import { Tunnel } from './tunnel.js';
-import { BoxError, type Box, type BoxConnection, type BoxSpec, type BoxState, type HostHealth } from './types.js';
+import { BoxError, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type BoxState, type HostHealth } from './types.js';
 
 export const IMAGE = 'orbit-box:debian13';
 const NETWORK = 'orbit-boxes';
@@ -14,6 +15,7 @@ const FIRST_PORT = 7720;
 const LAST_PORT = 7819;
 const STOP_GRACE_S = 10;
 const CHANGE_WITHIN_MS = 45_000;
+const IMAGE_WITHIN_MS = 45 * 60_000;
 const GIB = 1024 ** 3;
 
 /** `scripts/proxmox-box-host.sh` sets this label on the Docker daemon to the Tailscale address of the host. */
@@ -39,6 +41,8 @@ function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
 }
 const missing = (name: string) => new BoxError('missing', `there is no box named ${name}`);
 const imageMissing = () => new BoxError('image_missing', `the host has no ${IMAGE} image. Run scripts/proxmox-box-host.sh there, or build the image.`);
+const ImageDetails = z.object({ Config: z.object({ Labels: z.record(z.string(), z.string()).nullish() }) });
+const canServeBots = (answer: EngineAnswer) => ImageDetails.safeParse(answer.body).data?.Config.Labels?.['orbit.tools'] === '1';
 const isPortTaken = (answer: EngineAnswer) => /port is already allocated|address already in use/i.test(messageOf(answer));
 
 /* The engine reports the health of a container in a list only inside this text, for example "Up 2 minutes (healthy)". */
@@ -80,14 +84,23 @@ function containerFor(name: string, port: number, token: string, publishOn: stri
   };
 }
 
-/** Docker holds the whole state of the boxes, so two computers can use one host and Skydocked has nothing to keep in step. */
+/** Where the image of a box comes from when the host does not have it. */
+export type ImageSource = { image: string; repository: string };
+
+/** Lives only as long as agentd. After a restart the user creates the box again. */
+type Setup = { box: Box; isCancelled: boolean };
+
+/** Docker holds the whole state of the boxes that are set up, so two computers can use one host and Skydocked has nothing to keep in step. */
 export class DockerHostProvider implements BoxProvider {
   readonly #host: DockerHost;
   readonly #tunnels = new Map<number, Tunnel>();
+  readonly #source: ImageSource | undefined;
+  readonly #setups = new Map<string, Setup>();
   #isClosed = false;
 
-  constructor(host: DockerHost) {
+  constructor(host: DockerHost, source?: ImageSource) {
     this.#host = host;
+    this.#source = source;
   }
 
   async health(): Promise<HostHealth> {
@@ -96,17 +109,50 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async listBoxes(): Promise<Box[]> {
-    return (await this.#rows()).map(boxOf).sort((a, b) => a.name.localeCompare(b.name));
+    const made = (await this.#rows()).map(boxOf);
+    const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
+    return [...made, ...pending].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async ensureImage(image: string): Promise<void> {
-    if ((await this.#inspectHost()).hasImage) return;
-    const source = encodeURIComponent(image);
-    const pulled = await this.#host.request('POST', `/images/create?fromImage=${source}`, undefined, 240_000);
-    // A streamed pull can report failure after a 200. Check the named image before tagging it.
-    if (pulled.status >= 400 || (await this.#host.request('GET', `/images/${image}/json`)).status !== 200)
-      throw new BoxError('image_missing', `Cannot pull ${image}. Check the registry or build ${IMAGE} on this host.`);
-    if (!(await this.#inspectHost()).hasImage) await this.#call('POST', `/images/${image}/tag?repo=orbit-box&tag=debian13`);
+  async provision(name: string, privateBot?: string): Promise<Box> {
+    if (this.#setups.get(name)?.box.state === 'starting' || (await this.#rows(name)).length > 0) throw new BoxError('exists', `there is already a box named ${name}`);
+    const setup: Setup = { box: { name, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
+    this.#setups.set(name, setup);
+    this.#setUp(name, setup, privateBot).catch((error: unknown) => {
+      setup.box = { ...setup.box, state: 'unhealthy', lost: true, detail: `Setup failed: ${errorMessage(error)}` };
+    });
+    return setup.box;
+  }
+
+  async #setUp(name: string, setup: Setup, privateBot: string | undefined): Promise<void> {
+    const tell = (detail: string) => void (setup.box = { ...setup.box, detail });
+    await this.#ensureImage(tell);
+    if (setup.isCancelled) return;
+    tell('Starting the computer');
+    await this.createBox({ name }, privateBot);
+    if (setup.isCancelled) await this.destroyBox(name);
+    else this.#setups.delete(name);
+  }
+
+  /** A published image takes seconds. Without one, the host builds the same image from the source of Skydocked. */
+  async #ensureImage(tell: (detail: string) => void): Promise<void> {
+    if ((await this.#inspectHost()).canServeBots) return;
+    if (!this.#source) throw imageMissing();
+    const { image, repository } = this.#source;
+    tell('Downloading the Skydocked image');
+    const at = image.lastIndexOf(':');
+    const query = `fromImage=${encodeURIComponent(image.slice(0, at))}&tag=${encodeURIComponent(image.slice(at + 1))}`;
+    const pulled = await this.#host.request('POST', `/images/create?${query}`, undefined, IMAGE_WITHIN_MS).catch(() => null);
+    // A pull can fail after the engine answered 200, so only the image itself shows that it worked.
+    const found = pulled && pulled.status < 400 ? await this.#call('GET', `/images/${image}/json`, undefined, [404]) : null;
+    if (found?.status === 200 && canServeBots(found)) {
+      const [repo, tag] = IMAGE.split(':');
+      await this.#call('POST', `/images/${image}/tag?repo=${repo}&tag=${tag}`);
+      return;
+    }
+    tell('Building the Skydocked image. The first computer on a host takes several minutes.');
+    await this.#host.docker(['buildx', 'build', '--load', '--quiet', '--tag', IMAGE, '--file', 'docker/orbit-box-debian13/Dockerfile', repository], IMAGE_WITHIN_MS);
+    if (!(await this.#inspectHost()).canServeBots) throw new BoxError('image_missing', 'the image that the host built is too old for this version of Skydocked');
   }
 
   async createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
@@ -141,6 +187,9 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async destroyBox(name: string): Promise<void> {
+    const setup = this.#setups.get(name);
+    if (setup) setup.isCancelled = true;
+    this.#setups.delete(name);
     for (const { Id, Labels } of await this.#rows(name)) {
       this.#closeTunnel(Labels['orbit.port']);
       await this.#call('DELETE', `/containers/${Id}?force=true`, undefined, [404]);
@@ -149,10 +198,14 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async status(name: string): Promise<Box> {
-    return boxOf(await this.#row(name));
+    const [row] = await this.#rows(name);
+    if (row) return boxOf(row);
+    const pending = this.#setups.get(name);
+    if (!pending) throw missing(name);
+    return pending.box;
   }
 
-  async runtime(name: string, bot: string) {
+  async runtime(name: string, bot: string): Promise<BoxRuntime> {
     const { url, port, token } = await this.#access(name, bot);
     return { url, port, token };
   }
@@ -161,15 +214,15 @@ export class DockerHostProvider implements BoxProvider {
     const { url, port, token, publishAddress } = await this.#access(name, bot);
     return {
       desktopUrl: desktopLink(url, token, bot),
-      phone: bot || publishAddress === undefined ? null : { address: `http://${publishAddress}:${port}`, token },
+      phone: bot !== undefined || publishAddress === undefined ? null : { address: `http://${publishAddress}:${port}`, token },
     };
   }
 
   async #access(name: string, bot?: string) {
     const row = await this.#row(name);
     const state = stateOf(row);
-    if (bot && row.Labels['orbit.owner'] && row.Labels['orbit.owner'] !== bot) throw new BoxError('host_denied', 'This computer belongs to another Bot.');
-    if (state === 'stopped' || state === 'starting' || (bot && state !== 'running')) throw new BoxError('not_running', `${name} is ${state}. Wait until it is running, then connect.`);
+    if (bot !== undefined && row.Labels['orbit.owner'] !== undefined && row.Labels['orbit.owner'] !== bot) throw new BoxError('host_denied', 'This computer belongs to another Bot.');
+    if (state === 'stopped' || state === 'starting' || (bot !== undefined && state !== 'running')) throw new BoxError('not_running', `${name} is ${state}. Wait until it is running, then connect.`);
     const port = row.Labels['orbit.port'];
     const { Config, HostConfig } = parsed(Details, await this.#call('GET', `/containers/${row.Id}/json`));
     const token = Config.Env.find((entry) => entry.startsWith('ORBIT_BOX_TOKEN='))?.slice('ORBIT_BOX_TOKEN='.length);
@@ -243,11 +296,11 @@ export class DockerHostProvider implements BoxProvider {
     this.#tunnels.delete(port);
   }
 
-  async #inspectHost(): Promise<{ version: string; hasImage: boolean; publishAddress: string | null }> {
+  async #inspectHost(): Promise<{ version: string; hasImage: boolean; canServeBots: boolean; publishAddress: string | null }> {
     const [info, image] = await Promise.all([this.#call('GET', '/info'), this.#call('GET', `/images/${IMAGE}/json`, undefined, [404])]);
     const { ServerVersion, Labels } = parsed(Info, info);
     const publishAddress = (Labels ?? []).map((label) => PUBLISH_LABEL.exec(label)?.[1]).find((address) => address !== undefined) ?? null;
-    return { version: ServerVersion, hasImage: image.status === 200, publishAddress };
+    return { version: ServerVersion, hasImage: image.status === 200, canServeBots: canServeBots(image), publishAddress };
   }
 
   /** Boxes on this network reach the internet, but not each other. */
@@ -270,6 +323,8 @@ export class DockerHostProvider implements BoxProvider {
 
   async #row(name: string): Promise<Row> {
     const [row] = await this.#rows(name);
+    const setup = this.#setups.get(name)?.box;
+    if (!row && setup) throw new BoxError('not_running', `${name} is not ready. ${setup.detail}`);
     if (!row) throw missing(name);
     return row;
   }

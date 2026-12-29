@@ -48,7 +48,7 @@ export const browserFlags = (profile: string, proxy: string) => [
 export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean; route?: ProxyRoute };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 /** Another folder for the profile, which `keep` leaves in place for the next launch. */
-type Session = { profile: string; keep: boolean; window?: boolean; flags?: string[] };
+type Session = { profile: string; keep: boolean; window?: boolean; flags?: string[]; env?: Record<string, string> };
 
 const removeProfile = (profile: string) =>
   rm(profile, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 8 : 3 });
@@ -76,7 +76,7 @@ export async function launchChromium({ program, args, home, logger, isAllowed, r
   const child = spawn(program, [...args, ...flags], {
     cwd: profile,
     env: {
-      ...(session?.window || session?.keep ? desktopEnvironment() : {}),
+      ...(session?.window || session?.keep ? desktopEnvironment() : {}), ...session?.env,
       PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser'),
     },
     // Chromium stops by itself when the pipe closes, so none is left behind if agentd is killed.

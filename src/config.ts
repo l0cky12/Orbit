@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
-import { BoxImage } from './boxes/byo-image.js';
+import { BoxImage, BoxSource } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
@@ -87,6 +87,7 @@ const ConfigFile = z.strictObject({
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
+  boxSource: BoxSource.default('https://github.com/l0cky12/grok-bot-clone.git#main'),
   publicUrl: z.url({ protocol: /^https?$/ }).optional(),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   browser: z.strictObject({ path: z.string().refine(isAbsolute, 'must be an absolute path').optional(), idleMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(600_000) }).prefault({}),

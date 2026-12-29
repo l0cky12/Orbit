@@ -14,6 +14,9 @@ const MANIFESTS = [
 
 export const BoxImage = z.string().regex(IMAGE, 'must name a registry, an image and a tag, such as ghcr.io/you/orbit-box:debian13');
 
+/** A Git repository and a branch or tag, in the form that Docker takes as a build context. */
+export const BoxSource = z.string().regex(/^(?:https?|git):\/\/[\w.:@/~-]+#[\w./-]+$/, 'must name a Git repository and a branch or tag, such as https://github.com/you/skydocked.git#main');
+
 const PullToken = z.object({ token: z.string() });
 
 async function pullToken(challenge: string, send: Send, signal: AbortSignal): Promise<string | null> {

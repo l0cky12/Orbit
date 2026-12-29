@@ -37,22 +37,25 @@ function validHost({ platform = 'docker', address }: { platform?: Platform | und
 
 export const BoxHost = z.strictObject(hostFields).refine(validHost, 'Use a local socket, SSH host, or HTTPS management URL appropriate to the platform.');
 export const NewHost = z.strictObject({ ...hostFields, token: z.string().min(1).max(8000).regex(/^[^\r\n]+$/).optional() }).refine(validHost, 'Invalid address for this platform');
+export type BoxHost = z.infer<typeof BoxHost>;
 export type NewHost = z.infer<typeof NewHost>;
 export const Provision = z.strictObject({ name: BoxName, bot: BotKey.nullable(), isPrivate: z.boolean() })
   .refine((input) => !input.isPrivate || input.bot !== null, 'Choose a Bot for a private computer.');
 export type Provision = z.infer<typeof Provision>;
-export type BoxHost = z.infer<typeof BoxHost>;
 
 export type BoxState = 'starting' | 'running' | 'unhealthy' | 'stopped';
-/** `detail` tells what a computer that is being set up is doing, or why its setup failed. */
-export type Box = { name: string; state: BoxState; privateBot?: string; detail?: string };
+/** `detail` tells what a computer that is being set up is doing, or why its setup failed. A `lost` one holds no work, because its setup failed or its VM is gone. */
+export type Box = { name: string; state: BoxState; privateBot?: string; detail?: string; lost?: true };
+
+/** How agentd reaches the agentd of a box. The token stays inside agentd. `port` is the one the box proves. */
+export type BoxRuntime = { url: string; token: string; port: number };
 
 export type HostHealth = { engine: string; hasImage: boolean; phoneReady: boolean };
 
 /** `desktopUrl` opens on this computer only. `phone` reaches the box itself, so it also works while this computer is off. */
 export type BoxConnection = { desktopUrl: string; phone: { address: string; token: string } | null };
 
-export type BoxProblem = 'host_unreachable' | 'host_denied' | 'engine_failed' | 'image_missing' | 'missing' | 'exists' | 'not_running' | 'no_free_port';
+export type BoxProblem = 'host_unreachable' | 'host_denied' | 'engine_failed' | 'image_missing' | 'missing' | 'exists' | 'not_running' | 'no_free_port' | 'in_use';
 
 export class BoxError extends Error {
   readonly kind: BoxProblem;

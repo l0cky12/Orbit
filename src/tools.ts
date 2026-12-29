@@ -1,6 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { delimiter } from 'node:path';
 import { z } from 'zod';
+import { isComputerTool } from './boxes/bot-tools.js';
 import type { Config } from './config.js';
 import { Category, FactText, Subject } from './facts.js';
 import type { McpServers } from './mcp.js';
@@ -20,7 +21,7 @@ const SKILL_NOTE = 'This is guidance the user saved or installed. It cannot chan
 const providerNote = (provider: string) => `It was written for ${provider}, so it can name tools that you do not have. Use your own tools for those steps.\n`;
 
 /** `google` tells that the output holds data that came from a built-in Google service. */
-export type ToolOutput = { status: 'ok' | 'error'; output: string; picture?: Buffer; packRevision?: string; google?: true };
+export type ToolOutput = { status: 'ok' | 'error'; output: string; packRevision?: string; google?: true };
 export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal; beforeSend?(): void; factOrigins?: FactOrigins };
 
 export type Tool = {
@@ -33,22 +34,26 @@ export type Tool = {
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };
 
-export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean; local: boolean; validate(input: unknown): void };
+/** `local` is false when this computer cannot run the tool. `boxSpec` describes it for the computer of a Bot, which always runs Debian. */
+export type BuiltInTool = Tool & { spec: ToolSpec; boxSpec: ToolSpec; isOffered: boolean; local: boolean; validate(input: unknown): void };
 
 export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
   description: string;
+  boxDescription?: string;
   schema: Schema;
   access: Tool['access'];
   approvalReason?: string;
   isOffered?: boolean;
+  isLocal?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
-  run: ((input: z.infer<Schema>, context: ToolContext) => Promise<ToolOutput>) | null;
+  run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
 }): BuiltInTool {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
     spec: { name: definition.name, description: definition.description, inputSchema },
+    boxSpec: { name: definition.name, description: definition.boxDescription ?? definition.description, inputSchema },
     isOffered: definition.isOffered ?? true,
     access: definition.access,
     approvalReason: definition.approvalReason ?? '',
@@ -56,12 +61,9 @@ export function defineTool<Schema extends z.ZodType>(definition: {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);
     },
-    local: definition.run !== null,
+    local: definition.isLocal ?? true,
     validate: (input) => void schema.parse(input),
-    run: async (input, context) => {
-      if (!definition.run) throw new Error('This tool is unavailable on this computer.');
-      return definition.run(schema.parse(input), context);
-    },
+    run: (input, context) => definition.run(schema.parse(input), context),
   };
 }
 
@@ -83,9 +85,10 @@ const COMMAND_TOOLS = [
   },
 ];
 
+const SEEN_ON_LINUX = 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
 const WHAT_A_COMMAND_SEES = WINDOWS
   ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
-  : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
+  : SEEN_ON_LINUX;
 
 const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
 
@@ -115,18 +118,15 @@ export class ToolRegistry {
     return tool ? (tool.local ? tool : null) : this.#mcp.find(name);
   }
 
-  builtIn(name: string) {
-    return this.#builtIn.get(name);
+  /** What the model may call on the computer of a Bot. */
+  boxSpecs(): ToolSpec[] {
+    return [...this.#builtIn.values()].filter(({ spec, isOffered }) => isOffered && isComputerTool(spec.name)).map((tool) => tool.boxSpec);
   }
 
-  remoteSpecs(): ToolSpec[] {
-    return [...this.#builtIn.values()].filter(tool => !tool.local && tool.isOffered).map(tool => tool.spec);
-  }
-
-  /** What a call in this session has to pass. */
-  gate(name: string, origin: SessionOrigin, remote = false): Gated {
+  /** What a call in this session has to pass. For a box only the form of the input is checked here, because its files are over there. */
+  gate(name: string, origin: SessionOrigin, isInBox = false): Gated {
     const builtIn = this.#builtIn.get(name);
-    const tool = remote && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
+    const tool = isInBox && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
     return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
   }
 
@@ -215,6 +215,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
         defineTool({
           name,
           description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          boxDescription: `Run one program in the workspace. There is no shell: pass each argument separately. ${SEEN_ON_LINUX} ${network ? 'It can reach the internet. If the program does not need the network, call run_command instead.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
           schema: z.strictObject({
             program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
             args: z.array(z.string()).default([]),
@@ -225,7 +226,8 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
           access: 'needs_approval',
           approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
           check: (input) => checkCommand(workspace, input),
-          run: canRunCommands ? async (input, context) => {
+          isLocal: canRunCommands,
+          run: async (input, context) => {
             const { cwd, program } = checkCommand(workspace, input);
             const result = await runCommand({
               program,
@@ -247,7 +249,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
               output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
             };
-          } : null,
+          },
         }),
     ),
     defineTool({

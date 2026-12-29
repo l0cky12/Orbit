@@ -32,6 +32,8 @@ RUN apt-get update \
   && ln -s /opt/orbit/dist/cli.js /usr/local/bin/agentctl
 COPY --from=build /opt/novnc /opt/novnc
 COPY --from=build /opt/orbit /opt/orbit
+# An image without this label cannot work for a Bot of another computer, so Skydocked replaces it before it makes a new box.
+LABEL orbit.tools=1
 ENV AGENTD_HOME=/home/orbit/.agentd DISPLAY=:0 LANG=C.UTF-8 ORBIT_RUN=/run/orbit XAUTHORITY=/run/orbit/xauthority
 USER orbit
 WORKDIR /workspace

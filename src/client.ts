@@ -12,7 +12,7 @@ import { readSession } from './home/account.js';
 
 const IDENTITY_TIMEOUT_MS = 10_000;
 
-type Outgoing = { method?: string; headers?: Record<string, string>; body?: string | IncomingMessage; signal?: AbortSignal };
+type Outgoing = { method?: string; headers?: Record<string, string>; body?: string | Buffer | IncomingMessage; signal?: AbortSignal };
 
 /*
  * The identity check. endpoint.json outlives agentd, so any program of any user can be listening on the port it names.
@@ -61,7 +61,7 @@ function send(agent: Agent | false, url: URL, { body, ...options }: Outgoing): P
       .on('response', resolve)
       .on('error', reject)
       .on('close', () => reject(new Error('it closed the connection without an answer')));
-    if (body && typeof body !== 'string') {
+    if (body && typeof body !== 'string' && !Buffer.isBuffer(body)) {
       body.once('error', () => outgoing.destroy());
       body.pipe(outgoing);
     } else outgoing.end(body);
@@ -80,6 +80,7 @@ export class ApiClient {
   readonly #identityPort: number | undefined;
   #remote = false;
 
+  /** `identityPort` is the port that the daemon proves when a tunnel gives it another one here. */
   constructor(url: string, token: string, identityPort?: number) {
     this.#identityPort = identityPort;
     this.#url = url;
