@@ -59,7 +59,7 @@ export function ConnectorDetail({ presetId, name }: { presetId: string | null; n
       for (const connector of latest.connectors.filter(matchesApp)) await client.remove(connector.name);
     });
     return (
-      <AppDetail appId={presetId ? `preset:${presetId}` : null} label={label} lead={<Tile preset={presetId} />} note={preset?.description ?? "Custom MCP server"}
+      <AppDetail preset={preset} label={label} lead={<Tile preset={presetId} />} note={preset?.description ?? "Custom MCP server"}
         action={presetId === LEGACY_WORKSPACE
           ? <button className="pill is-solid" onClick={() => openConnector(current.name)}>Manage</button>
           : (
@@ -89,7 +89,7 @@ export function ConnectorDetail({ presetId, name }: { presetId: string | null; n
   );
   const features = capabilities.get(preset.id);
   return (
-    <AppDetail appId={`preset:${preset.id}`} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
+    <AppDetail preset={preset} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
       action={<button className="pill is-solid" onClick={() => openPreset(preset)}>
         {preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>}>

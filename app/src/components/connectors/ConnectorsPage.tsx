@@ -159,7 +159,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const { id, label, description } = preset;
     if (id === LEGACY_WORKSPACE) continue;
     const linked = connectors.some(({ preset: key }) => key === id);
-    if (linked && id === TAILNET) continue;
+    if (linked && (id === TAILNET || !preset.fields.length && !preset.cli)) continue;
     const icon = <Tile preset={id} />;
     const open = () => openAppDetail(label, <ConnectorDetail presetId={id} />);
     items.push({
