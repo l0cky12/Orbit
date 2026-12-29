@@ -61,9 +61,17 @@ describe.concurrent('a background worker', () => {
   it('gets new instructions before its next step', async ({ expect }) => {
     const reading = gate();
     const steered = gate();
+    let steering = '';
     const provider = new Cast(async ({ who, heard, results, request }) => {
+      if (request.system.startsWith('Review one Skydocked action.')) {
+        return JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' });
+      }
       if (isWorker(heard, request)) {
-        if (heard.includes('New instructions')) return `steered: ${/start you:\n(.*)|started you:\n(.*)/.exec(heard)?.[2]}`;
+        if (steering) return `steered: ${steering}`;
+        if (heard.includes('New instructions')) {
+          steering = heard.split('started you:\n')[1] ?? '';
+          return { tool: 'write_file', input: { path: 'sources.txt', content: 'Notes' } };
+        }
         reading.open();
         await steered.opened;
         return { tool: 'list_files', input: {} };
@@ -83,6 +91,9 @@ describe.concurrent('a background worker', () => {
     const worker = new Session(api, (await workersOf(api, Pip!))[0]!.sessionId);
     expect((await worker.events()).filter(({ kind }) => kind === 'turn_steered')).toHaveLength(1);
     expect(await turnsOf(worker)).toHaveLength(1);
+    const review = provider.scenes.find(scene => scene.request.system.startsWith('Review one Skydocked action.'));
+    expect(review?.heard).toContain('sources.txt');
+    expect(review?.heard).not.toContain('use only primary sources');
   });
 
   it('goes on in a new turn when new instructions arrive during its last answer', async ({ expect }) => {

@@ -662,7 +662,7 @@ export class Engine {
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
     const messages = events.flatMap(event =>
-      (event.kind === 'turn_started' && event.userStarted && !event.from) || event.kind === 'turn_steered' ? [event.text] : []).slice(-4);
+      event.kind === 'turn_started' && event.userStarted && !event.from ? [event.text] : []).slice(-4);
     return Promise.all(calls.map(async (block, index): Promise<Review | undefined> => {
       const check = pending[index];
       if (!check) return undefined;
