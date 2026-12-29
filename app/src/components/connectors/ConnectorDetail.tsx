@@ -1,6 +1,5 @@
 import type { Connector } from "../../core/connectors/types";
 import { Icon } from "../Icon";
-import { AppPermissions } from "../dialogs/permissions";
 import { Row, Section } from "../dialogs/setting-rows";
 import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
@@ -78,7 +77,6 @@ export function ConnectorDetail({ presetId, name }: { presetId: string | null; n
             </Row>
           ))}
         </Section>
-        {current.tools.length > 0 && <AppPermissions key={current.name} connector={current.name} />}
       </AppDetail>
     );
   }

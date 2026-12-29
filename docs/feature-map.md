@@ -88,13 +88,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Read and save permission settings | `GET /v1/permissions`, `PUT /v1/permissions`, Settings, Permissions | `npx vitest run test/permissions.test.ts -t "saves rules, enforces them in the daemon"` |
-| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
-| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
-| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| List tools with their default and rule | `GET /v1/tools` | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Review a tool without showing a card | `PUT /v1/permissions` | `npx vitest run test/permissions.test.ts -t "uses a separate tool-free review"` |
+| Ask before a safe tool | `PUT /v1/permissions` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
 | Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
-| Network commands run by default in chat | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts -t "runs a command with network access without asking"` |
+| Review network commands in app chats | `run_command_with_network` | `npx vitest run test/approval-gate.test.ts` |
 | Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
-| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps only denials when the daemon restarts"` |
 | Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
 
 ### Tools
@@ -109,7 +109,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
 | A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
-| Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
+| Review an address before opening it, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
 | A click must match what was approved | `browser_click` | `npx vitest run test/browser.test.ts -t "refuses a click when the label, the site or the page is not what the user approved"` |
 | Typed text goes only into the approved field | `browser_type` | `npx vitest run test/browser.test.ts -t "types and presses Enter only in the approved field"` |
@@ -118,7 +118,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
-| MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
+| Review connected reads even when marked safe | `safeTools` | `npx vitest run test/connectors.test.ts -t "reviews a connected read even if the user marked it safe"` |
 
 ### Boxes in your own cloud
 
@@ -157,7 +157,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Cancel a sign-in | `POST /v1/connectors/:name/login/cancel` | `npx vitest run test/connectors.test.ts -t "refuses a callback after the sign-in is cancelled or the connector is removed"` |
 | A sign-in renews itself, or asks again | `agentd` | `npx vitest run test/connectors.test.ts -t "renews an access token before it expires"`, `npx vitest run test/connectors.test.ts -t "asks for a new sign-in when the server refuses to renew the old one"` |
 | Turn a connector off and on | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and takes its tools away when the user turns it off, and brings them back"` |
-| Let a tool that only reads run without asking | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
+| Review connector reads even with a legacy safe flag | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Connect several Google accounts to each service, and remove them | `GET /v1/google`, `POST /v1/google/login`, `DELETE /v1/google/:service/accounts/:account`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
 | Connect one or all Google apps with Skydocked’s packaged Desktop client | `POST /v1/google/login`, `GET /callback` | `npx vitest run test/gmail-desktop.test.ts`, `npx vitest run test/google-workspace.test.ts` |
@@ -318,7 +318,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
 | See routine failures and acknowledge skipped matches without running them | `GET /v1/routines/:id`, `POST /v1/routines/:id/review-skipped` | `npx vitest run test/trigger-hooks.test.ts -t "reviews skipped matches"`, `npx vitest run test/trigger-pollers.test.ts -t "offers immediate repair"` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
-| A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
+| Auto-review asks before commands started by outside events. Run everything allows them. | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "commands started by outside events"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications

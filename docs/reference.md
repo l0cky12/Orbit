@@ -34,7 +34,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }` for a separate tool-free permissions review. An unavailable reviewer prompts you. |
+| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
@@ -70,7 +70,7 @@ An MCP server has these keys:
 | `command` | required | The program to start. The daemon talks to it over stdio. |
 | `args` | `[]` | Its arguments. |
 | `env` | `{}` | Extra environment variables. Values can use secrets. |
-| `safeTools` | `[]` | Tools that run without approval. |
+| `safeTools` | `[]` | MCP transport setting. Connected app calls still go to Auto-review. |
 | `timeoutMs` | `60000` | The longest time for one request. |
 
 This example adds a file server and gives another server a secret:
@@ -96,7 +96,7 @@ This example adds a file server and gives another server a secret:
 Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-Auto-review asks before a tool uses a saved secret unless you have already allowed that action or tool.
+Auto-review checks saved secrets against the recent request and the intended service. See [Approvals](../SECURITY.md#approvals).
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
 ### Logins for websites
@@ -197,22 +197,25 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 
 ## Tools
 
+The table describes a user-started chat in Auto-review. Safe tools and allowed actions run automatically unless a rule or saved secret requires a check. For other actions the reviewer can approve the call or ask you. See [approval order and exceptions](../SECURITY.md#approvals).
+
 | Tool | Access | Input |
 |---|---|---|
-| `web_search` | public search | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
+| `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | auto-review | `path`, `content` |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
-| `browser_click` | needs approval | `site`, `element`, `label` |
-| `browser_type` | needs approval | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
-| `browser_sign_in` | asks by default | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
+| `browser_click` | auto-review | `site`, `element`, `label` |
+| `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
+| `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
 | `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
-| `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
+| `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
 | `list_teammates` | safe | |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
@@ -223,12 +226,12 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `stop_subagent` | safe | `id` |
 | `skill_list` | safe | |
 | `skill_load` | safe | `slug`, `file` for a helper file |
-| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
-| `skill_delete` | needs approval | `slug` |
-| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. Posting asks by default. |
+| `skill_save` | auto-review | `slug`, `name`, `description`, `instructions` |
+| `skill_delete` | auto-review | `slug` |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
-| `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
+| `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
@@ -438,8 +441,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
-| `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
-| `PUT /v1/permissions` | The full settings object returned by GET. Set `mode` to `auto` or `run`. Use string arrays for `askFirst`, `neverAsk` and PEM `certs`. Set `computer` and each `groups` entry to `allow`, `ask`, `deny` or `auto`. Group keys look like `mcp__orbit-gmail:reads` and `mcp__orbit-gmail:writes`. Set `routeThroughComputer` to a boolean. | Returns the saved settings. The daemon supplies `cloud` and `routeActive`. |
+| `GET /v1/permissions` | | Returns permissions and cloud route status. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
+| `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
+| `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
+| `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
@@ -799,12 +805,13 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 |---|---|
 | `session_created` | A session starts. |
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
-| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
+| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. The reviewer uses only turns marked `userStarted` without a `from` field. |
 | `turn_steered` | A background worker gets new instructions while it works. |
+| `review_started` | The daemon starts checking one or more proposed actions for this turn. The chat shows “Checking…”. |
 | `assistant_message` | The model replies. The event names the provider and the returned model, and counts the tokens. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |
-| `approval_decided` | You approve or deny the call. |
+| `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |

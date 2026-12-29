@@ -12,7 +12,6 @@ import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDeta
 import { closeDialog, openDialog } from "../../../ui/overlay-state";
 import { Icon } from "../../Icon";
 import { ask, Field, SubmitForm, textIn } from "../../dialogs/form";
-import { AppPermissions } from "../../dialogs/permissions";
 import { GoogleUninstall } from "./Uninstall";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
@@ -190,7 +189,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section title="Permissions">
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
-        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Settings > Permissions.">{null}</Row>
+        <Row label="AI sharing" note="Your AI provider needs separate permission to receive Google data. Manage sharing in Apps.">{null}</Row>
       </Section>
       {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
@@ -199,7 +198,6 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
           <div className="setting-card">{accountRows}</div>
         </section>
       )}
-      {accounts.length > 0 && <AppPermissions connector={`orbit-${id}`} />}
     </AppDetail>
   );
   return (

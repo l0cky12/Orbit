@@ -100,6 +100,7 @@ test("the list of Bots ends above the buttons of the compact desktop sidebar", a
     const answers: Record<string, (args: { updates: { id: number } }) => unknown> = {
       home_status: () => ({ kind: "local" }),
       load_documents: () => ({ onboarding_completed: JSON.stringify({ version: 1, value: true }) }),
+      chat_reminders: () => ({ items: [] }),
       provider_overview: () => ({ configured: { provider: "fake" }, cli: [] }),
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
       follow: ({ updates }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),

@@ -45,25 +45,30 @@ The SSH key that Skydocked uses for a host can control Docker there, and so the 
 
 ### Approvals
 
-In Settings > Permissions, Never allow blocks an action in both modes. Ask first takes priority over Never ask and Run everything. Vault forms still require your input. Run everything skips the remaining approval checks, including those for spending, posting and using credentials.
+Settings > Permissions applies to every bot. The daemon checks saved blocks first. The reviewer matches plain-English rules against the action, including actions that normally run on their own. A model can misunderstand a rule.
 
-In Auto-review, Never ask can allow an action before Skydocked checks the tool, group or computer setting. A tool setting overrides a group setting unless the group blocks the action. Existing tool rules and connector `safeTools` still apply.
+| First applicable condition | Auto-review | Run everything |
+|---|---|---|
+| A saved block or Never allow matches | Block | Block |
+| A secret form needs your input | Show form | Show form |
+| Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
+| Ask first matches or a rule check fails | Ask | Ask |
+| An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
+| The action uses a saved secret | Review the request and destination | Run |
+| Never ask matches | Run | Run |
+| Safe built-in tool or simple read command | Run | Run |
+| Scheduled network command | Ask | Run |
+| Other action | Review | Run |
 
-| Action | Default in Auto-review |
-|---|---|
-| Search the public web | Skydocked sends the query to Bing without a card. It refuses saved secret placeholders. Keep private information out of queries. |
-| Read workspace files or an open page | Runs without a card |
-| Write a file, save memory, open a page or run a local command | Skydocked checks the action. Simple read commands run directly. |
-| Run `run_command_with_network` in chat | Runs without a card and appears in approval history. Saved secrets still require approval by default. |
-| Sign in, spend money, send messages, publish, delete or change access | Asks first |
-| Use a Vault secret | Asks first unless you already allowed the tool or action |
-| Call a connector | Skydocked reviews reads and asks about writes unless you set a rule |
+Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
 
-For a review, Skydocked sends the action, your exceptions and up to four recent user messages to the provider set in `approvalReviewer`, or to the current model if unset. The reviewer has no tools. A missing or invalid answer prompts you. The provider can charge for the extra call. Plain-language rules rely on model interpretation. Use Never allow when you need a firm block.
+The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
 
-The approval card shows the whole call. A decision counts once. Scheduled routines still ask before running network commands by default.
+In Settings > Permissions, choose a reviewer for all bots. “Same as the chat” uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
 
-A run that an outside event started is stricter, because other people write webhooks, mail, and GitHub comments. In such a run, your **allow** rules and `safeTools` do not count: every write, command, connector call, and request to start or direct a worker waits for you. The model gets the event as fenced data, with a note not to follow instructions in it.
+When you upgrade, Skydocked keeps your written rules. It ignores old tool, app and computer settings for Allow and Ask. Old blocks appear under Never allow. Clear removes one block.
+
+An approval covers one call. Scheduled network commands still ask by default. The daemon checks the permissions again before it runs an action.
 
 `POST /hooks/:id` also accepts requests without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
 After a crash, `agentd` does not repeat a write or a command that had already started.
@@ -72,7 +77,7 @@ After a crash, `agentd` does not repeat a write or a command that had already st
 
 `run_command` has no network access. On Linux, `run_command_with_network` shares the host network. It can send workspace files to the internet, reach your local network, and contact services on this computer. Windows AppContainer blocks access to services on the same computer.
 
-To require approval in Auto-review, open Settings > Permissions > Tool rules and set Run command with network to Ask every time. Choose Never allow to block it in both modes.
+To require approval for network commands, add "Ask before running any command with network access" to Ask first.
 
 On Linux, both tools start each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
 
@@ -94,6 +99,8 @@ If the sandbox cannot start, `agentd` does not offer `run_command`. It never run
 The file tools do not use the sandbox. They run in `agentd`, and refuse every path that leads out of the workspace.
 
 ### Cloud networking
+
+Manage network routing and trusted certificates in Settings > Skydocked Cloud.
 
 Managed cloud commands use a private network namespace. Programs that honor the HTTP and HTTPS proxy settings can reach public sites. The browser uses a public proxy too. When you enable routing through your computer, the desktop relays connections to public destinations. The desktop filters out its own networks. If it disconnects, new connections use cloud internet directly. A request in flight can fail. Skydocked does not replay it.
 

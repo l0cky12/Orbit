@@ -148,7 +148,7 @@ test("read, connect and uninstall a whole skill pack", async ({ page }, info) =>
   await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
   await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
   await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" });
+  const confirm = page.getByRole("dialog", { name: "Uninstall P-Stack?" }).and(page.locator("dialog[open]"));
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(pack.getByText("Connected for all Bots.")).toBeVisible();
   await pack.getByRole("button", { name: "Uninstall", exact: true }).click();
@@ -500,16 +500,10 @@ test("Slack uninstall removes all workspaces and preserves Obsidian", async ({ p
     await setup.getByRole("button", { name: "Connect", exact: true }).click();
   }
   await expect(slack.locator("[data-slack-workspace]")).toHaveCount(2);
-  await slack.getByRole("button", { name: "Reads: Auto-review" }).click();
-  await page.getByRole("menuitemradio", { name: "Ask every time" }).click();
-  await expect(slack.getByRole("button", { name: "Reads: Ask every time" })).toBeVisible();
-  await slack.getByRole("button", { name: "Writes: Auto-review" }).click();
-  await page.getByRole("menuitemradio", { name: "Never allow" }).click();
-  await expect(slack.getByRole("button", { name: "Writes: Never allow" })).toBeVisible();
-  await slack.getByRole("button", { name: "Writes 1" }).click();
-  await expect(slack.getByRole("button", { name: "Post message: Auto-review" })).toBeVisible();
+  await expect(slack.getByText("Tool permissions")).toHaveCount(0);
+  await expect(slack.getByText("Channel history", { exact: true })).toBeVisible();
   await slack.getByRole("button", { name: "Uninstall" }).click();
-  const confirm = page.getByRole("dialog", { name: "Uninstall Slack?" });
+  const confirm = page.getByRole("dialog", { name: "Uninstall Slack?" }).and(page.locator("dialog[open]"));
   await expect(confirm.getByText(/every Slack workspace connection/)).toBeVisible();
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toHaveCount(0);
@@ -565,7 +559,7 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
   await expect(manage.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
 });
 
-test("sets Gmail tool permissions and confirms uninstall without removing Calendar", async ({ page }, info) => {
+test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
   await allowGoogleSharing(page);
@@ -575,21 +569,15 @@ test("sets Gmail tool permissions and confirms uninstall without removing Calend
   await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
   await apps.getByRole("button", { name: "View Gmail details" }).click();
   const gmail = details(page, "Gmail");
-  await gmail.getByRole("button", { name: "Search messages: Auto-review" }).click();
-  await page.getByRole("menuitemradio", { name: "Ask every time" }).click();
-  await gmail.getByRole("button", { name: "Writes 1" }).click();
-  await gmail.getByRole("button", { name: "Create draft: Auto-review" }).click();
-  await page.getByRole("menuitemradio", { name: "Never allow" }).click();
-  await expect(gmail.getByRole("button", { name: "Create draft: Never allow" })).toBeVisible();
-  await gmail.screenshot({ path: info.outputPath("gmail-tool-permissions.png") });
-
+  await expect(gmail.getByText("Tool permissions")).toHaveCount(0);
+  await expect(gmail.getByText("Google account access", { exact: true })).toBeVisible();
   await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
-  const confirmation = page.getByRole("dialog", { name: "Uninstall Gmail?" });
+  const confirmation = page.getByRole("dialog", { name: "Uninstall Gmail?" }).and(page.locator("dialog[open]"));
   await expect(confirmation.getByText(/Other Google apps and other computers keep their connections/)).toBeVisible();
   await confirmation.screenshot({ path: info.outputPath("uninstall-gmail.png") });
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(confirmation).toHaveCount(0);
-  await expect(gmail.getByRole("button", { name: "Search messages: Ask every time" })).toBeVisible();
+  await expect(gmail.getByText("Connected", { exact: true })).toBeVisible();
   await gmail.getByRole("button", { name: "Uninstall", exact: true }).click();
   await confirmation.getByRole("button", { name: "Uninstall", exact: true }).click();
   await expect(gmail.getByRole("button", { name: "Connect Gmail" })).toBeVisible();

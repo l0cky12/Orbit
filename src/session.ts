@@ -117,6 +117,7 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'chat_pending':
       case 'chat_cancel':
+      case 'review_started':
       case 'model_deferred':
         break;
       case 'request_rejected':

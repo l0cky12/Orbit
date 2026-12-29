@@ -23,15 +23,9 @@ const ALLOW_REFUSALS: Record<string, string> = {
 
 export const allowRefusal = (tool: string): string | null => ALLOW_REFUSALS[tool] ?? null;
 
-const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) }).superRefine(({ rules }, context) => {
-  for (const [tool, rule] of Object.entries(rules)) {
-    const refusal = rule === 'allow' ? allowRefusal(tool) : null;
-    if (refusal !== null) context.addIssue({ code: 'custom', path: ['rules', tool], message: `${tool} cannot be set to allow. ${refusal}` });
-  }
-});
+const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) });
 
 export const ASKED_BY_RULE = 'your rule asks before this tool runs';
-export const allowedByRule = (tool: string) => `Allowed without asking by your rule for ${tool}`;
 export const deniedByRule = (tool: string) =>
   `Not run: the user set a rule that never runs ${tool}. Do not try to get the same effect another way. Tell the user, and they can change the rule in Settings.`;
 
@@ -64,16 +58,16 @@ export class ToolPolicy implements ToolRules {
   constructor(home: string) {
     this.permissions = new PermissionStore(home);
     this.#path = join(home, 'tool-rules.json');
-    this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()) : []);
+    this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()).filter(([, rule]) => rule === 'deny') : []);
   }
 
   ruleFor = (tool: string): Rule | null => this.#rules.get(tool) ?? null;
   entries = (): [string, Rule][] => [...this.#rules];
 
-  set(tool: string, rule: Rule | null): boolean {
+  set(tool: string, rule: 'deny' | null): boolean {
     const next = new Map(this.#rules);
     const had = next.delete(tool);
-    if (rule !== null) next.set(tool, rule);
+    if (rule === 'deny') next.set(tool, rule);
     const content = RulesFile.parse({ rules: Object.fromEntries(next) });
     writePrivateJson(this.#path, content);
     this.#rules = next;
@@ -103,7 +97,7 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
   description,
   available: tool !== null,
   ...(tool?.readOnly !== undefined && { readOnly: tool.readOnly }),
-  default: tool?.access === 'safe' || name === 'run_command_with_network' ? 'allow' : 'ask',
+  default: tool?.access === 'safe' && !name.startsWith('mcp__') ? 'allow' : 'ask',
   reason: tool?.approvalReason ?? '',
   rule,
   allowRefused: allowRefusal(name),

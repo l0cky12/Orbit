@@ -29,12 +29,12 @@ const firstNotice = (id: string) => [
   '> go',
   '[call read] read_file {"path":"input.txt"}',
   '[call first] write_file {"path":"first.txt","content":"first"}',
-  `[needs approval] writes a file. Run: agentctl approve ${id} first\n`,
+  `[needs approval] I could not verify this action. Run: agentctl approve ${id} first\n`,
 ].join('\n');
 
 const waitingOutput = (id: string) => firstNotice(id) + [
   '[call second] write_file {"path":"second.txt","content":"second"}',
-  `[needs approval] writes a file. Run: agentctl approve ${id} second`,
+  `[needs approval] I could not verify this action. Run: agentctl approve ${id} second`,
   '[ok] input',
   '',
 ].join('\n');

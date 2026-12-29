@@ -115,7 +115,8 @@ describe.concurrent('a skill that the user picks', () => {
 
   it.for(['ask', 'deny'] as const)('is left to the model when a rule says %s', async (rule, { expect }) => {
     const { provider, api, session } = await withSkill();
-    await api.call('PUT', '/v1/tools/skill_load/rule', { rule });
+    if (rule === 'deny') await api.call('PUT', '/v1/tools/skill_load/rule', { rule });
+    else await api.call('PUT', '/v1/permissions', { ...await api.call<object>('GET', '/v1/permissions'), askFirst: ['Ask before loading a skill'] });
     expect((await pick(api, session, 'weekly-report')).lastTurn?.status).toBe('completed');
     expect(await session.results()).toEqual([]);
     expect(textIn(provider.scenes[0]?.request).join('\n')).not.toContain(SKILL.instructions);

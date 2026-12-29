@@ -308,10 +308,12 @@ describe.concurrent('MCP servers', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     await session.send(call('mcp__everything__echo', { message: 'one' }));
+    await session.approveAll();
     const [pid] = mcpProcesses(home);
     process.kill(Number(pid), 'SIGKILL');
     const echoed = await until('the server to answer again', async () => {
       await session.send(call('mcp__everything__echo', { message: 'two' }));
+      await session.approveAll();
       const last = (await session.results()).at(-1);
       if (last?.status === 'ok') return last;
       expect(last?.output).toBe('MCP error -32000: Connection closed');
