@@ -122,6 +122,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         detect_hardware,
         discard_draft_card,
         dismiss_point_and_chat,
+        download_bot_template,
         download_model,
         draft_card,
         export_approvals,
@@ -310,6 +311,11 @@ async fn home_revision(connection: State<'_, Arc<Connection>>) -> Result<u64, St
 #[tauri::command]
 async fn save_home_profile(connection: State<'_, Arc<Connection>>, revision: u64, bots: Vec<ProfileBot>) -> Result<Profile, String> {
     connection.client.save_home_profile(revision, bots).await
+}
+
+#[tauri::command]
+async fn download_bot_template(id: String) -> Result<Value, String> {
+    crate::bot_templates::download(&id).await
 }
 
 #[tauri::command]

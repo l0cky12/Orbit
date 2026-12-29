@@ -2,6 +2,7 @@ pub mod agentd;
 pub mod attachments;
 #[cfg_attr(windows, path = "autostart_windows.rs")]
 mod autostart;
+mod bot_templates;
 pub mod boxes;
 pub mod browser;
 pub mod byo_boxes;

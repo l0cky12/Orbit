@@ -320,6 +320,7 @@ export const shell = {
   homeRevision: () => invoke<number>("home_revision", {}),
   saveHomeProfile: (revision: number, bots: readonly ProfileBot[]) => invoke<Profile>("save_home_profile", { revision, bots }),
 
+  downloadBotTemplate: (id: string) => invoke<unknown>("download_bot_template", { id }),
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),

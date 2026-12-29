@@ -160,7 +160,11 @@ function onceModelIsKnown(botId: string, act: () => void) {
 }
 
 // Capture each send independently, including those made during the first provider lookup.
-export function sendMessage(text: string, attached?: { readonly isUnchanged: () => boolean; readonly onSent: () => void }) {
+export function sendMessage(text: string, attached?: {
+  readonly isUnchanged: () => boolean;
+  readonly onSent: () => void;
+  readonly restoreDraft: () => string;
+}) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   if (isInterviewing(bot.id)) return void interview.answer(text);
@@ -180,7 +184,8 @@ export function sendMessage(text: string, attached?: { readonly isUnchanged: () 
     if (loadingSends.get(bot.id) !== pending || !pending.delete(deliver)) return;
     if (!pending.size) loadingSends.delete(bot.id);
     if (!isReady(bot.id) || hasNoProvider(ownModelOf(bot.id))) {
-      view.set(withTextBack(bot.id, text));
+      const draft = attached ? attached.restoreDraft() : text;
+      if (draft) view.set(withTextBack(bot.id, draft));
       if (hasNoProvider(ownModelOf(bot.id))) toast(NO_PROVIDER);
       return;
     }
