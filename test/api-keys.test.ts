@@ -308,7 +308,7 @@ describe.concurrent('named provider accounts', () => {
   it.for(PROVIDERS)('isolates $kind accounts, defaults and explicit selections across restarts', async ({ kind, answer, config, keyName }, { expect }) => {
     const server = await startServer(answer(SECOND), answer('main'), answer('other'));
     const home = makeHome({ provider: { kind, baseURL: addressOf(kind, server), model: 'same-model', ...config } });
-    const env = kind === 'anthropic' ? { ANTHROPIC_CUSTOM_HEADERS: 'X-Api-Key: ' + FIRST } : { [keyName]: FIRST };
+    const env = kind === 'anthropic' ? { ANTHROPIC_CUSTOM_HEADERS: `X-Api-Key: ${FIRST}\nAuthorization: Bearer ${FIRST}` } : { [keyName]: FIRST };
     const first = await start(home, env);
     const path = '/v1/providers/' + kind + '/accounts';
     const add = { action: 'add', label: 'Work', value: SECOND };
@@ -330,6 +330,10 @@ describe.concurrent('named provider accounts', () => {
     await daemon.api.call('POST', path, { action: 'default', id: 'primary' });
     expect(await ask(daemon.api, session, { ...selection, account: id })).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(SECOND);
+    if (kind === 'anthropic') {
+      expect(server.received.map(({ headers }) => headers.authorization)).toEqual([`Bearer ${SECOND}`, `Bearer ${FIRST}`, `Bearer ${SECOND}`]);
+      expect(server.received.map(({ headers }) => headers['x-api-key'])).toEqual([undefined, FIRST, undefined]);
+    }
     const overview = JSON.stringify(await daemon.api.call('GET', '/v1/providers'));
     expect(overview).toContain('Office');
     expect(overview).not.toContain(SECOND);

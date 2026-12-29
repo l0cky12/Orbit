@@ -45,9 +45,16 @@ function failureFrom(error: unknown, keyName = ANTHROPIC_KEY_NAME): unknown {
 }
 
 const createClient = (baseURL: string | undefined, key: FoundKey | undefined) =>
-  new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(baseURL !== undefined && { baseURL }), ...(key?.source === 'secrets.json' && {
-    apiKey: key.value, defaultHeaders: { 'x-api-key': key.value, authorization: null },
-  }) });
+  new Anthropic({
+    logLevel: 'off',
+    fetchOptions: { redirect: 'manual' },
+    ...(baseURL !== undefined && { baseURL }),
+    ...(key?.source === 'secrets.json' && {
+      apiKey: key.value,
+      // The SDK applies ANTHROPIC_CUSTOM_HEADERS after authentication. Keep the primary account's credentials out of saved accounts.
+      defaultHeaders: [['x-api-key', null], ['authorization', `Bearer ${key.value}`]],
+    }),
+  });
 
 function effortsOf({ capabilities }: Anthropic.ModelInfo): ListedModel['efforts'] {
   const levels = capabilities?.effort.supported ? Object.entries(capabilities.effort) : [];
