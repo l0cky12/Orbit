@@ -384,9 +384,12 @@ const browser = {
       assert.match(await agent.cli('send', id, call('browser_read', {})), /no page is open in this chat/);
       assert.equal(existsSync(profile), false);
     });
-    await step('opening a page runs without a prompt but cannot reach the local daemon', async () => {
-      const reply = await agent.cli('send', id, call('browser_open', { url: agent.url }));
-      assert.doesNotMatch(reply, /\[needs approval\]/);
+    await step('opening a page waits for approval when the review is unclear', async () => {
+      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] I could not verify this action/);
+      assert.equal(existsSync(profile), false);
+    });
+    await step('the browser starts, and cannot reach agentd on this computer', async () => {
+      await agent.cli('approve', ...(await agent.nextApproval()));
       const { status, output } = (await agent.results(id)).at(-1);
       assert.equal(status, 'error');
       assert.match(output, /not on the public internet/);

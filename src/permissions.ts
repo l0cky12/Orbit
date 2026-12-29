@@ -95,7 +95,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (answer?.match === 'never' && settings.neverAsk.length) return 'allow';
   if (action.scheduled && name === 'run_command_with_network') return !answer && settings.neverAsk.length ? 'review' : 'ask';
   if (!server && tool.access === 'safe') return null;
-  if (name === 'browser_open' || (name === 'run_command' && simpleRead(action.input))) return 'allow';
+  if (name === 'run_command' && simpleRead(action.input)) return 'allow';
   return !answer ? 'review' : answer.risk === 'ordinary' ? 'allow' : 'ask';
 }
 

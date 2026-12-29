@@ -56,11 +56,11 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
 | The action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
-| Safe built-in tool, simple read command or opening a web page | Run | Run |
+| Safe built-in tool or simple read command | Run | Run |
 | Scheduled network command | Ask | Run |
 | Other action | Review | Run |
 
-Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address you open. In Run everything, an email or webhook can start actions without your approval.
+Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
 
 The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
 

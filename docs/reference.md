@@ -208,7 +208,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
 | `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
-| `browser_open` | allowed | `url`, which starts with `http://` or `https://` |
+| `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
 | `browser_click` | auto-review | `site`, `element`, `label` |
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |

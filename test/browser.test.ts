@@ -13,12 +13,13 @@ import { call, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, u
 import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, SLOW_PAGE_MS, startBrowsing, startSite } from './browsing.js';
 
 describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, () => {
-  it('opens a page without asking, and shows its text and controls', async ({ expect }) => {
-    const { api, url, site } = await startBrowsing();
+  it('opens a page after approval, and shows its text and controls', async ({ expect }) => {
+    const { api, url, site, visits } = await startBrowsing();
     const session = await Session.create(api);
     const asked = await session.send(call('browser_open', { url }));
-    expect(asked.approvals).toEqual([]);
-    expect((await session.events()).some(event => event.kind === 'waiting_approval')).toBe(false);
+    expect(asked.approvals).toMatchObject([{ tool: 'browser_open' }]);
+    expect(visits).toEqual([]);
+    await session.approveAll();
     const [{ status, output } = { status: '', output: '' }] = await session.results();
     expect(status).toBe('ok');
     for (const text of ['data from the internet', `Site: ${site}`, 'Title: Shop', '# Fresh fruit', 'Apples cost 3 euros.']) expect(output).toContain(text);
@@ -233,6 +234,7 @@ describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, 
     const session = await Session.create(api);
     await run(api, session, 'browser_open', { url });
     await session.post(call('browser_open', { url: `${url}/slow` }));
+    await session.decide((await session.settled()).approvals[0]?.callId ?? '', 'approve');
     await until('the site to be asked', () => visits.some(({ path }) => path === '/slow'));
     await api.call('POST', `/v1/sessions/${session.id}/stop`, {});
     await session.settled();
@@ -373,6 +375,7 @@ describe('what the browser needs', () => {
     const { api, daemon } = await startInProcess(home, undefined, { browserArgs: [program] });
     const session = await Session.create(api);
     await session.post(call('browser_open', { url: 'http://127.0.0.1/' }));
+    await session.decide((await session.settled()).approvals[0]?.callId ?? '', 'approve');
     return { daemon, session, profile: join(home.path, 'chromium-profile') };
   };
   const answering = (answer: string) => `

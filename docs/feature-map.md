@@ -109,7 +109,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
 | A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"`, on Windows `npx vitest run test/windows-sandbox.test.ts` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
-| Open a public web page without a prompt | `browser_open` | `npm run verify:live -- browser` |
+| Review an address before opening it, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
 | Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
 | A click must match what was approved | `browser_click` | `npx vitest run test/browser.test.ts -t "refuses a click when the label, the site or the page is not what the user approved"` |
 | Typed text goes only into the approved field | `browser_type` | `npx vitest run test/browser.test.ts -t "types and presses Enter only in the approved field"` |
