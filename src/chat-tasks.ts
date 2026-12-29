@@ -142,7 +142,6 @@ export class ChatTasks {
       if (input.persona && persona?.id !== input.persona.id) return 'other_bot';
       if (this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE session_id=?').get(root)) return 'other_bot';
       if (this.find(root, input.turnId)) return 'duplicate';
-      const topics = this.topics(root);
       let explicit: Topic | undefined;
       if (reply) {
         if (!/^[te]?[0-9]+$/.test(reply)) return 'unknown_session';
@@ -165,13 +164,15 @@ export class ChatTasks {
         .get({ root });
       const previousInput = latest ? this.log.read(root, latest - 1, 1)[0] : undefined;
       const question = previousInput?.seq === latest && previousInput?.kind === 'chat_pending' ? previousInput.clarify : undefined;
-      const route = routeChat(text, topics, explicit, question);
+      let topics: Topic[] | undefined;
+      const getTopics = () => (topics ??= this.topics(root));
+      const route = routeChat(text, getTopics, explicit, question);
       if (route.notice || route.stop) {
         const target = route.target;
         const live =
           target &&
           (this.db.prepare('SELECT 1 FROM chat_pending WHERE session_id=? AND turn_id=?').get(target.session, target.turnId) ||
-            topics.some((t) => t.turnId === target.turnId && t.active));
+            getTopics().some((t) => t.turnId === target.turnId && t.active));
         const notice = route.notice ?? (live ? 'Stop requested.' : 'That request has already ended.');
         this.log.append(root, [{ ...input, kind: 'chat_pending', notice, ...(route.clarify && { clarify: route.clarify }) }]);
         if (route.stop && target && live) void this.stop(root, target.turnId);
