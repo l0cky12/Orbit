@@ -14,7 +14,20 @@ All Bots share this browser program. Each Bot has its own sign-ins, and none of 
 
 The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete that folder. On Ubuntu, the setup can stop with a [message about the sandbox](troubleshooting.md#the-browser-cannot-start-its-sandbox-on-ubuntu).
 
-## Join a call
+## Join from the chat
+
+This is the quickest way. The Bot needs a [model](reference.md#configuration), and a [browser](#set-up-the-browser) and [Google sign-in](#google-sign-in) from an earlier setup.
+
+1. Tell the people in the call that a Bot will take notes. It sends their words to your Bot’s model provider.
+2. Copy the Meet link. In the Bot’s chat, write `join this meeting` and paste the link.
+3. The Bot asks whether people in the call can talk to it. Choose **Allow people to talk to me** or **Just take notes**. Approve the call if Skydocked asks.
+4. If Meet asks you to let the Bot in, choose **Admit**. The Bot says in your chat when it is in.
+5. To ask something, say or type the Bot’s name first, such as “Pip, what did we decide?”. The Bot answers in the Meet chat. It never speaks.
+6. When the call ends, Skydocked posts the notes in your chat. To end it earlier, tell the Bot to leave the meeting. Later, you can ask the Bot for its meeting notes.
+
+## Join from the meeting window
+
+Use this to choose each setting yourself, or to take notes without a model. These notes stay out of your Bot’s chat.
 
 1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
 2. Open the Bot’s conversation in Skydocked and choose **Add meeting**. In a narrow window, use the calendar button.
@@ -58,20 +71,20 @@ Skydocked saves the captions it receives and groups excerpts into notes on your 
 
 Check quotes and speaker names before sharing notes. Captions can miss words. When Meet changes a speaker’s name while correcting the text, Skydocked can keep an earlier draft or assign words to the wrong person.
 
-With **Reply in Meet chat** on, anyone can start a message with the Bot’s name. Type the text in the meeting’s chat box.
+With **Reply in Meet chat** on, the Bot writes once in the Meet chat that it takes notes. Anyone can then ask it something. Say its name at the start of a sentence, and it answers in the chat after you pause for two seconds. Or type its name at the start of a message in the meeting’s chat box.
 
 - `@Pip` asks for a recap.
 - `@Pip what did we decide?` looks for decisions.
 - `@Pip any action items?` looks for follow-ups.
 - `@Pip what about the budget?` looks for matching captions.
 
-If Meet opens a list of people when you type `@`, write `Pip, what did we decide?` instead.
+If Meet opens a list of people when you type `@`, write `Pip, what did we decide?` instead. If someone in the call has the same name as the Bot, the Bot can answer a sentence that was for them.
 
 Replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
 
 **Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
 
-Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s chat and memory. Deleting a record in **Past meetings** removes both. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
+Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s memory. If the Bot joined from its chat, the notes are in that chat too, and the Bot can read the captions of past calls when you ask about them. People in a call cannot give the Bot work: a model without tools writes the answers and the notes. Deleting a record in **Past meetings** removes both. That does not remove a message in the chat. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
 
 ## Check a private test call
 
@@ -80,6 +93,7 @@ Create a Calendar event with a Meet link and invite only the Bot’s account. Jo
 ## If the Bot cannot join or take notes
 
 - **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
+- **The window is small**. The Bot’s browser window can be as small as you like. Meet leaves out its chat button in a narrow window, so the Bot gives the page a fixed size. You can see a part of the page only.
 - **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
 - **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which the Bot can use too. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log-of-agentd) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.

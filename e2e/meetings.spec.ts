@@ -82,13 +82,13 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   await expect(panel).toHaveCount(0);
   data.active = { ...call, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: We agreed to release on Friday."] };
   await page.getByRole("button", { name: "View meeting" }).click();
-  await expect(panel.getByText(/@Pip what did we decide/)).toBeVisible();
+  await expect(panel.getByText(/say or type “Pip, what did we decide/)).toBeVisible();
   await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
   await panel.screenshot({ path: info.outputPath("live-notes.png") });
   data.active.status = "reconnecting";
   await expect(panel.getByText("Waiting for Meet to reconnect…")).toBeVisible();
   await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
-  await expect(panel.getByText(/@Pip what did we decide/)).toHaveCount(0);
+  await expect(panel.getByText(/say or type “Pip, what did we decide/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Leave meeting" }).click();
   await expect(panel.getByText("Past meetings")).toBeVisible();
   await expect(consent).not.toBeChecked();

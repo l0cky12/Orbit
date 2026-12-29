@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { forChat, MeetingNotes, questionFor } from '../src/meet/notes.js';
+import { forChat, MeetingNotes, questionFor, spokenQuestions } from '../src/meet/notes.js';
 import { Cast } from './cast.js';
 
 const notes = () => new MeetingNotes({ redact: (text) => text });
@@ -14,6 +14,19 @@ describe('local Google Meet notes', () => {
     }
     expect(forChat(' @Jo, try https://example.com/abc and\nwww.example.com ')).toBe('＠Jo, try [link] and [link]');
     expect(forChat('ab'.repeat(300))).toHaveLength(450);
+  });
+
+  it('hears a question for the Bot, but not talk about it', ({ expect }) => {
+    const asked = (text: string) => spokenQuestions('Chief of Staff', text);
+    expect(asked('Chief of Staff, what did we decide?')).toEqual(['what did we decide?']);
+    expect(asked('We agree to release. Um. Friday. Hey, chief of staff. What did we decide?')).toEqual(['What did we decide?']);
+    expect(asked('Okay chief-of-staff can you give a recap')).toEqual(['can you give a recap']);
+    expect(asked('Chief of Staff, who is here? Chief of Staff, any tasks?')).toEqual(['who is here?', 'any tasks?']);
+    for (const text of [
+      'Chief of Staff', 'The chief of staff will send it.', 'Chief of staff will send it.', 'I asked the chief of staff, and it knew.',
+      'Chief of Staffing, what now?', 'Thanks, Chief of Staff.', '',
+    ]) expect(asked(text), text).toEqual([]);
+    expect(spokenQuestions('C++ (x)', 'C++ (x), hello')).toEqual(['hello']);
   });
 
   it('replaces a corrected caption, finds a specific answer, and declines questions without evidence', ({ expect }) => {

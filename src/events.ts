@@ -20,7 +20,7 @@ export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { rest
 export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
 
 /** Who wrote the text of a turn, when it was not the user. */
-export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
+export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' } | { kind: 'meeting' };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';

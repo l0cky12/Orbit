@@ -160,7 +160,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
       </div>
       <div className="setting-card">
         <div className="setting-row">
-          <span><b>Reply in Meet chat</b><small>Anyone can ask @{name} a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
+          <span><b>Reply in Meet chat</b><small>Anyone in the call can say or type “{name}, …” to ask a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
           <Switch type="button" label="Reply in Meet chat" on={replies} onToggle={() => setReplies(!replies)} />
         </div>
         <div className="setting-row">
@@ -199,7 +199,7 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
     <section className="meet-live">
       <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : progress[status]}</p>
       <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
-      {listening && chat === "ready" && <p>In Meet chat, try “@{name} what did we decide?”</p>}
+      {listening && chat === "ready" && <p>In the call, say or type “{name}, what did we decide?”</p>}
       {listening && chat === "off" && <p>Chat replies are off.</p>}
       {listening && chat === "unavailable" && <p>Meet chat is unavailable. The Bot can still take notes.</p>}
       {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}

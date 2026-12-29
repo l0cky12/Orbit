@@ -57,7 +57,9 @@ import { ConnectorStore } from './mcp/store.js';
 import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { meetBrowser, type MeetBrowser } from './meet/browser.js';
+import { ChatNotes } from './meet/chat-notes.js';
 import { Meetings } from './meet/meetings.js';
+import { meetingTools } from './meet/tools.js';
 import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
@@ -274,6 +276,15 @@ async function start(config: Config, override: Override, releases: (() => void)[
     browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
+  if (meetings) {
+    const chat = new ChatNotes(engine, log);
+    releases.push(() => chat.close());
+    const botOf = (sessionId: string) => {
+      const agent = team.roster.ofSession(sessionId);
+      return agent && !team.rooms.isSeat(sessionId) ? agent : null;
+    };
+    tools.add(meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes: config.outputLimitBytes }));
+  }
   const cron = new CronScheduler({
     db,
     secrets,

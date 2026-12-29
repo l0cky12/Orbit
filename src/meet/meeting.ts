@@ -5,7 +5,7 @@ import type { Provider } from '../provider.js';
 import type { Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
-import { forChat, MeetingNotes, questionFor } from './notes.js';
+import { forChat, MeetingNotes, questionFor, spokenQuestions } from './notes.js';
 import type { Join, MeetTab, Screen } from './tab.js';
 
 const OPEN_MS = 60_000;
@@ -18,11 +18,15 @@ const RECONNECT_MS = 20_000;
 const REPLY_MS = 25_000;
 const SUMMARY_MS = 3 * 60_000;
 const CHAT_MS = 15_000;
+/** Meet corrects a caption while the person speaks, so a spoken question counts after this pause. */
+const PAUSE_MS = 2_000;
 const NO_CHAT = 'The Bot found no chat that it could use in this meeting, so it answered no questions.';
 const TEXT_LIMIT = 'The Bot reached its text limit and left. These notes are incomplete.';
 
 type Status = 'opening' | 'waiting' | 'captions' | 'listening' | 'taking_notes' | 'reconnecting' | 'leaving' | 'finishing';
 type Live = Extract<Screen, { state: 'live' }>;
+/** What the chat hears about the call, each at most once. */
+export type News = { waiting(): void; entered(): void };
 type Options = {
   bot: string;
   join: Join;
@@ -31,6 +35,7 @@ type Options = {
   model: (() => Provider) | null;
   logger: Logger;
   checkpoint: (notes: string, captions: string) => void;
+  news?: News;
 };
 export type Result = { notes: string; notice: string; summary: boolean };
 
@@ -68,6 +73,11 @@ export class Meeting {
   #asked = 0;
   #answered = 0;
   #lastSave = 0;
+  #isIntroduced = false;
+  /** Captions that may still change, with the time of their last change. */
+  readonly #speech = new Map<number, { text: string; at: number }>();
+  readonly #heard = new Map<number, number>();
+  isForgotten = false;
 
   constructor(options: Options) {
     this.#options = options;
@@ -177,6 +187,7 @@ export class Meeting {
           break;
         case 'waiting':
           this.#status = 'waiting';
+          if (!waiting) this.#options.news?.waiting();
           waiting ||= now;
           if (now - waiting >= WAIT_MS) return 'The host did not admit the Bot within five minutes.';
           break;
@@ -209,18 +220,38 @@ export class Meeting {
     return '';
   }
 
+  /** The questions that people asked the Bot out loud and have finished. */
+  #spoken(screen: Live, now: number): string[] {
+    for (const { id, text } of screen.captions) this.#speech.set(id, { text, at: now });
+    return [...this.#speech].flatMap(([id, { text, at }]) => {
+      if (now - at < PAUSE_MS) return [];
+      this.#speech.delete(id);
+      const questions = spokenQuestions(this.#options.join.name, text);
+      const before = this.#heard.get(id) ?? 0;
+      if (questions.length > before) this.#heard.set(id, questions.length);
+      return questions.slice(before);
+    });
+  }
+
   async #respond(tab: MeetTab, screen: Live, now: number) {
     const { join, model, secrets } = this.#options;
     const signal = this.#capture.signal;
     this.#chat = screen.chat;
+    if (!this.#liveSince) this.#options.news?.entered();
     this.#liveSince ||= now;
     if (!join.replies) return;
+    const spoken = this.#spoken(screen, now);
     this.#hadChat ||= screen.chat;
     if (!this.#isChatLogged && (screen.chat || now - this.#liveSince >= CHAT_MS)) {
       this.#isChatLogged = true;
       this.#options.logger.info('the Google Meet chat', { works: screen.chat, found: await tab.outline() });
     }
     if (!screen.chat) return;
+    if (!this.#isIntroduced) {
+      this.#isIntroduced = true;
+      const text = `${join.name} (AI) is here to take notes. To ask something, say or type “${join.name}, …”.`;
+      await tab.reply(text, AbortSignal.any([signal, AbortSignal.timeout(5000)])).catch(() => false);
+    }
     if (this.#answer) {
       const text = forChat(secrets.redact(this.#answer), join.signedIn ? `${join.name} (AI): ` : '');
       this.#answer = null;
@@ -229,9 +260,8 @@ export class Meeting {
       this.#warning = sent ? '' : 'Meet could not accept a reply. Check whether the host allows chat.';
       this.#replyAfter = now + 5000;
     }
-    for (const message of screen.messages) {
-      const question = questionFor(join.name, message);
-      if (!question) continue;
+    const typed = screen.messages.map((message) => questionFor(join.name, message)).filter((question) => question !== null);
+    for (const question of [...typed, ...spoken]) {
       this.#asked++;
       if (this.#questions.length >= 3) {
         this.#warning = 'The Bot received too many questions at once and skipped some. Ask again in a moment.';
@@ -249,7 +279,7 @@ export class Meeting {
     this.#replyPending = true;
     // Keep reading corrections and leave requests while the model is answering.
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(REPLY_MS)]);
-    void untilAborted(timeout, Promise.resolve().then(() => this.#notes.ask(model(), question, timeout)))
+    void untilAborted(timeout, Promise.resolve().then(() => this.#notes.ask(model(), { name: join.name, question }, timeout)))
       .then((text) => { this.#answer = text; })
       .catch(() => {
         if (!signal.aborted) {
