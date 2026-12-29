@@ -338,6 +338,7 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string; replyTo?: string }) =>
     invoke<void>("send_message", message),
+  /** Null comes from a shell that does not know the command. */
   reminders: (botId: string, action: ReminderAction) => invoke<{ items: Reminder[] } | null>("chat_reminders", { botId, action }),
   reminderChoices: (botId: string, source: ReadSource) => invoke<Choices>("chat_reminders", { botId, action: { kind: "choices", source } }),
   claimReminders: () => invoke<{ bots: string[]; delay?: number }>("claim_reminders"),
