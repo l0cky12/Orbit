@@ -136,7 +136,7 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
   await expect(profile).toBeVisible();
   await expect(profile).toBeChecked();
-  await expect(panel.getByText(/Joining with this Bot’s saved Google profile/)).toBeVisible();
+  await expect(panel.getByText(/Joining with the Google account you saved for Pip/)).toBeVisible();
   await profile.uncheck();
   await expect(panel.getByText(/Meet often turns away guest note takers/)).toBeVisible();
   await profile.check();

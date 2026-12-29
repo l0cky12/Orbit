@@ -41,7 +41,14 @@ You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar i
 
 If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
 
-You can sign the Bot in with your own account instead. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone. The Bot ignores chat messages from its own account, so it won’t answer yours.
+### Let the Bot join as you
+
+Sign the Bot in with your own account if you can’t invite another one, for example in the meetings of a work account that admits only its organization. You need no other account and no invitation for it. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone.
+
+- Others can see your account in the call twice. Tell them that one of the two is an assistant that takes notes.
+- Your messages and those of others get an answer if they are addressed to the Bot. The answers appear under your name and start with the Bot’s name, such as **Pip (AI):**.
+- The saved profile is signed in to your account. Skydocked uses it only for Meet and this sign-in, but anyone who can read your files can use it. **Remove profile** deletes it.
+- Your organization decides whether you can sign in here. It can require a managed device or browser, or not allow note takers. Skydocked does not get around that. Ask your administrator if Google refuses the sign-in.
 
 Sign-in needs a graphical desktop. If the button is missing, check that the local daemon can open windows on that desktop. If the window stays blank, unlock the desktop’s keyring. Chrome waits for it before it loads a page. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Skydocked.
 
@@ -58,6 +65,8 @@ With **Reply in Meet chat** on, anyone can start a message with the Bot’s name
 - `@Pip any action items?` looks for follow-ups.
 - `@Pip what about the budget?` looks for matching captions.
 
+If Meet opens a list of people when you type `@`, write `Pip, what did we decide?` instead.
+
 Replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
 
 **Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
@@ -73,7 +82,7 @@ Create a Calendar event with a Meet link and invite only the Bot’s account. Jo
 - **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
 - **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
-- **Chat unavailable**. The host can disable chat. Some versions of Meet use a different chat panel. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
+- **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which the Bot can use too. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log-of-agentd) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
 - **Waiting for Meet to reconnect**. If the call controls disappear, Skydocked waits up to 20 seconds for them to return. If Meet reloads the page or removes the Bot, Skydocked saves the captions it has. It won’t request entry again on its own.
 - **Interrupted call**. Check past meetings for the latest saved captions. Skydocked does not automatically rejoin after a restart. The Bot leaves after eight hours, 10,000 caption rows or 500,000 characters, whichever comes first.
 

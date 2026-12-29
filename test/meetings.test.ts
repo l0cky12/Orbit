@@ -50,6 +50,7 @@ class Room implements MeetBrowser {
         return screen;
       },
       reply: async (text) => { this.replies.push(text); return true; },
+      outline: async () => [],
       close: async () => { this.closed++; return { captions: this.finalCaptions, overflow: false }; },
     };
   }
@@ -163,6 +164,33 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     expect(room.opened[0]?.signedIn).toBe(true);
     expect(await finish()).toMatchObject({ hasNotes: false, notice: expect.stringContaining('refused entry') });
     expect((await api.call<View>('DELETE', path + '/profile')).hasProfile).toBe(false);
+  });
+
+  it('labels what it posts from the owner’s account, and answers the owner there', async ({ expect }) => {
+    const { api, view, room, join, leave, finish } = await setup();
+    await api.call<View>('POST', path + '/sign-in', {});
+    room.login.open();
+    await until('completed login', async () => (await view()).hasProfile);
+    room.screens.push(live('We decided on Friday.', ['Sam, what did we decide?']));
+    const { active } = await join({ signedIn: true });
+    await until('a reply', () => room.replies.length);
+    expect(room.replies).toEqual(['Sam (AI): Jo: We decided on Friday.']);
+    // Its own reply comes back as a message, and is no question.
+    room.screens.push(live('', room.replies));
+    await until('the reply to be read', () => room.screens.length === 0);
+    await leave(active!.id);
+    expect(await finish()).toMatchObject({ notice: '' });
+    expect(room.replies).toHaveLength(1);
+  });
+
+  it('says afterwards that the meeting had no chat it could use', async ({ expect }) => {
+    const { room, join, leave, finish } = await setup();
+    const silent: Screen = { ...live(), state: 'live', chat: false } as Screen;
+    room.screens.push({ ...live('We decided on Friday.'), chat: false } as Screen, ...Array<Screen>(100).fill(silent));
+    const { active } = await join();
+    await until('the wait for the chat', () => room.screens.length < 78, 40_000);
+    await leave(active!.id);
+    expect(await finish()).toMatchObject({ hasNotes: true, notice: expect.stringContaining('no chat') });
   });
 
   it('recovers after stalled reads and checkpoints the last good captions if the tab stops responding', async ({ expect }) => {

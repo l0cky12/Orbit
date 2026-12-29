@@ -139,8 +139,8 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
       <div className="meet-account">
         <p>{signedIn
-          ? "Joining with this Bot’s saved Google profile. Meet checks the sign-in when the Bot joins. Ask the host to invite its account."
-          : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with a Google account the host has invited.</>}</p>
+          ? <>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</>
+          : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with your own account to have {name} join as you, or with an account the host has invited.</>}</p>
         {data.signingIn ? <p role="status">Sign in with the Bot’s Google account, then close the Chrome window.</p> : (
           <>
             {data.hasProfile && (
@@ -160,7 +160,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
       </div>
       <div className="setting-card">
         <div className="setting-row">
-          <span><b>Reply in Meet chat</b><small>Anyone can ask @{name} a question. Replies are visible to the group and may stay in Google Chat after the call.</small></span>
+          <span><b>Reply in Meet chat</b><small>Anyone can ask @{name} a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
           <Switch type="button" label="Reply in Meet chat" on={replies} onToggle={() => setReplies(!replies)} />
         </div>
         <div className="setting-row">

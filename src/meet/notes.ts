@@ -14,10 +14,10 @@ const COMMON = new Set('about and any are can could did does for have how our pl
 
 export function questionFor(name: string, message: string): string | null {
   const text = message.trim().replace(/\s+/g, ' ');
-  const prefix = '@' + name;
-  if (text.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) return null;
-  const rest = text.slice(prefix.length);
-  if (rest && !/^[\s,:!?]/.test(rest)) return null;
+  const at = text.startsWith('@') ? 1 : 0;
+  if (text.slice(at, at + name.length).toLowerCase() !== name.toLowerCase()) return null;
+  const rest = text.slice(at + name.length);
+  if (!(at ? /^[\s,:!?]|^$/ : /^[,:]/).test(rest)) return null;
   return rest.replace(/^[\s,:!?]+/, '').slice(0, 500) || 'recap';
 }
 
@@ -43,8 +43,8 @@ function quote(line: Caption, offset = 0) {
 }
 
 /** A quote of someone's words should not send another mention or repeat a clickable link. */
-export function forChat(text: string) {
-  const line = text.replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]').replaceAll('@', '＠').replace(/\s+/g, ' ').trim();
+export function forChat(text: string, from = '') {
+  const line = from + text.replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]').replaceAll('@', '＠').replace(/\s+/g, ' ').trim();
   return line.length > 450 ? line.slice(0, 449) + '…' : line;
 }
 

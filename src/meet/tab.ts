@@ -9,14 +9,25 @@ export type Screen =
   | { state: 'opening' | 'waiting' | 'denied' | 'blocked' | 'unsupported' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
   | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
+/** Counts of what the page and the frames of its chat have, to find out why the chat does not work. */
+export type ChatOutline = Record<string, string | number | boolean>[];
 export type MeetTab = {
   read(signal: AbortSignal): Promise<Screen>;
   reply(text: string, signal: AbortSignal): Promise<boolean>;
+  outline(): Promise<ChatOutline>;
   close(): Promise<FinalCaptions | void>;
 };
 
 type Result<T> = { result: { value: T; objectId?: string }; exceptionDetails?: unknown };
+type FrameTree = { frame: { id: string; loaderId: string; url: string }; childFrames?: FrameTree[] };
+type Chat = { chat: boolean; messages: string[] };
+/** The page script in one document. */
+type Reader = <T>(functionDeclaration: string, values?: unknown[]) => Promise<T>;
 const ORIGIN = 'https://meet.google.com';
+const CHAT_ORIGIN = 'https://chat.google.com';
+const SENT_MS = 1_000;
+
+const framesIn = ({ frame, childFrames = [] }: FrameTree): FrameTree['frame'][] => [frame, ...childFrames.flatMap(framesIn)];
 
 export async function openTab(browser: Chromium, join: Join, signal: AbortSignal): Promise<MeetTab> {
   const { code, name, signedIn, replies } = join;
@@ -24,6 +35,18 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true });
   const { sessionId } = await browser.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   const send = <T>(method: string, params?: Record<string, unknown>) => browser.send<T>(method, params, sessionId);
+  // Chrome can give a frame of another site a process and a session of its own.
+  const sessions = new Set([sessionId]);
+  const follow = (session: string) => browser.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session);
+  browser.onEvent(({ method, params, sessionId: parent }) => {
+    if (method === 'Target.detachedFromTarget') sessions.delete((params as { sessionId: string }).sessionId);
+    if (method !== 'Target.attachedToTarget' || !parent || !sessions.has(parent)) return;
+    const { sessionId: session, targetInfo } = params as { sessionId: string; targetInfo: { type: string } };
+    if (targetInfo.type !== 'iframe') return;
+    sessions.add(session);
+    follow(session).catch(() => sessions.delete(session));
+  });
+  if (replies) await follow(sessionId);
   await browser.send('Browser.setDownloadBehavior', { behavior: 'deny' });
   // A receive-only participant. Deny every capture permission even if the Bot profile had allowed it before.
   await browser.send('Browser.grantPermissions', { origin: ORIGIN, permissions: [] });
@@ -45,23 +68,51 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   signal.throwIfAborted();
   if (document.state !== 'meet') {
     const state = document.state;
-    return { read: async () => ({ state }), reply: async () => false, close: browser.close };
+    return { read: async () => ({ state }), reply: async () => false, outline: async () => [], close: browser.close };
   }
 
   // Otherwise Chrome can consume the first Enter key to focus an obscured
   // window, leaving the reply in the composer when the user works elsewhere.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  const { executionContextId } = await send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId, worldName: 'orbit-meet' });
-  const { result } = await send<Result<unknown>>('Runtime.callFunctionOn', {
-    functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT].map((value) => ({ value })),
-  });
-  if (!result.objectId) throw new Error('Meet controls are unavailable');
-  const action = async <T>(functionDeclaration: string, values: string[] = []) => {
-    const response = await send<Result<T>>('Runtime.callFunctionOn', {
-      objectId: result.objectId, functionDeclaration, arguments: values.map((value) => ({ value })), returnByValue: true,
-    });
-    if (response.exceptionDetails) throw new Error('Meet controls changed');
-    return response.result.value;
+  const readerIn = async (session: string, frame: string, panel: boolean): Promise<Reader> => {
+    const { executionContextId } = await browser.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: 'orbit-meet' }, session);
+    const { result: { objectId } } = await browser.send<Result<unknown>>('Runtime.callFunctionOn', {
+      functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT, panel].map((value) => ({ value })),
+    }, session);
+    if (!objectId) throw new Error('Meet controls are unavailable');
+    return async <T>(functionDeclaration: string, values: unknown[] = []) => {
+      const response = await browser.send<Result<T>>('Runtime.callFunctionOn', {
+        objectId, functionDeclaration, arguments: values.map((value) => ({ value })), returnByValue: true,
+      }, session);
+      if (response.exceptionDetails) throw new Error('Meet controls changed');
+      return response.result.value;
+    };
+  };
+  const action = await readerIn(sessionId, frameId, false);
+  /** Where the last working chat is. The page itself has none in a meeting whose chat is a frame of Google Chat. */
+  let chatAt = action;
+  const chatFrames = new Map<string, Reader>();
+  const readFrames = async () => {
+    const found = new Set<string>();
+    for (const session of sessions) {
+      const tree = await browser.send<{ frameTree: FrameTree }>('Page.getFrameTree', undefined, session).catch(() => null);
+      for (const { id, loaderId, url } of tree ? framesIn(tree.frameTree) : []) {
+        if (URL.parse(url)?.origin !== CHAT_ORIGIN) continue;
+        const key = [session, id, loaderId].join();
+        found.add(key);
+        // A frame can go away or load again at any time. The next read finds it as it is then.
+        const reader = chatFrames.get(key) ?? await readerIn(session, id, true).catch(() => null);
+        if (reader) chatFrames.set(key, reader);
+      }
+    }
+    for (const key of chatFrames.keys()) if (!found.has(key)) chatFrames.delete(key);
+    for (const reader of chatFrames.values()) {
+      const view = await reader<Chat>('function () { return this.readChat() }').catch(() => null);
+      if (!view?.chat) continue;
+      chatAt = reader;
+      return view;
+    }
+    return null;
   };
   const press = async (key: string, code: string, keyCode: number) => {
     const event = { key, code, windowsVirtualKeyCode: keyCode };
@@ -70,7 +121,13 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   };
   const step = async (): Promise<Screen> => {
     try {
-      return await action<Screen>('function () { return this.step() }');
+      const screen = await action<Screen>('function (elsewhere) { return this.step(elsewhere) }', [chatFrames.size > 0]);
+      if (screen.state !== 'live' || !replies) return screen;
+      if (screen.chat) {
+        chatAt = action;
+        return screen;
+      }
+      return { ...screen, ...await readFrames() };
     } catch (error) {
       // A navigation destroys the reader. Report where Meet went, without
       // replaying the join click or sending a reply into another document.
@@ -97,12 +154,24 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
     },
     async reply(text, stop) {
       stop.throwIfAborted();
-      const ready = await untilAborted(stop, action<boolean>('function (text) { return this.write(text) }', [text]));
+      const chat = chatAt;
+      const isSent = async () => {
+        for (let waited = 0; waited < SENT_MS; waited += 100) {
+          await delay(100, undefined, { signal: stop });
+          if (await untilAborted(stop, chat<boolean>('function () { return this.submitted() }'))) return true;
+        }
+        return false;
+      };
+      const ready = await untilAborted(stop, chat<boolean>('function (text) { return this.write(text) }', [text]));
       if (!ready || stop.aborted) return false;
       await untilAborted(stop, press('Enter', 'Enter', 13));
-      // A host can turn chat off between the mention and the answer. Never retry a send.
-      await delay(200, undefined, { signal: stop });
-      return untilAborted(stop, action<boolean>('function () { return this.submitted() }'));
+      if (await isSent()) return true;
+      // The field still has our reply, so Enter did not send it. A host can also have turned the chat off.
+      return await untilAborted(stop, chat<boolean>('function () { return this.send() }')) && isSent();
+    },
+    async outline() {
+      const outlines = [action, ...chatFrames.values()].map((read) => read<ChatOutline[number]>('function () { return this.outline() }').catch(() => null));
+      return (await Promise.all(outlines)).filter((outline) => outline !== null);
     },
     async close() {
       try {

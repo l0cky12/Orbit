@@ -105,7 +105,7 @@ export class Meetings {
     const { db, providers, secrets } = this.#options;
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
     const meeting = new Meeting({
-      bot, browser, secrets, join: { code, name, signedIn, replies },
+      bot, browser, secrets, logger: this.#options.logger, join: { code, name, signedIn, replies },
       model: useModel ? () => providers.resolve(agent.selection) : null,
       checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
     });

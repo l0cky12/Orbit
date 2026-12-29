@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { untilAborted } from '../abort.js';
 import type { Provider } from '../provider.js';
+import type { Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
 import { forChat, MeetingNotes, questionFor } from './notes.js';
@@ -16,6 +17,8 @@ const READ_MS = 10_000;
 const RECONNECT_MS = 20_000;
 const REPLY_MS = 25_000;
 const SUMMARY_MS = 3 * 60_000;
+const CHAT_MS = 15_000;
+const NO_CHAT = 'The Bot found no chat that it could use in this meeting, so it answered no questions.';
 const TEXT_LIMIT = 'The Bot reached its text limit and left. These notes are incomplete.';
 
 type Status = 'opening' | 'waiting' | 'captions' | 'listening' | 'taking_notes' | 'reconnecting' | 'leaving' | 'finishing';
@@ -26,6 +29,7 @@ type Options = {
   browser: MeetBrowser;
   secrets: Pick<Secrets, 'redact'>;
   model: (() => Provider) | null;
+  logger: Logger;
   checkpoint: (notes: string, captions: string) => void;
 };
 export type Result = { notes: string; notice: string; summary: boolean };
@@ -58,6 +62,11 @@ export class Meeting {
   #replyPending = false;
   #replyAfter = 0;
   #questions: string[] = [];
+  #liveSince = 0;
+  #hadChat = false;
+  #isChatLogged = false;
+  #asked = 0;
+  #answered = 0;
   #lastSave = 0;
 
   constructor(options: Options) {
@@ -114,11 +123,15 @@ export class Meeting {
         if (final.overflow || this.#notes.full) notice = TEXT_LIMIT;
       }
     }
+    if (this.#liveSince && join.replies) {
+      this.#options.logger.info('the Google Meet chat ended', { worked: this.#hadChat, asked: this.#asked, answered: this.#answered });
+    }
+    const withChat = (text: string) => [text, this.#isChatLogged && !this.#hadChat && NO_CHAT].filter(Boolean).join(' ');
     this.#status = 'finishing';
     const notes = this.#notes.excerpts();
     if (!notes) {
       const reason = this.#cancelled ? 'Join cancelled.' : 'No captions arrived before the Bot left.';
-      return { notes, summary: false, notice: notice || reason };
+      return { notes, summary: false, notice: withChat(notice || reason) };
     }
     checkpoint(notes, this.#notes.transcript());
     if (this.#summary.signal.aborted) notice = 'Skydocked stopped during the meeting. Only partial notes are available.';
@@ -126,14 +139,14 @@ export class Meeting {
       const signal = AbortSignal.any([this.#summary.signal, AbortSignal.timeout(SUMMARY_MS)]);
       try {
         const summary = await untilAborted(signal, this.#notes.ask(model(), null, signal));
-        return { notes: summary, summary: true, notice };
+        return { notes: summary, summary: true, notice: withChat(notice) };
       } catch {
         if (!this.#summary.signal.aborted) {
           notice = [notice, 'The model could not finish a summary. Skydocked saved caption excerpts.'].filter(Boolean).join(' ');
         }
       }
     }
-    return { notes, summary: false, notice };
+    return { notes, summary: false, notice: withChat(notice) };
   }
 
   async #follow(tab: MeetTab): Promise<string> {
@@ -200,17 +213,26 @@ export class Meeting {
     const { join, model, secrets } = this.#options;
     const signal = this.#capture.signal;
     this.#chat = screen.chat;
-    if (!join.replies || !screen.chat) return;
+    this.#liveSince ||= now;
+    if (!join.replies) return;
+    this.#hadChat ||= screen.chat;
+    if (!this.#isChatLogged && (screen.chat || now - this.#liveSince >= CHAT_MS)) {
+      this.#isChatLogged = true;
+      this.#options.logger.info('the Google Meet chat', { works: screen.chat, found: await tab.outline() });
+    }
+    if (!screen.chat) return;
     if (this.#answer) {
-      const text = forChat(secrets.redact(this.#answer));
+      const text = forChat(secrets.redact(this.#answer), join.signedIn ? `${join.name} (AI): ` : '');
       this.#answer = null;
       const sent = text && await tab.reply(text, AbortSignal.any([signal, AbortSignal.timeout(5000)])).catch(() => false);
+      if (sent) this.#answered++;
       this.#warning = sent ? '' : 'Meet could not accept a reply. Check whether the host allows chat.';
       this.#replyAfter = now + 5000;
     }
     for (const message of screen.messages) {
       const question = questionFor(join.name, message);
       if (!question) continue;
+      this.#asked++;
       if (this.#questions.length >= 3) {
         this.#warning = 'The Bot received too many questions at once and skipped some. Ask again in a moment.';
         break;
