@@ -81,8 +81,12 @@ impl Shell {
     }
 
     fn watch_run(&self, run: &Run) -> Conversation {
+        self.watch_session(&run.session_id)
+    }
+
+    fn watch_session(&self, session: &str) -> Conversation {
         let (sender, updates) = mpsc::unbounded_channel();
-        let (client, session) = (self.client.clone(), run.session_id.clone());
+        let (client, session) = (self.client.clone(), session.to_owned());
         tokio::spawn(async move { follow_run(&client, &session, |update| drop(sender.send(update))).await });
         Conversation { updates, events: Vec::new() }
     }
@@ -506,8 +510,21 @@ async fn forgetting_a_bot_clears_its_conversation() {
     chat.until("turn_ended").await;
     shell.client.forget("pip").await.unwrap();
     while chat.next().await != Update::Cleared {}
-    assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
+    assert_eq!(timeout(SOON, chat.updates.recv()).await.unwrap(), None);
+    assert!(matches!(shell.client.open_session("pip", "Pip").await, Err(ApiError::Missing(_))));
+    assert_eq!(shell.client.sessions.get("pip"), None);
     shell.quit().await;
+}
+
+#[tokio::test]
+async fn a_stale_session_cannot_restart_a_removed_bot_subscription() {
+    let home = home();
+    let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+    sessions.forget("pip").unwrap();
+    sessions.set("pip", "stale").unwrap();
+    let (_link, linked) = watch::channel(Link::Connecting);
+    let client = Client::new(linked, sessions);
+    timeout(SOON, follow(&client, "pip", |update| panic!("unexpected update: {update:?}"))).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -527,8 +544,7 @@ async fn forgetting_a_bot_stops_its_work() {
     shell.client.forget_all(vec![]).await.unwrap();
     for (bot, held) in [("pip", pip), ("quill", quill)] {
         assert_eq!(shell.client.sessions.get(bot), None);
-        shell.client.sessions.set(bot, &held).unwrap();
-        assert_eq!(shell.follow(bot).until("turn_ended").await["status"], "cancelled");
+        assert_eq!(shell.watch_session(&held).until("turn_ended").await["status"], "cancelled");
     }
     shell.quit().await;
 }
@@ -554,8 +570,8 @@ async fn offline_removal_keeps_the_chat_and_cleans_up_old_forgotten_work_later()
 
     let mut second = Shell::start(home.path(), Some(daemon()));
     second.connected().await;
-    second.client.sessions.set("pip", &held).unwrap();
-    assert_eq!(second.follow("pip").until("turn_ended").await["status"], "cancelled");
+    assert_eq!(second.watch_session(&held).until("turn_ended").await["status"], "cancelled");
+    assert_eq!(second.client.sessions.get("pip"), None);
     second.quit().await;
 }
 

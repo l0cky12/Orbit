@@ -40,11 +40,12 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
     let mut opened = false;
     let mut new_session = false;
     loop {
-        let Some(session) = client.sessions.get(bot) else {
-            // A second window can forget this Bot while Quick Chat is hidden.
-            if client.sessions.was_removed(bot) {
-                return;
-            }
+        let session = client.sessions.get(bot);
+        // A stale session for a removed Bot would make moved() complete on every iteration.
+        if client.sessions.was_removed(bot) {
+            return;
+        }
+        let Some(session) = session else {
             if !opened {
                 emit(Update::Opening { last_seq: 0 });
                 opened = true;
