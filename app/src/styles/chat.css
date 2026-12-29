@@ -66,9 +66,9 @@
 .msg-note + .msg-time { margin-top: 6px; }
 
 .msg { position: relative; display: flex; align-items: center; max-width: 100%; }
-/* Containment would clip the narrow toolbar and focus or jump outlines. */
-@container chat (min-width: 701px) {
-  .msg.is-simple:not([data-jumped], :focus-within) {
+/* Containment would clip the toolbar of a chat up to 700px wide, and focus or jump outlines. At the default window size the chat is 700px wide. */
+@container chat (min-width: 600px) {
+  .msg.is-simple:not([data-jumped], [data-hovered], [data-menu], :hover, :focus-within) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 40px;
     overflow-clip-margin: 16px;

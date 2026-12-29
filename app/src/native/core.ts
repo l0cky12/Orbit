@@ -76,6 +76,7 @@ export interface CreatedBot extends BotDesign {
 interface Link {
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
+  skipped?: boolean;
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
 }
@@ -137,7 +138,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-const OTHERS_WAIT_MS = 3_000;
+const HISTORY_STALLS_AFTER_MS = 3_000;
 
 export function createNative({ shell, saved, opensFirst, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
@@ -148,8 +149,8 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
   let listing: Listing | null = null;
   let listingFollower: ((next: Listing) => void) | null = null;
   let viewing = "";
-  /** At the start, one page draws the open chat about a second sooner when it does not read the history of every Bot at the same time. */
-  let othersWait = true;
+  /** At the start the page reads one history at a time, and the open chat first. Then neither that chat nor a message waits for every Bot. */
+  let oneByOne = opensFirst !== undefined;
   let resets = 0;
   let offline: Conversation | null = null;
 
@@ -216,11 +217,11 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
         finishHistory(link);
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
-        // A history that stalls must not hold back the others.
-        setTimeout(followOthers, link.history ? OTHERS_WAIT_MS : 0);
+        if (!link.history) followNext();
+        else if (oneByOne) setTimeout(() => skip(link), HISTORY_STALLS_AFTER_MS);
         break;
       case "disconnected":
-        followOthers();
+        skip(link);
         routineSuggestions?.update(botId, update);
         return;
       case "cleared":
@@ -250,8 +251,8 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
           if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) {
             finishHistory(link);
             show(botId, link, false);
-            // The open chat is painted first.
-            setTimeout(followOthers, 50);
+            // This chat is painted first, and anything the user does comes before the next history.
+            setTimeout(followNext, botId === viewing ? 50 : 0);
           }
           routineSuggestions?.update(botId, update);
           return;
@@ -273,14 +274,25 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     links.set(id, link);
     start(id, (update) => onUpdate(id, link, update)).catch((error: unknown) => {
       onTrouble(error);
-      followOthers();
+      skip(link);
     });
   }
 
-  function followOthers() {
-    if (!othersWait) return;
-    othersWait = false;
-    followAll();
+  const followedBots = () => mock.inspect().bots.filter(({ id }) => !hasSession || hasSession(id));
+
+  function followNext() {
+    if (!oneByOne) return;
+    const left = followedBots().filter(({ id }) => !links.has(id));
+    oneByOne = left.length > 0;
+    const next = left.find(({ id }) => id === viewing) ?? left[0];
+    if (!next || (next.id !== viewing && [...links.values()].some(({ history, skipped }) => history && !skipped))) return;
+    follow(next.id, shell.follow);
+  }
+
+  /** The other histories do not wait for one that stalls. */
+  function skip(link: Link) {
+    link.skipped = true;
+    followNext();
   }
 
   function unfollow(id: string) {
@@ -292,9 +304,8 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     const { bots, runs } = mock.inspect();
     const known = new Set([...bots, ...runs].map(({ id }) => id));
     for (const id of links.keys()) if (!known.has(id)) unfollow(id);
-    const followed = bots.filter(({ id }) => !hasSession || hasSession(id));
-    othersWait &&= followed.some(({ id }) => id === viewing);
-    for (const { id } of followed) if (!othersWait || id === viewing) follow(id, shell.follow);
+    if (oneByOne) followNext();
+    else for (const { id } of followedBots()) follow(id, shell.follow);
     for (const run of runs) if (isActive(run)) follow(run.id, shell.followRun);
     publish();
   }
@@ -343,7 +354,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     open(botId) {
       viewing = botId;
       mock.open(botId);
-      if (othersWait && links.size) followAll();
+      if (links.size) followNext();
     },
     reset() {
       if (hasSession) return;

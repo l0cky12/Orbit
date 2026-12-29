@@ -61,6 +61,7 @@
       "bwrap",
       "certutil",
       "icacls.exe",
+      "reg.exe",
       "go",
       "jq",
       "openssl",

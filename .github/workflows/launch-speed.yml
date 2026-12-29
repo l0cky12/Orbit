@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        experiment: [warm-large, warm-empty, parts, empty-cache, fresh-copy, trace]
+        experiment: [warm-large, warm-empty, parts, empty-cache, fresh-copy, web, video]
     runs-on: windows-2025
     timeout-minutes: 75
     permissions:

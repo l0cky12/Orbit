@@ -73,10 +73,33 @@ test("the open chat loads before the history of any other Bot", async () => {
   assert.equal(conversation().phase, "ready");
   assert.equal(follows.size, 1);
   await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(follows.size, others);
+  assert.equal(follows.size, 2);
 });
 
-test("the other Bots do not wait for a chat that has no history, loses its connection or is not here", async () => {
+test("the histories load one at a time until every Bot has one, and a chat that the user opens comes next", async () => {
+  const { core, follows, update } = await openCore({ opensFirst: firstBot });
+  const answer = async (id) => {
+    update({ kind: "opening", lastSeq: 1 }, id);
+    update({ kind: "events", events: [started(1, "Hello")] }, id);
+    await new Promise((resolve) => setTimeout(resolve, id === firstBot ? 100 : 5));
+  };
+  const [, second, third] = roster().bots.map(({ id }) => id);
+  const last = roster().bots.at(-1).id;
+  await answer(firstBot);
+  core.open(last);
+  assert.deepEqual([...follows.keys()], [firstBot, second, last]);
+  await answer(last);
+  assert.equal(follows.size, 3);
+  await answer(second);
+  assert.deepEqual([...follows.keys()], [firstBot, second, last, third]);
+  for (let i = 3; i < others; i++) {
+    assert.equal(follows.size, Math.min(i + 1, others));
+    await answer([...follows.keys()][i]);
+  }
+  assert.deepEqual(new Set(follows.keys()), new Set(roster().bots.map(({ id }) => id)));
+});
+
+test("the next history does not wait for a chat that has none, loses its connection or is not open any more", async () => {
   for (const start of [
     ({ update }) => update({ kind: "opening", lastSeq: 0 }),
     ({ update }) => update({ kind: "disconnected" }),
@@ -88,7 +111,7 @@ test("the other Bots do not wait for a chat that has no history, loses its conne
     await settled();
     assert(opened.follows.size > 1);
   }
-  assert.equal((await openCore({ opensFirst: "gone" })).follows.size, others);
+  assert.equal((await openCore({ opensFirst: "gone" })).follows.size, 1);
 });
 
 test("a voice call leaves one line in the chat, and its actions leave no status behind", async () => {

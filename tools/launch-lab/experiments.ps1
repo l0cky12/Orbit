@@ -26,6 +26,8 @@ switch ($Name) {
   'parts' { Set-Defender $true; node @common --runs 7 }
   'empty-cache' { Set-Defender $true; node @common --runs 8 --before-each $empty }
   'fresh-copy' { Set-Defender $true; node @common --runs 6 --fresh-copy }
+  'web' { Set-Defender $true; node @common --runs 2 --web-trace "$out/traces" --hold 12000; node @common --runs 2 --label cpu --cpu-prof; Copy-Item artifacts/launch/cpu $out -Recurse }
+  'video' { Set-Defender $true; choco install ffmpeg -y --no-progress | Select-Object -Last 3; ./tools/launch-lab/video.ps1 $out $empty }
   'trace' {
     Set-Defender $true
     foreach ($side in $Sides) {

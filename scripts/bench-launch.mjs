@@ -223,7 +223,7 @@ function environment({ home, data, web }, port, profiles) {
     const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
     // agentd also looks for the tools in the user's own folder.
     env.USERPROFILE = join(work, 'no-tools');
-    mkdirSync(env.USERPROFILE, { recursive: true });
+    for (const name of ['Roaming', 'Local']) mkdirSync(join(env.USERPROFILE, 'AppData', name), { recursive: true });
     env[key] = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map((name) => join(process.env.SystemRoot, name)).join(';');
   }
   return env;

@@ -1,4 +1,4 @@
-import { ZipReader, Uint8ArrayReader, type FileEntry } from "@zip.js/zip.js/lib/zip-core-native.js";
+import type { FileEntry } from "@zip.js/zip.js/lib/zip-core-native.js";
 import { SaxesParser } from "saxes";
 import type { ChosenFile } from "./files";
 
@@ -56,6 +56,7 @@ export interface Office {
 }
 
 async function extract(source: ChosenFile, bytes: Uint8Array<ArrayBuffer>): Promise<Office> {
+  const { ZipReader, Uint8ArrayReader } = await import("@zip.js/zip.js/lib/zip-core-native.js");
   const archive = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false, checkSignature: true });
   const parts = new Map<string, FileEntry>();
   let expanded = 0;
