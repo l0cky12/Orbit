@@ -57,6 +57,7 @@ import { OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
+import { VoiceSample } from './voice/voices.js';
 import { EventSchedule } from './triggers/event.js';
 import { UsageWindow, type UsageHistory } from './usage.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
@@ -843,11 +844,21 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const { provider, text } = await request.body(SpeechRequest);
-        const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
+        const { text, ...asked } = await request.body(SpeechRequest);
+        const samples = await orBadGateway(() => speech.speak(providers, { ...asked, text: secrets.redact(text) }, request.signal));
         return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
     ],
+    [
+      'POST',
+      '/v1/voice/sample',
+      async (request) => {
+        const asked = await request.body(VoiceSample);
+        const samples = await orBadGateway(() => speech.sample(providers, asked));
+        return { content: { size: samples.length, stream: Readable.from([samples]) } };
+      },
+    ],
+    ['GET', '/v1/voice/voices', async () => ok({ voices: await speech.voices(providers) })],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',

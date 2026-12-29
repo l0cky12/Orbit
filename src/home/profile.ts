@@ -21,7 +21,7 @@ function botSchema(selection: z.ZodType<Selection>) {
     color: z.enum(['white', 'brown', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'grey']),
     about: z.string(),
     language: z.string(),
-    voice: z.object({ name: z.string(), speed: z.number() }),
+    voice: z.object({ name: z.string(), speed: z.number(), source: z.string().optional(), id: z.string().optional() }),
     tasks: z.array(z.object({ title: z.string(), step: z.string(), progress: z.number() })),
     suggestions: z.array(z.object({ icon: z.string(), label: z.string() })),
     instructions: Instructions.optional(),

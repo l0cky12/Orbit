@@ -9,7 +9,7 @@ export type CallInput =
   | { kind: "error"; message: string };
 
 export function checkRoute(mode: CallMode, engine: SpeechEngine, speech: SpeechProvider) {
-  if (speech === "off") throw new Error("Choose a speech provider in Settings › Voice › Read aloud first.");
+  if (speech === "off") throw new Error("Choose a voice for this Bot first.");
   if (mode === "offline" && (engine.runtime !== "model" || speech !== "kokoro")) {
     throw new Error("Offline calls need a downloaded recognition model and a downloaded voice. Check Settings › Voice.");
   }

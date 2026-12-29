@@ -57,12 +57,14 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A **Computer** view with the real system, Skydocked and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 - Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
+- **Voice** settings with three tabs, Models, Microphone and Read aloud, and the less common choices under **Advanced**
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - Your own dictionary and a shared one, which give names and terms their right spelling in a dictation
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
-- **Offline voices** for Play and calls, with a recommendation for your computer. Download, preview, switch and remove Piper, KittenTTS and Kokoro in the **Voice** settings or during a call. A computer without a system voice opens this list instead of an error
-- Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play share the voice under Settings > Voice > Read aloud
+- A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
+- Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
+- Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
 - **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM

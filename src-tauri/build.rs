@@ -91,6 +91,7 @@ const COMMANDS: &[&str] = &[
     "home_restart",
     "home_revision",
     "home_status",
+    "hosted_voices",
     "import_to_vault",
     "install_kokoro",
     "install_status",
@@ -202,6 +203,7 @@ const COMMANDS: &[&str] = &[
     "vault_code",
     "vault_overview",
     "voice_preflight",
+    "voice_sample",
     "voice_status",
     "weekly_usage",
 ];

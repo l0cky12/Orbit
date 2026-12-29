@@ -5,10 +5,6 @@ export type SpeechProvider = (typeof SPEECH_PROVIDERS)[number];
 
 export const firstSpeech = (native: boolean): SpeechProvider => native ? "kokoro" : "system";
 
-export const speechNames: Record<SpeechProvider, string> = {
-  off: "Off", system: "This computer", kokoro: "Offline voices", xai: "xAI", gemini: "Gemini", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
-};
-
 // A tracking URL can span several passages. Split its spoken form, then map the
 // boundaries back to the written reply so Play still highlights one passage at a time.
 function prepare(text: string) {

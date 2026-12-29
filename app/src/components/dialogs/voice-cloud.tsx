@@ -1,37 +1,25 @@
-import { CLOUD_NAMES, type CloudProvider } from "../../core/voice/config";
+import type { CloudProvider } from "../../core/voice/config";
+import { CLOUD_NAMES } from "../../core/voice/config";
 import { shell, type SpeechProvider } from "../../native/bridge";
+import { afterRemoving, lookAgainAt } from "../../ui/bot-voices";
 import { providers } from "../../ui/models";
 import { KeyForm } from "./provider-keys";
-import { Fact, Row, Section } from "./setting-rows";
-import { useAnswer } from "./voice-state";
 
-export function CloudKey({ provider, onChange }: { provider: CloudProvider; onChange: () => void }) {
-  const { value, trouble, askAgain } = useAnswer(shell.speechProviders);
-  const name = CLOUD_NAMES[provider];
-  const found = value?.find(({ id }) => id === provider);
-  const change = async (request: Promise<SpeechProvider>) => {
+/** OpenAI and xAI use the same key for their chat models, and three of these also for voices. */
+export function CloudKey({ provider, onChange }: { provider: SpeechProvider & { id: CloudProvider }; onChange: () => void }) {
+  const { id, key } = provider;
+  const name = CLOUD_NAMES[id];
+  const change = async (request: Promise<unknown>) => {
     await request;
-    askAgain();
     onChange();
-    // OpenAI and xAI use the same key for their chat models.
     void providers.load();
   };
+  if (!key) return null;
   return (
-    <Section title={name}>
-      <Row
-        label="Recordings leave this computer"
-        note={`${name} receives audio for dictation and calls. Choose Local for anything that you may not share with them.`}
-      >
-        {null}
-      </Row>
-      {found && <Fact label="Model" value={found.model} />}
-      {found?.key && (
-        <KeyForm
-          brand={{ id: provider, name }} status={found.key} problem={null} hint={`Dictate uses ${name} once a key is saved.`}
-          onSave={(key) => change(shell.saveSpeechKey(provider, key))} onDelete={() => change(shell.deleteSpeechKey(provider))}
-        />
-      )}
-      {trouble && <p className="voice-trouble" role="alert">{trouble}</p>}
-    </Section>
+    <KeyForm
+      brand={{ id, name }} status={key} problem={null} hint={`Dictate can use ${name} once a key is saved.`}
+      onSave={(value) => change(shell.saveSpeechKey(id, value).then(() => { if (id !== "openai") void lookAgainAt(id); }))}
+      onDelete={() => change(shell.deleteSpeechKey(id).then(() => { if (id !== "openai") void afterRemoving(id); }))}
+    />
   );
 }

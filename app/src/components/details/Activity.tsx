@@ -1,8 +1,11 @@
+import { useEffect } from "react";
 import { activeRun } from "../../core/routines";
 import type { Bot, Routine, Suggestion } from "../../core/types";
-import { isNative } from "../../native/bridge";
+import { sourceNames, troubleWith } from "../../core/voice/voices";
 import { sendMessage, toggleRoutine } from "../../ui/actions";
+import { findVoices, useFound, useVoiceOf } from "../../ui/bot-voices";
 import { useCapture } from "../../ui/capture";
+import { isNative } from "../../native/bridge";
 import { mode, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
@@ -12,9 +15,9 @@ import { useOpenMeetings } from "../meetings/Meetings";
 import { outcomeLabels } from "../routines/outcome-labels";
 import { openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
-import { openLanguageMenu, openVoiceMenu } from "./menus";
 import { ActivityLog } from "./ActivityLog";
 import { Section } from "./Section";
+import { openVoiceMenu } from "./VoicePicker";
 
 function Tasks({ bot }: { bot: Bot }) {
   const { tasks } = bot;
@@ -113,27 +116,29 @@ const ComputerThumb = ({ bot }: { bot: Bot }) =>
   );
 
 function VoiceSettings({ bot }: { bot: Bot }) {
-  const hideLanguage = useCapture((c) => c.hideLanguage);
-  const { name, speed } = bot.voice;
+  const voice = useVoiceOf(bot);
+  const found = useFound();
+  // The browser preview says so when Play is pressed.
+  const trouble = voice.source === "system" && !isNative ? null : troubleWith(voice, found);
+  useEffect(() => {
+    findVoices();
+        window.addEventListener("focus", findVoices);
+    return () => window.removeEventListener("focus", findVoices);
+  }, []);
   return (
     <Section id="voice" data-key="voice" title="Voice chat">
       <div className="panel-card settings">
         <div className="setting">
           <span>Voice</span>
-          <button className="select" data-action="voice-menu" aria-haspopup="menu" onClick={(event) => openVoiceMenu(event.currentTarget, bot.id)}>
-            {speed === 1 ? name : `${name} ${speed.toFixed(1)}x`}
+          <button
+            className="select voice-select" data-action="voice-menu" aria-haspopup="dialog" aria-describedby={trouble ? "voice-trouble" : undefined}
+            aria-label={`Voice: ${voice.name}, ${sourceNames[voice.source]}, speed ${voice.speed.toFixed(1)}`} onClick={(event) => openVoiceMenu(event.currentTarget, bot)}
+          >
+            <span>{voice.speed === 1 ? voice.name : `${voice.name} ${voice.speed.toFixed(1)}x`}</span>
             <Icon name="chevronDown" size={13} />
           </button>
         </div>
-        {!hideLanguage && (
-          <div className="setting">
-            <span>Language</span>
-            <button className="select" data-action="language-menu" aria-haspopup="menu" onClick={(event) => openLanguageMenu(event.currentTarget, bot)}>
-              {bot.language}
-              <Icon name="chevronDown" size={13} />
-            </button>
-          </div>
-        )}
+        {trouble && <p className="voice-lost" id="voice-trouble">{trouble} Choose another voice.</p>}
       </div>
     </Section>
   );

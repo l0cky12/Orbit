@@ -11,6 +11,7 @@ import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
 import { ask } from "../components/dialogs/form";
 import { closeRoom } from "../components/multi-agent/state";
+import { voiceForNewBot } from "./bot-voices";
 import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
 import { toast } from "./overlay-state";
@@ -50,7 +51,7 @@ function openBot(botId: string) {
 
 export function createBot(look: BotDraft) {
   if (chatChange.get().pending === "reset") return toast(checkingChats);
-  selectBot(core.createBot(look));
+  selectBot(core.createBot({ voice: voiceForNewBot(), ...look }));
 }
 
 export async function toggleRoutine(botId: string, routine: Routine) {

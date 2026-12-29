@@ -59,9 +59,6 @@ const handle = {
   set quiet(quiet: boolean) {
     capture.set({ quiet });
   },
-  set hideLanguage(hideLanguage: boolean) {
-    capture.set({ hideLanguage });
-  },
   bot: (id: string) => data.bots.find((bot) => bot.id === id),
   current: () => exposeWorldData(currentBot()),
   messages: (id = view.get().selected) => exposeWorldData(itemsOf(id)),

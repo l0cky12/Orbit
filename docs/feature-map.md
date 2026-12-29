@@ -255,6 +255,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
+| Keep the sample of a hosted voice, so it is paid for once | `POST /v1/voice/sample` | `npx vitest run test/voice.test.ts -t "pays for the sample of a voice once"` |
+| List the voices of an xAI or ElevenLabs account | `GET /v1/voice/voices` | `npx vitest run test/voice.test.ts -t "lists the voices of each account"` |
 | Read text aloud with xAI, Gemini, ElevenLabs or Deepgram | `POST /v1/voice/speech` | `npm run verify:live -- voice`, `npx vitest run test/voice.test.ts` |
 
 ### Skills
@@ -527,8 +529,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
-| Read a reply aloud with a hosted voice, in the desktop app | Play, with xAI or Gemini chosen in Settings, Voice | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
-| Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |
+| Read a reply aloud with a hosted voice, in the desktop app | Play, on a Bot with a voice from xAI, Gemini, ElevenLabs or Deepgram | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
+| Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice, Advanced | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |
 
 ### Pages
 
@@ -589,7 +591,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found tool opens its steps" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
 | Watch the browser of a Bot | Browser tab in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
 | Click, type, scroll and go back in the page of a Bot | Browser tab in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
-| Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
+| Choose the voice and speed of a Bot, and hear samples | Details pane, or **Change voice** in a call | `node tools/visual/saving.mjs "a sample plays without a choice, one at a time" "voice models install, cancel, retry and are removed"`, `node --test app/test/bot-voices.test.mjs` |
 
 ### Window and settings
 
@@ -606,13 +608,13 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
 | Save and delete a login for a website | Settings, Vault, `GET /v1/browser/logins`, `PUT /v1/browser/logins/:site`, `DELETE /v1/browser/logins/:site` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Vault saves and deletes a website login and never shows its password"` |
 | Download a speech model with one click, and find the best one for this computer | Settings, Voice | `node tools/visual/saving.mjs "the Voice page opens on Local with the best model for this computer first" "Use downloads a model with its progress, then Dictate uses it, also after a reload" "a download can be cancelled, and one that fails says why" "the model list can be searched and filtered, and says what does not fit" "the Voice page still lists the models when the hardware cannot be read"` |
-| Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
-| Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
-| Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
-| Download, preview, switch and remove offline voices, in the desktop app | Settings, Voice, Read aloud, or the **Offline voices** button in a call | `node tools/visual/saving.mjs "offline voices install, cancel, retry and keep the chosen speaker after a restart"`, `node --test app/test/speaking.test.mjs` |
-| Get an offline voice when the computer has none | Play, with This computer chosen in Settings, Voice | `node tools/visual/saving.mjs "a missing desktop system voice opens offline downloads and retries locally"` |
+| Use a model file, a model folder or a speech server of your own | Settings, Voice, Models, **Add custom model** | `node tools/visual/saving.mjs "a custom model file or folder is added from its path" "a custom speech server is added by its address"` |
+| Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Models | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
+| Order the microphones, and test one | Settings, Voice, Microphone | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
+| Download and remove voice models, and choose the one for new Bots, in the desktop app | Settings, Voice, Read aloud | `node tools/visual/saving.mjs "voice models install, cancel, retry and are removed, and a Bot that loses its voice asks again"`, `node --test app/test/speaking.test.mjs` |
+| Get a voice when a Bot has none that works | Play | `node tools/visual/saving.mjs "a Bot without a voice that works asks for one, and settings download it"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
-| Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
+| Keep your own and shared words for dictation | Settings, Voice, Advanced | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
