@@ -281,10 +281,7 @@ fn the_shipped_configuration_requires_a_trusted_https_connection() {
 fn each_channel_reads_its_own_manifest() {
     let config: Config = serde_json::from_value(shipped_config()).unwrap();
     assert_eq!(config.endpoints, [ReleaseChannel::Stable.endpoint()]);
-    assert_eq!(
-        ReleaseChannel::Nightly.endpoint().as_str(),
-        "https://github.com/l0cky12/grok-bot-clone/releases/download/nightly/latest.json"
-    );
+    assert_eq!(ReleaseChannel::Nightly.endpoint().as_str(), "https://github.com/l0cky12/Skydocked/releases/download/nightly/latest.json");
 }
 
 #[test]
@@ -365,4 +362,65 @@ async fn an_install_refuses_a_release_other_than_the_one_the_user_read() {
     let problem = updater::install(&orbit.updater, "1.2.0", |_| {}).await.unwrap_err();
     assert_eq!(problem.kind, Trouble::Changed);
     assert_eq!(orbit.program(), INSTALLED);
+}
+
+#[tokio::test]
+async fn preview_stages_then_activates_offline_and_keeps_the_old_image() {
+    assert_eq!(ReleaseChannel::Preview.endpoint().as_str(), "https://github.com/l0cky12/Skydocked/releases/download/preview/latest.json");
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let path = orbit.program.with_extension("pending");
+    let mut done = 0;
+    let offer = updater::stage(&orbit.updater, &path, "1.2.0", |progress| done = progress.done).await.unwrap();
+    assert_eq!(done as usize, ORBIT_1_2_0.len());
+    assert_eq!(orbit.program(), INSTALLED);
+    let offline = updater_at("http://127.0.0.1:1/latest.json");
+    assert_eq!(updater::cached(&offline, &path).unwrap(), Some(offer));
+    assert_eq!(updater::activate(&offline, &path, &orbit.program, "1.3.0", async |_| panic!()).await.unwrap_err().kind, Trouble::Changed);
+    assert_eq!(orbit.program(), INSTALLED);
+    let failed =
+        updater::activate(&offline, &path, &orbit.program, "1.2.0", async |_| Err(std::io::Error::other("migration failed").into())).await;
+    assert!(failed.is_err());
+    assert_eq!(orbit.program(), INSTALLED);
+    assert!(path.exists());
+    updater::activate(&offline, &path, &orbit.program, "1.2.0", async |candidate| {
+        assert_eq!(fs::read(candidate).unwrap(), ORBIT_1_2_0);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(orbit.program(), ORBIT_1_2_0);
+    assert_eq!(fs::read(orbit.program.with_added_extension("previous")).unwrap(), INSTALLED);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn refused_refresh_preserves_the_pending_download_and_tampering_blocks_activation() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let path = orbit.program.with_extension("pending");
+    let offer = updater::stage(&orbit.updater, &path, "1.2.0", |_| {}).await.unwrap();
+    for (version, payload) in [("1.2.0", &ORBIT_1_2_0[..15]), ("1.3.0", ORBIT_1_2_0)] {
+        let bad = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest(version, SIGNATURE), payload).await;
+        assert_eq!(updater::stage(&bad.updater, &path, version, |_| {}).await.unwrap_err().kind, Trouble::Signature);
+    }
+    assert_eq!(updater::cached(&orbit.updater, &path).unwrap(), Some(offer));
+    let mut bytes = fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(
+        updater::activate(&orbit.updater, &path, &orbit.program, "1.2.0", async |_| panic!()).await.unwrap_err().kind,
+        Trouble::Signature
+    );
+    assert_eq!(orbit.program(), INSTALLED);
+    assert_eq!(updater::cached(&orbit.updater, &path).unwrap_err().kind, Trouble::Signature);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn an_already_installed_preview_is_discarded() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let path = orbit.program.with_extension("pending");
+    updater::stage(&orbit.updater, &path, "1.2.0", |_| {}).await.unwrap();
+    let current = Orbit::new("1.2.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    assert!(updater::cached(&current.updater, &path).unwrap().is_none());
+    assert!(!path.exists());
 }

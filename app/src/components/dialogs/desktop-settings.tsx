@@ -125,8 +125,6 @@ export function DesktopSections() {
       <Diagnostics />
       <Section title="About this build">
         <Fact label="agentd" value={link} note={address} />
-        <ToggleRow label="Update automatically" name="autoUpdate" note={NOT_YET} />
-        <Fact label="Version" value="Milestone 3 build" />
       </Section>
     </>
   );

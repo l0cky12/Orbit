@@ -193,7 +193,7 @@ export interface DesktopStatus {
   readonly openAtLogin: boolean | null;
 }
 
-export type ReleaseChannel = "stable" | "nightly";
+export type ReleaseChannel = "stable" | "nightly" | "preview";
 
 export interface UpdateOffer {
   readonly version: string;
@@ -439,6 +439,9 @@ export const shell = {
 
   installedVersion: () => invoke<string>("installed_version"),
   checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  cachedUpdate: () => invoke<UpdateOffer | null>("cached_update"),
+  downloadUpdate: (version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<UpdateOffer>("download_update", { version, progress: channelTo(onProgress) }),
   installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
     invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
