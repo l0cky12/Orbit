@@ -245,7 +245,8 @@ describe.concurrent('a group room', () => {
     await say(api, room, '@Quill @Pip hold');
     await until('both busy', () => provider.scenes.length === 2);
     await Promise.all(['one', 'two'].map((text) => say(api, room, '@Quill @Pip ' + text)));
-    const posted = (await readRoom(api, room.id)).messages.map(({ text }) => text);
+    // A busy Bot answers the next message in another session, so an answer can already be here.
+    const posted = (await readRoom(api, room.id)).messages.filter(({ kind }) => kind === 'user').map(({ text }) => text);
     release.open();
     await quietRoom(api, room.id);
     for (const name of ['Quill', 'Pip']) {
