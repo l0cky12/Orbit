@@ -67,7 +67,7 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The Windows app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
 | Folder in `app/src/` | Contents |
