@@ -548,7 +548,7 @@ describe('a private check on a sent Gmail draft', () => {
     await schedule(api, card);
     const blocked = await checked(api, card.id);
     expect(blocked.followUp?.status).toBe('unknown');
-    await api.call('PUT', path, { rule: 'allow' });
+    expect(await api.call('DELETE', path)).toEqual({ removed: true });
     await api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
     await connectGmail(api);
     expect((await act(api, blocked, { action: 'check' })).followUp?.status).toBe('unknown');
