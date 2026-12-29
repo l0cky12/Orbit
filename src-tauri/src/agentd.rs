@@ -193,10 +193,14 @@ impl Launch {
             let name = if cfg!(windows) { "agentd.exe" } else { "agentd" };
             env::split_paths(&path).map(|folder| folder.join(name)).find(|file| file.is_file())
         };
+        // Compiled out of releases, because it would put the path of the build folder in the program.
+        #[cfg(debug_assertions)]
         let in_checkout = || {
             let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
-            (cfg!(debug_assertions) && built.is_file()).then_some(built)
+            built.is_file().then_some(built)
         };
+        #[cfg(not(debug_assertions))]
+        let in_checkout = || None;
         installed().or_else(in_checkout).map(Self::at)
     }
 
