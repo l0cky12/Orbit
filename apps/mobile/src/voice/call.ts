@@ -1,0 +1,119 @@
+import { createStore } from '../state/store';
+import type { Chat } from '../state/chat';
+import { notices } from './dictation';
+
+type Failure = 'denied' | 'unavailable' | 'busy' | 'interrupted';
+export type Input =
+  | { kind: 'level'; rms: number; ms: number; playing: boolean }
+  | { kind: 'text'; text: string; final: boolean }
+  | { kind: 'error'; reason: Failure };
+
+export type CallAudio = {
+  start(): Promise<'ready' | Failure>;
+  speak(text: string): Promise<void>;
+  interrupt(): Promise<void>;
+  stop(): Promise<void>;
+  addListener(name: 'input', handle: (event: Input) => void): { remove(): void };
+};
+
+const failures = {
+  ...notices,
+  unavailable: 'On-device recognition is unavailable for this language on this iPhone. Calls will not switch to cloud recognition.',
+  interrupted: 'The call was interrupted. Start again when the microphone is free.',
+};
+
+const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+export function activity(threshold = 0.025, holdMs = 60) {
+  let voiced = 0;
+  return (rms: number, ms: number) => {
+    voiced = rms >= threshold ? voiced + ms : 0;
+    return voiced >= holdMs;
+  };
+}
+
+export function createCall(audio: CallAudio, permission: () => Promise<boolean>, chat: Pick<Chat, 'store' | 'sendSpoken'>) {
+  const store = createStore<{ active: boolean; status: string; notice: string | null }>({ active: false, status: '', notice: null });
+  let epoch = 0;
+  let disconnect = () => {};
+  const end = (notice: string | null = null) => {
+    if (!store.get().active) return;
+    epoch++;
+    disconnect();
+    disconnect = () => {};
+    void audio.stop().catch(() => {});
+    store.set({ active: false, status: '', notice });
+  };
+
+  async function start(test = false) {
+    if (store.get().active) return;
+    const token = ++epoch;
+    const current = () => token === epoch;
+    const fail = () => { if (current()) end(failures.busy); };
+    store.set({ active: true, status: 'Starting call…', notice: null });
+    try {
+      const allowed = await permission();
+      if (!current()) return;
+      if (!allowed) return end(failures.denied);
+      let turn: string | null = null;
+      let lastReply = '';
+      let playing = false;
+      let interrupted = false;
+      let heard = false;
+      let echoUntil = 0;
+      const detectsVoice = activity();
+      const speak = (text: string) => {
+        lastReply = words(text);
+        interrupted = false;
+        void audio.speak(text).catch(fail);
+      };
+      const input = audio.addListener('input', (event) => {
+        if (!current()) return;
+        if (event.kind === 'error') return end(failures[event.reason]);
+        if (event.kind === 'level') {
+          if (event.playing !== playing) {
+            playing = event.playing;
+            store.set({ status: playing ? 'Speaking · Talk to interrupt' : 'Listening' });
+          }
+          if (playing) echoUntil = Date.now() + 1200;
+          if (detectsVoice(event.rms, event.ms)) {
+            heard = true;
+            if (playing && !interrupted) {
+              interrupted = true;
+              void audio.interrupt().catch(fail);
+            }
+          }
+          return;
+        }
+        if (!event.final) return;
+        const text = event.text.trim();
+        const voiced = heard;
+        heard = false;
+        if (!voiced || !words(text) || (Date.now() < echoUntil && lastReply.includes(words(text)))) return;
+        if (test) {
+          speak('I heard you. You can interrupt this local test again.');
+          return;
+        }
+        turn = chat.sendSpoken(text);
+        store.set({ status: 'Waiting for reply' });
+      });
+      const unsubscribe = chat.store.subscribe(() => {
+        if (!current() || !turn) return;
+        const { transcript, outgoing } = chat.store.get();
+        if (outgoing?.turnId === turn && outgoing.problem) return end(outgoing.problem);
+        const reply = transcript.entries.find(entry => entry.kind === 'assistant' && entry.turnId === turn);
+        if (reply?.kind !== 'assistant') return;
+        turn = null;
+        speak(reply.text);
+      });
+      disconnect = () => { input.remove(); unsubscribe(); };
+      const result = await audio.start();
+      if (!current()) return;
+      if (result !== 'ready') return end(failures[result]);
+      store.set({ status: test ? 'Local audio test' : 'Listening' });
+      if (test) speak('This is a local voice test. Start talking while I speak to interrupt me.');
+    } catch { fail(); }
+  }
+
+  return { store, start, end, dismiss: () => store.set({ notice: null }) };
+}

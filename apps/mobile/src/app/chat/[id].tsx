@@ -172,6 +172,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         )}
         {followUps.problem && sheet !== 'follow-ups' && <Label color="danger" accessibilityRole="alert" style={styles.queue}>{followUps.problem}</Label>}
         <Composer
+          chat={chat}
           text={text}
           onChangeText={chat.type}
           saved={draftStatus(draftSaving, text !== '')}
