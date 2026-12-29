@@ -88,6 +88,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Daemon and command line
 
 - Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
+- Less text sent twice: a page that a Bot reads again sends only what changed, and a skill you pick again is not repeated. A search with the wrong letter case shows the likely lines instead of a long file, and Bots can add up a spreadsheet column without reading every cell
+- Quoted edits such as `In notes.md change "Friday" to "Monday"` finish in about half the time. Bots change one exact match in a file instead of writing the whole file again
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
