@@ -42,12 +42,12 @@ export function serverVm({ platform, address, settings }: Host, token: string) {
     }),
     stop: (id: string) => run(id, async api => {
       const vm = await api.find(id);
-      if (vm && vm.state !== 'stopped') await vm.stop();
+      if (vm && vm.state !== 'stopped') await vm.stop(false);
     }),
     destroy: (id: string) => run(id, async api => {
       const vm = await api.find(id);
       if (!vm) return;
-      if (vm.state !== 'stopped') await vm.stop();
+      if (vm.state !== 'stopped') await vm.stop(true);
       await vm.remove();
     }),
     guest: (id: string) => run(id, async api => {

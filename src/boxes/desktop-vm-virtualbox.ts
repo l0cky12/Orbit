@@ -29,15 +29,20 @@ def state(details):
     match = re.search(r'^VMState="([^"]+)"', details, re.M)
     return match.group(1) if match else 'unknown'
 
+def media(listing):
+    return [Path(found) for found in re.findall(r'^Location:\s+(.+)$', vbox('list', listing), re.M)]
+
+def capacity():
+    return int(re.search(r'^Capacity:\s+(\d+) MBytes', vbox('showmediuminfo', 'disk', str(disk)), re.M).group(1))
+
 def cleanup():
     if (name, machine) in inventory():
-        if state(info()) not in ('poweroff', 'aborted', 'saved'):
+        if state(info()) not in ('poweroff', 'aborted', 'saved', 'aborted-saved'):
             vbox('controlvm', machine, 'poweroff')
         vbox('unregistervm', machine)
     # --delete also removes disks the operator may have attached later.
     for kind, listing, path in [('disk', 'hdds', disk), ('dvd', 'dvds', seed)]:
-        locations = re.findall(r'^Location:\s+(.+)$', vbox('list', listing), re.M)
-        if path in map(Path, locations):
+        if path in media(listing):
             vbox('closemedium', kind, str(path))
     shutil.rmtree(root)
 
@@ -55,7 +60,17 @@ def provision(adapter):
         seed.write_bytes(base64.b64decode(q['seed']))
         vbox('createvm', '--name', name, '--uuid', machine, '--basefolder', str(root),
              '--ostype', 'Ubuntu_64', '--register')
+        known = image in media('hdds')
         vbox('clonemedium', 'disk', str(image), str(disk), '--format', 'VDI')
+        # Cloning also registers the image, which would refuse a newer image at the same path.
+        if not known:
+            vbox('closemedium', 'disk', str(image))
+        # VirtualBox 7.2 loses a new size when another command follows before the size is read back.
+        for _ in range(5):
+            if capacity() >= 32768: break
+            vbox('modifymedium', 'disk', str(disk), '--resize', '32768')
+        else:
+            raise RuntimeError
         if adapter:
             nic = ['--nic1', 'bridged', '--bridgeadapter1', adapter]
         else:
@@ -64,8 +79,10 @@ def provision(adapter):
                 port = sock.getsockname()[1]
             nic = ['--nic1', 'nat', '--natpf1', f'skydocked,tcp,127.0.0.1,{port},,22']
         vbox('modifyvm', machine, '--memory', '4096', '--cpus', '2', '--ioapic', 'on',
-             '--firmware', 'efi', '--boot1', 'disk', '--boot2', 'none', *nic)
-        vbox('storagectl', machine, '--name', 'SATA', '--add', 'sata', '--controller', 'IntelAhci')
+             '--firmware', 'efi', '--boot1', 'disk', '--boot2', 'none', '--nat-localhostreachable1', 'off',
+             # Cloud images write their console to the first serial port.
+             '--uart1', '0x3F8', '4', '--uartmode1', 'disconnected', *nic)
+        vbox('storagectl', machine, '--name', 'SATA', '--add', 'sata', '--controller', 'IntelAhci', '--portcount', '2')
         for port, kind, path in [('0', 'hdd', disk), ('1', 'dvddrive', seed)]:
             vbox('storageattach', machine, '--storagectl', 'SATA', '--port', port, '--device', '0',
                  '--type', kind, '--medium', str(path))
@@ -130,7 +147,8 @@ def main():
         for _ in range(60):
             if state(info()) == 'poweroff': return 'ok'
             time.sleep(1)
-        return 'failed'
+        # A guest that is still starting ignores the power button.
+        vbox('controlvm', machine, 'poweroff')
     return 'ok'
 
 print(main())

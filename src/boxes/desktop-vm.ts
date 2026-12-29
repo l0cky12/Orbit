@@ -26,7 +26,7 @@ function ssh(address: string) {
 function execute([file, ...args]: string[], input: string, operation: Operation, engine: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(file!, args, {
-      windowsHide: true, timeout: operation === 'create' ? 900_000 : 90_000, maxBuffer: 64 * 1024,
+      windowsHide: true, timeout: operation === 'create' ? 900_000 : 180_000, maxBuffer: 64 * 1024,
     }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout.trim());
       if (file === 'ssh' && error.code === 255) {
@@ -44,6 +44,7 @@ function execute([file, ...args]: string[], input: string, operation: Operation,
 
 function failure(result: string, engine: string, operation: Operation): BoxError {
   switch (result) {
+    case 'denied': return new BoxError('host_denied', `This user may not manage ${engine}. Add the user to the Hyper-V Administrators group.`);
     case 'no-image': return new BoxError('image_missing', 'Check the bootable cloud image path on the hypervisor.');
     case 'no-network': return new BoxError('engine_failed', 'Select an available hypervisor network with DHCP.');
     case 'no-storage': return new BoxError('engine_failed', 'Select an existing writable storage directory on the hypervisor.');
@@ -57,7 +58,8 @@ function failure(result: string, engine: string, operation: Operation): BoxError
 const psLoader = Buffer.from('& ([scriptblock]::Create([Console]::In.ReadToEnd()))', 'utf16le').toString('base64');
 
 export function desktopVm(host: Host, home: string) {
-  const { image = '', network = '', storage = '' } = host.settings;
+  const { image = '', storage = '' } = host.settings;
+  const network = host.settings.bridge || host.settings.network || '';
   const remote = host.address !== 'local';
   const hv = host.platform === 'hv';
   const engine = hv ? 'Hyper-V PowerShell' : 'VirtualBox with Python 3';
