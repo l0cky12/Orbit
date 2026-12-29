@@ -115,11 +115,13 @@ describe('the desktop format', () => {
     ]);
     const desktopWaiting = events.addEvents?.(events.emptyChat, waiting) as { items: Item[] };
     expect(itemsOf(waiting)).toEqual(desktopWaiting.items);
-    expect((await imported(backupFile([conversation(desktopWaiting.items)], now).text))[0]?.items).toEqual(desktopWaiting.items);
+    const queued = conversation(desktopWaiting.items, 'b');
+    const desktopFile = exports.exportWorkspace?.({ bots: [queued.bot], conversations: { b: { phase: 'ready', ...desktopWaiting } } }, now) as { text: string };
+    expect(await imported(desktopFile.text)).toEqual([{ ...queued, exportedAt: now.toISOString() }]);
 
-    const file = backupFile([conversation(itemsOf(chat))], now);
+    const file = backupFile([conversation(itemsOf(chat)), conversation(itemsOf(waiting), 'b')], now);
     const read = await imports.readImport?.(new Blob([file.text]), MAX_IMPORT_MB);
-    expect(read).toEqual({ ok: true, conversations: [{ ...conversation(shown.items), exportedAt: now.toISOString() }] });
+    expect(read).toEqual({ ok: true, conversations: [conversation(shown.items), queued].map((entry) => ({ ...entry, exportedAt: now.toISOString() })) });
     expect(exports.fileTime?.(now)).toBe('2026-06-10-090807');
   });
 

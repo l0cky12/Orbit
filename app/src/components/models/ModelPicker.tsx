@@ -270,7 +270,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
           </ul>
           {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
-        {!cleanup && hasOverride && <button className="pill is-quiet" data-stop onClick={restoreDefaults}>Use Bot defaults</button>}
+        {!cleanup && hasOverride && <button className="pill is-quiet" data-stop data-action="use-bot-defaults" onClick={restoreDefaults}>Use Bot defaults</button>}
       </section>
       {!cleanup && <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />}
     </div>

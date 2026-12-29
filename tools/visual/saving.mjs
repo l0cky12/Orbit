@@ -1871,7 +1871,7 @@ check("the reasoning pane offers only the levels of the chosen model", async (t)
   equal((await savedPrefs(t)).model, { provider: "ollama", model: "qwen2.5:0.5b", name: "qwen2.5:0.5b" }, "the choice");
 });
 
-check("the chosen model and level survive a reload, and the configured model takes them away", async (t) => {
+check("a chosen model survives reload until Use Bot defaults clears the override", async (t) => {
   await openPicker(t);
   await press(t, model("claude-cli:claude-sonnet-5-6"));
   await press(t, effort("extra_high"));
@@ -1882,7 +1882,18 @@ check("the chosen model and level survive a reload, and the configured model tak
   await openPicker(t);
   await press(t, model("anthropic:claude-opus-5-6"));
   await seesChoice(t, "Claude Opus 5.6, Medium reasoning");
-  equal((await savedPrefs(t)).model, undefined, "the choice");
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", effort: "medium" };
+  equal((await savedPrefs(t)).model, configured, "the configured model picked explicitly");
+  await t.key("Escape");
+  await reload(t);
+  equal((await savedPrefs(t)).model, configured, "the saved override");
+  await openPicker(t);
+  await t.act("use-bot-defaults");
+  await t.gone('[data-action="use-bot-defaults"]');
+  await reload(t);
+  const prefs = await savedPrefs(t);
+  equal(prefs.model, undefined, "the cleared override");
+  equal(prefs.picksModel, true, "automatic selection after reload");
 }, SAVED_THEME);
 
 check("the model selector sits between the text and Dictate in all three looks", async (t) => {

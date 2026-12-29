@@ -4,8 +4,6 @@ import { MAX_IMPORT_CONVERSATIONS, MB } from "./transfer";
 import { item } from "./saved";
 import type { Bot, Item, World } from "./types";
 
-export { MAX_IMPORT_CONVERSATIONS, MB } from "./transfer";
-
 export interface ImportedConversation {
   readonly bot: Pick<Bot, "id" | "name">;
   readonly exportedAt: string;

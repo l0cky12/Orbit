@@ -1,5 +1,5 @@
 import type { DraftCard } from "../../../core/cards/draft-send";
-import { editorCache, editorFor, type Recovery } from "../../../lib/draft-send/editor";
+import { editorCache, type Recovery } from "../../../lib/draft-send/editor";
 import { list, number, object, record, text } from "../../../lib/parse";
 import { createStore } from "../../../lib/store";
 import { shell, troubleOf, type Shell } from "../../../native/bridge";
@@ -57,8 +57,8 @@ const options = (id: string) => ({
   recovery: recoveryFor(id),
 });
 
-export const createDraftEditor = (client: DraftClient, id: string) => editorFor(client, id, options(id));
-const editors = editorCache(shell, options);
+export const createDraftEditors = (client: DraftClient) => editorCache(client, options);
+const editors = createDraftEditors(shell);
 export const sharedEditor = editors.get;
 // Include edits still in flight for cards the user navigated away from.
 globalThis.addEventListener?.("pagehide", editors.leave);

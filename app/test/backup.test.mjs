@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { exportConversation, exportWorkspace } = await load("/src/core/export.ts");
-const { MAX_IMPORT_CONVERSATIONS, MB, parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
+const { MAX_IMPORT_CONVERSATIONS, MB } = await load("/src/core/transfer.ts");
+const { parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
 const { conversationHtml, exportHtml } = await load("/src/components/conversation-html.ts");
 const { markdown } = await load("/src/components/markdown.ts");
 const { sample } = await load("/src/core/sample.ts");

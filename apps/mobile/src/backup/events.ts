@@ -69,7 +69,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
-  const pending = new Map<string, string>();
+  const pending = new Set<string>();
   const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
   let clock: Intl.DateTimeFormat | undefined;
   let lastAt = 0;
@@ -92,7 +92,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
           add({ id: `notice${event.seq}`, kind: 'text', from: 'bot', md: event.notice, replyable: false });
         } else {
           add(message);
-          pending.set(event.turnId, message.id);
+          pending.add(event.turnId);
         }
         break;
       }
@@ -105,11 +105,8 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
           clock ??= new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
           add({ id: `time${event.seq}`, kind: 'time', label: clock.format(at), at });
         }
-        const queued = pending.get(event.turnId);
-        if (queued) {
-          pending.delete(event.turnId);
-          edit('text', queued, () => ({ startedId: `t${event.seq}` }));
-        } else if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event));
+        if (pending.delete(event.turnId)) break;
+        if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event));
         break;
       }
       case 'assistant_message': {

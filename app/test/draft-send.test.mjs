@@ -9,7 +9,7 @@ Object.assign(globalThis, {
   location: new URL("http://orbit.test/"), document: { getElementById: () => null }, matchMedia: () => ({ matches: false }), requestAnimationFrame: (run) => setTimeout(run),
 });
 
-const { createDraftEditor, sharedEditor } = await load("/src/components/cards/draft-send/editor.ts");
+const { createDraftEditors, sharedEditor } = await load("/src/components/cards/draft-send/editor.ts");
 const { DraftSendView } = await load("/src/components/cards/draft-send/DraftSendCard.tsx");
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 
@@ -32,7 +32,7 @@ async function open() {
     if (failures.has(name)) throw { message: failures.get(name) };
     return early || run(...args);
   };
-  const editor = createDraftEditor({
+  const editor = createDraftEditors({
     draftCard: answer("load"),
     saveDraftCard: answer("save", (changes, revision) => {
       if (card.state === "discarded" || (card.draft.service === "slack" && card.unconfirmed)) return card;
@@ -51,7 +51,7 @@ async function open() {
       if (revision !== card.followUp.revision) throw { kind: "busy", message: "Follow-up changed" };
       return set({ followUp: { ...card.followUp, status: action === "review" ? "reviewed" : "available", body: draft?.body ?? "", revision: revision + 1 } });
     }),
-  }, ID);
+  }).get(ID);
   editor.sync();
   await settled();
   calls.length = 0;
@@ -408,7 +408,7 @@ test("a reopened page recovers the latest edit when the old page never receives 
       return card;
     },
   };
-  const old = createDraftEditor(client, ID);
+  const old = createDraftEditors(client).get(ID);
   old.sync();
   await settled();
   old.edit({ body: "First" });
@@ -417,7 +417,7 @@ test("a reopened page recovers the latest edit when the old page never receives 
   old.leave();
   assert.equal(values.size, 1);
   assert.equal(calls.length, 1);
-  const fresh = createDraftEditor(client, ID);
+  const fresh = createDraftEditors(client).get(ID);
   fresh.sync();
   await settled();
   assert.deepEqual(fresh.store.get().unsaved, { body: "Latest" });
