@@ -3,7 +3,7 @@
 //   node scripts/bench-launch.mjs --app before=C:/a --app after=C:/b --profile large --runs 20 --out results.jsonl
 // An app folder holds skydocked-nightly.exe, node.exe and agentd. Profiles are synthetic and live in the --work folder.
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -31,6 +31,10 @@ const { values: options } = parseArgs({ options: {
   'before-each': { type: 'string' },
   // Launches a new copy of the app folder every time, so Windows has never opened its files.
   'fresh-copy': { type: 'boolean', default: false },
+  // More WebView2 flags, to try one out.
+  flags: { type: 'string', default: '' },
+  // Writes a WebView2 trace of each launch to this folder. Open it in ui.perfetto.dev.
+  'web-trace': { type: 'string' },
   // Keeps the window open this long after the message, for a video.
   hold: { type: 'string', default: '0' },
 } });
@@ -197,7 +201,20 @@ const fileTime = (path, since) => {
 };
 
 function environment({ home, data, web }, port, profiles) {
-  const env = { ...process.env, AGENTD_HOME: home, ORBIT_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: web, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` };
+  const flags = [`--remote-debugging-port=${port}`, ...options.flags.split(' ').filter(Boolean)];
+  if (options['web-trace']) {
+    mkdirSync(options['web-trace'], { recursive: true });
+    const file = resolve(options['web-trace'], `${options.label || 'launch'}-${Date.now()}.json`);
+    flags.push('--trace-startup=toplevel,startup,browser,navigation,loading,blink,blink.user_timing,devtools.timeline,v8,v8.execute,disabled-by-default-devtools.timeline', `--trace-startup-file=${file}`, '--trace-startup-duration=12', '--trace-startup-format=json');
+  }
+  const env = { ...process.env, AGENTD_HOME: home, ORBIT_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: web, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: flags.join(' ') };
+  if (process.env.GITHUB_ACTIONS) {
+    // An administrator's WebView2 ignores these variables since version 150, and GitHub runs everything as one. It reads the policy of the machine.
+    for (const [setting, name] of [['UserDataFolder', 'WEBVIEW2_USER_DATA_FOLDER'], ['AdditionalBrowserArguments', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']]) {
+      execFileSync('reg.exe', ['add', `HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\${setting}`, '/v', program, '/t', 'REG_SZ', '/d', env[name], '/f'], { stdio: 'ignore' });
+      delete env[name];
+    }
+  }
   for (const name of ['NODE_OPTIONS', 'ORBIT_AGENTD', 'ORBIT_NIGHTLY']) delete env[name];
   if (options['cpu-prof']) env.NODE_OPTIONS = `--cpu-prof --cpu-prof-dir=${profiles}`;
   if (options['no-cli']) {

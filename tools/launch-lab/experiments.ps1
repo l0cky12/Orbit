@@ -17,6 +17,9 @@ function Set-Defender([bool]$On) {
   Get-MpComputerStatus | Select-Object AMRunningMode, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AMProductVersion | Format-List | Out-String | Write-Host
   if ((Get-MpComputerStatus).RealTimeProtectionEnabled -ne $On) { throw "Defender did not switch to $On" }
 }
+# One quick launch first: without a page to measure, the rest would only waste time.
+node @common --runs 1 --label check --out "$out/check.jsonl"
+if ($LASTEXITCODE) { throw 'The benchmark cannot reach the page' }
 switch ($Name) {
   'scanner-off' { Set-Defender $false; node @common --runs 6 }
   'scanner-on' { Set-Defender $true; node @common --runs 6 }

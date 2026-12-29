@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        experiment: [trace]
+        experiment: [trace, scanner-off, scanner-on, scanner-on-empty-cache, scanner-off-empty-cache, fresh-copy]
     runs-on: windows-2025
     timeout-minutes: 40
     permissions:
