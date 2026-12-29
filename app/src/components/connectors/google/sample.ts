@@ -68,6 +68,9 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS, allowed = [] as readonly s
     },
     async rename(account, nickname) {
       const name = nickname.trim();
+      if (state.services.some(service => service.accounts.some(each => each.id !== account && each.nickname?.toLowerCase() === name.toLowerCase()))) {
+        throw new Error("Another Google account already uses that nickname.");
+      }
       const services = state.services.map((service) => ({
         ...service,
         accounts: service.accounts.map((each) => each.id === account ? { ...each, nickname: name } : each),

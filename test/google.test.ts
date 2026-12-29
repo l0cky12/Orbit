@@ -381,7 +381,7 @@ describe('several accounts', () => {
     expect(google.requests[0]?.email).toBe(BO.email);
   });
 
-  it('persists identity nicknames and asks before an ambiguous, missing or unavailable selection', async ({ expect }) => {
+  it('persists identity nicknames and asks before a missing or unavailable selection', async ({ expect }) => {
     const { api, daemon, home, google } = await start();
     google.mergesScopes = true;
     await connect(api, 'gmail');
@@ -413,10 +413,11 @@ describe('several accounts', () => {
       expect(google.requests.at(-1)?.email).toBe(email);
     }
 
-    const renamed = await rename(again.api, ANA.sub, 'work');
-    expect(accountsOf(renamed, 'calendar')).toMatchObject([{ id: ANA.sub, nickname: 'work' }]);
+    await expect(rename(again.api, ANA.sub, 'WORK')).rejects.toThrow(/already uses/);
+    const renamed = await rename(again.api, ANA.sub, 'personal');
+    expect(accountsOf(renamed, 'calendar')).toMatchObject([{ id: ANA.sub, nickname: 'personal' }]);
     const count = google.requests.length;
-    for (const wanted of ['work', 'missing']) {
+    for (const wanted of ['missing', 'unknown@example.com']) {
       const { session, view } = await use(wanted, true);
       expect(view.approvals).toEqual([]);
       expect((await session.results())[0]?.output).toContain('Ask the user');
@@ -685,8 +686,13 @@ describe('renewing tokens', () => {
     writeFileSync(path, original);
     const loaded = make();
     expect(readFileSync(path, 'utf8')).toBe(original);
-    expect(loaded.using('gmail')[0]).toMatchObject({ id: BO.sub, email: boEmail, nickname: boEmail });
-    expect(loaded.get(ANA.sub)?.nickname).toBe('default');
+    expect(loaded.using('gmail')[0]).toMatchObject({ id: BO.sub, email: boEmail, nickname: 'default' });
+    expect(loaded.get(ANA.sub)?.nickname).toBe(ANA.email);
+    expect(loaded.select('gmail', 'default').id).toBe(BO.sub);
+    expect(loaded.select('gmail', '   ').id).toBe(BO.sub);
+    writeFileSync(path, JSON.stringify({ accounts: accounts.map(account => ({ ...account, nickname: 'work' })) }));
+    expect(() => make().select('gmail', 'WORK')).toThrow(/matches several/);
+    writeFileSync(path, original);
     expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
     const connection = loaded.get(ANA.sub)?.connections?.calendar;
     const gmailConnection = loaded.get(ANA.sub)?.connections?.gmail;
