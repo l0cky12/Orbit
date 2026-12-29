@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, memo, useMemo, useState, type MouseEvent } from "react";
+import { Fragment, type ReactNode, memo, startTransition, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
 import { botDesign } from "../../core/bot-design";
 import { isInterviewLine } from "../../core/interview";
@@ -64,6 +64,20 @@ function gapBefore(item: Item, prev: Item | undefined) {
   return isFlat(item) && isFlat(prev) && !signed ? "tight" : "stack";
 }
 
+/** More than one screen of messages. */
+const NEWEST = 40;
+let isFirstChat = true;
+
+/** The first chat of a launch shows its newest messages, and draws the older ones when nothing else has to happen. */
+function useOlderLater() {
+  const [showsAll, setShowsAll] = useState(!isFirstChat);
+  useEffect(() => {
+    isFirstChat = false;
+    startTransition(() => setShowsAll(true));
+  }, []);
+  return showsAll;
+}
+
 export const Messages = memo(function Messages({ botId, items, after }: {
   botId: string;
   items: readonly Item[];
@@ -78,6 +92,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
+  const start = useOlderLater() ? 0 : Math.max(0, list.length - NEWEST);
   const evidence = useMemo(() => vouchedUrls(items), [items]);
   const [vouched, setVouched] = useState(evidence);
   if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
@@ -85,9 +100,9 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   }
   return (
     <VouchedUrls value={vouched}>
-      {list.map((item, i) => (
+      {list.slice(start).map((item, i) => (
         <Fragment key={item.id}>
-          <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} />
+          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} botId={botId} />
           {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>

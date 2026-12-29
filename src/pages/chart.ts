@@ -19,9 +19,14 @@ const MAX_BAR = 24;
 const GAP = 2;
 
 const plain = (digits: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: digits, signDisplay: 'negative' });
-const full = plain(2);
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, signDisplay: 'negative' });
-const tiny = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+/** The first format takes 13 ms, and agentd loads this file at each launch. So each one waits for a chart. */
+function onUse(make: () => Intl.NumberFormat): (value: number) => string {
+  let made: Intl.NumberFormat | undefined;
+  return (value) => (made ??= make()).format(value);
+}
+const full = onUse(() => plain(2));
+const compact = onUse(() => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, signDisplay: 'negative' }));
+const tiny = onUse(() => new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 }));
 const isTiny = (value: number) => value !== 0 && Math.abs(value) < 1;
 
 const isCurrency = (unit: string) => /^\p{Sc}$/u.test(unit);
@@ -30,15 +35,15 @@ function withUnit(text: string, unit: string): string {
   if (isCurrency(unit)) return text.startsWith('-') ? `-${unit}${text.slice(1)}` : unit + text;
   return unit === '' || unit === '%' ? text + unit : `${text} ${unit}`;
 }
-const exact = (value: number | null | undefined, unit: string) => (value == null ? 'no data' : withUnit((isTiny(value) ? tiny : full).format(value), unit));
-const short = (value: number, unit: string) => (Math.abs(value) >= 10_000 ? withUnit(compact.format(value), unit) : exact(value, unit));
+const exact = (value: number | null | undefined, unit: string) => (value == null ? 'no data' : withUnit((isTiny(value) ? tiny : full)(value), unit));
+const short = (value: number, unit: string) => (Math.abs(value) >= 10_000 ? withUnit(compact(value), unit) : exact(value, unit));
 
 /** Compact labels, unless two ticks would then have the same one. */
 function tickLabels(ticks: readonly number[], unit: string): string[] {
   const step = (ticks[1] ?? 1) - (ticks[0] ?? 0);
   const digits = Math.min(20, Math.max(0, 1 - Math.floor(Math.log10(step))));
   const isLarge = ticks.some((tick) => Math.abs(tick) >= 10_000);
-  const labels = ticks.map((tick) => (isLarge ? compact : plain(digits)).format(tick));
+  const labels = ticks.map((tick) => isLarge ? compact(tick) : plain(digits).format(tick));
   const isDistinct = new Set(labels).size === ticks.length;
   return (isDistinct ? labels : ticks.map((tick) => plain(digits).format(tick))).map((label) => withUnit(label, isOnAxis(unit) ? unit : ''));
 }

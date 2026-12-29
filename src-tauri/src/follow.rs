@@ -13,6 +13,9 @@ use crate::{
     sse::{RETRY, read_stream},
 };
 
+/// A history comes in parts of at least this many events, and its end in a smaller one.
+const HISTORY_PART: usize = 2_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Update {
@@ -132,12 +135,17 @@ async fn read_events(
     if let Some(after) = if fresh { Some(0) } else { opening } {
         let _ = boundary.set(after);
     }
+    let live = || boundary.get().filter(|_| bot).map(|after| LiveEvents { session_id: session.to_owned(), after: *after });
+    let mut held: Vec<Value> = Vec::new();
     let reading = read_stream(answer, |received| {
-        let events: Vec<Value> = received.iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
-        let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { return };
+        held.extend(received.iter().filter_map(|data| serde_json::from_str::<Value>(data).ok()));
+        let Some(last) = held.last().and_then(|event| event["seq"].as_u64()) else { return };
+        // The page shows a history once it is complete, and gets there sooner without an update for each network chunk.
+        if opening.is_some_and(|end| last < end) && held.len() < HISTORY_PART {
+            return;
+        }
         *after = last;
-        let live = boundary.get().filter(|_| bot).map(|after| LiveEvents { session_id: session.to_owned(), after: *after });
-        emit(Update::Events { events, live });
+        emit(Update::Events { events: std::mem::take(&mut held), live: live() });
     });
     // Chat events must not wait for this request. Until it answers, they count as catch-up.
     let find_boundary = async {
@@ -152,6 +160,10 @@ async fn read_events(
     tokio::select! {
         _ = reading => {}
         () = find_boundary => {}
+    }
+    if let Some(last) = held.last().and_then(|event| event["seq"].as_u64()) {
+        *after = last;
+        emit(Update::Events { events: held, live: live() });
     }
     if bot {
         emit(Update::Disconnected);
