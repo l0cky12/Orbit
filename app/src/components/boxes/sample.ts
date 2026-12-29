@@ -1,49 +1,108 @@
-import type { Box, BoxHost } from "../../core/boxes/types";
+import type { Box, BoxHost, NewHost, Placement, Target } from "../../core/boxes/types";
 import type { BoxesClient } from "./client";
+import { same } from "./placement";
+import { hasFailed } from "./words";
 
-const START_MS = 1200;
+const SETUP_MS = 1600;
 
-/** Simulated like the rest of the browser build: no computer is reached and no box runs. */
-export function sampleClient({ startMs = START_MS } = {}): BoxesClient {
+/**
+ * Simulated like the rest of the browser build: no computer is reached and no box runs.
+ * An address with "offline" in it does not answer, and an image with "missing" in it makes setup fail.
+ */
+export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
   const hosts = new Map<string, BoxHost>();
+  let placement: Placement = { defaultBox: null, assignments: [], privateBoxes: [] };
 
   const hostNamed = (name: string) => {
     const host = hosts.get(name);
     if (!host) throw new Error(`there is no host named ${name}`);
     return host;
   };
-  const setBoxes = (host: string, change: (boxes: readonly Box[]) => readonly Box[]) => {
-    const old = hostNamed(host);
-    hosts.set(host, { ...old, boxes: change(old.boxes) });
-  };
   const boxNamed = (host: string, name: string) => {
     const box = hostNamed(host).boxes.find((each) => each.name === name);
-    if (!box) throw new Error(`there is no box named ${name}`);
+    if (!box) throw new Error(`there is no computer named ${name}`);
     return box;
   };
-  const save = (host: string, box: Box) => {
-    setBoxes(host, (boxes) => [...boxes.filter(({ name }) => name !== box.name), box].sort((a, b) => a.name.localeCompare(b.name)));
-  };
-  const boot = (host: string, name: string) => {
-    const starting: Box = { name, state: "starting" };
+  const setBoxes = (host: string, boxes: readonly Box[]) => void hosts.set(host, { ...hostNamed(host), boxes });
+  const save = (host: string, box: Box) =>
+    setBoxes(host, [...hostNamed(host).boxes.filter(({ name }) => name !== box.name), box].sort((a, b) => a.name.localeCompare(b.name)));
+  const boot = (host: string, box: Box, detail: string) => {
+    const { detail: _, ...plain } = box;
+    const starting: Box = { ...plain, state: "starting", detail };
     save(host, starting);
-    setTimeout(() => hosts.get(host)?.boxes.includes(starting) && save(host, { name, state: "running" }), startMs);
+    const fails = hostNamed(host).settings?.image?.includes("missing");
+    setTimeout(() => {
+      if (!hosts.get(host)?.boxes.includes(starting)) return;
+      save(host, fails ? { ...plain, state: "unhealthy", detail: "The image is not on this host. Delete this computer, correct the image path and try again." } : { ...plain, state: "running" });
+    }, setupMs);
+  };
+  const ownerOf = (target: Target) => placement.privateBoxes.find((entry) => same(entry.target, target))?.bot;
+  const refuseInUse = (isAffected: (target: Target) => boolean) => {
+    if (placement.defaultBox && isAffected(placement.defaultBox)) throw new Error("choose another default computer first");
+    if (placement.assignments.some(({ target }) => isAffected(target))) throw new Error("move its bots to another computer first");
+  };
+  const setAssignment = (bot: string, target: Target | null) => {
+    const others = placement.assignments.filter((entry) => entry.bot !== bot);
+    placement = { ...placement, assignments: target ? [...others, { bot, target }] : others };
+  };
+  const reach = ({ name, address }: NewHost) => {
+    if (hosts.has(name)) throw new Error(`there is already a host named ${name}`);
+    if (address.includes("offline")) throw new Error("No answer from this address. Check that the host is on and reachable.");
   };
 
   return {
     overview: async () => [...hosts.values()],
-    async attach(host) {
-      if (hosts.has(host.name)) throw new Error(`there is already a host named ${host.name}`);
-      hosts.set(host.name, { ...host, status: { state: "ready", engine: "29.0.0", hasImage: true, phoneReady: host.address.startsWith("ssh:") }, boxes: [] });
+    discovery: async () => [
+      { platform: "docker", address: "unix:///var/run/docker.sock", available: true, detail: "Docker 29.0.0" },
+      { platform: "vb", address: "local", available: true, detail: "VirtualBox 7.2" },
+    ],
+    placement: async () => placement,
+    async setDefault(target) {
+      if (target) boxNamed(target.host, target.box);
+      if (target && ownerOf(target)) throw new Error("a private computer cannot be the default");
+      placement = { ...placement, defaultBox: target };
     },
-    detach: async (host) => void hosts.delete(host),
-    async create(host, name) {
-      if (hostNamed(host).boxes.some((box) => box.name === name)) throw new Error(`there is already a box named ${name}`);
-      boot(host, name);
+    async assign(bot, target) {
+      if (target) boxNamed(target.host, target.box);
+      const owner = target && ownerOf(target);
+      if (owner && owner !== bot) throw new Error("this computer is private to another bot");
+      setAssignment(bot, target);
     },
-    start: async (host, name) => boot(host, boxNamed(host, name).name),
+    async screen(bot) {
+      const target = placement.assignments.find((entry) => entry.bot === bot)?.target ?? placement.defaultBox;
+      if (!target) throw new Error("this bot has no computer");
+      if (boxNamed(target.host, target.box).state !== "running") throw new Error("this computer is not running");
+      return { desktopUrl: "about:blank", phone: null };
+    },
+    check: async (host) => reach(host),
+    async attach({ token: _, ...host }) {
+      reach(host);
+      const engine = host.platform && host.platform !== "docker" ? "Ready to create virtual machines." : "29.0.0";
+      hosts.set(host.name, { ...host, status: { state: "ready", engine, hasImage: true, phoneReady: host.address.startsWith("ssh:") }, boxes: [] });
+    },
+    async detach(host) {
+      refuseInUse((target) => target.host === host);
+      hosts.delete(host);
+    },
+    async provision(host, name, bot, isPrivate) {
+      if (hostNamed(host).boxes.some((box) => box.name === name)) throw new Error(`there is already a computer named ${name}`);
+      const target = { host, box: name };
+      boot(host, { name, state: "starting", ...(isPrivate && bot && { privateBot: bot }) }, "Starting the desktop.");
+      if (bot) setAssignment(bot, target);
+      if (bot && isPrivate) placement = { ...placement, privateBoxes: [...placement.privateBoxes, { bot, target }] };
+    },
+    start: async (host, name) => boot(host, boxNamed(host, name), "Starting the desktop."),
     stop: async (host, name) => save(host, { ...boxNamed(host, name), state: "stopped" }),
-    destroy: async (host, name) => setBoxes(host, (boxes) => boxes.filter((box) => box.name !== name)),
+    async destroy(host, name) {
+      const gone = { host, box: name };
+      if (!hasFailed(boxNamed(host, name))) refuseInUse((target) => same(target, gone));
+      setBoxes(host, hostNamed(host).boxes.filter((box) => box.name !== name));
+      placement = {
+        defaultBox: same(placement.defaultBox, gone) ? null : placement.defaultBox,
+        assignments: placement.assignments.filter(({ target }) => !same(target, gone)),
+        privateBoxes: placement.privateBoxes.filter(({ target }) => !same(target, gone)),
+      };
+    },
     async connect(host, name) {
       boxNamed(host, name);
       const { status } = hostNamed(host);

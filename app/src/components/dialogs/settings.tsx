@@ -182,7 +182,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "skills", label: "Skills", title: "", icon: "page", Content: SkillsPage },
-  { id: "boxes", label: "Boxes", title: "Cloud & Self-Hosted Boxes", icon: "window", Content: BoxesPage },
+  { id: "boxes", label: "Boxes", title: "", icon: "window", Content: BoxesPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },

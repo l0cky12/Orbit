@@ -8,6 +8,7 @@ use url::Url;
 use crate::agentd::{ApiError, Client, path_of, understood};
 
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(20);
+const CHECK_WITHIN: Duration = Duration::from_secs(60);
 const CHANGE_WITHIN: Duration = Duration::from_secs(180);
 
 /// Only the fields named here reach the WebView, whatever else agentd answers.
@@ -15,8 +16,42 @@ const CHANGE_WITHIN: Duration = Duration::from_secs(180);
 pub struct BoxHost {
     name: String,
     address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    platform: Option<Platform>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<HostSettings>,
     status: HostStatus,
     boxes: Vec<OrbitBox>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Platform {
+    Docker,
+    Hv,
+    Vb,
+    Pve,
+    Nas,
+    Vs,
+}
+
+/// Every setting has its own field, so a secret that agentd put among them by mistake stays out of the WebView.
+#[derive(Debug, Deserialize, Serialize)]
+struct HostSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    storage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    node: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bridge: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -27,9 +62,14 @@ enum HostStatus {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct OrbitBox {
     name: String,
     state: BoxState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private_bot: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -54,6 +94,45 @@ struct Phone {
     token: String,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Detection {
+    platform: Platform,
+    address: String,
+    available: bool,
+    detail: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Target {
+    host: String,
+    #[serde(rename = "box")]
+    name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Assignment {
+    bot: String,
+    target: Target,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    default_box: Option<Target>,
+    assignments: Vec<Assignment>,
+    private_boxes: Vec<Assignment>,
+}
+
+#[derive(Deserialize)]
+struct Discovered {
+    detected: Vec<Detection>,
+}
+
+#[derive(Deserialize)]
+struct Placed {
+    placement: Placement,
+}
+
 #[derive(Deserialize)]
 struct Overview {
     hosts: Vec<BoxHost>,
@@ -70,17 +149,46 @@ impl Client {
         Ok(understood::<Overview>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes", None).await?)?.hosts)
     }
 
+    pub async fn discover_box_hosts(&self) -> Result<Vec<Detection>, ApiError> {
+        Ok(understood::<Discovered>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/discovery", None).await?)?.detected)
+    }
+
+    pub async fn box_placement(&self) -> Result<Placement, ApiError> {
+        Ok(understood::<Placed>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/placement", None).await?)?.placement)
+    }
+
+    pub async fn set_default_box(&self, target: Option<Target>) -> Result<(), ApiError> {
+        self.call_within(CHANGE_WITHIN, Method::PUT, "/v1/boxes/placement/default", Some(json!({ "target": target }))).await.map(drop)
+    }
+
+    pub async fn assign_box(&self, bot: &str, target: Option<Target>) -> Result<(), ApiError> {
+        let path = path_of(&["boxes", "placement", "bots", bot]);
+        self.call_within(CHANGE_WITHIN, Method::PUT, &path, Some(json!({ "target": target }))).await.map(drop)
+    }
+
+    /// Only `connect_box` hands out the token of a box, so none passes here whatever agentd answers.
+    pub async fn connect_bot_screen(&self, bot: &str) -> Result<BoxConnection, ApiError> {
+        let path = path_of(&["boxes", "placement", "bots", bot, "screen"]);
+        let connection = local_desktop(self.call_within(CHANGE_WITHIN, Method::POST, &path, Some(json!({}))).await?)?;
+        Ok(BoxConnection { phone: None, ..connection })
+    }
+
+    pub async fn check_box_host(&self, host: Value) -> Result<(), ApiError> {
+        self.call_within(CHECK_WITHIN, Method::POST, "/v1/boxes/hosts/check", Some(host)).await.map(drop)
+    }
+
     pub async fn attach_box_host(&self, host: Value) -> Result<(), ApiError> {
-        self.call_within(OVERVIEW_WITHIN, Method::POST, "/v1/boxes/hosts", Some(host)).await.map(drop)
+        self.call_within(CHECK_WITHIN, Method::POST, "/v1/boxes/hosts", Some(host)).await.map(drop)
     }
 
     pub async fn detach_box_host(&self, name: &str) -> Result<(), ApiError> {
         gone(self.call(Method::DELETE, &path_of(&["boxes", "hosts", name]), None).await)
     }
 
-    pub async fn create_box(&self, host: &str, name: &str) -> Result<(), ApiError> {
-        let path = path_of(&["boxes", "hosts", host, "boxes"]);
-        self.call_within(CHANGE_WITHIN, Method::POST, &path, Some(json!({ "name": name }))).await.map(drop)
+    pub async fn provision_box(&self, host: &str, name: &str, bot: Option<&str>, is_private: bool) -> Result<(), ApiError> {
+        let path = path_of(&["boxes", "hosts", host, "provision"]);
+        let body = json!({ "name": name, "bot": bot, "isPrivate": is_private });
+        self.call_within(CHANGE_WITHIN, Method::POST, &path, Some(body)).await.map(drop)
     }
 
     pub async fn start_box(&self, host: &str, name: &str) -> Result<(), ApiError> {
@@ -95,16 +203,20 @@ impl Client {
         gone(self.call_within(CHANGE_WITHIN, Method::DELETE, &path_of(&["boxes", "hosts", host, "boxes", name]), None).await)
     }
 
-    /// The desktop always opens through a port on this computer, so any other address in the answer is refused.
     pub async fn connect_box(&self, host: &str, name: &str) -> Result<BoxConnection, ApiError> {
-        let Connected { connection } = understood(self.ask_box(host, name, "connect").await?)?;
-        let is_local = Url::parse(&connection.desktop_url).is_ok_and(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
-        if is_local { Ok(connection) } else { Err(ApiError::Refused("the desktop of this box is not on this computer".to_owned())) }
+        local_desktop(self.ask_box(host, name, "connect").await?)
     }
 
     async fn ask_box(&self, host: &str, name: &str, action: &str) -> Result<Value, ApiError> {
         self.call_within(CHANGE_WITHIN, Method::POST, &path_of(&["boxes", "hosts", host, "boxes", name, action]), Some(json!({}))).await
     }
+}
+
+/// The desktop always opens through a port on this computer, so any other address in the answer is refused.
+fn local_desktop(answer: Value) -> Result<BoxConnection, ApiError> {
+    let Connected { connection } = understood(answer)?;
+    let is_local = Url::parse(&connection.desktop_url).is_ok_and(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
+    if is_local { Ok(connection) } else { Err(ApiError::Refused("the desktop of this box is not on this computer".to_owned())) }
 }
 
 fn gone(answer: Result<Value, ApiError>) -> Result<(), ApiError> {
