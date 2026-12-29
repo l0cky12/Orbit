@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { answers, openUsedWindow, settled } from "./shell.mjs";
+import { load } from "./vite.mjs";
+
+await openUsedWindow("");
+globalThis.CSS = {};
+globalThis.removeEventListener = () => {};
+globalThis.AudioContext = class {
+  state = "running";
+  async resume() {}
+  async close() {}
+};
+answers.follow = ({ updates }) => updates.onmessage({ kind: "opening", lastSeq: 0 });
+answers.voice_status = () => ({ engine: { state: "ready" } });
+answers.kokoro_installed = () => true;
+const { core, currentBot, start, view } = await load("/src/ui/session.ts");
+const { selectBot, startVoiceChat, endVoiceChat } = await load("/src/ui/actions.ts");
+const { refusalInCall } = await load("/src/ui/bot-voices.ts");
+const { changeVoice } = await load("/src/ui/voice.ts");
+await start();
+await settled();
+
+test("switching chats during connection and speech keeps the original call and microphone", async (t) => {
+  t.after(endVoiceChat);
+  const bot = currentBot();
+  const caller = bot.id;
+  const other = core.snapshot().bots.find(bot => bot.id !== caller && !bot.hidden).id;
+  const opened = [], starts = [], turns = [], stops = [], ended = [], spoken = [];
+  let updates;
+  const audio = Promise.withResolvers();
+  answers.follow_voice_call = (request) => { updates = request.updates; };
+  answers.speak_kokoro = ({ text }) => { spoken.push(text); return audio.promise; };
+  answers.open_voice_call = ({ call }) => { opened.push(call.botId); return "original"; };
+  answers.start_voice_call = (request) => { starts.push(request); return true; };
+  answers.take_call_turn = ({ callId, turn }) => turns.push({ callId, ...turn });
+  answers.stop_voice_call = ({ id }) => stops.push(id);
+  answers.end_voice_call = ({ callId }) => ended.push(callId);
+  changeVoice({ model: "moonshine-tiny" });
+  view.set({ prefs: { ...view.get().prefs, offlineCalls: true } });
+  startVoiceChat();
+  assert.equal(view.get().callStatus, "Connecting");
+  selectBot(other);
+  await settled();
+  assert.equal(view.get().callStatus, "Listening");
+  const transcript = text => starts[0].events.onmessage({ kind: "transcript", text });
+  transcript("How do I end call mode?");
+  selectBot(caller);
+  selectBot(other);
+  changeVoice({ engine: "deepgram" });
+  view.set({ prefs: { ...view.get().prefs, offlineCalls: false } });
+  assert.match(refusalInCall(bot, { source: "xai" }), /Offline/);
+  assert.equal(refusalInCall(currentBot(), { source: "xai" }), null);
+  startVoiceChat();
+  core.updateBot({ botId: caller, patch: { voice: { name: "Eve", source: "xai", id: "eve", speed: 1 } } });
+  updates.onmessage({ kind: "say", turnId: turns[0].turnId, text: "My reply." });
+  await settled();
+  assert.deepEqual(spoken, ["My reply."], "an offline call keeps its local voice after a synced change");
+  assert.deepEqual(opened, [caller]);
+  assert.equal(starts.length, 1);
+  assert.deepEqual(stops, []);
+  assert.deepEqual(ended, []);
+  transcript(" End call. ");
+  assert.equal(view.get().voiceChat, null);
+  transcript("Too late");
+  endVoiceChat();
+  audio.resolve([]);
+  assert.deepEqual(turns.map(({ callId, text }) => [callId, text]), [["original", "How do I end call mode?"]]);
+  assert.deepEqual(stops, [starts[0].id]);
+  assert.deepEqual(ended, ["original"]);
+  assert.equal(view.get().callStatus, "");
+});

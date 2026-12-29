@@ -31,6 +31,7 @@ function fixture(t) {
       sent.push({ ...turn, ...request });
       return request.promise;
     },
+    hangUp() { call.close(); },
     fail(error) { failed.push(error.message); call.close(); },
     status(value) { statuses.push(value); },
   });
@@ -138,6 +139,19 @@ test("approval stays visible and spoken consent cannot grant it", (t) => {
   assert.equal(statuses.at(-1), "Thinking");
   speak("and close the window");
   assert.equal(sent.length, 2);
+});
+
+test("only an unmuted standalone end call stops the conversation, even during an approval", (t) => {
+  const { call, speak, sent, update, failed } = fixture(t);
+  call.mute(true);
+  speak("End call");
+  call.mute(false);
+  speak("What does end call mean?");
+  update("waiting");
+  speak("  END CALL! ");
+  speak("Still there?");
+  assert.deepEqual(sent.map(({ text }) => text), ["What does end call mean?"]);
+  assert.deepEqual(failed, []);
 });
 
 test("silence, muted audio and device loss never send a transcript", (t) => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { moveMicrophone, rankMicrophones, type Microphone, type RankedMicrophone } from "../../core/voice/microphones";
 import { shell } from "../../native/bridge";
 import { TEST_SECONDS, testMicrophone, type MicrophoneTest, type TestStep } from "../../native/microphone-test";
+import { useView } from "../../ui/session";
 import { changeVoice } from "../../ui/voice";
 import { Icon } from "../Icon";
 import { Row, Section } from "./setting-rows";
@@ -21,6 +22,7 @@ const noteOf = (step: TestStep | null) => {
 };
 
 function TestRow({ microphones }: { microphones: readonly string[] }) {
+  const calling = useView((v) => v.voiceChat !== null);
   const [step, setStep] = useState<TestStep | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const test = useRef<MicrophoneTest>(null);
@@ -31,14 +33,14 @@ function TestRow({ microphones }: { microphones: readonly string[] }) {
   };
   return (
     <>
-      <Row label="Test microphone" note={noteOf(step)}>
+      <Row label="Test microphone" note={calling ? "End the call before testing the microphone" : noteOf(step)}>
         {step?.step === "recording" && (
           <div className="meter" role="progressbar" aria-label="Recording" aria-valuemin={0} aria-valuemax={TEST_SECONDS} aria-valuenow={step.seconds}>
             <i style={{ width: `${((step.seconds + 1) / TEST_SECONDS) * 100}%` }} />
           </div>
         )}
         <button
-          className="pill is-quiet" data-action="test-microphone" disabled={step?.step === "opening" || step?.step === "loading"}
+          className="pill is-quiet" data-action="test-microphone" disabled={calling || step?.step === "opening" || step?.step === "loading"}
           onClick={() => (step ? test.current?.next() : start())}
         >
           {step ? "Stop" : "Test"}

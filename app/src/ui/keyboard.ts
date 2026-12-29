@@ -9,7 +9,7 @@ import { openPalette } from "../components/dialogs/palette";
 import { openSettings } from "../components/dialogs/settings";
 import { openShortcuts } from "../components/dialogs/shortcuts";
 import {
-  cancelDictation, endVoiceChat, closeFind, closePanes, finishDictation, focusComposer, openFind, revisit, selectBot, startDictation, toggleDetails, toggleSidebar,
+  cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, revisit, selectBot, startDictation, toggleDetails, toggleSidebar,
 } from "./actions";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, toast, topDialog } from "./overlay-state";
@@ -72,7 +72,6 @@ function dismiss() {
   const { find, recording, replyTo, drawer } = view.get();
   if (find) closeFind();
   else if (recording) cancelDictation();
-  else if (view.get().voiceChat) endVoiceChat();
   else if (replyTo) view.set({ replyTo: null });
   else if (pageIsOpen()) closePage();
   else if (drawer) closePanes();

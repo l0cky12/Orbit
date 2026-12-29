@@ -64,6 +64,7 @@ interface CallIO {
   readonly voice: CallVoice;
   send(turn: CallTurn): Promise<void>;
   status(label: string): void;
+  hangUp(): void;
   fail(error: unknown): void;
 }
 
@@ -83,7 +84,7 @@ interface Turn {
 const textOf = ({ before, sentence }: Turn) => (before ? `${before} ${sentence}` : sentence);
 
 /** Turns what the microphone and agentd report into messages and speech. Only an answer to this call is spoken. */
-export function conversation({ voice, send, status, fail: report }: CallIO) {
+export function conversation({ voice, send, status, hangUp, fail: report }: CallIO) {
   let turn: Turn | null = null;
   /** The request whose action still ran when the caller asked something else. `later` is its answer, held until the caller has the other one. */
   let owner: (Turn & { later: string[] }) | null = null;
@@ -186,6 +187,7 @@ export function conversation({ voice, send, status, fail: report }: CallIO) {
       }
       hearing = Math.max(0, hearing - 1);
       const text = input.kind === "transcript" ? input.text.trim() : "";
+      if (/^end\s+call[.!?]?$/i.test(text)) return hangUp();
       if (text) hear(text, input.kind === "transcript" && input.goesOn === true);
       if (!hearing) voice.resume();
       watch();

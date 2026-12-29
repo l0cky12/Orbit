@@ -72,7 +72,7 @@ function BotChat({ bot }: { bot: Bot }) {
   const offer = useChatRoutineOffer(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   const status = useStatus(bot.id);
-  const mode = useView((v): ComposerMode => (v.voiceChat ? "voice" : v.recording ? "dictate" : "idle"));
+  const mode = useView((v): ComposerMode => (v.recording ? "dictate" : "idle"));
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
   const setup = useSetup(bot);

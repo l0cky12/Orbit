@@ -99,6 +99,7 @@ async function changeChats(pending: ChatChange, change: () => void | Promise<voi
 }
 
 export function deleteBot(botId: string) {
+  if (view.get().voiceChat?.botId === botId) return toast("End the call before deleting this bot");
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
@@ -117,6 +118,7 @@ export function deleteBot(botId: string) {
 }
 
 export function startOver() {
+  if (view.get().voiceChat) return toast("End the call before starting over");
   if (home) return;
   return changeChats("reset", () => core.reset(), () => {
     visits.clear();
@@ -199,8 +201,8 @@ export function sendMessage(text: string, attached?: {
 }
 
 export function canSendAgain(botId: string) {
-  const { voiceChat, recording } = view.get();
-  return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
+  const { recording } = view.get();
+  return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !recording;
 }
 
 export function sendAgain(botId: string, text: string) {
@@ -279,14 +281,15 @@ export function finishDictation() {
 }
 
 export function startVoiceChat() {
-  if (build.simulated) return view.set({ voiceChat: true, voiceMuted: false });
+  if (view.get().voiceChat) return;
   if (params.quick || params.point) return toast("Call in the main Skydocked window");
   const bot = currentBot();
+  if (build.simulated && bot) return view.set({ voiceChat: { botId: bot.id, mode: "standard", speech: "off" } });
   if (!bot || !canSendAgain(bot.id) || isInterviewing(bot.id)) return toast("Finish the current conversation step first");
   if (view.get().prefs.offlineCalls) return offerCall(bot);
   onceModelIsKnown(bot.id, () => {
     const current = currentBot();
-    if (!document.hidden && current?.id === bot.id && canSendAgain(bot.id)) offerCall(current);
+    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canSendAgain(bot.id)) offerCall(current);
   });
 }
 export function toggleMute() {
@@ -296,9 +299,9 @@ export function toggleMute() {
 }
 export function endVoiceChat() {
   if (!build.simulated) return hangUp();
-  const bot = currentBot();
-  view.set({ voiceChat: false });
-  if (bot) core.endVoiceChat(bot.id);
+  const { voiceChat } = view.get();
+  view.set({ voiceChat: null, voiceMuted: false });
+  if (voiceChat) core.endVoiceChat(voiceChat.botId);
 }
 
 export function saveFile({ name, type, text }: ExportFile) {

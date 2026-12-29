@@ -98,6 +98,8 @@ Each Bot has its own voice for calls and Play. Open the Bot's side panel and cho
 
 Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. The Bot starts to answer with its first sentence, while it still writes the rest. Speak again to interrupt. If you pause inside a sentence and go on, the Bot takes it as one message. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Skydocked reports that echo cancellation is unavailable.
 
+You can type in another chat, use a room or open Settings while you talk. The bar at the bottom right shows which Bot is listening. Say “end call” on its own or choose **End voice chat** in the bar. While muted, use the button.
+
 The words of a call stay out of the chat. After you hang up, the chat shows one line, such as **Call · 4 min**. Choose **Open** to read the report, which lists facts, decisions, corrections, actions and open questions. The Bot reads the same report before its next answer, so you can go on by typing or in another call. Until the report is saved, Skydocked keeps the words in a private file, and the Bot uses those instead. It deletes them once the report is saved.
 
 For the fastest answers, pick a model with an API key, because the Claude Code, Codex, Grok and OpenCode programs give a reply only when it is complete. On a computer without a fast processor, Piper answers sooner than Kokoro.

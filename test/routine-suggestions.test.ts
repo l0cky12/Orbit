@@ -400,13 +400,15 @@ it('pauses after a lost Google grant and lets the owner review the same source w
   const failed = (await blocked.settled()).lastTurn;
   expect(failed).toMatchObject({ status: 'failed', reason: expect.stringContaining('account or source approval has changed') });
   expect(failed?.reason).not.toContain('model call failed');
-  expect(await api.call('GET', path)).toMatchObject({ paused: true, nextRunAt: null });
+  const paused = await api.call<Routine>('GET', path);
+  expect(paused).toMatchObject({ paused: true, nextRunAt: null });
   expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
   await expect(api.call('PATCH', path, { paused: false })).rejects.toThrow(/account or source approval/);
   await connect('tasks');
   const proposal = await api.call<{ review: string }>('GET', access);
-  expect(proposal).toMatchObject({ state: 'changed', read: fixed, review: expect.any(String) });
-  for (const field of ['generation', 'route', 'connection', ANA.sub]) expect(JSON.stringify(proposal)).not.toContain(field);
+  expect(proposal).toEqual({
+    state: 'changed', read: { ...fixed, timezone: 'UTC' }, review: expect.stringMatching(/^[a-f0-9]{64}$/), updatedAt: paused.updatedAt,
+  });
   await expect(api.call('POST', access, { review: proposal.review, account: BO.email })).rejects.toThrow(/400/);
   await api.call('PATCH', path, { title: 'Edited elsewhere' });
   await expect(api.call('POST', access, { review: proposal.review })).rejects.toThrow(/changed/);

@@ -100,10 +100,10 @@ export async function afterRemoving(source: VoiceSource) {
 
 /** A call has the consent of the user for one service. Another one would get their replies without a question. */
 export function refusalInCall(bot: Bot, voice: VoiceRef): string | null {
-  const { voiceChat, prefs } = view.get();
-  if (!voiceChat || !isNative) return null;
-  if (prefs.offlineCalls && !packOf(voice.source)) return "Offline calls only use downloaded voices";
-  if (!hostedOf(voice.source) || providerOf(voice.source) === providerOf(voiceOfBot(bot).source)) return null;
+  const { voiceChat } = view.get();
+  if (voiceChat?.botId !== bot.id || !isNative) return null;
+  if (voiceChat.mode === "offline" && !packOf(voice.source)) return "Offline calls only use downloaded voices";
+  if (!hostedOf(voice.source) || providerOf(voice.source) === voiceChat.speech) return null;
   return `End the call before you switch to a voice from ${sourceNames[voice.source]}`;
 }
 

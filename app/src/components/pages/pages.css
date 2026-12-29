@@ -34,7 +34,7 @@
   position: fixed;
   z-index: 9;
   width: min(590px, 100vw - 24px);
-  bottom: 10px;
+  bottom: calc(10px + var(--call-space, 0px));
   padding: 6px;
   border-radius: 27px;
   border: 1px solid var(--divider-details);

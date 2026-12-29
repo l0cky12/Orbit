@@ -1,4 +1,4 @@
-import { hostedOf, packOf, providerOf, sourceNames } from "../core/voice/voices";
+import { packOf, providerOf, sourceNames } from "../core/voice/voices";
 import { askForVoice, voiceFailed } from "../components/details/VoicePicker";
 import { stopReading } from "../components/chat/reading";
 import { ask } from "../components/dialogs/form";
@@ -8,10 +8,10 @@ import { checkRoute, conversation, type CallMode } from "../core/voice/call";
 import { CLOUD_NAMES, speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { instructionsOf } from "../native/core";
-import { holdMicrophone, newRecordingId } from "../native/dictation";
+import { cancelActiveRecording, newRecordingId } from "../native/dictation";
 import { liveVoice } from "../native/live-speaking";
 import { hasSystemVoice, NO_VOICES } from "../native/speaking";
-import { stopSample, troubleOfBot, voiceOfBot } from "./bot-voices";
+import { refusalInCall, stopSample, troubleOfBot, voiceOfBot } from "./bot-voices";
 import { currentChoice, providers } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, native, view } from "./session";
@@ -69,8 +69,14 @@ export function offerCall(bot: Bot) {
     const status = (callStatus: string) => {
       if (!closed) view.set({ callStatus });
     };
-    // A new voice applies to the next reply. `check` ends the call when a service would hear it that the user did not agree to.
-    const voiceNow = () => voiceOfBot(core.snapshot().bots.find(({ id }) => id === bot.id) ?? bot);
+    const caller = () => core.snapshot().bots.find(({ id }) => id === bot.id);
+    // Synced settings can bypass the picker. Keep the last voice approved for this call.
+    let approved = voiceOfBot(now);
+    const voiceNow = () => {
+      const next = voiceOfBot(caller() ?? bot);
+      if (!refusalInCall(bot, next)) approved = next;
+      return approved;
+    };
     const load = async () => {
       const pack = packOf(voiceNow().source);
       if (pack) await shell.prepareKokoro(pack);
@@ -84,27 +90,19 @@ export function offerCall(bot: Bot) {
         void load().catch(() => {});
         if (callId) await shell.takeCallTurn(callId, turn);
       },
-      status, fail,
+      status, fail, hangUp: cancel,
     });
-    const check = () => {
-      const current = currentBot();
-      if (!current || !view.get().voiceChat) return cancel();
-      const now = route(current);
-      const staysHere = !hostedOf(voiceOfBot(current).source) && mode !== "offline";
-      if (JSON.stringify({ ...now, ...(staysHere && { speech }) }) !== JSON.stringify(fixed)) cancel();
-    };
     function cancel() {
       if (closed) return;
       closed = true;
       active = null;
-      leaveView();
       leaveCore();
       window.removeEventListener("pagehide", cancel);
       call.close();
       speaker.close();
       if (opening) void stop();
       endCall();
-      view.set({ voiceChat: false, voiceMuted: false, callStatus: "" });
+      view.set({ voiceChat: null, voiceMuted: false, callStatus: "" });
     }
     function endCall() {
       const ended = callId;
@@ -159,11 +157,10 @@ export function offerCall(bot: Bot) {
 
     stopReading();
     stopSample();
-    holdMicrophone({ cancel });
+    cancelActiveRecording();
     active = { cancel, mute };
-    view.set({ voiceChat: true, voiceMuted: false, callStatus: "Connecting" });
-    const leaveView = view.subscribe(check);
-    const leaveCore = core.subscribe(check);
+    view.set({ voiceChat: { botId: bot.id, mode, speech }, voiceMuted: false, callStatus: "Connecting" });
+    const leaveCore = core.subscribe(() => { if (!caller()) cancel(); });
     window.addEventListener("pagehide", cancel);
     void connect().catch(fail);
   };
