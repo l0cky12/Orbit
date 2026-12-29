@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { defaultBot } from "../core/default-bot";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
@@ -199,7 +200,8 @@ export const view = createStore<View>({
   callStatus: "",
   voiceMuted: false,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
-  selected: params.bot ?? savedView.selected,
+  // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
+  selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),
 });
 
 function content(): Saved {
@@ -297,7 +299,7 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
+const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? defaultBot(bots);
 
 export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 

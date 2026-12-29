@@ -51,6 +51,8 @@ export interface DialogOptions {
   readonly label?: string;
   readonly body: ReactNode;
   readonly onClose?: () => void;
+  /** Closing this dialog has a lasting effect, so only the user closes it. */
+  readonly staysOpen?: boolean;
 }
 
 export interface OpenDialog extends DialogOptions {
@@ -123,6 +125,14 @@ export function openDialog(options: DialogOptions) {
 export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) });
 
 export const closeDialog = () => topDialog()?.close();
+
+/** A dialog that holds another one waits for work that it cannot stop, such as a move to Skydocked Home. */
+export function closeOverlays() {
+  closeMenus();
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>("#overlays dialog[open]")) {
+    if (!dialog.matches("[data-stays-open], dialog dialog") && !dialog.querySelector("dialog[open]")) dialog.close();
+  }
+}
 
 let toastTimer = 0;
 let toastStart = 0;
