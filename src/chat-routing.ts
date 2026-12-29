@@ -30,11 +30,11 @@ function resolveChoice(text: string, topics: Topic[], question: Clarification) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-export function routeChat(text: string, topics: Topic[], explicit?: Topic, question?: Clarification): Route {
+export function routeChat(text: string, getTopics: () => Topic[], explicit?: Topic, question?: Clarification): Route {
   const stop = /^(?:please\s+)?(?:stop|cancel)(?:\s|[.!?]|$)/i.test(text);
   if (explicit) return { target: explicit, stop };
   if (question) {
-    const target = resolveChoice(text, topics, question);
+    const target = resolveChoice(text, getTopics(), question);
     if (target) return { target, stop: question.stop, instruction: question.text };
   }
   const reference =
@@ -44,7 +44,7 @@ export function routeChat(text: string, topics: Topic[], explicit?: Topic, quest
   if (!stop && !reference) return { stop: false };
   const sought = words(text);
   const ranked = new Map<string, { t: Topic; score: number }>();
-  for (const t of topics) {
+  for (const t of getTopics()) {
     if (stop && !t.active) continue;
     const request = words(t.request),
       result = words(t.answer);

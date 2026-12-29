@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mcpFolder } from '../src/config.js';
 import { RateLimited } from '../src/provider.js';
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
+import { ChatTasks } from '../src/chat-tasks.js';
 import { Cast, enlist, gate } from './cast.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
 import type { ApiClient } from '../src/client.js';
@@ -63,6 +64,35 @@ it('merges by arrival, binds quoted and natural replies, and never mixes model h
 
 const write = (path: string, content: string) => call('write_file', { path, content });
 const started = (e: AgentEvent) => e.kind === 'turn_started';
+
+it('reads topics only when needed and shares one lookup across clarification, ranking and Stop', async ({ onTestFinished }) => {
+  const { api } = await startInProcess(makeHome());
+  const root = (await enlist(api, 'Ember')).Ember!;
+  const { send, done } = client(api, root);
+  const lookup = vi.spyOn(ChatTasks.prototype as unknown as { topics: ChatTasks['topics'] }, 'topics');
+  onTestFinished(() => lookup.mockRestore());
+
+  await send('a', write('apples', 'red'));
+  await send('b', write('pears', 'green'));
+  await until('two approvals', async () => (await root.view()).approvals.length === 2);
+  const first = (await root.events()).find((e) => e.kind === 'turn_started' && e.turnId === 'a')!;
+  await send('queued', '> apples\n\nContinue editing', first.seq);
+  expect(lookup).not.toHaveBeenCalled();
+
+  await send('ambiguous', 'Stop');
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(await root.events()).toContainEqual(expect.objectContaining({ kind: 'chat_pending', turnId: 'ambiguous', clarify: expect.anything() }));
+  lookup.mockClear();
+  // A question is not a choice, so this also falls through to ranking.
+  await send('targeted', 'Stop apples?');
+  await done('a');
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(await root.events()).toContainEqual(expect.objectContaining({ kind: 'chat_cancel', turnId: 'queued' }));
+  expect((await root.view()).approvals).toHaveLength(1);
+  await send('stale', 'Stop', first.seq);
+  expect(await root.events()).toContainEqual(expect.objectContaining({ turnId: 'stale', notice: 'That request has already ended.' }));
+  await api.stopTurn(root.id, 'b');
+});
 
 it('keeps both approvals, detects stale writes, and restores a busy continuation after restart', async () => {
   const home = makeHome({ chatConcurrency: 1 });
