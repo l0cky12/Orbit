@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answers, emit, openWindow } from "./shell.mjs";
 import { load } from "./vite.mjs";
-import eggbot from "../src/core/templates/dr-eggbot.json" with { type: "json" };
+import templates from "../src/core/templates.json" with { type: "json" };
 
+const eggbot = templates.find(({ id }) => id === "dr-eggbot");
 const link = `orbit-bot://install/dr-eggbot/${eggbot.version}`;
 const { botTemplate } = await load("/src/core/templates.ts");
+const { ABOUT_LIMIT, BOT_NAME_LIMIT } = await load("/src/core/types.ts");
+const { instructionsOf } = await load("/src/native/core.ts");
 
 test("a link selects one bundled template and supplies no bot settings", () => {
   const bot = botTemplate(link);
@@ -15,6 +18,22 @@ test("a link selects one bundled template and supplies no bot settings", () => {
   assert.match(bot.instructions, /A drafter must not send/);
   for (const address of [link + "?instructions=other", link + "#x", link + "/extra", link + "1", "orbit-bot://install/other/1"]) {
     assert.equal(botTemplate(address), undefined);
+  }
+});
+
+test("every bundled template opens from its own link, fits the bot editor and starts no schedule", () => {
+  assert.deepEqual(templates.map(({ id }) => id), ["dr-eggbot", "email-inbox-manager", "overheard", "projects-manager", "researchy", "tradbot"]);
+  for (const { id, version, name, instructions } of templates) {
+    const address = `orbit-bot://install/${id}/${version}`;
+    const bot = botTemplate(address);
+    assert.equal(bot.templateId, id);
+    assert.equal(bot.name, name);
+    assert.ok(name.length <= BOT_NAME_LIMIT && bot.about.length <= ABOUT_LIMIT, id);
+    assert.equal(instructionsOf(bot), `The user calls you ${JSON.stringify(name)}.\n\n${instructions}`);
+    assert.ok(bot.suggestions.length > 0, id);
+    assert.equal(bot.routines, undefined);
+    assert.equal(botTemplate(`orbit-bot://install/${id}/${version + 1}`), undefined);
+    assert.equal(botTemplate(address + "?instructions=other"), undefined);
   }
 });
 
@@ -30,7 +49,6 @@ test("direct launches ask first, a return from the catalog installs once and pre
   const { openTemplates, watchTemplates } = await load("/src/native/templates.ts");
   const { parseBot } = await load("/src/core/saved.ts");
   const { profileOf } = await load("/src/native/home.ts");
-  const { instructionsOf } = await load("/src/native/core.ts");
   await start();
   const count = core.snapshot().bots.length;
   await watchTemplates();
@@ -38,11 +56,30 @@ test("direct launches ask first, a return from the catalog installs once and pre
   assert.equal(overlays.get().dialogs.at(-1).title, "Add Dr. Eggbot?");
   overlays.set({ dialogs: [] });
 
-  const follow = async () => {
+  const follow = async (address = link) => {
     openTemplates();
-    assert.equal(catalog.origin, "https://orbital-bot-templates.vercel.app");
-    await emit("deep-link://new-url", [link + "?" + catalog.hash.slice(1)]);
+    assert.equal(catalog.origin + catalog.pathname, "https://www.skydocked.com/bots");
+    await emit("deep-link://new-url", [address + "?" + catalog.hash.slice(1)]);
   };
+  for (const { id, version, name, instructions } of templates) {
+    if (id === eggbot.id) continue;
+    const address = `orbit-bot://install/${id}/${version}`;
+    await follow(address);
+    const added = currentBot();
+    assert.equal(added.templateId, id);
+    assert.equal(added.name, name);
+    assert.equal(added.instructions, instructions);
+    assert.equal(added.apps, undefined);
+    assert.deepEqual(added.routines, []);
+    assert.equal(overlays.get().dialogs.length, 0);
+    core.updateBot({ botId: added.id, patch: { instructions: "Edited by me" } });
+    await emit("deep-link://new-url", [address]);
+    assert.equal(currentBot().id, added.id);
+    assert.equal(currentBot().instructions, "Edited by me");
+    assert.equal(core.snapshot().bots.length, count + 1);
+    await core.deleteBot(added.id);
+  }
+
   await follow();
   const bot = currentBot();
   assert.equal(bot.name, "Dr. Eggbot");

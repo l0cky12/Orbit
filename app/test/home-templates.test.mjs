@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import eggbot from "../src/core/templates/dr-eggbot.json" with { type: "json" };
+import templates from "../src/core/templates.json" with { type: "json" };
 import { answers, emit, openWindow, settled } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
@@ -23,6 +23,8 @@ const { core, home, start } = await load("/src/ui/session.ts");
 const { runMainWindow } = await load("/src/native/desktop.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 const { openTemplates, watchTemplates } = await load("/src/native/templates.ts");
+
+const eggbot = templates.find(({ id }) => id === "dr-eggbot");
 
 test("Skydocked Home asks for direct links, waits for sync and accepts returns to the same account", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });

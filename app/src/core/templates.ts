@@ -1,11 +1,9 @@
 import { oneOf } from "../lib/parse";
 import { suggestions } from "./saved";
 import { COLORS, SHAPES, type BotDraft } from "./types";
-import eggbot from "./templates/dr-eggbot.json";
+import templates from "./templates.json";
 
-export const TEMPLATE_SITE = "https://orbital-bot-templates.vercel.app/";
-
-const templates = [eggbot];
+export const TEMPLATE_SITE = "https://www.skydocked.com/bots";
 
 export function botTemplate(address: string, from?: string): BotDraft | undefined {
   const suffix = from ? `?from=${from}` : "";
