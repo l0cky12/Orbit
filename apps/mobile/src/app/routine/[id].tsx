@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
 import type { Routine, Run } from '../../api/schema';
 import { relativeTime, routineControls, scheduleText } from '../../lib/when';
+import { RoutineHost } from '../../routines/RoutineHost';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
@@ -76,6 +77,7 @@ export default function RoutineScreen() {
         <>
           {!!error && <Label color="warn">History may be stale. Last contact {new Date(data.checkedAt).toLocaleString()}.</Label>}
           <Card style={styles.card}>
+            <RoutineHost />
             <View style={styles.line}>
               <View style={styles.grow}>
                 <Label variant="strong">{scheduleText(data.routine.schedule)}</Label>

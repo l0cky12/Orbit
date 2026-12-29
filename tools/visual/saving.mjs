@@ -5269,7 +5269,7 @@ check("Clear removes the drawings and keeps the screen", async (t) => {
 check("Escape dismisses Point & Chat at once, also while it answers", async (t) => {
   await t.type("Where do I export?");
   await t.key("Enter");
-  await t.key("Escape");
+  await t.key("Escape", { navigates: true });
   await t.until(`!document.querySelector(".pac") && document.querySelector("#composer-input")`);
 }, POINT);
 check("a 3D model turns with the mouse and the arrow keys", async (t) => {

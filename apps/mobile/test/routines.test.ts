@@ -141,6 +141,15 @@ test('a new routine needs a title and a prompt, and is sent whole', async () => 
   expect(client.createRoutine).toHaveBeenCalledWith({ title: 'Plan', prompt: 'Plan the day', schedule: cron('0 9 * * 1-5') });
 });
 
+test('start paused is sent at creation and editing never changes the saved pause state', async () => {
+  const client = fakeClient();
+  const draft = { ...draftOf(routine), startPaused: true, botId: 'pip' };
+  const created = await saveDraft(client, draft, null);
+  expect(client.createRoutine).toHaveBeenCalledWith(expect.objectContaining({ paused: true, botId: 'pip' }));
+  await saveDraft(client, { ...draftOf(created), title: 'Updated' }, created);
+  expect(client.updateRoutine).toHaveBeenCalledWith(created.id, { title: 'Updated' });
+});
+
 test('spaces around the title or prompt are not a change', () => {
   const opened = draftOf(routine);
   expect(isChanged({ ...opened, title: 'Plan ', prompt: ' Plan the day\n' }, routine)).toBe(false);

@@ -58,7 +58,7 @@ function RoutineCard({ routine }: { routine: Routine }) {
 export default function Routines() {
   const router = useRouter();
   const client = useClient();
-  const resource = useResource(client.routines);
+  const resource = useResource(client.routines, 10_000);
   const { data, error, reload } = resource;
   const isTooOld = isUnsupported(error);
   const [isAdding, setAdding] = useState(false);
@@ -71,6 +71,7 @@ export default function Routines() {
     <Screen title="Routines" resource={resource} action={data && !isTooOld && <IconButton icon="plus" label="New routine" onPress={() => setAdding(true)} />}>
       {isTooOld && <Notice icon="arrow.down.circle" title="Update Skydocked to use routines" text="The version on your computer does not have routines yet. Chats still work." />}
       {error && !isTooOld ? <Trouble error={error} onRetry={() => void reload()} /> : null}
+      {!!error && data && <Label color="warn">Routine schedules may be stale.</Label>}
       {data?.length === 0 && <Notice icon="clock" title="No routines yet" text="A routine is a task that Skydocked does on a schedule. Tap + to make one." />}
       {data?.map((routine) => <RoutineCard key={routine.id} routine={routine} />)}
       {isAdding && <RoutineEditor routine={null} onClose={() => setAdding(false)} onSaved={openNew} />}

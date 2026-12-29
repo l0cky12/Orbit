@@ -11,6 +11,7 @@ import { confirmDiscard, useSave } from '../ui/editing';
 import { Label } from '../ui/Label';
 import { Sheet } from '../ui/Sheet';
 import { draftOf, isChanged, isComplete, isScheduleChanged, saveDraft, type Draft } from './edit';
+import { RoutineHost } from './RoutineHost';
 import { ScheduleBuilder, SchedulePreview } from './ScheduleBuilder';
 import { writeSchedule } from './schedule-draft';
 import { previewOf } from './schedule-preview';
@@ -87,13 +88,22 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
       ) : (
         <>
           <ScheduleBuilder draft={draft.when} disabled={isSaving} onChange={(when) => change({ when })} />
-          <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? false} />
+          <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? draft.startPaused ?? false} />
         </>
       )}
       <View style={styles.alerts}>
         <Label style={styles.alertLabel}>Alert only when the result changes</Label>
         <Switch accessibilityLabel="Alert only when the result changes" value={draft.changeAlerts} disabled={isSaving} onValueChange={(changeAlerts) => change({ changeAlerts })} />
       </View>
+      {!routine && (
+        <>
+          <RoutineHost />
+          <View style={styles.alerts}>
+            <Label style={styles.alertLabel}>Start paused to test with Run now and compare the reply on both devices</Label>
+            <Switch accessibilityLabel="Start paused" value={!!draft.startPaused} disabled={isSaving} onValueChange={(startPaused) => change({ startPaused })} />
+          </View>
+        </>
+      )}
       {problem && (
         <Label variant="small" color="danger" accessibilityRole="alert">
           {problem}

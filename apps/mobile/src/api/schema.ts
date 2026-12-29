@@ -110,7 +110,7 @@ export type SkillList = z.infer<typeof SkillList>;
 export const Skill = SkillSummary.extend({ instructions: z.string(), files: z.array(z.string()).default([]) });
 export type Skill = z.infer<typeof Skill>;
 export type SkillText = Pick<Skill, 'name' | 'description' | 'instructions'>;
-export type RoutineDraft = Pick<Routine, 'title' | 'prompt' | 'botId' | 'changeAlerts'> & { schedule: Schedule };
+export type RoutineDraft = Pick<Routine, 'title' | 'prompt' | 'botId' | 'changeAlerts'> & { schedule: Schedule; paused?: boolean };
 
 export const LibraryFile = z.object({ path: z.string(), type: z.string(), size: z.number(), modifiedAt: z.string() });
 export type LibraryFile = z.infer<typeof LibraryFile>;

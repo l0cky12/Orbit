@@ -87,7 +87,15 @@ docker build --tag orbit-box:home-test --file docker/orbit-box-debian13/Dockerfi
 ORBIT_HOME_TEST_IMAGE=orbit-box:home-test ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
 ```
 
-Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. With the mobile flag, the iPhone client pairs before a forced scheduled slot. It checks the fake provider’s unique reply, run ID and start time before and after a box outage, then reads the laptop's reply and retries a message. This runs under Node and does not verify a powered-off laptop, physical phone or push delivery. The desktop sees one copy. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
+Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
+
+With the mobile flag, the iPhone client pairs, checks for empty history and loses network access before the slot. After reconnecting it checks for exactly one run and one matching fake reply, then repeats the check after a box restart. It also retries a message and verifies that the desktop sees one copy. This runs under Node and does not verify a powered-off laptop, physical phone or push delivery.
+
+By default the test advances the slot in the database. To wait for an actual one-minute interval with a local test host, run the following after installing the root and mobile dependencies. The report includes the marker, run ID, scheduled time, start time and reconnect time.
+
+```sh
+ORBIT_HOME_TEST_REAL_SLOT=1 ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
+```
 
 For the client checks, build the daemon first. The desktop tests need Chromium and the [Linux desktop build dependencies](install.md). The mobile tests run the iPhone client code under Node.
 
