@@ -97,7 +97,7 @@ export const RoutineFields = z.strictObject({
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
-const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);

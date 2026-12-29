@@ -1,5 +1,6 @@
 import { activeRun } from "../../core/routines";
 import type { Bot, Routine, Suggestion } from "../../core/types";
+import { isNative } from "../../native/bridge";
 import { sendMessage, toggleRoutine } from "../../ui/actions";
 import { useCapture } from "../../ui/capture";
 import { mode, useView, useWorld, view } from "../../ui/session";
@@ -56,7 +57,7 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
       {!localTrigger && <Switch
         on={routine.on}
         label={routine.title}
-        onToggle={() => void toggleRoutine(bot.id, routine)}
+        onToggle={() => isNative && !routine.on ? openRoutines(bot.id, routine.id) : void toggleRoutine(bot.id, routine)}
         data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
       />}
     </div>
