@@ -382,6 +382,7 @@ The daemon checks that everyone can download `byoBoxImage` before it creates any
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+If a Hetzner box starts with `run_command` unavailable, see [Recover command execution on an existing Hetzner box](hetzner-recovery.md).
 
 ## Commands
 

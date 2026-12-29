@@ -75,11 +75,11 @@ export function offerCall(bot: Bot) {
       if (pack) await shell.prepareKokoro(pack);
     };
     const call = conversation({
-      send: (turnId, text) => {
+      send: (turnId, text, owner) => {
         // An interruption or a new choice of voice leaves no model loaded. Load it while the Bot thinks.
         void load().catch(() => {});
         return shell.sendMessage({
-          botId: bot.id, botName: bot.name, turnId, text, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }),
+          botId: bot.id, botName: bot.name, turnId, text, instructions: fixed.instructions, voiceCall: mode, ...(owner && { replyTo: owner }), ...(selection && { selection }),
         });
       },
       stop: (turnId) => shell.stopTurn({ botId: bot.id, turnId }),

@@ -33,8 +33,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Skydocked uses the microphone when you tap the microphone button in a chat, and types what you say in the message. You check the text before you send it.",
-          "speechRecognitionPermission": "Skydocked turns what you say into text for your message. When this iPhone can, it does this on the iPhone, so the recording does not leave it."
+          "microphonePermission": "Skydocked uses the microphone for dictation and calls. Review dictation before sending. Calls send recognized text automatically to your chat.",
+          "speechRecognitionPermission": "Calls require on-device speech recognition. Dictation uses on-device recognition when available."
         }
       ],
       ["expo-splash-screen", { "image": "./assets/splash.png", "imageWidth": 120, "backgroundColor": "#f7f8fd", "dark": { "image": "./assets/splash.png", "backgroundColor": "#0f111a" } }]

@@ -9,9 +9,9 @@ const tick = () => new Promise(setImmediate);
 function fixture(t) {
   const sent = [], stops = [], heard = [], failed = [], statuses = [];
   const call = conversation({
-    send(id, text) {
+    send(id, text, owner) {
       const request = Promise.withResolvers();
-      sent.push({ id, text, ...request });
+      sent.push({ id, text, owner, ...request });
       return request.promise;
     },
     async stop(id) { stops.push(id); },
@@ -185,4 +185,60 @@ test("Kokoro keeps a brief opening with its reply without buffering a long answe
 
 test("common titles do not add a pause before a name", () => {
   assert.deepEqual(spokenSentences("Dr. Green lives in St. Louis. Is it 3.5 miles away?"), ["Dr. Green lives in St. Louis.", "Is it 3.5 miles away?"]);
+});
+
+test("a tool stays with its caller while a second reply plays, even if the tool finishes first", t => {
+  const { say, start, event, sent, heard, stops, failed } = fixture(t);
+  say("Read notes"); start();
+  const owner = sent[0].id;
+  event("tool_started", { turnId: owner, callId: "read" });
+  say("Capital of France?"); start();
+  const second = sent[1].id;
+  assert.equal(sent[1].owner, owner);
+  assert.deepEqual(stops, []);
+  const answer = (turnId, text) => event("assistant_message", { turnId, content: [{ type: "text", text }] });
+  answer("another-call", "Wrong call.");
+  event("tool_result", { turnId: owner, callId: "read", status: "ok" });
+  answer(owner, "Blue heron.");
+  event("turn_ended", { turnId: owner, status: "completed" });
+  assert.equal(heard.length, 0);
+  answer(second, "Paris.");
+  event("turn_ended", { turnId: second, status: "completed" });
+  heard[0].ended();
+  answer(owner, "Blue heron.");
+  assert.deepEqual(heard.map(clip => clip.sentences), [["Paris."], ["Blue heron."]]);
+  assert.deepEqual(failed, []);
+});
+
+test("barge-in stops only the side answer and hang-up stops both owned turns without late playback", t => {
+  const { call, say, start, event, sent, heard, stops } = fixture(t);
+  say("Read notes"); start();
+  const owner = sent[0].id;
+  event("tool_started", { turnId: owner, callId: "read" });
+  say("Capital of France?"); start();
+  say("Actually, Spain?");
+  assert.deepEqual(stops, [sent[1].id]);
+  event("turn_ended", { turnId: sent[1].id, status: "cancelled" });
+  start();
+  assert.equal(sent[2].owner, owner);
+  call.close();
+  assert.deepEqual(stops, [sent[1].id, sent[2].id, owner]);
+  event("assistant_message", { turnId: owner, content: [{ type: "text", text: "late" }] });
+  assert.equal(heard.length, 0);
+});
+
+test("an unrelated question leaves the approval on screen after the answer and hang-up", t => {
+  const { call, say, start, event, sent, heard, stops, statuses } = fixture(t);
+  say("Write a note"); start();
+  event("waiting_approval", { turnId: sent[0].id, callId: "write" });
+  say("Capital of France?"); start();
+  assert.equal(sent[1].owner, sent[0].id);
+  event("assistant_message", { turnId: sent[1].id, content: [{ type: "text", text: "Paris." }] });
+  event("turn_ended", { turnId: sent[1].id, status: "completed" });
+  heard[0].ended();
+  assert.equal(statuses.at(-1), "Review in chat");
+  say("yes");
+  call.close();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(stops, []);
 });

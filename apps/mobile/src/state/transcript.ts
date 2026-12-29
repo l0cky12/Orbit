@@ -30,7 +30,7 @@ export type Call = {
 };
 export type Entry =
   | { kind: 'user'; id: string; turnId: string; text: string; at: number }
-  | { kind: 'assistant'; id: string; text: string; model: string; at: number }
+  | { kind: 'assistant'; id: string; turnId?: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
   | { kind: 'teammate'; id: string; name: string; text: string; at: number }
   | Call
@@ -97,7 +97,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         break;
       case 'assistant_message': {
         const text = event.content.flatMap((block) => (block.type === 'text' && block.text?.trim() ? [block.text] : [])).join('\n\n');
-        if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, text, model: event.model, at });
+        if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text, model: event.model, at });
         break;
       }
       case 'tool_call': {

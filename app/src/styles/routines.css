@@ -13,6 +13,8 @@
 .routine-checks { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 12px 0; font-size: var(--small-size); }
 .routine-checks dt { color: var(--text-soft); }
 .routine-checks dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.routine-host { overflow-wrap: anywhere; }
+.routine-host summary { cursor: pointer; }
 .routine-paused { margin-top: 4px; color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); }
 .routine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 12px; }
 .routine-actions .pill { height: 32px; }

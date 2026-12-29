@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { ANTHROPIC_KEY_NAME, noKey, type FoundKey } from './api-keys.js';
-import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
+import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
 import { publicEffort, type ListedModel } from './selection.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
@@ -86,7 +86,7 @@ export class AnthropicProvider implements Provider {
     this.#effort = options.effort;
   }
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const stream = this.#client.messages.stream(
       {
         model: this.#model,
@@ -106,6 +106,7 @@ export class AnthropicProvider implements Provider {
       },
       { signal },
     );
+    if (listener?.onText) stream.on('text', listener.onText);
     const message = await stream.finalMessage().catch((error: unknown) => {
       throw failureFrom(error, this.#keyName);
     });

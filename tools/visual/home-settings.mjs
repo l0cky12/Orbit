@@ -101,6 +101,18 @@ check("opening an empty account leaves the move available until the first explic
 
 const openSettings = (t, page) => t.key(",", { ctrl: true }).then(() => t.click(`[data-page="${page}"]`));
 
+check("a local schedule warns about sleep and offers a paused test before creation", async (t) => {
+  await launch(t, false);
+  await t.act("add-routine");
+  await t.see(".dialog-routine", "Sleep or shutdown stops local checks");
+  await t.see(".dialog-routine", "Provider: fake");
+  await t.click(".dialog-routine [name=startPaused]");
+  await t.click(".dialog-routine [name=title]");
+  await t.type("Morning check");
+  await t.click(".dialog-routine [type=submit]");
+  await t.until("calls.some(c => c.command === 'create_routine' && c.args.routine.paused === true)");
+}, { query: "theme=dark" });
+
 check("event routines move paused and offer a timed schedule instead of a disconnected trigger", async (t) => {
   const schedule = { kind: "event", source: { kind: "webhook", signing: "standard" }, filter: [], cooldownSeconds: 0, maxRunsPerHour: 10 };
   const routine = { id: "alert", botId: "ada", title: "Review the alert", prompt: "Review the alert", paused: true, schedule };
@@ -125,6 +137,10 @@ check("event routines move paused and offer a timed schedule instead of a discon
   await t.gone(".dialog-routine");
   await t.act("new-routine");
   await t.see(".dialog-routine", "New routine");
+  await t.see(".dialog-routine", "owner@orbit.test");
+  await t.see(".dialog-routine", "Hosting charges may apply");
+  await t.see(".dialog-routine", "Provider: fake");
+  await t.see(".dialog-routine", "Check iPhone pairing");
   assert.equal(await t.evaluate("document.querySelectorAll('.dialog-routine[open]:not(.is-closing) [value=event]').length"), 0);
   assert.equal(await t.evaluate("calls.some(c => c.command === 'google_overview')"), false);
 }, { query: "theme=dark" });

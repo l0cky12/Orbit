@@ -23,8 +23,11 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
+/** Only visible text deltas. The returned reply remains authoritative. */
+export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+
 export interface Provider {
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);

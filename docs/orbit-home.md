@@ -63,6 +63,12 @@ To go back to the snapshot taken at the move, first have the operator permanentl
 3. For the first move, with Skydocked still closed, rename the signed-out `home.json` in `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.l0cky12.Orbit` to an unused backup name. Without a selection file the desktop opens the original documents and session map. Keep the separate `local-1` folder. Later local generations use `local-N/agentd` and their matching `local-N` documents. For a later move, restore the signed-out selection for that generation together with its directories.
 4. Reopen Skydocked and check the expected Bot and chat before enabling routines. The restore pauses routines and advances cron jobs to their next future occurrence. It skips work that the old server may already have run.
 
+## Check a schedule before leaving your computer off
+
+On desktop, create a routine and check the host and provider above **Create**. A separate box listed under Boxes does not move a local schedule. Local checks need this computer awake and agentd running. On Home, the box must stay available. Hosting and provider fees can apply even when your computer is off.
+
+Choose **Start paused**, then open the routine in **Routines**. Sign in to the same Home account on your iPhone. Choose **Run now** once with harmless instructions. This runs the actual job and can incur charges. Compare the run time and reply on both devices before choosing **Resume**. Check the next **On schedule** result separately to confirm the schedule fired.
+
 ## Try the round trip without a Cloud account
 
 On Linux with Node 24, in a clean checkout, run the following commands. The test creates disposable directories and two test subscriptions. It uses the real control plane, bridge and daemon with stand-ins for billing, hosting and model calls.
@@ -81,7 +87,7 @@ docker build --tag orbit-box:home-test --file docker/orbit-box-debian13/Dockerfi
 ORBIT_HOME_TEST_IMAGE=orbit-box:home-test ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
 ```
 
-Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. With the mobile flag, the phone reads the laptop's reply and retries a message. The desktop sees one copy. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
+Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. With the mobile flag, the iPhone client pairs before a forced scheduled slot. It checks the fake provider’s unique reply, run ID and start time before and after a box outage, then reads the laptop's reply and retries a message. This runs under Node and does not verify a powered-off laptop, physical phone or push delivery. The desktop sees one copy. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
 
 For the client checks, build the daemon first. The desktop tests need Chromium and the [Linux desktop build dependencies](install.md). The mobile tests run the iPhone client code under Node.
 
