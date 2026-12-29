@@ -240,7 +240,10 @@ export class EventLog {
           (SELECT MAX(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq
             AND kind = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL),
           (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
-            AND kind = 'assistant_message')
+            AND kind = 'assistant_message'),
+          -- One failed step is enough to know that the run was not uneventful.
+          (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'tool_result' AND json_extract(body, '$.status') != 'ok')
         ) ORDER BY seq`)
       .all({ sessionId, seq, completed: Number(status === 'completed') });
     const events = this.#load(rows);

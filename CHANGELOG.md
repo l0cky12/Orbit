@@ -77,7 +77,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
-- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Skydocked
+- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. What happens in quiet hours arrives as one message when they end, and a routine with nothing to report stays silent. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Skydocked
 - **Ask Skydocked** and **Send to Bot** for Siri, Shortcuts, and the iPhone share sheet, and `orbit://` links to a Bot, a chat, or a card
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
