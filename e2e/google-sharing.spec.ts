@@ -365,9 +365,10 @@ test.describe("agentd", () => {
     await page.route("**/v1/slack", (route) => route.fulfill({ json: { workspaces: [] } }));
     await page.route("**/v1/google", (route) => route.fulfill({ json: { configured: true, services: [{ id: "docs", label: "Google Docs", description: "Documents", accounts: [] }], login: null } }));
     await openApp(page, "/?demo&agentd");
-    await page.keyboard.press("Control+Shift+M");
+    await openSettingsPage(page, "permissions");
     await expect(card(page).getByRole("alert")).toContainText("could not check who may receive your Google data");
     await expect(card(page).getByRole("button", { name: /sharing Google data/ })).toHaveCount(0);
+    await returnToApps(page);
     await apps(page).getByRole("button", { name: "Connect Google Docs" }).click();
     await expect(page.locator(".toast", { hasText: "Google was not connected" })).toBeVisible();
     await expect(page.getByRole("dialog", { name: /Share Google data/ })).toHaveCount(0);
