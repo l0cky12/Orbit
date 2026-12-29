@@ -1,5 +1,12 @@
 import type { Connector, Preset, ServerView, TailnetAccount } from "../../core/connectors/types";
 
+export function maskedEmail(login: string): string {
+  const at = login.lastIndexOf("@");
+  if (at < 0) return login;
+  const prefix = Array.from(login.slice(0, at)).slice(0, -1).slice(0, 6).join("");
+  return prefix + "*******" + login.slice(at);
+}
+
 export const LEGACY_WORKSPACE = "google-workspace";
 
 export const oauthOf = (server: ServerView) => (server.type === "http" && server.auth.type === "oauth" ? server.auth : null);

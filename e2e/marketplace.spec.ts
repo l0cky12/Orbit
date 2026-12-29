@@ -91,8 +91,10 @@ test("connect and remove a simulated account, then open the templates website", 
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
   await dialog.getByRole("button", { name: "1 connected" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
-  await dialog.getByRole("button", { name: "Remove ana@example.com from Gmail" }).click();
+  await dialog.getByRole("button", { name: "View Gmail details" }).click();
+  await dialog.getByRole("button", { name: "Remove an*******@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await dialog.getByRole("button", { name: "Back to apps" }).click();
   await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
   await page.context().route("https://www.skydocked.com/bots", (route) => route.fulfill({ body: "Catalog" }));
   const opened = page.context().waitForEvent("page");
@@ -561,6 +563,9 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
   await expect(manage.locator('[data-account-state="connected"]')).toHaveCount(1);
   await manage.getByRole("button", { name: "Add another account" }).click();
   await expect(manage.locator('[data-account-state="connected"]')).toHaveCount(2);
+  await expect(manage.getByText("yo*******@example.com · Default")).toBeVisible();
+  await expect(manage.getByText("yo*******@work.example")).toBeVisible();
+  await expect(manage).not.toContainText("you@");
   await page.keyboard.press("Escape");
   await detail.getByRole("button", { name: "Uninstall" }).click();
   await page.getByRole("dialog", { name: "Uninstall Tailscale?" }).getByRole("button", { name: "Uninstall" }).click();
@@ -572,7 +577,7 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
 test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
-  await expect(apps.getByText("ana@example.com · Default")).toBeVisible();
+  await expect(apps.locator('[data-google-service="gmail"] [data-account-state="connected"]')).toBeVisible();
   await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Use ana@example.com" }).click();
   await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);

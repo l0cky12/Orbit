@@ -33,7 +33,7 @@ test.describe("simulated app", () => {
     const gmail = apps(page).locator('[data-google-service="gmail"]');
     const calendar = apps(page).locator('[data-google-service="calendar"]');
     await gmail.getByRole("button", { name: "Connect Gmail" }).click();
-    await expect(gmail.getByText("ana@example.com · Default")).toBeVisible();
+    await expect(gmail.getByText("Connected", { exact: true })).toBeVisible();
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(row(page, CLAUDE).locator("[data-sharing-chosen]")).toBeVisible();
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
@@ -44,11 +44,14 @@ test.describe("simulated app", () => {
     await search.clear();
     await expect(consentFor(page)).toHaveCount(0);
     await expect(calendar.getByText("Connecting...")).toBeVisible();
-    await expect(calendar.getByText("ana@example.com · Default")).toBeVisible();
-    await gmail.getByRole("button", { name: "Add another account to Gmail" }).click();
+    await expect(calendar.getByText("Connected", { exact: true })).toBeVisible();
+    await gmail.getByRole("button", { name: "View Gmail details" }).click();
+    const detail = page.getByRole("region", { name: "Gmail" });
+    await detail.getByRole("button", { name: "Add another account to Gmail" }).click();
     await expect(consentFor(page)).toHaveCount(0);
-    await expect(gmail.getByText("Connecting...")).toBeVisible();
-    await expect(gmail.getByText("Connected", { exact: true })).toHaveCount(2);
+    await expect(detail.getByText("Connecting...")).toBeVisible();
+    await expect(detail.getByText("Connected", { exact: true })).toHaveCount(2);
+    await detail.getByRole("button", { name: "Back to apps" }).click();
     await card(page).screenshot({ path: info.outputPath("google-sharing-card.png") });
   });
 
@@ -56,7 +59,7 @@ test.describe("simulated app", () => {
     await openApps(page);
     const docs = apps(page).locator('[data-google-service="docs"]');
     await docs.getByRole("button", { name: "Connect Google Docs" }).click();
-    await expect(docs.getByText("ana@example.com · Default")).toBeVisible();
+    await expect(docs.getByText("Connected", { exact: true })).toBeVisible();
     const stop = card(page).getByRole("button", { name: `Stop sharing Google data with ${CLAUDE}` });
     await stop.click();
     const confirm = page.getByRole("dialog", { name: `Stop sharing Google data with ${CLAUDE}?` });
@@ -72,9 +75,12 @@ test.describe("simulated app", () => {
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
     await expect(row(page, CODEX).locator("[data-sharing-state]")).toHaveText("Sharing");
     await expect(apps(page).getByText(/Only providers with sharing on can receive Google data/)).toBeVisible();
-    await expect(docs.getByText("ana@example.com · Default")).toBeVisible();
-    await docs.getByRole("button", { name: "Add another account to Google Docs" }).click();
-    await expect(docs.getByText("Connected", { exact: true })).toHaveCount(2);
+    await expect(docs.getByText("Connected", { exact: true })).toBeVisible();
+    await docs.getByRole("button", { name: "View Google Docs details" }).click();
+    const detail = page.getByRole("region", { name: "Google Docs" });
+    await detail.getByRole("button", { name: "Add another account to Google Docs" }).click();
+    await expect(detail.getByText("Connected", { exact: true })).toHaveCount(2);
+    await detail.getByRole("button", { name: "Back to apps" }).click();
     await expect(row(page, CLAUDE).locator("[data-sharing-state]")).toHaveText("Not sharing");
   });
 
@@ -157,15 +163,17 @@ async function daemon(page: Page, setup: Setup = {}) {
 test.describe("agentd", () => {
   test("reconnect supports an older daemon that requests a named provider", async ({ page }) => {
     const { writes } = await daemon(page, { signedOut: true });
-    await apps(page).getByRole("button", { name: "Reconnect ana@example.com to Google Docs" }).click();
-    await expect(apps(page).getByText("Connecting...").first()).toBeVisible();
+    await apps(page).getByRole("button", { name: "View Google Docs details" }).click();
+    await apps(page).getByRole("button", { name: "Reconnect an*******@example.com to Google Docs" }).click();
+    await expect(page.getByRole("region", { name: "Google Docs" }).getByText("Connecting...")).toBeVisible();
     expect(writes).toEqual([["POST", "/v1/google/login", { service: "docs", account: "1001", attempt: expect.any(String), shareWith: "claude" }]]);
   });
 
   test("an approved provider connects with no question and no grant", async ({ page }) => {
     const { writes } = await daemon(page, { allowed: true });
+    await apps(page).getByRole("button", { name: "View Google Docs details" }).click();
     await apps(page).getByRole("button", { name: "Add another account to Google Docs" }).click();
-    await expect(apps(page).getByText("Connecting...").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Google Docs" }).getByText("Connecting...")).toBeVisible();
     await expect(consentFor(page)).toHaveCount(0);
     expect(writes.map(([method, path]) => `${method} ${path}`)).toEqual(["POST /v1/google/login"]);
   });
@@ -204,9 +212,11 @@ test.describe("agentd", () => {
   test("a late answer to a cancel leaves the next sign-in on the page", async ({ page }) => {
     await daemon(page, { allowed: true, lateCancelAnswer: true });
     const tasks = apps(page).locator('[data-google-service="tasks"]');
+    await apps(page).getByRole("button", { name: "View Google Docs details" }).click();
     await apps(page).getByRole("button", { name: "Add another account to Google Docs" }).click();
     const answered = page.waitForResponse("**/v1/google/login/cancel");
     await apps(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await apps(page).getByRole("button", { name: "Back to apps" }).click();
     await tasks.getByRole("button", { name: "Connect Google Tasks" }).click();
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(tasks.getByText("Connecting...")).toBeVisible();
@@ -263,8 +273,9 @@ test.describe("agentd", () => {
   test("unavailable sharing settings allow sign-in without a grant", async ({ page }) => {
     const { writes } = await daemon(page, { readFails: true });
     await expect(card(page).getByRole("alert")).toContainText("could not check who may receive your Google data");
+    await apps(page).getByRole("button", { name: "View Google Docs details" }).click();
     await apps(page).getByRole("button", { name: "Add another account to Google Docs" }).click();
-    await expect(apps(page).getByText("Connecting...").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Google Docs" }).getByText("Connecting...")).toBeVisible();
     expect(writes).toEqual([["POST", "/v1/google/login", { service: "docs", attempt: expect.any(String) }]]);
   });
 
