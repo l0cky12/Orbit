@@ -58,6 +58,10 @@ impl Resident {
         Ok(Self(send))
     }
 
+    pub fn is_running(&self) -> bool {
+        !self.0.is_closed()
+    }
+
     pub async fn hear(&self, sound: &[u8]) -> Answer<String> {
         let (answer, text) = oneshot::channel();
         self.0.send((sound.to_vec(), answer)).await.map_err(|_| ended())?;

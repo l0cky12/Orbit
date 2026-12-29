@@ -36,8 +36,10 @@ If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains
 
 1. Open **Settings > Voice > Models** and choose **Moonshine Tiny** for local English recognition. The app uses it automatically when it is already installed and no recognition model was chosen.
 2. Under **Microphone**, move your preferred device to the top and choose **Test**. The recording plays locally and is discarded. If audio is missing, check **Windows Settings > Privacy & security > Microphone > Let desktop apps access your microphone**.
-3. In **Read aloud**, download a voice pack. In the Bot’s side panel, choose **Voice** and preview a speaker. Use headphones to prevent the reply from feeding back into the microphone.
+3. In **Read aloud**, download a voice pack. In the Bot’s side panel, choose **Voice** and preview a speaker.
 4. Choose **Start voice chat** beside the composer. A chat provider must be configured. For a fully local call, choose an installed Ollama chat model and enable **Offline calls only**.
+
+During a call, Skydocked removes what your speakers play from the microphone. It uses the default output device. If you play the reply on another device, use headphones.
 
 Windows x64 uses WASAPI capture and the downloaded sherpa-onnx runtime. Custom whisper-cli executables remain Linux-only.
 

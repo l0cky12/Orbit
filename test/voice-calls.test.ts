@@ -339,6 +339,34 @@ describe('voice calls', () => {
     expect((await Ember!.events()).map(({ kind }) => kind)).toEqual(['session_created', 'tool_call', 'tool_started', 'tool_result', 'call_ended', 'call_report']);
   });
 
+  it('gives a change that was asked for during an action to the request that runs it', async () => {
+    const { release } = heldRead(false);
+    const cast = new Cast((scene) => {
+      if (isReport(scene)) return 'Facts';
+      if (scene.request.tools.length === 0) return 'Okay, I will.';
+      if (scene.results.length === 0) return { tool: 'read_file', input: { path: 'notes' } };
+      return messagesIn(scene).includes('in capitals') ? 'BLUE HERON.' : 'Blue heron.';
+    });
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Please read notes', undefined, 'first');
+    await until('the action', () => ear.updates.some(({ kind }) => kind === 'acting'));
+    await call.aside('Hey, write the report in capitals', 'second');
+    await call.done(ear);
+    release();
+    await call.done(ear, 2);
+    expect(ear.updates.filter(({ kind }) => kind === 'say')).toMatchObject([{ turnId: 'second', text: 'Okay, I will.' }, { turnId: 'first', text: 'BLUE HERON.' }]);
+    // The next request does not hear of it twice, and neither does the report.
+    await call.say('Thanks');
+    await call.done(ear, 3);
+    expect(messagesIn(cast.scenes.at(-1)!).split('in capitals')).toHaveLength(2);
+    await call.end();
+    await call.written();
+    expect(messagesIn(cast.scenes.find(isReport)!).split('in capitals')).toHaveLength(2);
+  });
+
   it('never lets a question on the side settle an approval card or run a tool', async () => {
     const cast = new Cast((scene) => (isReport(scene) ? 'Open questions\n- The note.' : scene.heard.includes('capital') ? 'Paris.' : { tool: 'write_file', input: { path: 'note', content: 'test' } }));
     const home = makeHome();

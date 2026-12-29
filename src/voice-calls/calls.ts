@@ -9,7 +9,7 @@ import type { Selection } from '../selection.js';
 import type { VoiceCall } from '../voice/call-mode.js';
 import { textOf } from '../multi-agent/turns.js';
 import { Sentences } from './sentences.js';
-import { askedMeanwhile, interruptedNote, linesOf, newest, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
+import { askedMeanwhile, interruptedNote, linesOf, newest, saidMeanwhile, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
 import type { CallWords } from './words.js';
 
 /** What the app hears while a call runs. It is never saved. */
@@ -36,8 +36,8 @@ type Live = {
   selection: Selection | undefined;
   persona: Persona | undefined;
   main: Line;
-  /** `owner` is the turn whose action still ran. */
-  aside: (Line & { owner: string | null }) | null;
+  /** `owner` is the turn whose action still ran. It was told everything up to `told`. */
+  aside: (Line & { owner: string | null; told: number }) | null;
   /** The end of the last request to take a turn. */
   taken: Promise<void>;
   updates: Numbered[];
@@ -136,7 +136,8 @@ export class VoiceCalls {
     const context: string[] = [];
     if (!isFirst && turn.joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
     else if (!isFirst && turn.heard !== undefined) context.push(interruptedNote(turn.heard));
-    if (live.aside) context.push(askedMeanwhile(linesOf(log.read(live.aside.sessionId))));
+    const untold = live.aside ? linesOf(log.read(live.aside.sessionId, live.aside.told)) : [];
+    if (untold.length > 0) context.push(askedMeanwhile(untold));
     live.aside = null;
     this.#post(live, live.main, turn, context);
   }
@@ -153,7 +154,7 @@ export class VoiceCalls {
     } else {
       const { persona, parent } = live;
       const sessionId = engine.createSession(engine.view(callId)?.title ?? '', { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }), during: callId }, live.selection);
-      aside = live.aside = { ...this.#line(sessionId), owner: live.main.turnId };
+      aside = live.aside = { ...this.#line(sessionId), owner: live.main.turnId, told: 0 };
     }
     this.#post(live, aside, turn, context);
   }
@@ -226,6 +227,16 @@ export class VoiceCalls {
     if (callId && line?.turnId === turnId) this.#say(callId, turnId, line.sentences.add(text, this.#live.get(callId)?.mode));
   }
 
+  /** What the caller said on the side of the request that now goes on. Without it, the Bot would agree to a change and never make it. */
+  meanwhile(callId: string, turnId: string): string | null {
+    const aside = this.#live.get(callId)?.aside;
+    if (aside?.owner !== turnId) return null;
+    const events = this.#deps.log.read(aside.sessionId, aside.told);
+    if (!events.some(({ kind }) => kind === 'turn_started')) return null;
+    aside.told = events.at(-1)?.seq ?? aside.told;
+    return saidMeanwhile(linesOf(events));
+  }
+
   /** What the Bot knows of the calls of a chat: each report, or the words themselves while the report is not there. */
   contextOf(chat: string, limitBytes = PAST_CALLS_BYTES): string | null {
     const calls = this.#deps.db
@@ -291,10 +302,10 @@ export class VoiceCalls {
     return undefined;
   }
 
-  /** Everything said in a call, in order, with the questions on its side. */
+  /** Everything said in a call, in order, with the questions on its side. What the main line was told of them would repeat it. */
   #whole(callId: string): AgentEvent[] {
     const { log, words } = this.#deps;
-    return [callId, ...words.asidesOf(callId)].flatMap((sessionId) => log.read(sessionId)).sort((one, other) => one.seq - other.seq);
+    return [callId, ...words.asidesOf(callId)].flatMap((sessionId) => log.read(sessionId)).filter(({ kind }) => kind !== 'turn_steered').sort((one, other) => one.seq - other.seq);
   }
 
   #running(callId: string): Live {

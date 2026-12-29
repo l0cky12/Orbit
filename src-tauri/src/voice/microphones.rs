@@ -179,6 +179,11 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String], levels: Opti
     })
 }
 
+/// A recorder listens from its start, so none can wait for a call.
+pub(super) async fn prepare_input(_: &[PathBuf], _: &[String]) -> Option<Input> {
+    None
+}
+
 pub(super) async fn open_input(search: &[PathBuf], wanted: &[String], echo_cancel: bool) -> Answer<Input> {
     let mut trouble = None;
     for (recorder, program) in recorders(search) {
@@ -247,6 +252,23 @@ impl Input {
             stdout,
             echo: None,
         })
+    }
+
+    pub(super) fn wake(&mut self) -> Answer {
+        Ok(())
+    }
+
+    /// Ends the recorder.
+    pub(super) fn rest(self) -> Option<Self> {
+        None
+    }
+
+    pub(super) async fn is_current(&mut self, _: &[String]) -> bool {
+        true
+    }
+
+    pub(super) async fn hears_within(&mut self, _: Duration) -> bool {
+        true
     }
 
     pub(super) fn echo_cancelled(&self) -> bool {

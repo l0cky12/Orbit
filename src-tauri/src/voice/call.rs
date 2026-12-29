@@ -2,7 +2,8 @@ use std::{
     collections::VecDeque,
     future::{Future, pending},
     pin::Pin,
-    sync::{Mutex, Weak},
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
 };
 
 use serde::Serialize;
@@ -10,7 +11,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::{
     Answer, Engine, Recognizer, Session, Stage, Voice,
-    microphones::{Input, open_input},
+    microphones::{Input, open_input, prepare_input},
 };
 
 mod speech;
@@ -81,7 +82,56 @@ impl Drop for Lease {
     }
 }
 
+/// What takes seconds to load before a call can hear anything. It waits here, so that a call starts with the click.
+pub(super) struct Line {
+    engine: Engine,
+    microphones: Vec<String>,
+    recognizer: Recognizer,
+    /// Open, and not recording.
+    input: Option<Input>,
+}
+pub(super) type Standby = Arc<tokio::sync::Mutex<Option<Line>>>;
+
+/// A microphone that waited gives its first sound in about 20 ms.
+const WAKES_WITHIN: Duration = Duration::from_secs(1);
+
 impl Voice {
+    /// Loads what the next call needs. A call that starts in the meantime waits for this instead of loading it again.
+    pub async fn prepare_call(&self, engine: Engine, microphones: &[String]) -> Answer {
+        let mut standby = self.standby.lock().await;
+        if self.lock().is_some() {
+            return Ok(());
+        }
+        let (recognizer, input) = match standby.take() {
+            Some(line) if line.engine == engine => (Some(line.recognizer).filter(Recognizer::is_loaded), line.input),
+            Some(line) => (None, line.input),
+            None => (None, None),
+        };
+        let recognizer = async {
+            match recognizer {
+                Some(recognizer) => Ok(recognizer),
+                None => self.recognizer(&engine)?.load().await,
+            }
+        };
+        let input = async {
+            if let Some(mut input) = input
+                && input.is_current(microphones).await
+            {
+                return Some(input);
+            }
+            prepare_input(&self.search, microphones).await
+        };
+        let (recognizer, input) = tokio::join!(recognizer, input);
+        *standby = Some(Line { recognizer: recognizer?, engine, microphones: microphones.to_vec(), input });
+        Ok(())
+    }
+
+    /// Gives the memory and the microphone back.
+    pub async fn release_call(&self) {
+        self.standby.lock().await.take();
+    }
+
+    /// Answers once the microphone has given its first sound.
     pub async fn start_call(
         &self,
         id: u32,
@@ -90,36 +140,54 @@ impl Voice {
         mut send: impl FnMut(CallEvent) -> bool + Send + 'static,
     ) -> Answer<bool> {
         let (control, mut capture) = watch::channel(Capture { mode: Mode::Listening, revision: 0 });
-        let mut recognizer;
+        let fresh;
         {
             let mut session = self.lock();
             if session.is_some() {
                 return Err("The microphone is already in use in Skydocked".into());
             }
-            recognizer = self.recognizer(&engine)?;
+            fresh = self.recognizer(&engine)?;
             *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });
         }
         let lease = Lease { session: std::sync::Arc::downgrade(&self.session), id };
         let (mut ready, opening) = oneshot::channel();
         let search = self.search.clone();
         let microphones = microphones.to_vec();
+        let standby = self.standby.clone();
         tokio::spawn(async move {
             let open = async {
-                recognizer.ready().await?;
-                recognizer.stay_loaded().await?;
-                open_input(&search, &microphones, true).await
+                let line = standby.lock().await.take().filter(|line| line.engine == engine && line.microphones == microphones);
+                let (kept, waiting) = line.map_or((None, None), |line| (Some(line.recognizer), line.input));
+                let recognizer = async {
+                    match kept.filter(Recognizer::is_loaded) {
+                        Some(recognizer) => Ok(recognizer),
+                        None => fresh.load().await,
+                    }
+                };
+                let input = async {
+                    // The device can be gone since it was opened. Then another one takes the call.
+                    if let Some(mut input) = waiting
+                        && input.wake().is_ok()
+                        && input.hears_within(WAKES_WITHIN).await
+                    {
+                        return Ok(input);
+                    }
+                    open_input(&search, &microphones, true).await
+                };
+                tokio::try_join!(recognizer, input)
             };
-            let input = tokio::select! {
+            let line = tokio::select! {
                 biased;
                 _ = capture.wait_for(|capture| capture.mode == Mode::Stopped) => Err(ended()),
                 _ = ready.closed() => Err(ended()),
-                input = open => input,
+                line = open => line,
             };
-            match input {
-                Ok(mut input) => {
+            match line {
+                Ok((recognizer, mut input)) => {
                     if ready.send(Ok(input.echo_cancelled())).is_ok() {
                         let result = listen(&mut input, &recognizer, &mut capture, &mut send).await;
-                        drop(input);
+                        let input = if result.is_ok() { input.rest() } else { None };
+                        *standby.lock().await = Some(Line { engine, microphones, recognizer, input });
                         if let Err(message) = result {
                             let latest = capture.borrow();
                             if latest.mode != Mode::Stopped {
@@ -287,6 +355,68 @@ async fn listen(
 
 fn ended() -> String {
     "This voice call has already ended".into()
+}
+
+#[cfg(all(test, windows))]
+mod echo_tests {
+    use super::{
+        super::microphones::{Canceller, Packet},
+        speech::{Detection, Detector, FRAME_BYTES},
+    };
+
+    const SECOND: usize = 16_000;
+
+    /// Syllables of a voice with a moving pitch, as loud as speech from laptop speakers.
+    fn voice(seconds: usize, pitch: f64) -> Vec<f64> {
+        let mut phase = 0.0;
+        (0..seconds * SECOND)
+            .map(|at| {
+                let time = at as f64 / SECOND as f64;
+                phase += std::f64::consts::TAU * pitch * (1.0 + 0.15 * (time * 5.0).sin()) / SECOND as f64;
+                let syllable = (time * 4.0).fract();
+                let loudness = if syllable < 0.75 { (syllable / 0.75 * std::f64::consts::PI).sin() } else { 0.0 };
+                (1..12).map(|harmonic| (phase * f64::from(harmonic)).sin() / f64::from(harmonic)).sum::<f64>() * 4_000.0 * loudness
+            })
+            .collect()
+    }
+
+    /// The speakers, 60 ms later and with the reflections of a room.
+    fn echo(played: &[f64]) -> Vec<f64> {
+        let paths = [(960, 0.5), (1_130, -0.2), (1_490, 0.12), (2_010, 0.07)];
+        (0..played.len())
+            .map(|at| paths.iter().map(|(delay, gain)| at.checked_sub(*delay).map_or(0.0, |from| played[from] * gain)).sum())
+            .collect()
+    }
+
+    fn turns(sound: &[i16]) -> usize {
+        let bytes: Vec<u8> = sound.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+        let mut detector = Detector::default();
+        let frames = bytes.as_chunks::<FRAME_BYTES>().0.iter();
+        frames.filter(|frame| matches!(detector.frame(frame), Some(Detection::Ended { sound: Some(_), .. }))).count()
+    }
+
+    fn cleaned(heard: &[f64], played: &[f64]) -> Vec<i16> {
+        let mut canceller = Canceller::new();
+        let samples = |sound: &[f64]| sound.iter().map(|sample| *sample as i16).collect();
+        // Windows does not give packets of the size that the canceller works in.
+        let packets = heard.chunks(441).zip(played.chunks(441));
+        packets.flat_map(|(heard, played)| canceller.clean(Packet { heard: samples(heard), played: samples(played) }).unwrap()).collect()
+    }
+
+    #[test]
+    fn the_voice_of_the_bot_makes_no_turn_and_the_caller_still_does() {
+        let quiet = vec![0.0; SECOND];
+        let played = [quiet.clone(), voice(6, 140.0), quiet].concat();
+        let heard = echo(&played);
+        assert!(turns(&heard.iter().map(|sample| *sample as i16).collect::<Vec<_>>()) > 0, "the echo is as loud as a caller");
+        assert_eq!(turns(&cleaned(&heard, &played)), 0);
+
+        let mut both = heard;
+        for (sample, caller) in both[4 * SECOND..].iter_mut().zip(voice(1, 230.0)) {
+            *sample += caller;
+        }
+        assert!(turns(&cleaned(&both, &played)) > 0, "the caller talks over the bot");
+    }
 }
 
 #[cfg(test)]

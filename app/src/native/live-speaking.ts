@@ -65,9 +65,25 @@ export function liveVoice(voiceNow: () => BotVoice, events: LiveEvents): LiveVoi
   };
 }
 
+const openSound = () => new AudioContext({ latencyHint: "interactive" });
+let spare: AudioContext | null = null;
+
+/** Opening the sound output can block the page for seconds. So one can wait for the next call, silent and suspended. */
+export function warmSound() {
+  if (spare) return;
+  spare = openSound();
+  void spare.suspend();
+}
+
+export function dropSound() {
+  void spare?.close();
+  spare = null;
+}
+
 /** One sound output stays open for the whole call. */
 function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): LiveVoice {
-  const context = new AudioContext({ latencyHint: "interactive" });
+  const context = spare ?? openSound();
+  spare = null;
   const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
   let clips: Clip[] = [];
   let sources = new Set<AudioBufferSourceNode>();

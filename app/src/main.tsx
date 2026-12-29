@@ -26,6 +26,7 @@ import { runMainWindow } from "./native/desktop";
 import { watchTemplates } from "./native/templates";
 import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
+import { keepCallsReady } from "./ui/call-line";
 import { onKeyDown } from "./ui/keyboard";
 import { params } from "./ui/params";
 import { mode, start } from "./ui/session";
@@ -49,6 +50,7 @@ else if (mode.kind !== "error") {
     void runMainWindow();
     void started.then(runReminders);
     void started.then(watchTemplates);
+    void started.then(keepCallsReady);
   }
 }
 

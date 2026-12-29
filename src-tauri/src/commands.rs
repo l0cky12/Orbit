@@ -174,6 +174,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         meeting,
         multi_agent,
         mute_voice_call,
+        prepare_voice_call,
+        release_voice_call,
         notify,
         open_main,
         open_page,
@@ -1032,6 +1034,17 @@ async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
 #[tauri::command]
 fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
     shell.voice.cancel(id);
+}
+
+#[tauri::command]
+async fn prepare_voice_call(shell: State<'_, Shell>, engine: Engine, microphones: Vec<String>) -> Answer {
+    shell.voice.prepare_call(engine, &microphones).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn release_voice_call(shell: State<'_, Shell>) -> Answer {
+    shell.voice.release_call().await;
+    Ok(())
 }
 
 #[tauri::command]

@@ -46,7 +46,7 @@ const LOOPBACK: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6A
 
 type Answer<T = ()> = Result<T, String>;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "runtime", rename_all = "lowercase")]
 pub enum Engine {
     /// One of the models that Skydocked downloads. Only Canary needs a language.
@@ -119,6 +119,7 @@ pub struct Voice {
     http: reqwest::Client,
     client: Arc<Client>,
     session: Arc<Mutex<Option<Session>>>,
+    standby: call::Standby,
 }
 
 impl Voice {
@@ -126,7 +127,7 @@ impl Voice {
         let here = LOOPBACK.map(|ip| SocketAddr::new(ip, 0));
         let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).resolve_to_addrs(LOCALHOST, &here).build();
         let http = http.expect("the HTTP client has a fixed, valid setup");
-        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Arc::default() }
+        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Arc::default(), standby: Arc::default() }
     }
 
     pub async fn status(&self, engine: &Engine) -> Status {
@@ -136,6 +137,8 @@ impl Voice {
 
     /// Downloads what the model still needs. That can be only the program, when the model came from another app.
     pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
+        // Windows cannot replace the files of a loaded model.
+        self.standby.lock().await.take();
         self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
     }
 
@@ -214,6 +217,9 @@ impl Voice {
     }
 
     pub fn stop(&self) {
+        if let Ok(mut standby) = self.standby.try_lock() {
+            standby.take();
+        }
         let mut session = self.lock();
         match session.as_ref().map(|current| &current.stage) {
             Some(Stage::Call(control)) => control.stop(),
@@ -328,6 +334,19 @@ impl Recognizer {
             }
         }
         Ok(())
+    }
+
+    async fn load(mut self) -> Answer<Self> {
+        self.ready().await?;
+        self.stay_loaded().await?;
+        Ok(self)
+    }
+
+    fn is_loaded(&self) -> bool {
+        match self {
+            Self::Model { loaded, .. } => loaded.as_ref().is_some_and(Resident::is_running),
+            _ => true,
+        }
     }
 
     /// Whether it can start on a sentence that may go on. A paid service would charge for what is thrown away.

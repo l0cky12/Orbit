@@ -11,6 +11,7 @@ import { instructionsOf } from "../native/core";
 import { cancelActiveRecording, newRecordingId } from "../native/dictation";
 import { liveVoice } from "../native/live-speaking";
 import { hasSystemVoice, NO_VOICES } from "../native/speaking";
+import { standDown, warmUp } from "./call-line";
 import { refusalInCall, stopSample, troubleOfBot, voiceOfBot } from "./bot-voices";
 import { currentChoice, providers } from "./models";
 import { toast } from "./overlay-state";
@@ -58,7 +59,12 @@ export function offerCall(bot: Bot) {
     let opening = false;
     let ready = false;
     let changing = false;
+    let echoCancelled = true;
     let callId: string | null = null;
+    /** Until agentd has the call, what the caller says waits here. */
+    let session: Promise<void> | null = null;
+    const clicked = performance.now();
+    const timed = <T>(step: string, work: Promise<T>) => work.finally(() => performance.measure(`call: ${step}`, { start: clicked }));
     const stop = () => shell.stopVoiceCall(id).catch((error: unknown) => toast(troubleOf(error)));
     const fail = (error: unknown, missingPack = false) => {
       if (closed) return;
@@ -85,9 +91,11 @@ export function offerCall(bot: Bot) {
     const speaker = liveVoice(voiceNow, { onChange: () => call.spoke(), onTrouble: fail });
     const call = conversation({
       voice: speaker,
+      hearsItself: () => !echoCancelled,
       send: async (turn) => {
         // An interruption or a new choice of voice can leave no model loaded. Load it while the Bot thinks.
         void load().catch(() => {});
+        if (!callId) await session;
         if (callId) await shell.takeCallTurn(callId, turn);
       },
       status, fail, hangUp: cancel,
@@ -100,7 +108,8 @@ export function offerCall(bot: Bot) {
       window.removeEventListener("pagehide", cancel);
       call.close();
       speaker.close();
-      if (opening) void stop();
+      if (opening) void stop().then(standDown);
+      else standDown();
       endCall();
       view.set({ voiceChat: null, voiceMuted: false, callStatus: "" });
     }
@@ -121,9 +130,8 @@ export function offerCall(bot: Bot) {
       }, fail);
     }
 
-    async function connect() {
+    async function checkVoice() {
       const noKey = `${voiceNow().name} needs an API key for ${sourceNames[voiceNow().source]}.`;
-      if (engine.runtime === "model" && !engine.id) throw new Error("Choose a recognition model in Settings › Voice first.");
       if (speech === "system" && !await hasSystemVoice()) return fail(NO_VOICES);
       if (closed) return;
       if (speech === "deepgram" || speech === "elevenlabs") {
@@ -141,16 +149,25 @@ export function offerCall(bot: Bot) {
         return fail(`${voiceNow().name} needs ${sourceNames[pack]}, which is not downloaded.`, true);
       }
       if (closed) return;
-      await Promise.all([shell.voicePreflight(mode, selection), load()]);
+      await load();
+    }
+
+    async function openSession() {
+      await shell.voicePreflight(mode, selection);
       if (closed) return;
       callId = await shell.openVoiceCall({ botId: bot.id, botName: bot.name, instructions: fixed.instructions, voiceCall: mode, ...(selection && { selection }) });
       if (closed) return endCall();
       await shell.followVoiceCall(callId, call.update);
-      if (closed) return;
+    }
+
+    async function listen() {
       opening = true;
-      const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
+      echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
       if (closed) return stop();
+      // The microphone has given its first sound.
       ready = true;
+      // Who calls once calls again. Before that, no microphone opens unasked.
+      if (view.get().prefs.readyCalls === undefined) view.set({ prefs: { ...view.get().prefs, readyCalls: true } });
       status("Listening");
       if (!echoCancelled) toast("Echo cancellation is unavailable. Use headphones for this call.");
     }
@@ -162,10 +179,14 @@ export function offerCall(bot: Bot) {
     view.set({ voiceChat: { botId: bot.id, mode, speech }, voiceMuted: false, callStatus: "Connecting" });
     const leaveCore = core.subscribe(() => { if (!caller()) cancel(); });
     window.addEventListener("pagehide", cancel);
-    void connect().catch(fail);
+    if (engine.runtime === "model" && !engine.id) return fail(new Error("Choose a recognition model in Settings › Voice first."));
+    session = timed("session", openSession());
+    void Promise.all([timed("voice", checkVoice()), session, timed("microphone", listen())]).catch(fail);
   };
 
   if (mode === "offline") return start();
+  // The caller reads the question while this loads.
+  warmUp(bot);
   const spoken = voiceOfBot(bot);
   const recognition = engine.runtime === "cloud" ? CLOUD_NAMES[engine.provider] : engine.runtime === "server" ? engine.address : "this computer";
   const model = selection ?? providers.get().overview?.configured;
@@ -174,7 +195,10 @@ export function offerCall(bot: Bot) {
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
       + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. " + spoken.name + " (" + sourceNames[spoken.source] + ") reads the replies."
       + (speech === "kokoro" || speech === "system" ? "" : " This sends reply text, including any Google data, to " + sourceNames[spoken.source] + " for this call.")
-      + " Providers may charge for use. Use headphones to avoid echo.",
+      + " Providers may charge for use.",
     confirm: "Start call", onSubmit: start,
+    onClose: () => {
+      if (!active) standDown();
+    },
   });
 }

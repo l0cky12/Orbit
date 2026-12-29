@@ -87,9 +87,10 @@ interface Question {
   confirm: string;
   danger?: boolean;
   onSubmit: (form: FormData) => void;
+  onClose?: () => void;
 }
 
-function QuestionForm({ text, fields, confirm, danger, onSubmit }: Omit<Question, "title">) {
+function QuestionForm({ text, fields, confirm, danger, onSubmit }: Omit<Question, "title" | "onClose">) {
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const first = form.current?.querySelector<HTMLElement>("input, textarea") ?? form.current?.querySelector<HTMLElement>("[type=submit]");
@@ -104,5 +105,5 @@ function QuestionForm({ text, fields, confirm, danger, onSubmit }: Omit<Question
   );
 }
 
-export const ask = ({ title, ...question }: Question) =>
-  openDialog({ className: "dialog-small", title, body: <QuestionForm {...question} /> });
+export const ask = ({ title, onClose, ...question }: Question) =>
+  openDialog({ className: "dialog-small", title, body: <QuestionForm {...question} />, ...(onClose && { onClose }) });

@@ -8,7 +8,12 @@ Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({})
 globalThis.CSS = {};
 globalThis.removeEventListener = () => {};
 globalThis.AudioContext = class {
+  static opened = 0;
   state = "running";
+  constructor() {
+    AudioContext.opened++;
+  }
+  async suspend() {}
   async resume() {}
   async close() {}
 };
@@ -126,4 +131,97 @@ test("switching chats during connection and speech keeps the original call and m
   assert.deepEqual(stops, [starts[0].id]);
   assert.deepEqual(ended, ["original"]);
   assert.equal(view.get().callStatus, "");
+});
+
+/** Starts a standard call from its dialog, and records what the app asked the shell for. */
+function dialOut(t, more = {}) {
+  const asked = [], line = Promise.withResolvers(), session = Promise.withResolvers();
+  const before = { ...answers };
+  t.after(() => {
+    endVoiceChat();
+    overlays.set({ dialogs: [] });
+    Object.assign(answers, before);
+  });
+  const note = (name, answer = () => null) => (args) => { asked.push(name); return answer(args); };
+  Object.assign(answers, {
+    prepare_voice_call: note("prepare"), release_voice_call: note("release"), voice_preflight: () => session.promise,
+    open_voice_call: () => "call", start_voice_call: note("start", (request) => { line.events = request.events; return line.promise; }),
+    stop_voice_call: () => null, end_voice_call: () => null, take_call_turn: note("turn"), ...more,
+  });
+  changeVoice({ engine: "local", model: "moonshine-tiny" });
+  view.set({ prefs: { ...view.get().prefs, offlineCalls: false, readyCalls: false, picksModel: false } });
+  startVoiceChat();
+  const dialog = overlays.get().dialogs.at(-1);
+  const close = () => { overlays.set({ dialogs: [] }); dialog.onClose?.(); };
+  return { asked, line, session, close, confirm: () => { dialog.body.props.onSubmit(); close(); } };
+}
+
+test("the microphone opens with the click, and what is said waits for agentd", async (t) => {
+  const { asked, line, session, confirm } = dialOut(t);
+  confirm();
+  assert.equal(view.get().callStatus, "Connecting");
+  await settled();
+  assert.ok(asked.includes("start"), "agentd has not answered yet");
+  assert.equal(view.get().callStatus, "Connecting", "nobody can be heard before the microphone gives sound");
+  line.resolve(true);
+  await settled();
+  assert.equal(view.get().callStatus, "Listening");
+  line.events.onmessage({ kind: "transcript", text: "What's next?" });
+  await settled();
+  assert.ok(!asked.includes("turn"));
+  session.resolve(null);
+  await settled();
+  assert.equal(asked.filter((name) => name === "turn").length, 1);
+});
+
+test("a call that agentd refuses ends, and closes the microphone", async (t) => {
+  const stopped = [];
+  const { line, session, confirm } = dialOut(t, { stop_voice_call: ({ id }) => stopped.push(id) });
+  confirm();
+  line.resolve(true);
+  await settled();
+  session.reject(new Error("No model"));
+  await settled();
+  assert.equal(view.get().voiceChat, null);
+  assert.equal(stopped.length, 1);
+});
+
+test("the dialog loads what a call needs, and gives it back unless calls stay ready", async (t) => {
+  const { asked, close } = dialOut(t);
+  await settled();
+  assert.deepEqual(asked, ["prepare"]);
+  close();
+  await settled();
+  assert.deepEqual(asked, ["prepare", "release"]);
+  view.set({ prefs: { ...view.get().prefs, readyCalls: true } });
+  close();
+  await settled();
+  assert.deepEqual(asked, ["prepare", "release", "prepare"]);
+});
+
+test("the first call keeps the next ones ready, unless the user turned that off", async (t) => {
+  for (const [before, after] of [[undefined, true], [false, false]]) {
+    const { asked, line, session, confirm } = dialOut(t);
+    view.set({ prefs: { ...view.get().prefs, readyCalls: before } });
+    confirm();
+    line.resolve(true);
+    session.resolve(null);
+    await settled();
+    assert.equal(view.get().prefs.readyCalls, after);
+    asked.length = 0;
+    endVoiceChat();
+    await settled();
+    assert.deepEqual(asked, [after ? "prepare" : "release"]);
+  }
+});
+
+test("the sound output is open before the click, because opening it blocks the page", async (t) => {
+  const { line, confirm } = dialOut(t);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const { opened } = AudioContext;
+  confirm();
+  line.resolve(true);
+  await settled();
+  assert.equal(view.get().callStatus, "Listening");
+  assert.equal(AudioContext.opened, opened);
 });

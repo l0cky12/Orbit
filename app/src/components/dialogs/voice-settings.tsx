@@ -24,15 +24,20 @@ const NeedsDesktop = ({ note }: { note: string }) => (
 
 function OfflineCalls() {
   const offline = useView((v) => v.prefs.offlineCalls ?? false);
+  const ready = useView((v) => v.prefs.readyCalls ?? false);
   return (
     <Section title="Calls">
       <Row label="Offline calls only"
         note="Uses downloaded recognition, a downloaded voice and an installed Ollama model on this computer. All tools are off during offline calls. Dictation and Read aloud use their own settings.">
         <Switch large label="Offline calls only" on={offline} onToggle={() => setPref("offlineCalls", !offline)} />
       </Row>
+      <Row label="Keep calls ready"
+        note="Calls connect as soon as you start them. Turns on with your first call. Uses up to 900 MB of memory with local speech models. The microphone is open between calls and does not record.">
+        <Switch large label="Keep calls ready" on={ready} onToggle={() => setPref("readyCalls", !ready)} />
+      </Row>
       <Row label="Call privacy" note={offline
-        ? "What you say stays out of the chat. Your local model writes a report, and the words are then deleted. If you switch to a hosted bot later, it can receive the report. Use headphones to avoid echo."
-        : "Calls use the speech model above. What you say stays out of the chat. The bot writes a report, and the words are then deleted. Approve tools in the chat. Use headphones to avoid echo."}>{null}</Row>
+        ? "What you say stays out of the chat. Your local model writes a report, and the words are then deleted. If you switch to a hosted bot later, it can receive the report."
+        : "Calls use the speech model above. What you say stays out of the chat. The bot writes a report, and the words are then deleted. Approve tools in the chat."}>{null}</Row>
     </Section>
   );
 }

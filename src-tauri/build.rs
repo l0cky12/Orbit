@@ -115,6 +115,8 @@ const COMMANDS: &[&str] = &[
     "meeting",
     "multi_agent",
     "mute_voice_call",
+    "prepare_voice_call",
+    "release_voice_call",
     "notify",
     "open_main",
     "open_page",

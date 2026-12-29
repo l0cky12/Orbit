@@ -455,13 +455,20 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
 | `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
 | `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
-| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during a call |
+| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded |
+| `src-tauri/src/voice/call.rs` | The running call, and the line that waits for the next one |
+| `src-tauri/src/voice/windows.rs` | Capture on Windows, and removes the voice of the Bot from it |
+| `app/src/ui/call-line.ts` | When the line for the next call loads, and when it is given back |
 | `app/src/core/voice/call.ts` | What to send, to join and to cut |
 | `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
 
 **A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
 
-**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session keeps the Google limit of the call, joins its report, and its words are deleted with it.
+**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
+
+**The line.** Loading the recognizer, the voice and the microphone takes seconds. So they load when the call dialog opens, and after the first call they stay loaded. The microphone is open but stopped, and `start_call` only starts it. The call shows **Listening** after the first sound arrives.
+
+**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Before its next step, the request that runs the action also gets these words, as `turn_steered`. So a change such as “use bullet points instead” is made and not only promised. Speech never settles the card, and "stop" ends a running tool but not a card. The side session keeps the Google limit of the call, joins its report, and its words are deleted with it.
 
 **Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
 

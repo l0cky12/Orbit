@@ -61,6 +61,7 @@ export type CallHooks = {
   onText(callId: string, turnId: string, text: string): void;
   contextOf(chat: string): string | null;
   startOf(callId: string): string | null;
+  meanwhile(callId: string, turnId: string): string | null;
 };
 
 type ProviderChoice = { readonly configured: string; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
@@ -452,7 +453,7 @@ export class Engine {
 
   #interject(sessionId: string, turnId: string): boolean {
     return this.#log.transaction(() => {
-      const text = this.#hooks?.interject(sessionId, turnId) ?? null;
+      const text = this.#calls?.meanwhile(sessionId, turnId) ?? this.#hooks?.interject(sessionId, turnId) ?? null;
       if (text !== null) this.#log.append(sessionId, [{ kind: 'turn_steered', turnId, text }]);
       return text !== null;
     });
