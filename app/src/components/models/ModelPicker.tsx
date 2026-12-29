@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
 import { brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
-import type { Effort, Overview } from "../../core/providers/types";
+import type { Effort, ModelChoice, Overview } from "../../core/providers/types";
 import { chooseModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
@@ -13,7 +13,7 @@ const SHORTCUTS = 4;
 
 type Shelf = "favorites" | BrandId | "other";
 
-const shelfOf = ({ provider }: Model): Shelf => brandOf(provider)?.id ?? "other";
+const shelfOf = ({ provider }: Pick<Model, "provider">): Shelf => brandOf(provider)?.id ?? "other";
 
 const manageProviders = () => (quickLayout ? openInOrbit() : openSettings("providers"));
 
@@ -156,7 +156,12 @@ const SignedOut = ({ listed, overview }: { listed: readonly Model[]; overview: O
       </Notice>
     ));
 
-export function ModelPicker() {
+interface CleanupPicker {
+  readonly choice: ModelChoice | undefined;
+  readonly onPick: (model: Model | undefined) => void;
+}
+
+export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
   const root = useRef<HTMLDivElement>(null);
   const { overview, checking, trouble } = useProviders();
   const saved = useFavorites();
@@ -165,10 +170,11 @@ export function ModelPicker() {
   const [search, setSearch] = useState("");
   useEffect(() => void providers.load(), []);
 
-  const models = overview ? modelsOf(overview) : [];
+  const models = overview ? modelsOf(overview).filter((model) => !cleanup || model.selection) : [];
   const favorites = saved.map((key) => listedKeyOf(key, models));
-  const choice = useChoice();
-  const current = currentOf(choice, overview);
+  const chat = useChoice();
+  const choice = cleanup ? cleanup.choice : chat;
+  const current = cleanup && !choice ? null : currentOf(choice, overview);
   const effort = current?.effort ?? null;
   const listedChoice = models.find(({ key }) => key === current?.key);
   // A changed default may no longer list the model of a saved account. Keep its account control reachable.
@@ -179,14 +185,19 @@ export function ModelPicker() {
     ...current, selection: { provider, model: modelId }, isConfigured: !choice,
     efforts: effort ? [effort] : [], defaultEffort: effort,
   };
-  const shelf = picked ?? (current ? brandOf(current.provider)?.id ?? "other" : "favorites");
-  const query = search.trim().toLowerCase();
   const enabled = enabledOf(models, disabled);
+  const initial = current ?? currentOf(chat, overview);
+  const first = cleanup && !enabled.some(({ key }) => key === initial?.key) ? enabled[0] : initial;
+  const shelf = picked ?? (first ? shelfOf(first) : "favorites");
+  const query = search.trim().toLowerCase();
   const isOnShelf = (model: Model) => (shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model) === shelf);
   const listed = enabled.filter((model) => (query ? matches(model, query) : isOnShelf(model)));
-  const off = enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
+  const off = models.length && enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
-  const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
+  const pickModel = (model: Model) => {
+    if (cleanup) cleanup.onPick(model);
+    else chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
+  };
   const pickShelf = (next: Shelf) => {
     setPicked(next);
     setSearch("");
@@ -227,6 +238,13 @@ export function ModelPicker() {
           />
         </label>
         <div className="picker-scroll">
+          {cleanup && !query && (
+            <button className="picker-model picker-inherit" data-stop aria-pressed={!choice} onClick={() => cleanup.onPick(undefined)}>
+              <Icon name="bot" size={16} />
+              <span>Same as the chat</span>
+              {!choice && <Icon name="check" size={14} />}
+            </button>
+          )}
           {trouble && <Notice action="Try again" onAction={() => void providers.load()}>{trouble}</Notice>}
           {!overview && !trouble && <Notice>Checking your providers</Notice>}
           {overview && <SignedOut listed={listed} overview={overview} />}
@@ -246,7 +264,7 @@ export function ModelPicker() {
           {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
       </section>
-      <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />
+      {!cleanup && <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />}
     </div>
   );
 }
