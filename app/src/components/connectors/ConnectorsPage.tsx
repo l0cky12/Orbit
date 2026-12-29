@@ -23,7 +23,6 @@ import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openPreset } from "./ConnectorForm";
 import { GoogleAvailability, GoogleServiceRow, GoogleTrouble, LOGOS, openGoogleDetail } from "./google/GoogleSection";
-import { GoogleSharingCard } from "./google/Sharing";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
@@ -160,7 +159,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const { id, label, description } = preset;
     if (id === LEGACY_WORKSPACE) continue;
     const linked = connectors.some(({ preset: key }) => key === id);
-    if (linked && id === TAILNET) continue;
+    if (linked && (id === TAILNET || !preset.fields.length && !preset.cli)) continue;
     const icon = <Tile preset={id} />;
     const open = () => openAppDetail(label, <ConnectorDetail presetId={id} />);
     items.push({
@@ -235,10 +234,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   ] : [category];
   const icons = items.filter(item => item.connected);
   const showCustom = all && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
-  const showSharing = !!google.overview && !!(google.sharing || google.sharingTrouble) &&
-    (all || connected && services.some(({ accounts }) => accounts.length > 0) || category === "Productivity") &&
-    matchesCatalog(query, "Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
-  const hasResults = visible.length > 0 || showCustom || showSharing || personal;
+  const hasResults = visible.length > 0 || showCustom || personal;
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
   const suggestions = searched ? [...visible, ...(showCustom ? [custom] : [])] : [];
 
@@ -288,7 +284,6 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
               </Group>
             );
           })}
-          {showSharing && <Group title="Google data and AI"><GoogleSharingCard sharing={google.sharing} trouble={google.sharingTrouble} /></Group>}
           {(all || personal) && <CatalogStatus />}
           {personal && (
             <>

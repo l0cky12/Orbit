@@ -25,6 +25,8 @@ struct Preset {
     id: String,
     label: String,
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category: Option<String>,
     setup: String,
     setup_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -164,15 +166,16 @@ struct GitHubInstallation {
 }
 
 impl Connector {
-    pub fn github_sign_in_url(&self) -> Option<&str> {
+    pub fn browser_sign_in_url(&self) -> Option<&str> {
         let login = self.login.as_ref()?;
-        if self.preset.as_deref() == Some("github")
-            && matches!(login.state, SignInState::Pending)
-            && matches!(login.phase, Some(GitHubPhase::Authorize))
-        {
-            login.url.as_deref()
-        } else {
-            None
+        if !matches!(login.state, SignInState::Pending) {
+            return None;
+        }
+        match self.preset.as_deref()? {
+            "github" if matches!(login.phase, Some(GitHubPhase::Authorize)) => login.url.as_deref(),
+            "github" => None,
+            _ if matches!(self.server, Server::Http { auth: Auth::Oauth { has_client: false, .. }, .. }) => login.url.as_deref(),
+            _ => None,
         }
     }
 }

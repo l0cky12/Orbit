@@ -54,7 +54,7 @@ async function putSharing(recipient: string, allowed: boolean): Promise<void> {
   routineSuggestions?.invalidate();
   const sharing = await google.setSharing(recipient, allowed);
   if (sharing.recipients.find(({ id }) => id === recipient)?.allowed !== allowed) {
-    throw new Error("Skydocked could not confirm the change. Check sharing in Apps.");
+    throw new Error("Skydocked could not confirm the change. Check sharing in Settings > Permissions.");
   }
   await showSharing(Promise.resolve(sharing));
 }
@@ -106,6 +106,16 @@ export function cancelSignIn(login: GoogleLogin) {
     // Shown now, because a poll can overtake the refresh that follows and leave the cancelled sign-in on the page.
     if (isShown()) await show(Promise.resolve(cancelled));
   });
+}
+
+export async function uninstallGoogle(service: GoogleServiceId): Promise<void> {
+  routineSuggestions?.invalidate();
+  try {
+    await starting;
+    await google.uninstall(service);
+  } finally {
+    await refresh();
+  }
 }
 
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {

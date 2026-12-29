@@ -8,6 +8,7 @@ export interface Preset {
   readonly id: string;
   readonly label: string;
   readonly description: string;
+  readonly category?: string;
   readonly githubApp?: boolean;
   readonly setup: string;
   readonly setupUrl: string;

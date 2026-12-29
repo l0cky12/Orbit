@@ -1,10 +1,12 @@
-import type { Connector, Preset } from "../../core/connectors/types";
+import type { Connector } from "../../core/connectors/types";
 import { Icon } from "../Icon";
+import { AppPermissions } from "../dialogs/permissions";
 import { Row, Section } from "../dialogs/setting-rows";
 import { AppDetail, openAppDetail, type OpenAppDetail } from "./AppDetail";
 import { openConnector } from "./ConnectorDialog";
 import { openCustom, openPreset } from "./ConnectorForm";
-import { useOverview } from "./state";
+import { UninstallApp } from "./UninstallApp";
+import { change, useOverview } from "./state";
 import { iconOf, LEGACY_WORKSPACE, noteOf, titleOf } from "./words";
 
 export const Tile = ({ preset }: { preset: string | null }) => (
@@ -39,34 +41,55 @@ const capabilities = new Map<string, [string, string][]>([
   ]],
 ]);
 
-function ConnectedDetail({ connector, preset, label }: { connector: Connector; preset: Preset | undefined; label: string }) {
-  const { name, tools } = connector;
-  return (
-    <AppDetail appId={connector.preset ? `preset:${connector.preset}` : null} label={label} lead={<Tile preset={connector.preset} />} note={preset?.description ?? "Custom MCP server"}
-      action={<button className="pill is-solid" onClick={() => openConnector(name)}>Manage</button>}>
-      <Section title="Connection">
-        <Row label={name} note={noteOf(connector)}>{null}</Row>
-      </Section>
-      {tools.length > 0 && (
-        <Section title={`Tools (${tools.length})`}>
-          {tools.map(tool => <Row key={tool.name} label={tool.name} note={tool.description}>{null}</Row>)}
-        </Section>
-      )}
-    </AppDetail>
-  );
-}
-
 export function ConnectorDetail({ presetId, name }: { presetId: string | null; name?: string }) {
-  const { presets = [], connectors = [], redirectUrl } = useOverview() ?? {};
+  const overview = useOverview();
+  const { presets = [], connectors = [], redirectUrl } = overview ?? {};
   const preset = presets.find(item => item.id === presetId);
-  const current = connectors.find(item => name ? item.name === name : item.preset === presetId);
-  if (current) {
-    return <ConnectedDetail connector={current} preset={preset} label={titleOf(current, presets)} />;
+  const matchesApp = (item: Connector) => {
+    if (presetId === LEGACY_WORKSPACE && name) return item.name === name;
+    return presetId === null ? item.preset === null && item.name === name : item.preset === presetId;
+  };
+  const matches = connectors.filter(matchesApp);
+  const current = matches.find(item => item.name === name) ?? matches[0];
+  if (!overview) return <p className="app-detail" role="status">Loading app…</p>;
+  if (current && (name || presetId !== LEGACY_WORKSPACE)) {
+    const label = presetId === LEGACY_WORKSPACE ? titleOf(current, presets) : preset?.label ?? titleOf(current, presets);
+    const uninstall = () => change(async (client) => {
+      const latest = await client.overview();
+      for (const connector of latest.connectors.filter(matchesApp)) await client.remove(connector.name);
+    });
+    return (
+      <AppDetail preset={preset} label={label} lead={<Tile preset={presetId} />} note={preset?.description ?? "Custom MCP server"}
+        action={presetId === LEGACY_WORKSPACE
+          ? <button className="pill is-solid" onClick={() => openConnector(current.name)}>Manage</button>
+          : (
+            <UninstallApp label={label} submit={uninstall}>
+              {presetId === null
+                ? "Skydocked removes this server’s connection and saved credentials from this computer. Bots here lose access to its tools."
+                : `Skydocked removes every local ${label} connection and its saved credentials. Bots on this computer lose access to its tools.`}
+              {preset?.githubApp && " The GitHub App stays installed on GitHub."}
+              {presetId === "tailscale" && " Skydocked starts signing its devices out of the connected tailnets."}
+            </UninstallApp>
+          )}>
+        <Section title="Connection">
+          {matches.map(connector => (
+            <Row key={connector.name} label={connector.name} note={noteOf(connector)}>
+              {presetId !== LEGACY_WORKSPACE && <button className="pill is-quiet" onClick={() => openConnector(connector.name)}>Manage</button>}
+            </Row>
+          ))}
+        </Section>
+        {current.tools.length > 0 && <AppPermissions key={current.name} connector={current.name} />}
+      </AppDetail>
+    );
   }
-  if (name || !preset || preset.id === LEGACY_WORKSPACE) return <p className="app-detail" role="status">This app is no longer available.</p>;
+  if (presetId === LEGACY_WORKSPACE) return <p className="app-detail" role="status">This app is no longer available.</p>;
+  if (!preset) return (
+    <AppDetail label={name ?? OWN_SERVER.label} note={OWN_SERVER.note} lead={<Tile preset={null} />}
+      action={<button className="pill is-solid" onClick={openCustom}>Connect</button>}>{null}</AppDetail>
+  );
   const features = capabilities.get(preset.id);
   return (
-    <AppDetail appId={`preset:${preset.id}`} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
+    <AppDetail preset={preset} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
       action={<button className="pill is-solid" onClick={() => openPreset(preset)}>
         {preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>}>

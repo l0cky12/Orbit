@@ -598,6 +598,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
     ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
+    ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
     ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
