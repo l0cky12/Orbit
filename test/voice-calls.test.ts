@@ -15,6 +15,7 @@ import { Sentences } from '../src/voice-calls/sentences.js';
 import { Cast, enlist, gate, type Scene } from './cast.js';
 import { makeHome, Session, startInProcess, until, type Home } from './helpers.js';
 import { Workspace } from '../src/workspace.js';
+import { MockHttpMcp } from './mock-http-mcp.js';
 import { delta, failing, sse, startServer } from './model-server.js';
 
 const PHRASE = 'purple walrus lantern';
@@ -370,6 +371,23 @@ describe('voice calls', () => {
     log.append('call', [{ kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' }]);
     expect(sharing.holdsGoogleData('side')).toBe(true);
     expect(sharing.holdsGoogleData('chat')).toBe(false);
+  });
+
+  it('keeps the apps that are blocked for a Bot out of its calls', async () => {
+    const mock = await MockHttpMcp.start();
+    const cast = new Cast((scene) => (isReport(scene) ? 'Facts' : scene.results.length > 0 ? 'I may not.' : { tool: 'mcp__notes__read_note', input: {} }));
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    await api.call('POST', '/v1/connectors', { name: 'notes', server: { type: 'http', url: mock.url } });
+    const { Ember } = await enlist(api, 'Ember');
+    await api.call('PUT', '/v1/permissions', { botId: 'bot-ember', blocked: { notes: true } });
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Read my note');
+    await call.done(ear);
+    expect(cast.scenes[0]!.request.tools.map(({ name }) => name)).not.toContain('mcp__notes__read_note');
+    expect((await Ember!.events()).filter(({ kind }) => kind === 'tool_result')).toMatchObject([{ status: 'denied' }]);
+    expect(mock.calls).toEqual([]);
+    await call.end();
   });
 
   it('replaces an answer that the caller interrupts, and tells the model what was heard', async () => {

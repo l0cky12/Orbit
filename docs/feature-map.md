@@ -558,7 +558,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
 | Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
-| Edit the name, description and apps of a Bot | Manage | `node tools/visual/saving.mjs "Manage saves the name, the description and the apps"` |
+| Edit a Bot and block connected apps across accounts | Manage | `node tools/visual/saving.mjs "Manage saves the name and description without example switches"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own instructions and default model | Manage | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
 | Pin, archive or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |

@@ -12,7 +12,11 @@ import type { Provider } from './provider.js';
 
 const Exceptions = z.array(z.string().trim().min(1).max(1000)).max(100);
 const Choice = z.enum(['auto', 'allow', 'ask', 'deny']);
+const Server = z.string().regex(/^[A-Za-z0-9-]+$/);
+const Bot = z.string().min(1).max(200);
+export const AppChange = z.strictObject({ botId: Bot, blocked: z.record(Server, z.boolean()) });
 export const Permissions = z.strictObject({
+  botBlocks: z.record(Bot, z.array(Server)).optional(),
   mode: z.enum(['auto', 'run']),
   askFirst: Exceptions,
   neverAsk: Exceptions,
@@ -32,11 +36,29 @@ export class PermissionStore {
     this.path = join(home, 'permissions.json');
     this.current = existsSync(this.path) ? Permissions.parse(JSON.parse(readFileSync(this.path, 'utf8'))) : defaults;
   }
+  changeApps({ botId, blocked }: z.infer<typeof AppChange>) {
+    const blocks = new Map(Object.entries(this.current.botBlocks ?? {}));
+    const servers = new Set(blocks.get(botId));
+    for (const [name, deny] of Object.entries(blocked)) {
+      if (deny) servers.add(name);
+      else servers.delete(name);
+    }
+    if (servers.size) blocks.set(botId, [...servers]);
+    else blocks.delete(botId);
+    this.save({ ...this.current, botBlocks: Object.fromEntries(blocks) });
+  }
+
   save(value: Permissions) {
     const next = Permissions.parse(value);
     writePrivateJson(this.path, next);
     this.current = next;
   }
+}
+
+export function appBlocked(settings: Permissions, botId: string | null, name: string) {
+  const server = /^mcp__([A-Za-z0-9-]+)__/.exec(name)?.[1];
+  const blocks = botId && settings.botBlocks?.[botId];
+  return !!server && Array.isArray(blocks) && blocks.includes(server);
 }
 
 const local = new Set(['read_file', 'list_files', 'write_file', 'run_command', 'run_command_with_network']);
