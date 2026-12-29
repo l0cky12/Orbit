@@ -206,6 +206,62 @@ test.describe("Skydocked search", () => {
   });
 });
 
+test("global Search scans once per edit, refreshes live rows and navigates without rescanning", async ({ page }) => {
+  await openApp(page, "/?demo&freeze&bot=marlow");
+  const reads = await page.evaluateHandle(() => {
+    const orbit = window.Orbit!;
+    let count = 0;
+    orbit.data.conversations = { sprocket: [
+      { kind: "text", id: "a", from: "bot", get md() { count++; return "**Topaz** first"; } },
+      { kind: "text", id: "b", from: "user", md: "Topaz second" },
+    ] };
+    return () => count;
+  });
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("combobox", { name: "Search" });
+  const selected = page.locator('#palette-list [aria-selected="true"]');
+  const count = () => reads.evaluate((read) => read());
+  await input.fill("no such topaz");
+  await expect(input).toHaveAttribute("aria-activedescendant", "");
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(input).toBeFocused();
+  const before = await count();
+  await input.fill("topa");
+  await expect(selected).toContainText("Topaz first");
+  const edited = await count();
+  await input.press("ArrowUp");
+  await expect(selected).toContainText("Topaz second");
+  await input.press("ArrowDown");
+  await expect(selected).toContainText("Topaz first");
+  expect(await count()).toBe(edited);
+
+  // Compare with a single render-driven search. StrictMode repeats calculations in development.
+  await page.evaluate(() => {
+    window.Orbit!.data.library = { sprocket: [{ name: "Topaz.txt", type: "txt", group: "Files", filter: "files" }] };
+  });
+  await expect(page.getByRole("option").last()).toContainText("Topaz.txt");
+  expect(edited - before).toBeGreaterThan(0);
+  expect(edited - before).toBe(await count() - edited);
+
+  await page.evaluate(() => {
+    const orbit = window.Orbit!;
+    orbit.data.bots = orbit.data.bots.map((bot) => bot.id === "sprocket" ? { ...bot, name: "Topaz Bot" } : bot);
+  });
+  await expect(page.getByRole("option").first()).toContainText("Topaz Bot");
+  await expect(selected).toContainText("Topaz first");
+  await input.press("z");
+  await expect(selected).toContainText("Topaz Bot");
+  await page.evaluate(() => {
+    window.Orbit!.data.conversations = { sprocket: [{ kind: "text", id: "c", from: "bot", md: "New topaz" }] };
+  });
+  await expect(page.getByRole("option")).toHaveCount(3);
+  await input.press("ArrowDown");
+  await expect(selected).toContainText("New topaz");
+  await input.press("Enter");
+  await expect(page.locator(".msg[data-jumped]")).toHaveAttribute("data-id", "c");
+});
+
 test("global Search keeps its local selection as skills arrive and ignores an old native answer", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -262,10 +318,22 @@ test("global Search keeps its local selection as skills arrive and ignores an ol
   await expect(page.getByRole("option").first()).toContainText("Quartz skill");
   await expect(selected).toContainText("Quartz tide first");
   await page.waitForFunction(() => Reflect.get(window, "searchFixture").has("quartz"));
-  await input.fill("tide");
+
+  // A keyboard choice follows the message when the native reply reorders the rows.
+  const botId = await page.locator("#sidebar [data-key]").first().getAttribute("data-key");
+  await input.fill("quartz tide");
+  await input.press("ArrowDown");
+  await expect(selected).toContainText("Quartz tide second");
+  await input.press("ArrowUp");
+  await answer("quartz tide", { total: 2, hits: [
+    { botId, seq: 2, snippet: ["", "Quartz tide", " second"] },
+    { botId, seq: 1, snippet: ["", "Quartz tide", " first"] },
+  ] });
+  await expect(page.getByRole("option").first()).toContainText("Quartz tide second");
+  await expect(selected).toContainText("Quartz tide first");
 
   // Resolve the current query before the earlier one.
-  const botId = await page.locator("#sidebar [data-key]").first().getAttribute("data-key");
+  await input.fill("tide");
   await answer("tide", { total: 2, hits: [
     { botId, seq: 2, snippet: ["Quartz ", "tide", " second"] },
     { botId, seq: 1, snippet: ["Quartz ", "tide", " first"] },

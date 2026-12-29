@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
@@ -17,7 +17,7 @@ import { openRoutines } from "../routines/Routines";
 import { openApps, openSkills } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
-import { findMessages, foundInAgentd, jumpToMessage, snippet } from "./palette-jump";
+import { findMessages, foundInAgentd, jumpToMessage } from "./palette-jump";
 import { openSettings, settingsPages } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
@@ -117,7 +117,7 @@ export function search(query: string, { bots, skills, conversations, library, fo
   );
   const foundInWindow = () => {
     const { shown, total } = findMessages(typed, { bots, conversations });
-    return { shown: shown.map(({ bot, item, text }) => ({ bot, itemId: item.id, parts: snippet(text, typed) })), total };
+    return { shown: shown.map(({ bot, item, parts }) => ({ bot, itemId: item.id, parts })), total };
   };
   const { shown, total } = found?.total ? { shown: foundInAgentd(found, bots), total: found.total } : foundInWindow();
   const messages = shown.map(({ bot, itemId, parts }): Result => ({
@@ -219,7 +219,7 @@ function Palette() {
   const library = useWorld((world) => world.library);
   const [query, setQuery] = useState("");
   const { list } = useBotSkills(useCurrentBot()?.id ?? "");
-  const [first, setFirst] = useState<string>();
+  const [first, setFirst] = useState<string | null>();
   const [chosen, setChosen] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
@@ -227,13 +227,16 @@ function Palette() {
 
   const found = useAgentdSearch(query.trim());
   const skills = list?.skills;
-  const find = useCallback(
-    (text: string, inAgentd?: FoundMessages) =>
-      search(text, { bots, skills: skills ?? [], conversations, library, found: inAgentd }),
-    [bots, skills, conversations, library],
+  const results = useMemo(
+    () => search(query, { bots, skills: skills ?? [], conversations, library, found }),
+    [query, bots, skills, conversations, library, found],
   );
-  const results = useMemo(() => find(query, found), [find, query, found]);
-  /* The first row keeps the mark when the skills load above it. An answer from agentd puts the messages in a new order. */
+  /* Capture the first key only on edits, even if there were no matches. Late skills keep
+     that selection, but agentd can reorder messages unless the user chose a row. */
+  if (first === null) {
+    setFirst(results[0]?.key);
+    return null;
+  }
   const marked = chosen ?? (found?.total ? undefined : first);
   const at = Math.max(0, results.findIndex(({ key }) => key === marked));
 
@@ -267,7 +270,7 @@ function Palette() {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setFirst(find(event.target.value)[0]?.key);
+            setFirst(null);
             setChosen(undefined);
           }}
           onKeyDown={onKeyDown}
