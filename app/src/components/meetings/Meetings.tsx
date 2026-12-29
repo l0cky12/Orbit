@@ -9,6 +9,8 @@ import { openDialog, toast } from "../../ui/overlay-state";
 import { changingChat, chatChange } from "../../ui/session";
 import { Field, ask } from "../dialogs/form";
 import { Icon } from "../Icon";
+import { openReminder } from "../reminders/Editor";
+import { enabled as remindersEnabled, refreshReminders } from "../reminders/client";
 import { Switch } from "../Switch";
 import { localMeetings, trackMeetings } from "./client";
 import "./meetings.css";
@@ -70,7 +72,7 @@ function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
   const { data, error, busy } = useStore(tracker.state, (value) => value);
   const [past, setPast] = useState<PastMeeting | null>(null);
   if (past && data?.history.some((entry) => entry.id === past.id)) {
-    return <Notes tracker={tracker} past={past} back={() => setPast(null)} />;
+    return <Notes botId={bot.id} tracker={tracker} past={past} back={() => setPast(null)} />;
   }
   return (
     <div className="meet-body scrolls">
@@ -219,7 +221,7 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
   );
 }
 
-function Notes({ past, tracker, back }: { past: PastMeeting; tracker: Tracker; back: () => void }) {
+function Notes({ botId, past, tracker, back }: { botId: string; past: PastMeeting; tracker: Tracker; back: () => void }) {
   const [notes, setNotes] = useState("");
   const [captions, setCaptions] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -237,8 +239,8 @@ function Notes({ past, tracker, back }: { past: PastMeeting; tracker: Tracker; b
     return () => { here = false; };
   }, [tracker, past]);
   const remove = () => ask({
-    title: "Delete meeting notes?", text: "This will remove the meeting, captions and notes from this computer.",
-    danger: true, confirm: "Delete", onSubmit: () => { back(); void tracker.refresh({ kind: "remove", id: past.id }); },
+    title: "Delete meeting notes?", text: "This will remove the meeting, captions, notes and linked reminders from this computer.",
+    danger: true, confirm: "Delete", onSubmit: () => { back(); void tracker.refresh({ kind: "remove", id: past.id }).then(refreshReminders); },
   });
   return (
     <section className="meet-body meet-notes scrolls">
@@ -253,6 +255,14 @@ function Notes({ past, tracker, back }: { past: PastMeeting; tracker: Tracker; b
       {error && <p className="meet-warning" role="alert">{error}</p>}
       {past.hasNotes && !notes && !error && <p role="status">Loading notes…</p>}
       <p className="meet-text">{notes}</p>
+      {remindersEnabled && notes && <details>
+        <summary>Remind me about a note</summary>
+        <p>Choose your own commitment. Only the private reminder appears in your chat.</p>
+        {notes.split("\n").filter((line) => line.trim() && line.length <= 2000).map((line, index) =>
+          <button key={index} className="meet-record" onClick={() => openReminder({ botId, source: { meeting: past.id, quote: line.trim() }, label: line.trim() })}>
+            <span>{line}</span><Icon name="clock" size={16} />
+          </button>)}
+      </details>}
       {captions && (
         <div className="meet-links">
           <button aria-expanded={expanded} aria-controls="meet-captions" onClick={() => setExpanded(!expanded)}>

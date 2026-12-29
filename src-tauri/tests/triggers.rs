@@ -36,6 +36,7 @@ async fn each_action_asks_its_own_route() {
     let client = &daemon.client;
     assert_eq!(serde_json::to_value(client.trigger_events("r/1").await.unwrap()).unwrap(), log());
     assert_eq!(client.rotate_hook_secret("r/1").await.unwrap(), "whsec_abc");
+    client.review_skipped("r/1", 203).await.unwrap();
     let wanted: Schedule = serde_json::from_value(schedule()).unwrap();
     let results = client.test_trigger(&wanted, Some("r/1")).await.unwrap();
     client.test_trigger(&wanted, None).await.unwrap();
@@ -43,6 +44,7 @@ async fn each_action_asks_its_own_route() {
     let expected = [
         ("GET /v1/routines/r%2F1/events", Value::Null),
         ("POST /v1/routines/r%2F1/hook-secret", Value::Null),
+        ("POST /v1/routines/r%2F1/review-skipped", json!({ "through": 203 })),
         ("POST /v1/triggers/test", json!({ "schedule": schedule(), "routineId": "r/1" })),
         ("POST /v1/triggers/test", json!({ "schedule": schedule() })),
     ];

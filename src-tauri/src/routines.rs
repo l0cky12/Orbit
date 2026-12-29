@@ -61,8 +61,20 @@ pub struct RoutineChange {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RoutineHealth {
+    pub incident: Option<String>,
+    pub checked_at: Option<String>,
+    pub blocked_by: Option<String>,
+    pub skipped: u64,
+    pub through: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Routine {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<RoutineHealth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
     #[serde(default)]
@@ -262,6 +274,12 @@ impl Client {
         }
         self.routines_changed.notify_one();
         Ok(made.id)
+    }
+
+    pub async fn review_skipped(&self, routine: &str, through: u64) -> Result<(), ApiError> {
+        self.call(Method::POST, &path_of(&["routines", routine, "review-skipped"]), Some(json!({ "through": through }))).await?;
+        self.routines_changed.notify_one();
+        Ok(())
     }
 
     pub async fn update_routine(&self, routine: &str, change: &RoutineChange) -> Result<(), ApiError> {

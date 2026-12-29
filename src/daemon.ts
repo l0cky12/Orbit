@@ -70,6 +70,8 @@ import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
 import { addSuggestionRoutes } from './routines/suggestion-routes.js';
 import { RoutineSuggestions } from './routines/suggestions.js';
+import { Reminders, addReminderRoutes } from './reminders/reminders.js';
+import { Sources } from './reminders/sources.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
@@ -252,14 +254,14 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const chrome = findChromium(config.browser.path, true);
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
     browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
-  const team = new Orchestrator({ cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => meetings?.forget(bot) });
+  const team = new Orchestrator({ cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -277,7 +279,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
-  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
+  const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
@@ -287,6 +289,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets, sharing };
   const moves = new Moves(db, followUps);
+  const reminders = new Reminders({
+    db, owner: accountId ?? 'local', secrets, meetings, sources: new Sources(google, tools),
+    owns: (bot, session) => team.roster.get(bot)?.sessionId === session,
+    active: () => !moves.frozen, failed: () => logger.error('Could not check a private reminder'),
+  });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
@@ -298,6 +305,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (!accountId) addLocalQueueRoutes(server, followUps);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
+  addReminderRoutes(server, reminders);
   addSuggestionRoutes(server, suggestions, routines);
   addGoogleSharingRoutes(server, sharing);
   addNotificationRoutes(server, notifications);
@@ -332,7 +340,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     moves.addRoutes(server, storage, {
       settle: () => {
         meetings?.beforeMove();
-        return pollers.settled();
+        return Promise.all([reminders.settled(), pollers.settled(), draftCards.followUps.settled()]).then(() => {});
       },
       pause: () => { followUps.pauseAll(); team.stop(); },
       resume,
@@ -344,7 +352,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tick = () => {
     if (moves.frozen) return;
     team.reconcile();
-    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, suggestions })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, reminders, suggestions, gmail: draftCards.followUps })) {
       try {
         scheduler.tick();
       } catch (error) {
@@ -369,7 +377,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       calls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
+      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);

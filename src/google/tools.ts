@@ -5,7 +5,7 @@ import type { ServiceId } from './services.js';
 
 type Api = Exclude<keyof GoogleUrls, 'authorize' | 'token' | 'revoke'>;
 type Query = Record<string, string | number | boolean | string[] | undefined>;
-type Ask = { api: Api; path: string; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; query?: Query; body?: unknown };
+type Ask = { api: Api; ifMatch?: string; path: string; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; query?: Query; body?: unknown };
 /** Sends one request as the account that the call names. */
 export type Google = (request: Ask) => Promise<unknown>;
 
@@ -89,9 +89,12 @@ const mail = {
 
 type MailInput = Shape<typeof mail>;
 
-export async function composeMail(input: MailInput, google: Google) {
+export async function composeMail(input: MailInput, google: Google, expectedThread?: string) {
   const answered = input.replyTo === undefined ? null : await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${at(input.replyTo)}`, query: { format: 'metadata', metadataHeaders: ['Message-ID'] } }));
   const messageId = /^<[^\s<>]+>$/.exec(answered ? (headersOf(answered)['Message-ID'] ?? '') : '')?.[0];
+  if (expectedThread && (!messageId || answered?.id !== input.replyTo || answered?.threadId !== expectedThread)) {
+    throw new Error('Could not verify the original message in this thread.');
+  }
   const lines = [
     `To: ${input.to.join(', ')}`,
     ...(input.cc.length > 0 ? [`Cc: ${input.cc.join(', ')}`] : []),
@@ -108,9 +111,31 @@ export async function composeMail(input: MailInput, google: Google) {
 }
 
 export const postMail = (mail: Awaited<ReturnType<typeof composeMail>>, google: Google) =>
-  asked(z.object({ id: z.string(), threadId: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/messages/send', body: mail }));
+  asked(z.object({ id: Id, threadId: Id }), google({ api: 'gmail', method: 'POST', path: '/users/me/messages/send', body: mail }));
 
 const Thread = z.object({ messages: z.array(Message).default([]) });
+
+/** Request only the headers needed to distinguish a recipient's reply from a receipt. */
+export async function checkReply(google: Google, threadId: string, sent: string, recipients: string[]) {
+  const metadataHeaders = ['From', 'Auto-Submitted', 'X-Autoreply', 'X-Autorespond', 'Precedence'];
+  const { messages } = await asked(Thread, google({ api: 'gmail', path: `/users/me/threads/${at(threadId)}`, query: { format: 'metadata', metadataHeaders } }));
+  const index = messages.findIndex(m => m.id === sent && m.labelIds?.includes('SENT'));
+  if (index < 0 || messages.some(m => m.threadId !== threadId)) throw new Error('Could not verify the sent message.');
+  const later = messages.slice(index + 1);
+  if (later.some(m => m.labelIds?.includes('SENT'))) return 'superseded';
+  for (const message of later) {
+    if (message.labelIds?.includes('DRAFT')) continue;
+    const headers = message.payload?.headers ?? [];
+    if (headers.some(({ name, value }) => /^x-auto(reply|respond)$/i.test(name)
+      || (/^auto-submitted$/i.test(name) && !/^no\b/i.test(value))
+      || (/^precedence$/i.test(name) && /bulk|list|junk|auto/i.test(value)))) continue;
+    const sender = headersOf(message).From?.trim().toLowerCase() ?? '';
+    const address = /^[^<>]*<([^<>]+)>$/.exec(sender)?.[1] ?? sender;
+    if (recipients.some(recipient => recipient.toLowerCase() === address)) return 'answered';
+  }
+  if (messages.some(m => m.labelIds?.includes('DRAFT'))) return 'draft';
+  return later.length ? 'ambiguous' : 'ready';
+}
 
 /** Skips drafts, because nobody received them. */
 export async function newestInThread(threadId: string, google: Google): Promise<string> {
@@ -148,17 +173,20 @@ const Event = z.object({
   end: When.optional(),
   attendees: z.array(z.object({ email: text, responseStatus: text })).optional(),
 });
-const CalendarId = z.string().min(1).max(300).default('primary').describe('The ID of a calendar, from list_calendars');
+export const CalendarId = z.string().min(1).max(300).refine(id => id !== '.' && id !== '..').default('primary').describe('The ID of a calendar, from list_calendars');
 const EventId = z.string().regex(/^[\w-]{1,1024}$/, 'must be the ID of an event');
-const Time = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).describe('A time with its offset, such as 2026-05-01T09:00:00+02:00, or a date for a whole day');
+export const CalendarTime = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).describe('A time with its offset, such as 2026-05-01T09:00:00+02:00, or a date for a whole day');
 const eventFields = {
   title: Line.optional(),
-  start: Time.optional(),
-  end: Time.optional(),
+  start: CalendarTime.optional(),
+  end: CalendarTime.optional(),
   location: Line.optional(),
   description: z.string().max(8_000).optional(),
   attendees: Addresses.optional().describe('Google emails these people about the event'),
 };
+export const createEvent = { calendarId: CalendarId, ...eventFields, title: Line, start: CalendarTime, end: CalendarTime };
+export const updateEvent = { calendarId: CalendarId, eventId: EventId, ...eventFields };
+
 const whenOf = (time: string | undefined) => time && (time.includes('T') ? { dateTime: time, date: null } : { date: time, dateTime: null });
 
 const eventBody = ({ title, start, end, location, description, attendees }: Shape<typeof eventFields>) => ({
@@ -185,10 +213,10 @@ const calendar: GoogleTool[] = [
         google({ api: 'calendar', path: `/calendars/${at(calendarId)}/events`, query: { timeMin: from, timeMax: until, q: query, maxResults: limit, singleEvents: true, orderBy: 'startTime' } }),
       ),
   ),
-  writes('create_event', 'Adds an event to a calendar.', { calendarId: CalendarId, ...eventFields, title: Line, start: Time, end: Time }, ({ calendarId, ...event }, google) =>
+  writes('create_event', 'Adds an event to a calendar.', createEvent, ({ calendarId, ...event }, google) =>
     asked(Event, google({ api: 'calendar', method: 'POST', path: `/calendars/${at(calendarId)}/events`, query: tellGuests, body: eventBody(event) })),
   ),
-  writes('update_event', 'Changes the given fields of an event. A new list of attendees replaces the old one.', { calendarId: CalendarId, eventId: EventId, ...eventFields }, ({ calendarId, eventId, ...event }, google) =>
+  writes('update_event', 'Changes the given fields of an event. A new list of attendees replaces the old one.', updateEvent, ({ calendarId, eventId, ...event }, google) =>
     asked(Event, google({ api: 'calendar', method: 'PATCH', path: `/calendars/${at(calendarId)}/events/${at(eventId)}`, query: tellGuests, body: eventBody(event) })),
   ),
   writes('delete_event', 'Deletes an event and tells its attendees.', { calendarId: CalendarId, eventId: EventId }, async ({ calendarId, eventId }, google) => {

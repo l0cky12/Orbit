@@ -6,12 +6,14 @@ import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
 import { useStatus, useView, useWorld, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
+import { FollowUpNotice } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
 import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { RoutineHealthNotice } from "../routines/Routines";
 import { RoutineSuggestion, useChatRoutineOffer } from "../routines/suggestions/Suggestion";
 import { closePage, useViewer } from "../pages/state";
 import { Composer, type ComposerMode } from "./Composer";
@@ -80,6 +82,10 @@ function BotChat({ bot }: { bot: Bot }) {
             <Icon name="chevronUp" size={16} />
           </button>
         )}
+        <RoutineHealthNotice bot={bot} />
+        {!bot.shared && ready && <div className="gmail-notices" role="status">
+          {items.map(item => item.kind === "tool" && item.draftCardId && <FollowUpNotice key={item.id} id={item.draftCardId} item={item.id} />)}
+        </div>}
         <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />

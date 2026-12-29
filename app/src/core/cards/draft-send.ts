@@ -18,6 +18,19 @@ export interface SlackDraft {
 }
 
 export type Draft = GmailDraft | SlackDraft;
+export type GmailAction = { revision: number } & (
+  | { action: "schedule"; dueAt: string }
+  | { action: "cancel" | "check" }
+  | { action: "review" | "send"; draft: GmailDraft }
+);
+export interface FollowUp {
+  email: string;
+  threadId: string;
+  status: "available" | "scheduled" | "unknown" | "ready" | "ambiguous" | "answered" | "superseded" | "draft" | "reviewed" | "sending" | "sent" | "uncertain" | "refused";
+  revision: number;
+  dueAt: string | null;
+  body: string;
+}
 export type Changes = Partial<Omit<GmailDraft & Omit<SlackDraft, "service">, "service">>;
 
 export type DraftWorkspace = { readonly id: string; readonly name: string; readonly host: string };
@@ -30,6 +43,7 @@ export interface DraftCard {
   readonly error: string | null;
   readonly unconfirmed: boolean;
   readonly sentAt: string | null;
+  readonly followUp?: FollowUp;
   readonly slackWorkspaces?: readonly DraftWorkspace[];
   readonly slackDelivery?: {
     readonly workspace: DraftWorkspace;

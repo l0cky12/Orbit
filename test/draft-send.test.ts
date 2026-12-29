@@ -382,7 +382,7 @@ describe('a send that fails', () => {
     expect(ended.error).not.toMatch(/Ask the user|may have been sent/);
 
     const offline = async () => Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }));
-    const apps = { overview: () => ({ configured: true, services: [{ id: 'gmail', accounts: [ANA] }] }), signedIn: async () => offline } as unknown as GoogleApps;
+    const apps = { connection: () => null, overview: () => ({ configured: true, services: [{ id: 'gmail', accounts: [ANA] }] }), signedIn: async () => offline } as unknown as GoogleApps;
     const { cards } = open({ gmail: sendWithGmail(apps) });
     const { id } = cards.create(gmailDraft, source);
     expect(await cards.send(id, gmailDraft, 0)).toMatchObject({ unconfirmed: false, error: expect.stringContaining('could not reach Gmail') });
@@ -478,5 +478,125 @@ describe('discarding a draft card', () => {
   it('answers 404 for a card that does not exist', async ({ expect }) => {
     const { api } = await start();
     await expect(api.call('GET', '/v1/draft-cards/nope')).rejects.toThrow('404: there is no such draft card');
+  });
+});
+
+describe('a private check on a sent Gmail draft', () => {
+  const thread = 'GET /gmail/users/me/threads/t9';
+  const original = { id: 'm9', threadId: 't9', labelIds: ['SENT'], payload: { headers: [{ name: 'Message-ID', value: '<original@example.com>' }] } };
+  const reply = { id: 'm10', threadId: 't9', labelIds: [], payload: { headers: [{ name: 'From', value: 'Kim <kim@example.com>' }] } };
+  const draft = { ...gmailDraft, account: ANA.email, threadId: 't9', body: '¿Pudiste leer mi mensaje?' };
+  const act = async (api: ApiClient, card: DraftCard, input: object) =>
+    (await api.call<{ card: DraftCard }>('POST', `/v1/draft-cards/${card.id}/follow-up`, { revision: card.followUp?.revision, ...input })).card;
+  async function setup() {
+    const env = await start();
+    const { api, google } = env;
+    await connectGmail(api);
+    const card = await sendCard(api, await draftIn(api, { gmail: mail }), gmailDraft);
+    google.answers[thread] = { messages: [original] };
+    google.answers['GET /gmail/users/me/messages/m9'] = original;
+    return { ...env, card };
+  }
+  const schedule = (api: ApiClient, card: DraftCard) => act(api, card, { action: 'schedule', dueAt: new Date(Date.now() + 300).toISOString() });
+  const checked = (api: ApiClient, id: string) => until('the scheduled Gmail check', async () => {
+    const current = await cardOf(api, id);
+    return current.followUp?.status !== 'scheduled' && current;
+  });
+
+  it('survives restart, preserves an existing draft and never treats a failed check or automatic receipt as silence', async ({ expect }) => {
+    const { api, card, google, home, daemon } = await setup();
+    expect(card.followUp).toMatchObject({ email: ANA.email, threadId: 't9', status: 'available' });
+    await expect(act(api, card, { action: 'schedule', dueAt: new Date(0).toISOString() })).rejects.toThrow('future');
+    delete google.answers[thread];
+    await schedule(api, card);
+    await daemon.stop();
+    const next = await boot(home, google);
+    const unknown = await checked(next.api, card.id);
+    expect(unknown.followUp?.status).toBe('unknown');
+    expect(google.requests.filter(req => req.path.endsWith('/threads/t9'))).toHaveLength(1);
+    google.answers[thread] = { messages: [original, { ...reply, payload: { headers: [...reply.payload.headers, { name: 'auto-submitted', value: 'auto-replied' }] } }] };
+    const receipt = await act(next.api, unknown, { action: 'check' });
+    expect(receipt.followUp?.status).toBe('ambiguous');
+    await expect(act(next.api, receipt, { action: 'review', draft })).rejects.toThrow('409:');
+    google.answers[thread] = { messages: [original, { ...reply, labelIds: ['DRAFT'] }] };
+    const saved = await act(next.api, receipt, { action: 'check' });
+    expect(saved.followUp?.status).toBe('draft');
+    expect((await act(next.api, saved, { action: 'cancel' })).followUp?.status).toBe('available');
+    await expect(act(next.api, saved, { action: 'check' })).rejects.toThrow('409:');
+    expect(sentBy(google)).toHaveLength(1);
+  });
+
+  it('withdraws a reviewed offer on a late archived reply, including after a default account change', async ({ expect }) => {
+    const { api, card, google } = await setup();
+    google.user = BO;
+    await connectGmail(api);
+    await schedule(api, card);
+    const offer = await checked(api, card.id);
+    expect(offer.followUp?.status).toBe('ready');
+    await expect(act(api, offer, { action: 'send', draft })).rejects.toThrow('409:');
+    const reviewed = await act(api, offer, { action: 'review', draft });
+    google.answers[thread] = { messages: [original, reply] };
+    expect((await act(api, reviewed, { action: 'send', draft })).followUp?.status).toBe('answered');
+    expect(google.requests.every(req => req.email === ANA.email)).toBe(true);
+    expect(sentBy(google)).toHaveLength(1);
+  });
+
+  it('does not read after access is denied or a connection with the same email replaces the original', async ({ expect }) => {
+    const { api, card, google } = await setup();
+    const path = '/v1/tools/mcp__orbit-gmail__read_message/rule';
+    await api.call('PUT', path, { rule: 'deny' });
+    await schedule(api, card);
+    const blocked = await checked(api, card.id);
+    expect(blocked.followUp?.status).toBe('unknown');
+    await api.call('PUT', path, { rule: 'allow' });
+    await api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
+    await connectGmail(api);
+    expect((await act(api, blocked, { action: 'check' })).followUp?.status).toBe('unknown');
+    expect(google.requests.filter(req => req.method === 'GET')).toHaveLength(0);
+  });
+
+  it('honors Gmail group restrictions for scheduled checks and reviewed follow-ups', async ({ expect }) => {
+    const { api, card, google } = await setup();
+    const initial = await api.call<object>('GET', '/v1/permissions');
+    const restrict = (groups: object) => api.call('PUT', '/v1/permissions', { ...initial, groups });
+    await restrict({ 'mcp__orbit-gmail:reads': 'deny' });
+    await schedule(api, card);
+    const blocked = await checked(api, card.id);
+    expect(blocked.followUp?.status).toBe('unknown');
+    expect(google.requests.filter(req => req.method === 'GET')).toHaveLength(0);
+    await restrict({ 'mcp__orbit-gmail:writes': 'deny' });
+    const ready = await act(api, blocked, { action: 'check' });
+    const reviewed = await act(api, ready, { action: 'review', draft });
+    expect((await act(api, reviewed, { action: 'send', draft })).followUp?.status).toBe('unknown');
+    expect(sentBy(google)).toHaveLength(1);
+  });
+
+  it('requires the reviewed account, audience, text and revision, and sends once across concurrent clicks', async ({ expect }) => {
+    const { api, card, google } = await setup();
+    await schedule(api, card);
+    const offer = await checked(api, card.id);
+    const reviewed = await act(api, offer, { action: 'review', draft });
+    for (const changes of [{ body: 'Edited' }, { account: BO.email }, { bcc: BO.email }, { to: BO.email }, { threadId: 'other' }]) {
+      await expect(act(api, reviewed, { action: 'send', draft: { ...draft, ...changes } })).rejects.toThrow('409:');
+    }
+    await expect(act(api, offer, { action: 'send', draft })).rejects.toThrow('409:');
+    const click = () => act(api, reviewed, { action: 'send', draft });
+    const attempts = await Promise.allSettled([click(), click()]);
+    expect(attempts.filter(a => a.status === 'fulfilled')).toHaveLength(1);
+    expect((await cardOf(api, card.id)).followUp?.status).toBe('sent');
+    expect(sentBy(google)).toHaveLength(2);
+    expect(textOf(sentBy(google)[1])).toMatchObject({ body: draft.body, head: expect.stringContaining('In-Reply-To: <original@example.com>') });
+  });
+
+  it('blocks every retry if Gmail returned an unreadable receipt', async ({ expect }) => {
+    const { api, card, google } = await setup();
+    await schedule(api, card);
+    const reviewed = await act(api, await checked(api, card.id), { action: 'review', draft });
+    google.answers[`POST ${SEND}`] = {};
+    const uncertain = await act(api, reviewed, { action: 'send', draft });
+    expect(uncertain.followUp?.status).toBe('uncertain');
+    await expect(act(api, uncertain, { action: 'send', draft })).rejects.toThrow('409:');
+    await expect(act(api, uncertain, { action: 'cancel' })).rejects.toThrow('409:');
+    expect(sentBy(google)).toHaveLength(2);
   });
 });
