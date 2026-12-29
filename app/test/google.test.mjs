@@ -230,12 +230,19 @@ test("sharing reads and writes use their own agentd route with exactly the two f
   ]);
 });
 
-test("the simulated client starts with nothing shared, and grants and revokes one provider only", async () => {
+test("the simulated client allows all providers by default and stops and resumes sharing independently", async () => {
   const client = sampleGoogle();
-  assert.deepEqual((await client.sharing()).recipients.map(({ allowed }) => allowed), [false, false]);
-  const granted = await client.setSharing("codex", true);
-  assert.deepEqual(granted.recipients.map(({ id, allowed }) => [id, allowed]), [["claude", false], ["codex", true]]);
-  assert.equal(granted.defaultId, "claude");
-  assert.equal((await client.setSharing("codex", false)).recipients[1].allowed, false);
+  const initial = await client.sharing();
+  assert.deepEqual(initial.recipients.map(({ id, allowed }) => [id, allowed]), [["claude", true], ["codex", true]]);
+  await client.setSharing("claude", false);
+  const stopped = await client.sharing();
+  assert.equal(stopped.defaultId, "claude");
+  assert.deepEqual(stopped.recipients.map(({ id, allowed }) => [id, allowed]), [["claude", false], ["codex", true]]);
+  assert.deepEqual(await client.setSharing("claude", true), initial);
   await assert.rejects(client.setSharing("nobody", true));
+});
+
+test("the simulated client honors an explicit empty list of allowed providers", async () => {
+  const client = sampleGoogle({ allowed: [] });
+  assert.deepEqual((await client.sharing()).recipients.map(({ allowed }) => allowed), [false, false]);
 });

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
@@ -6,12 +6,14 @@ import { startDaemon } from '../src/daemon.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog } from '../src/events.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME } from '../src/google/oauth.js';
+import { ServiceId } from '../src/google/services.js';
 import { initHome } from '../src/home/account.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
 import { Secrets } from '../src/secrets.js';
 import { enlist, quietRoom } from './cast.js';
 import { call, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
+import { MockHttpMcp } from './mock-http-mcp.js';
 import { callPart, delta, sse, startServer, type Responder } from './model-server.js';
 import { installNodeStub, installStubs } from './stubs.js';
 
@@ -23,7 +25,7 @@ const GUIDANCE = /Google data and AI in Apps/;
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
 const asks = (name: string, input: unknown) => sse(callPart(0, 'call_recorded', name, JSON.stringify(input)), delta({}, 'tool_calls'), '[DONE]');
 
-type Overview = { shareOnConnect?: string; recipients: Array<{ id: string; label: string; allowed: boolean }>; defaultId: string | null };
+type Overview = { recipients: Array<{ id: string; label: string; allowed: boolean }>; defaultId: string | null };
 
 /** A real OpenAI-compatible provider on this computer records every request, and the default provider is the built-in fake unless `asDefault`. */
 async function rig({ asDefault = false, config = {}, responders = [said('Received.')] }: { asDefault?: boolean; config?: Record<string, unknown>; responders?: Responder[] } = {}) {
@@ -35,8 +37,9 @@ async function rig({ asDefault = false, config = {}, responders = [said('Receive
   const model = await startServer(...responders);
   const recorder = { kind: 'openai-compatible', baseURL: model.url, model: 'recorder' };
   const home = makeHome({ ...(asDefault ? { provider: recorder } : { providers: [recorder] }), ...config }, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret });
+  const stubs = installStubs(home);
   const start = async () => {
-    const started = await startDaemon(home.path, { google: { urls: google.urls }, keychain: 'encrypted-file' });
+    const started = await startDaemon(home.path, { cliFolders: [stubs.directory], google: { urls: google.urls }, keychain: 'encrypted-file' });
     onFileFinished(() => started.stop().catch(() => {}));
     return { daemon: started, api: new ApiClient(started.url, started.token) };
   };
@@ -46,6 +49,7 @@ async function rig({ asDefault = false, config = {}, responders = [said('Receive
       return api;
     },
     google,
+    stubs,
     model,
     home,
     async restart(change?: (config: Record<string, unknown>) => Record<string, unknown>) {
@@ -56,8 +60,8 @@ async function rig({ asDefault = false, config = {}, responders = [said('Receive
       }
       ({ daemon, api } = await start());
     },
-    async connect(shareWith?: string) {
-      const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail', shareWith });
+    async connect(service: ServiceId = 'gmail') {
+      const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service });
       const response = await fetch(login.url);
       if (!response.ok) throw new Error(await response.text());
     },
@@ -98,6 +102,9 @@ async function moveToRunningHome(api: ApiClient, url: string, session: Session) 
   const { token, account } = await response.json() as { token: string; account: { id: string } };
   const bot = { id: 'writer', name: 'Writer', instructions: '', selection: RECORDER, profile: null };
   await api.call('POST', '/v1/home/move', { server, token, accountId: account.id, bots: [bot], byBot: { writer: session.id }, botByRoutine: {} });
+  const { recipients } = await target.api.call<Overview>('GET', SHARING);
+  const recorder = recipients.find(({ label }) => label.includes(new URL(url).host))!;
+  await target.api.call('PUT', SHARING, { recipient: recorder.id, allowed: false });
   await target.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: 'Repeat that.', selection: RECORDER });
   return new Session(target.api, session.id).settled();
 }
@@ -105,11 +112,36 @@ async function moveToRunningHome(api: ApiClient, url: string, session: Session) 
 const leaks = (received: string[]) => received.filter((body) => body.includes(CANARY)).length;
 
 describe('the Google sharing settings', () => {
-  it('lists the default provider first with its host, and keeps the built-in fake out of the list', async ({ expect }) => {
+  it('offers connected apps to a selected provider and returns Calendar events without a sharing setup step', async ({ expect }) => {
+    const events = 'mcp__orbit-calendar__list_events';
+    const state = await rig({
+      responders: [asks(events, { from: '2026-05-01T00:00:00Z', until: '2026-05-02T00:00:00Z' }), said('Received.')],
+    });
+    const { connect, google, session, ask, model, restart } = state;
+    google.answers['GET /calendar/calendars/primary/events'] = { items: [{ id: 'event-1', summary: 'Lunch-27063' }] };
+    await connect('calendar');
+    await restart();
+    for (const service of ServiceId.options) {
+      if (service !== 'calendar') await connect(service);
+    }
+    const notes = await MockHttpMcp.start();
+    await state.api.call('POST', '/v1/connectors', { name: 'notes', server: { type: 'http', url: notes.url } });
+    const chat = await session();
+    const { received } = await ask(chat, 'What is on my calendar on May 1?');
+    expect(received[0]).toContain(events);
+    for (const service of ServiceId.options) expect(received[0]).toContain(`mcp__orbit-${service}__`);
+    expect(received[0]).toContain('mcp__notes__read_note');
+    expect(received[0]).not.toMatch(GUIDANCE);
+    await chat.approveAll();
+    expect(JSON.stringify(model.received.at(-1)?.body)).toContain('Lunch-27063');
+  });
+
+  it('allows every listed provider by default, including Claude Code, and omits the built-in fake', async ({ expect }) => {
     const asDefault = await rig({ asDefault: true });
     const overview = await asDefault.overview();
     expect(overview.defaultId).toBe(overview.recipients[0]?.id);
-    expect(overview.recipients[0]).toEqual({ id: expect.any(String), label: `OpenAI-compatible server at ${asDefault.model.host}`, allowed: false });
+    expect(overview.recipients[0]).toEqual({ id: expect.any(String), label: `OpenAI-compatible server at ${asDefault.model.host}`, allowed: true });
+    expect(overview.recipients.every(({ allowed }) => allowed)).toBe(true);
     expect(overview.recipients.map(({ label }) => label)).toContain('OpenAI API at api.openai.com');
     expect(overview.recipients.some(({ label }) => label.startsWith('Claude Code on this computer, which sends to Anthropic'))).toBe(true);
     expect(new Set(overview.recipients.map(({ id }) => id)).size).toBe(overview.recipients.length);
@@ -117,53 +149,75 @@ describe('the Google sharing settings', () => {
     const fakeDefault = await rig();
     const listed = await fakeDefault.overview();
     expect(listed.defaultId).toBeNull();
-    expect(listed.recipients.find(({ label }) => label.includes(fakeDefault.model.host))?.allowed).toBe(false);
+    expect(listed.recipients.find(({ label }) => label.includes(fakeDefault.model.host))?.allowed).toBe(true);
   });
 
-  it('grants only the displayed default after a successful Google callback and respects Stop sharing across restarts', async ({ expect }) => {
-    const { api, recorderId, overview, connect, session, ask, allow, restart } = await rig({ asDefault: true });
-    const shareWith = await recorderId();
-    expect((await overview()).shareOnConnect).toBe(shareWith);
-    const begin = () => api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'calendar', shareWith });
-    const grants = async () => (await overview()).recipients.filter(r => r.allowed).map(r => r.id);
-    await begin();
-    await api.call('POST', '/v1/google/login/cancel', {});
-    expect(await grants()).toEqual([]);
-    const { login } = await begin();
-    expect(await grants()).toEqual([]);
-    expect((await fetch(login.url)).ok).toBe(true);
-    expect(await grants()).toEqual([shareWith]);
-    expect((await ask(await session(), 'Hello')).received.join('')).toContain(ANA.email);
+  it('gives Claude Code an existing Calendar connection on upgrade while keeping a saved opt-out', async ({ expect }) => {
+    const state = await rig();
+    await state.connect('calendar');
+    const stopped = await state.recorderId();
+    writeFileSync(join(state.home.path, 'google-sharing.json'), JSON.stringify({ decisions: { [stopped]: false } }));
+    state.stubs.set('claude', { replies: [{ answer: { text: 'OK', tool_calls: [] } }] });
+    await state.restart();
+    const chat = await state.session();
+    await state.api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: { provider: 'claude-cli' }, text: 'What is on my calendar?' });
+    expect((await chat.settled()).lastTurn?.status).toBe('completed');
+    expect(state.stubs.recorded('claude')[0]?.instructions).toContain('mcp__orbit-calendar__list_events');
+    expect((await state.ask(chat, 'Repeat that.')).received).toEqual([]);
+  });
 
+  it('does not extend default sharing to a replacement server', async ({ expect }) => {
+    const state = await rig();
+    await state.connect('calendar');
+    const chat = await state.session();
+    expect((await state.ask(chat, 'Hello.')).received[0]).toContain(ANA.email);
+    const moved = await startServer(said('Moved.'));
+    await state.restart(config => ({ ...config, providers: [{ kind: RECORDER.provider, baseURL: moved.url, model: RECORDER.model }] }));
+    await state.api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: RECORDER, text: 'Continue.' });
+    expect((await new Session(state.api, chat.id).settled()).lastTurn?.reason).toMatch(GUIDANCE);
+    expect(moved.received).toEqual([]);
+  });
+
+  it('keeps a stop made during sign-in even when an older client requests sharing', async ({ expect }) => {
+    const { api, recorderId, allow, ask, session, restart } = await rig({ asDefault: true });
+    const shareWith = await recorderId();
+    const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'calendar', shareWith });
     await allow(false);
+    expect((await fetch(login.url)).ok).toBe(true);
     await restart();
-    expect((await overview()).shareOnConnect).toBeUndefined();
-    await connect(shareWith);
-    expect(await grants()).toEqual([]);
+    const { received } = await ask(await session(), 'What is on my calendar?');
+    expect(received[0]).toMatch(GUIDANCE);
+    expect(received[0]).not.toContain(ANA.email);
   });
 
-  it('does not grant a different provider, a refused login or a decision withdrawn during sign-in', async ({ expect }) => {
-    const { api, google, recorderId, overview, connect, allow } = await rig({ asDefault: true });
-    const shareWith = await recorderId();
-    const other = (await overview()).recipients.find(r => r.id !== shareWith)!;
-    await connect(other.id);
-    expect((await overview()).recipients.some(r => r.allowed)).toBe(false);
-    google.unticked = ['gmail.compose'];
-    await expect(connect(shareWith)).rejects.toThrow();
-    expect((await overview()).shareOnConnect).toBe(shareWith);
-    google.unticked = [];
-    const { login } = await api.call<{ login: { url: string } }>('POST', '/v1/google/login', { service: 'gmail', shareWith });
-    await allow(false);
-    expect((await fetch(login.url)).ok).toBe(true);
-    expect((await overview()).recipients.some(r => r.allowed)).toBe(false);
+  it('keeps sharing off without overwriting unreadable choices', async ({ expect }) => {
+    const { home, restart, connect, overview, allow, session, ask } = await rig();
+    await connect();
+    const path = join(home.path, 'google-sharing.json');
+    writeFileSync(path, '{');
+    await restart();
+    expect((await overview()).recipients.every(({ allowed }) => !allowed)).toBe(true);
+    expect((await ask(await session(), 'Hello')).received[0]).not.toContain(ANA.email);
+    await expect(allow(true)).rejects.toThrow(/^503/);
+    expect(readFileSync(path, 'utf8')).toBe('{');
+  });
+
+  it('starts without sharing when it cannot save the initial provider list', async ({ expect }) => {
+    const { home, restart, connect, overview, session, ask } = await rig();
+    await connect();
+    rmSync(join(home.path, 'google-sharing.json'));
+    mkdirSync(join(home.path, 'google-sharing.json.new'));
+    await restart();
+    expect((await overview()).recipients.every(({ allowed }) => !allowed)).toBe(true);
+    expect((await ask(await session(), 'Hello')).received[0]).not.toContain(ANA.email);
   });
 
   it('keeps access off when saving a new permission fails', async ({ expect }) => {
-    const { api, home, connect, session, ask, allow, overview, recorderId } = await rig({ asDefault: true });
+    const { home, connect, session, ask, allow, overview, recorderId } = await rig({ asDefault: true });
+    await connect();
+    await allow(false);
     const recipient = await recorderId();
     mkdirSync(join(home.path, 'google-sharing.json.new'));
-    await connect(recipient);
-    expect(await api.call('GET', '/v1/google')).toMatchObject({ login: null });
     await expect(allow(true)).rejects.toThrow(/^500/);
     expect((await overview()).recipients.find(({ id }) => id === recipient)?.allowed).toBe(false);
     const { received } = await ask(await session(), 'Hello');
@@ -174,17 +228,18 @@ describe('the Google sharing settings', () => {
   it('changes one recipient at a time and refuses an unknown one or extra fields', async ({ expect }) => {
     const { api, allow, recorderId } = await rig();
     const id = await recorderId();
-    const allowed = await allow(true);
-    expect(allowed.recipients.filter(({ allowed: on }) => on).map(({ id: each }) => each)).toEqual([id]);
+    const stopped = await allow(false);
+    expect(stopped.recipients.filter(({ allowed }) => !allowed).map(({ id }) => id)).toEqual([id]);
     await expect(api.call('PUT', SHARING, { recipient: 'openai:0000', allowed: true })).rejects.toThrow(/^404/);
     await expect(api.call('PUT', SHARING, { recipient: id, allowed: true, model: 'x' })).rejects.toThrow(/^400/);
-    expect((await allow(false)).recipients.every(({ allowed: on }) => !on)).toBe(true);
+    expect((await allow(true)).recipients.every(({ allowed }) => allowed)).toBe(true);
   });
 });
 
 describe('Google data and a recipient without a grant', () => {
-  it('hides the Google tools and their account emails until the recipient is allowed, and stops the chat that saw them after a revoke', async ({ expect }) => {
+  it('hides the Google tools and their account emails after stopping sharing, and stops the chat that saw them after a revoke', async ({ expect }) => {
     const { connect, session, ask, allow } = await rig({ asDefault: true });
+    await allow(false);
     await connect();
     const chat = await session();
     const declined = await ask(chat, 'Say hello.');
@@ -210,7 +265,8 @@ describe('Google data and a recipient without a grant', () => {
 
   it('keeps earlier Gmail results from a switched provider until allowed, after a revoke, across restarts, and after its server changes', async ({ expect }) => {
     const sharing = await rig();
-    const { connect, session, readGmail, ask, allow, restart, overview, home } = sharing;
+    const { connect, session, readGmail, ask, allow, restart, overview } = sharing;
+    await allow(false);
     await connect();
     const chat = await session();
     await readGmail(chat);
@@ -237,7 +293,8 @@ describe('Google data and a recipient without a grant', () => {
     const after = await overview();
     expect(after.recipients.some(({ id }) => id === before)).toBe(false);
     expect(after.recipients.find(({ label }) => label.includes(moved.host))?.allowed).toBe(false);
-    expect(JSON.parse(readFileSync(join(home.path, 'google-sharing.json'), 'utf8'))).toEqual({ decisions: {} });
+    await restart();
+    expect((await overview()).recipients.find(({ label }) => label.includes(moved.host))?.allowed).toBe(false);
     await sharing.api.call('POST', `/v1/sessions/${chat.id}/messages`, { selection: RECORDER, text: 'Summarize my previous request.' });
     expect((await new Session(sharing.api, chat.id).settled()).lastTurn?.reason).toMatch(GUIDANCE);
     expect(moved.received).toEqual([]);
@@ -245,6 +302,7 @@ describe('Google data and a recipient without a grant', () => {
 
   it('keeps saved Gmail results protected after uninstall and restart', async ({ expect }) => {
     const sharing = await rig();
+    await sharing.allow(false);
     await sharing.connect();
     const chat = await sharing.session();
     await sharing.readGmail(chat);
@@ -260,6 +318,7 @@ describe('Google data and a recipient without a grant', () => {
 
   it('does not let a compaction summary carry Gmail results to a recipient without a grant', async ({ expect }) => {
     const { connect, session, readGmail, ask, allow } = await rig({ config: { compactAtTokens: 1 } });
+    await allow(false);
     await connect();
     const chat = await session();
     await readGmail(chat);
@@ -274,6 +333,7 @@ describe('Google data and a recipient without a grant', () => {
 
   it('leaves a saved fact from a Gmail chat out of an unrelated chat and out of memory_recall', async ({ expect }) => {
     const { connect, session, readGmail, ask, allow, api } = await rig({ responders: [asks('memory_recall', {}), said('Recalled.'), said('Received.')] });
+    await allow(false);
     await connect();
     const source = await session();
     await readGmail(source);
@@ -300,7 +360,8 @@ describe('Google data and a recipient without a grant', () => {
   });
 
   it('stops Gmail data that a teammate Bot passes on from reaching a Bot whose provider has no grant', async ({ expect }) => {
-    const { connect, session, readGmail, api, model } = await rig();
+    const { allow, connect, session, readGmail, api, model } = await rig();
+    await allow(false);
     await connect();
     const reader = await session();
     const writer = await session();
@@ -321,7 +382,8 @@ describe('Google data and a recipient without a grant', () => {
   });
 
   it.for(['current', 'legacy'])('keeps a removed Bot’s messages protected after a %s Home move', async (version, { expect }) => {
-    const { connect, session, readGmail, api, ask, model } = await rig();
+    const { allow, connect, session, readGmail, api, ask, model } = await rig();
+    await allow(false);
     await connect();
     const reader = await session();
     const writer = await session();
@@ -356,7 +418,8 @@ describe('Google data and a recipient without a grant', () => {
   });
 
   it('keeps a transcript protected after the original Bot has gone', async ({ expect }) => {
-    const { connect, session, readGmail, api, ask } = await rig();
+    const { allow, connect, session, readGmail, api, ask } = await rig();
+    await allow(false);
     await connect();
     const reader = await session();
     const writer = await session();
@@ -411,6 +474,7 @@ describe('Google data and a recipient without a grant', () => {
   it('protects a reply that quoted Google memory before Skydocked tracked the source', async ({ expect }) => {
     const state = await rig();
     const { connect, readGmail, session, home, restart, ask } = state;
+    await state.allow(false);
     await connect();
     await readGmail(await session());
     const old = await session();
@@ -445,7 +509,6 @@ describe('Google data and a recipient without a grant', () => {
     expect((await fetch(login.url)).ok).toBe(true);
     const { defaultId } = await api.call<Overview>('GET', SHARING);
     const allow = (allowed: boolean) => api.call('PUT', SHARING, { recipient: defaultId, allowed });
-    await allow(true);
     const chat = await Session.create(api);
     expect((await chat.send('Hello')).lastTurn?.status).toBe('completed');
     expect(stubs.recorded('opencode')[0]?.instructions).toContain(ANA.email);
@@ -474,7 +537,8 @@ describe('Google data and a recipient without a grant', () => {
   });
 
   it('does not send a mail that starts a Gmail routine to a default provider without a grant', async ({ expect }) => {
-    const { connect, api, google, model } = await rig({ asDefault: true });
+    const { allow, connect, api, google, model } = await rig({ asDefault: true });
+    await allow(false);
     await connect();
     google.answers['GET /gmail/users/me/profile'] = { historyId: '100' };
     google.answers['GET /gmail/users/me/messages'] = { messages: [{ id: 'm2' }] };

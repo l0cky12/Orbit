@@ -40,7 +40,7 @@ function RecipientRow({ recipient, chosen }: { recipient: GoogleRecipient; chose
 export function GoogleSharingCard({ sharing, trouble }: { sharing: GoogleSharing | null; trouble: string | null }) {
   return (
     <div className="setting-card google-sharing" data-google-sharing>
-      <Row label="AI access to Google data" note="Allowed providers can receive data from all connected Google accounts, including past results, for chats and routines. Only allow providers that rule out training shared models on your data.">
+      <Row label="AI access to Google data" note="By default, the AI provider you use for a chat or routine can receive data from all connected Google accounts, including past results. Stop sharing with any provider below. Only allow providers that rule out training shared models on your data.">
         <a className="pill is-quiet" href={PRIVACY_URL} target="_blank" rel="noreferrer noopener">Privacy</a>
       </Row>
       {trouble && <p className="connector-trouble google-login" role="alert">Skydocked could not check who may receive your Google data. Check again before using Google. {trouble}</p>}

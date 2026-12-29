@@ -81,11 +81,11 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 ### Connect Google apps
 
-1. Open **Apps**. Check which AI provider appears beside the Google app, then select **Connect**.
-2. Choose a Google account in your browser. Review the permissions and approve access.
+1. Open **Apps**. Review **Google data and AI** and stop sharing with any providers you want to exclude.
+2. Select **Connect** next to a Google app. Choose an account in your browser and approve the requested permissions.
 3. Return to Skydocked. Check that **Connected** appears next to the right email address.
 
-A successful sign-in enables sharing with the named default AI provider if you haven’t made a choice for it yet. Cancelling or failing sign-in leaves sharing unchanged. If no provider is named, signing in won’t grant a new provider access.
+Signing in, cancelling and reconnecting leave your sharing choices unchanged.
 
 If you only need one app, start there. You can add more later. When you connect another Google app, choose a saved account or sign in with another one. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
@@ -102,15 +102,17 @@ To remove every account from one app, open it and choose **Uninstall**. All loca
 
 ### Choose who receives Google data
 
-In **Apps**, under **Google data and AI**, check the default provider used by routines and any other providers you use for chat. Choose **Allow** to enable a provider immediately. Choose **Stop sharing** and confirm to keep it off, even when you reconnect or add an account. Only **Allow** turns it back on. Updating Skydocked alone does not change sharing.
+Skydocked lets the provider you use for a chat or routine access connected apps by default. This includes Google apps you connected before the update. Switching providers can send the new provider account addresses, tool results and earlier chat content. Connecting an app does not send its contents to every provider at once.
+
+In **Apps > Google data and AI**, check the default provider used by routines and any providers you use for chat. Choose **Stop sharing** to block a provider or **Allow** to restore access. Skydocked keeps saved choices when you update. Bot blocks and tool approval rules still apply.
 
 Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 
 Stopping sharing leaves your Google sign-in in place. It stops new transfers to that model provider. It cannot recall earlier requests or erase saved chats. Removing a Google account stops future reads. To stop using old results too, withdraw sharing separately.
 
-If Skydocked blocks a conversation, start a new chat or use a provider you already approved. Even a tool description can include your email address. Skydocked protects chats that exposed those descriptions and older chats that may quote saved Google data. In a new chat with sharing off, Skydocked leaves out Google tools and saved facts from protected chats.
+If Skydocked blocks a conversation, start a new chat or use a provider with sharing on. Even a tool description can include your email address. Skydocked protects chats that exposed those descriptions and older chats that may quote saved Google data. In a new chat with sharing off, Skydocked leaves out Google tools and saved facts from protected chats.
 
-When you move chats with Google data, update Skydocked Home first. The chats keep their protections. Your provider permissions stay on this computer.
+When you move chats with Google data, update Skydocked Home first. The chats keep their protections. The destination uses its own sharing defaults and saved choices. Check them before you move chats.
 
 Changing the server address requires a new choice. For OpenCode, configure a model with a service name such as `service/model`. Only that configured service can receive permission. If you select another service, Skydocked withholds Google data.
 
