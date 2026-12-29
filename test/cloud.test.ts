@@ -95,6 +95,14 @@ describe.concurrent('Skydocked Cloud', () => {
     expect(cloud.seen.at(-1)).toMatchObject({ line: 'GET /v1/account', authorization: `Bearer ${TOKEN}` });
   });
 
+  it('keeps the payment block on a failed creation in the desktop account', async ({ expect }) => {
+    const account = { ...ACCOUNT, standing: 'past_due', boxes: [{ ...ACCOUNT.boxes[0], status: 'failed', paymentDue: true }] };
+    const cloud = await orbitCloud({ 'GET /v1/account': [200, account] });
+    const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
+    await daemon.act(signIn);
+    expect((await daemon.view()).body).toEqual({ state: 'signed_in', account });
+  });
+
   it('gives the pages for a plan and for a box, with the box token in the fragment', async ({ expect }) => {
     const cloud = await orbitCloud();
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));

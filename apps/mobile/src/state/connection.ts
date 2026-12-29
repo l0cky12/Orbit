@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parseAddress } from '../api/address';
 import { DaemonClient, DaemonError, problemText, type Fetch, type Network } from '../api/client';
 import { Account, accountScope, canRestoreSession, login, revoke } from '../api/home';
+import { nonceFrom } from '../api/identity';
 import { Selection } from '../api/schema';
 import type { Outgoing } from './chat';
 import { createStore, type Store } from './store';
@@ -9,9 +10,15 @@ import { createStore, type Store } from './store';
 const SAVED_AS = 'orbit.connection';
 const UNSENT_AS = 'orbit.unsent';
 const CHOICE = 'orbit.choice';
-const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional() });
+const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional(), relayScope: z.string().optional() });
 type Saved = z.infer<typeof Saved>;
-const Delivery = z.object({ turnId: z.string(), text: z.string(), problem: z.string().nullable(), replyTo: z.string().optional(), selection: Selection.optional() });
+const Retiring = z.object({ retiring: z.string() });
+export class CleanupError extends Error {
+  constructor() {
+    super('Some previous drafts or settings could not be removed. Unlock the phone and reopen Skydocked to retry cleanup.');
+  }
+}
+const Delivery = z.object({ draftId: z.string().optional(), turnId: z.string(), text: z.string(), problem: z.string().nullable(), replyTo: z.string().optional(), selection: Selection.optional() });
 const SavedUnsent = z.record(z.string(), Delivery.extend({ more: Delivery.array().optional() }));
 const DRAFTS_AS = 'orbit.drafts';
 const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional(), followUpId: z.string().optional(), replyTo: z.string().optional() }));
@@ -35,7 +42,7 @@ export type Reach = { status: 'online' } | Offline;
 export type Saving = 'saved' | 'saving' | 'failed';
 /**
  * Text that you typed and did not send. `replaces` names an earlier send of an edited message, which may have reached Skydocked.
- * `id` is the id that a room message got when you tapped Send, so that sending it again after a restart is dropped by Skydocked if it arrived.
+ * `id` links a chat draft to its outbox entry or identifies a room message across retries.
  */
 export type Draft = { text: string; replaces?: string; id?: string; followUpId?: string; replyTo?: string };
 export type Kept<T> = {
@@ -93,41 +100,70 @@ function createKept<T>(vault: Vault, key: string, schema: z.ZodType<Record<strin
   const store = createStore<{ byChat: Readonly<Record<string, T>>; saving: Saving }>({ byChat: {}, saving: 'saved' });
   let saving = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let waits = false;
-  const write = () => {
+  // A deletion made before a successful read is just as important as a new value.
+  const dirty = new Set<string>();
+  const malformed = new Map<string, unknown>();
+  let loaded = false;
+
+  async function load() {
+    if (loaded || closed) return;
+    const raw = await vault.read(key);
+    const records: unknown = raw === null ? {} : JSON.parse(raw);
+    if (!records || typeof records !== 'object' || Array.isArray(records)) throw new Error('Invalid saved conversations');
+    const recovered = new Map<string, T>();
+    for (const [chat, value] of Object.entries(records)) {
+      if (dirty.has(chat)) continue;
+      const parsed = schema.safeParse({ [chat]: value });
+      const item = parsed.success && Object.hasOwn(parsed.data, chat) ? parsed.data[chat] : undefined;
+      if (item !== undefined) recovered.set(chat, item);
+      else malformed.set(chat, value);
+    }
+    if (closed) return;
+    loaded = true;
+    store.set({ byChat: { ...Object.fromEntries(recovered), ...store.get().byChat }, saving: dirty.size ? 'saving' : 'saved' });
+  }
+
+  function sync() {
     clearTimeout(timer);
     timer = undefined;
-    waits = false;
-    const text = JSON.stringify(store.get().byChat);
     saving = saving.then(async () => {
-      if (closed) return;
-      try {
-        await vault.write(key, text);
-        // Newer text waits for its own write, so only the last write says that all is saved.
-        if (!waits && JSON.stringify(store.get().byChat) === text) store.set({ saving: 'saved' });
-      } catch {
-        store.set({ saving: 'failed' });
+      if (!loaded) await load();
+      if (closed || !dirty.size) return;
+      const { byChat } = store.get();
+      // Preserve damaged siblings verbatim until that chat is explicitly edited.
+      await vault.write(key, JSON.stringify({ ...Object.fromEntries(malformed), ...byChat }));
+      if (!closed && store.get().byChat === byChat) {
+        dirty.clear();
+        store.set({ saving: 'saved' });
       }
+    }).catch(() => {
+      if (!closed) store.set({ saving: 'failed' });
     });
     return saving;
-  };
+  }
   return {
     store,
     keep(chat, value) {
       if (closed) return;
-      const others = Object.fromEntries(Object.entries(store.get().byChat).filter(([name]) => name !== chat));
-      store.set({ byChat: value ? { ...others, [chat]: value } : others, saving: 'saving' });
-      waits = true;
+      const byChat = { ...store.get().byChat };
+      if (value === null) delete byChat[chat];
+      else byChat[chat] = value;
+      dirty.add(chat);
+      malformed.delete(chat);
+      store.set({ byChat, saving: 'saving' });
       clearTimeout(timer);
-      if (delayMs <= 0) void write();
-      else timer = setTimeout(() => void write(), delayMs);
+      if (delayMs <= 0) void sync();
+      else timer = setTimeout(() => void sync(), delayMs);
     },
-    async restore() {
-      store.set({ byChat: parseSaved(schema, await vault.read(key).catch(() => null)) ?? {}, saving: 'saved' });
-    },
-    flush() {
-      if (!closed && (waits || store.get().saving === 'failed')) void write();
-      return saving;
+    restore: sync,
+    async flush() {
+      if (!closed && (timer !== undefined || store.get().saving === 'failed')) void sync();
+      // A second chat may queue a newer snapshot while this one is writing.
+      let current;
+      do {
+        current = saving;
+        await current;
+      } while (current !== saving);
     },
     async clear() {
       closed = true;
@@ -254,7 +290,7 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
   }
 
   async function loadLocal(saved: Saved) {
-    const scope = accountScope(saved.url, saved.account);
+    const scope = saved.relayScope ?? accountScope(saved.url, saved.account);
     const kept = createUnsent(vault, scope);
     const typed = createDrafts(vault, scope, draftSaveMs);
     const key = CHOICE + scope;
@@ -272,6 +308,35 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
     choiceKey = CHOICE;
     unsent = createUnsent(vault);
     drafts = createDrafts(vault, '', draftSaveMs);
+  }
+
+  // Keep a cleanup marker in the same key as the connection. An interrupted
+  // switch can finish deleting old data without ever exposing it to the new client.
+  async function finishCleanup(saved?: Saved) {
+    try {
+      if (saved) await vault.write(SAVED_AS, JSON.stringify(saved));
+      else await vault.remove(SAVED_AS);
+    } catch {
+      throw new CleanupError();
+    }
+  }
+
+  async function retryCleanup(raw: string | null) {
+    const marker = parseSaved(Retiring, raw);
+    if (!marker) return;
+    const saved = parseSaved(Saved, raw);
+    if (saved && marker.retiring === (saved.relayScope ?? accountScope(saved.url, saved.account))) throw new CleanupError();
+    for (const key of [UNSENT_AS, DRAFTS_AS, CHOICE]) {
+      await vault.remove(key + marker.retiring).catch(() => { throw new CleanupError(); });
+    }
+    await finishCleanup(saved);
+  }
+
+  async function retire(saved?: Saved) {
+    const key = choiceKey;
+    const removed = await Promise.allSettled([unsent.clear(), drafts.clear(), savingChoice.then(() => vault.remove(key))]);
+    if (removed.some(result => result.status === 'rejected')) throw new CleanupError();
+    await finishCleanup(saved);
   }
 
   function become(saved: Saved | undefined) {
@@ -317,7 +382,10 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       savingChoice = savingChoice.then(() => (value ? vault.write(key, JSON.stringify(value)) : vault.remove(key))).catch(() => {});
     },
     restore: () => changing ? Promise.resolve() : change(async () => {
-      const saved = parseSaved(Saved, await vault.read(SAVED_AS).catch(() => null));
+      const raw = await vault.read(SAVED_AS).catch(() => null);
+      // The committed connection remains usable while cleanup awaits an unlocked keychain.
+      await retryCleanup(raw).catch(() => {});
+      const saved = parseSaved(Saved, raw);
       if (saved?.account) {
         try {
           const client = new DaemonClient({ ...saved, ...network });
@@ -354,16 +422,25 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       if (current.status === 'connected' && current.client.url !== url && store.get().reach.status === 'online') {
         await current.client.pauseFollowUps().catch(() => {});
       }
-      await vault.write(SAVED_AS, JSON.stringify({ url, token }));
-      if (current.status === 'connected' && current.client.url !== url) {
-        await Promise.all([unsent.clear(), drafts.clear()]);
-        unsent = createUnsent(vault);
-        drafts = createDrafts(vault, '', draftSaveMs);
-      }
-      become({ url, token });
+      await retryCleanup(await vault.read(SAVED_AS));
+      const switching = current.status !== 'connected' || current.client.url !== url;
+      const relayScope = switching ? '.relay.' + nonceFrom(network.randomBytes(16)) : choiceKey.slice(CHOICE.length);
+      const saved = { url, token, relayScope };
+      // The connection record is the commit point. New stores never share the retiring keys.
+      const retiring = switching && current.status === 'connected' ? choiceKey.slice(CHOICE.length) : undefined;
+      await vault.write(SAVED_AS, JSON.stringify({ ...saved, retiring }));
+      if (!switching) return become(saved);
+      const old = retiring !== undefined ? retire(saved) : undefined;
+      selection = null;
+      choiceKey = CHOICE + relayScope;
+      unsent = createUnsent(vault, relayScope);
+      drafts = createDrafts(vault, relayScope, draftSaveMs);
+      become(saved);
+      await old;
     }),
     signIn: (server, email, password) => change(async () => {
       if (store.get().current.status === 'connected') throw new DaemonError('rejected', 'Sign out first.');
+      await retryCleanup(await vault.read(SAVED_AS));
       const saved = await login(network.fetch, server, email, password);
       try {
         await resetDevice?.();
@@ -379,15 +456,17 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       const { current } = store.get();
       await resetDevice?.();
       if (current.status === 'connected' && !current.client.account && store.get().reach.status === 'online') await current.client.pauseFollowUps().catch(() => {});
-      const revoked = current.status === 'connected' && current.client.account ? await revoke(current.client) : true;
-      await savingChoice;
-      await Promise.all([vault.remove(SAVED_AS), vault.remove(choiceKey), unsent.clear(), drafts.clear()]);
+      await retryCleanup(await vault.read(SAVED_AS));
+      await vault.write(SAVED_AS, JSON.stringify({ retiring: choiceKey.slice(CHOICE.length) }));
+      const cleanup = retire();
+      const revoked = current.status === 'connected' && current.client.account ? revoke(current.client) : true;
       selection = null;
       choiceKey = CHOICE;
       unsent = createUnsent(vault);
       drafts = createDrafts(vault, '', draftSaveMs);
       become(undefined);
       store.set({ ended: false });
+      await cleanup;
       return revoked;
     }),
     endSession: end,

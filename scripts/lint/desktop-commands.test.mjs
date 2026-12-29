@@ -25,20 +25,27 @@ const allowed = new Map(
   }),
 );
 
-const commandOf = new Map([...read('app/src/native/bridge.ts').matchAll(/^ {2}(\w+): (?:(?!^ {2}\w+: )[^])*?\binvoke<.+>\("(\w+)"/gm)].map(([, method, command]) => [method, command]));
+const [helpers, shell] = read('app/src/native/bridge.ts').split('export const shell = {');
+const calls = shell.matchAll(/^ {2}(\w+): (?:(?!^ {2}\w+: )[^])*?\b(invoke<.+>|subscribe)\("(\w+)"/gm);
+// Each subscription needs permission to stop listening in the same window.
+const commandOf = new Map([...calls].map(([, method, call, command]) => [method, call === 'subscribe' ? [command, 'unfollow'] : [command]]));
+const commands = new Set([...commandOf.values()].flat());
 const calledIn = (files) => new Set(files.flatMap((file) => matches(read(file), /\bshell\.(\w+)/g)).flatMap((method) => commandOf.get(method) ?? []));
 
 const otherWindows = Object.values(ownFiles).flat().map(normalize);
 const calledElsewhere = calledIn(globSync('app/src/**/*.{ts,tsx}', { cwd: root }).filter((file) => !otherWindows.includes(file)));
 const onlyInOtherWindows = new Set(missing(calledIn(otherWindows), calledElsewhere));
 const needed = new Map([
-  [MAIN, new Set(missing(commandOf.values(), onlyInOtherWindows))],
+  [MAIN, new Set(missing(commands, onlyInOtherWindows))],
   ...Object.entries(ownFiles).map(([window, files]) => [window, calledIn(files)]),
 ]);
 
 test('the commands and the calls are found in the source', () => {
-  for (const names of [registered, declared, new Set(commandOf.values()), ...allowed.values(), ...needed.values()]) assert.ok(names.size > 0);
-  assert.equal(commandOf.size, matches(read('app/src/native/bridge.ts'), /\b(invoke)</g).length);
+  for (const names of [registered, declared, commands, ...allowed.values(), ...needed.values()]) assert.ok(names.size > 0);
+  assert.equal(commandOf.size, matches(shell, /\b(invoke<|subscribe\()/g).length);
+  assert.deepEqual(matches(helpers, /\binvoke<.+?>\(([^,]+)/g), ['command', '"unfollow"']);
+  assert.deepEqual(commandOf.get('follow'), ['follow', 'unfollow']);
+  assert.deepEqual(commandOf.get('followRun'), ['follow_run', 'unfollow']);
 });
 
 test('src-tauri/build.rs declares exactly the commands in generate_handler!', () => {
@@ -51,7 +58,7 @@ test('some window may call each command', () => {
 });
 
 test('the interface calls only commands in generate_handler!', () => {
-  assert.deepEqual(missing(commandOf.values(), registered), []);
+  assert.deepEqual(missing(commands, registered), []);
 });
 
 for (const [window, names] of allowed) {

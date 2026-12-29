@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { launch } from "./browser.mjs";
@@ -32,5 +32,8 @@ for (const scene of chosen) {
   await tab.close();
 }
 await browser.close();
-writeFileSync(join(out, "reports", "scenes.json"), JSON.stringify(scenes, null, 1));
+const manifest = join(out, "reports", "scenes.json");
+const temporary = `${manifest}.${process.pid}.tmp`;
+writeFileSync(temporary, JSON.stringify(scenes, null, 1));
+renameSync(temporary, manifest);
 if (failed) process.exitCode = 1;

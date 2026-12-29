@@ -44,6 +44,11 @@ const isCount = (value: unknown): value is number => typeof value === 'number' &
 export class UsageHistory {
   readonly #db: Db;
   readonly #secrets: Secrets;
+  readonly #turns;
+  readonly #origin;
+  readonly #persona;
+  readonly #copy;
+  readonly #summaries;
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
@@ -53,28 +58,61 @@ export class UsageHistory {
       CREATE INDEX IF NOT EXISTS model_calls_at ON events (created_at) WHERE ${IS_CALL};
       CREATE INDEX IF NOT EXISTS turns_by_id ON events (json_extract(body, '$.turnId')) WHERE kind = 'turn_started';
     `);
+    // Include the last turn before the first call. A turn can cross the window's start.
+    this.#turns = db.prepare<{ sessionId: string; first: number; last: number }, TurnRow>(`
+      SELECT turn.seq, json_extract(turn.body, '$.turnId') AS turnId, json_extract(turn.body, '$.from') AS "from", json_extract(turn.body, '$.card') IS NOT NULL AS isAnswer,
+        CASE WHEN json_extract(turn.body, '$.selection') IS NOT NULL THEN json_extract(turn.body, '$.selection.provider')
+        ELSE (SELECT json_extract(body, '$.selection.provider') FROM events WHERE session_id = @sessionId AND kind = 'session_created' ORDER BY seq LIMIT 1) END AS provider
+      FROM events AS turn WHERE turn.session_id = @sessionId AND turn.kind = 'turn_started'
+        AND turn.seq BETWEEN COALESCE((SELECT max(seq) FROM events WHERE session_id = @sessionId AND kind = 'turn_started' AND seq BETWEEN 1 AND @first), 1) AND @last
+      ORDER BY turn.seq`);
+    this.#origin = db.prepare<[string], { seq: number; origin: string | null }>(`
+      SELECT seq, json_extract(body, '$.origin') AS origin FROM events WHERE session_id = ? AND seq > 0 AND kind = 'session_created' ORDER BY seq LIMIT 1`);
+    this.#persona = db.prepare<[string, number], string>(`
+      SELECT json_extract(body, '$.persona.id') FROM events
+      WHERE session_id = ? AND seq BETWEEN 1 AND ? AND kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL ORDER BY seq DESC LIMIT 1`).pluck();
+    this.#copy = db.prepare(`
+      SELECT 1 FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = @turnId AND seq BETWEEN 1 AND @seq - 1 AND session_id != @sessionId
+        AND json_extract(body, '$.text') = (SELECT json_extract(body, '$.text') FROM events WHERE seq = @seq)`);
+    this.#summaries = db.prepare<[string, number], number | null>(`
+      SELECT json_extract(body, '$.summary.through') FROM events WHERE session_id = ? AND seq BETWEEN 1 AND ? AND kind = 'segment_started' ORDER BY seq DESC LIMIT 2`).pluck();
   }
 
   calls({ start, end }: z.infer<typeof UsageWindow>): UsageCall[] {
+    const window = `${IS_CALL} AND created_at >= ? AND created_at < ?`;
+    const spans = this.#db.prepare<[string, string], { sessionId: string; first: number; last: number }>(
+      `SELECT session_id AS sessionId, min(seq) AS first, max(seq) AS last FROM events WHERE ${window} GROUP BY session_id`,
+    );
+    const turns = new Map<string, TurnRow[]>();
+    for (const span of spans.iterate(start, end)) turns.set(span.sessionId, this.#turns.all(span));
     const rows = this.#db
       .prepare<[string, string], CallRow>(
         `SELECT seq, session_id AS sessionId, created_at AS at, kind, CASE kind WHEN 'assistant_message' THEN ${replyAt('$')} WHEN 'call_closed' THEN ${replyAt('$')} WHEN 'turn_ended' THEN ${replyAt('$.failedCall')} ELSE ${replyAt('$.summaryCall')} END AS reply
-         FROM events WHERE ${IS_CALL} AND created_at >= ? AND created_at < ? ORDER BY created_at, seq`,
+         FROM events WHERE ${window} ORDER BY created_at, seq`,
       )
-      .all(start, end);
+      .iterate(start, end);
     const names = this.#routineNames();
     const known = new Map<number, Attribution>();
-    const calls = rows.flatMap(({ seq, sessionId, at, kind, reply }): UsageCall[] => {
+    const calls: UsageCall[] = [];
+    for (const { seq, sessionId, at, kind, reply } of rows) {
       const { usage, model, provider: recorded } = JSON.parse(reply) as Reply;
-      const turn = this.#turnBefore(sessionId, seq);
+      // Timestamps can move backwards. Match by sequence while keeping display order.
+      const boundaries = turns.get(sessionId) ?? [];
+      let low = 0, high = boundaries.length;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (boundaries[mid]!.seq <= seq) low = mid + 1;
+        else high = mid;
+      }
+      const turn = boundaries[low - 1];
       const attribution = turn ? (known.get(turn.seq) ?? this.#attribute({ sessionId, turn })) : UNPLACED;
       if (turn) known.set(turn.seq, attribution);
       const { source, routineId, botId, isCopy } = attribution;
-      if (!recorded && (isCopy || (kind === 'segment_started' && this.#repeatsSummary(sessionId, seq)))) return [];
+      if (!recorded && (isCopy || (kind === 'segment_started' && this.#repeatsSummary(sessionId, seq)))) continue;
       const provider = recorded ?? attribution.provider;
       const { contextTokens, outputTokens } = usage ?? {};
-      if (contextTokens === 0 && outputTokens === 0) return [];
-      return [{
+      if (contextTokens === 0 && outputTokens === 0) continue;
+      calls.push({
         at,
         tokens: isCount(contextTokens) && isCount(outputTokens) ? contextTokens + outputTokens : null,
         // Before the log named the provider, it did not say either whether a count was an estimate. Only Anthropic always reports one.
@@ -85,8 +123,8 @@ export class UsageHistory {
         routineName: routineId === null ? null : (names.get(routineId) ?? null),
         provider,
         model: model || null,
-      }];
-    });
+      });
+    }
     return this.#secrets.redactDeep(calls);
   }
 
@@ -105,13 +143,7 @@ export class UsageHistory {
   }
 
   #botOf({ sessionId, turn }: Place): string | null {
-    const persona = this.#db
-      .prepare<[string, number], string>(
-        `SELECT json_extract(body, '$.persona.id') FROM events
-         WHERE session_id = ? AND seq BETWEEN 1 AND ? AND kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL ORDER BY seq DESC LIMIT 1`,
-      )
-      .pluck()
-      .get(sessionId, turn.seq);
+    const persona = this.#persona.get(sessionId, turn.seq);
     if (persona !== undefined) return persona;
     const origin = this.#originOf(sessionId)?.origin;
     if (origin?.kind === 'cron' || origin?.kind === 'trigger') return origin.botId ?? null;
@@ -158,50 +190,24 @@ export class UsageHistory {
     const created = this.#originOf(sessionId);
     if (created?.origin?.kind !== 'subagent') return null;
     const { parentSessionId } = created.origin;
-    const turn = this.#turnBefore(parentSessionId, created.seq);
+    const turn = this.#turns.get({ sessionId: parentSessionId, first: created.seq, last: created.seq });
     return turn ? { sessionId: parentSessionId, turn } : null;
   }
 
   /** Skydocked once let the user fork a chat. That wrote the earlier turns again, under their old ids and at the time of the fork. */
   #isCopy({ sessionId, turn }: Place): boolean {
-    const original = this.#db
-      .prepare(
-        `SELECT 1 FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = @turnId AND seq BETWEEN 1 AND @seq - 1 AND session_id != @sessionId
-           AND json_extract(body, '$.text') = (SELECT json_extract(body, '$.text') FROM events WHERE seq = @seq)`,
-      )
-      .get({ sessionId, turnId: turn.turnId, seq: turn.seq });
+    const original = this.#copy.get({ sessionId, turnId: turn.turnId, seq: turn.seq });
     return original !== undefined;
   }
 
   /** A segment can carry the summary of the one before it. Only a new summary took a model call. */
   #repeatsSummary(sessionId: string, seq: number): boolean {
-    const [through, before] = this.#db
-      .prepare<[string, number], number | null>(
-        `SELECT json_extract(body, '$.summary.through') FROM events WHERE session_id = ? AND seq BETWEEN 1 AND ? AND kind = 'segment_started' ORDER BY seq DESC LIMIT 2`,
-      )
-      .pluck()
-      .all(sessionId, seq);
+    const [through, before] = this.#summaries.all(sessionId, seq);
     return through === before;
   }
 
   #originOf(sessionId: string): { seq: number; origin: SessionOrigin | null } | null {
-    const row = this.#db
-      .prepare<[string], { seq: number; origin: string | null }>(
-        `SELECT seq, json_extract(body, '$.origin') AS origin FROM events WHERE session_id = ? AND seq > 0 AND kind = 'session_created' ORDER BY seq LIMIT 1`,
-      )
-      .get(sessionId);
+    const row = this.#origin.get(sessionId);
     return row ? { seq: row.seq, origin: row.origin === null ? null : (JSON.parse(row.origin) as SessionOrigin) } : null;
-  }
-
-  /** A session runs one turn at a time, so a call belongs to the last turn that started before it. */
-  #turnBefore(sessionId: string, seq: number): TurnRow | undefined {
-    return this.#db
-      .prepare<[string, number], TurnRow>(
-        `SELECT turn.seq, json_extract(turn.body, '$.turnId') AS turnId, json_extract(turn.body, '$.from') AS "from", json_extract(turn.body, '$.card') IS NOT NULL AS isAnswer,
-           CASE WHEN json_extract(turn.body, '$.selection') IS NOT NULL THEN json_extract(turn.body, '$.selection.provider')
-           ELSE (SELECT json_extract(body, '$.selection.provider') FROM events WHERE session_id = turn.session_id AND kind = 'session_created' ORDER BY seq LIMIT 1) END AS provider
-         FROM events AS turn WHERE turn.session_id = ? AND turn.seq BETWEEN 1 AND ? AND turn.kind = 'turn_started' ORDER BY turn.seq DESC LIMIT 1`,
-      )
-      .get(sessionId, seq);
   }
 }

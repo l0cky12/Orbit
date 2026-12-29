@@ -1872,7 +1872,7 @@ check("the reasoning pane offers only the levels of the chosen model", async (t)
   equal((await savedPrefs(t)).model, { provider: "ollama", model: "qwen2.5:0.5b", name: "qwen2.5:0.5b" }, "the choice");
 });
 
-check("the chosen model and level survive a reload, and the configured model takes them away", async (t) => {
+check("a chosen model survives reload until Use Bot defaults clears the override", async (t) => {
   await openPicker(t);
   await press(t, model("claude-cli:claude-sonnet-5-6"));
   await press(t, effort("extra_high"));
@@ -1883,7 +1883,18 @@ check("the chosen model and level survive a reload, and the configured model tak
   await openPicker(t);
   await press(t, model("anthropic:claude-opus-5-6"));
   await seesChoice(t, "Claude Opus 5.6, Medium reasoning");
-  equal((await savedPrefs(t)).model, undefined, "the choice");
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", effort: "medium" };
+  equal((await savedPrefs(t)).model, configured, "the configured model picked explicitly");
+  await t.key("Escape");
+  await reload(t);
+  equal((await savedPrefs(t)).model, configured, "the saved override");
+  await openPicker(t);
+  await t.act("use-bot-defaults");
+  await t.gone('[data-action="use-bot-defaults"]');
+  await reload(t);
+  const prefs = await savedPrefs(t);
+  equal(prefs.model, undefined, "the cleared override");
+  equal(prefs.picksModel, true, "automatic selection after reload");
 }, SAVED_THEME);
 
 check("the model selector sits between the text and Dictate in all three looks", async (t) => {
@@ -2882,6 +2893,7 @@ check("Run now says so when a run is still going, and a paused routine says it w
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
   await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
+  await t.click('#sidebar [data-bot="marlow"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
@@ -4495,7 +4507,7 @@ function localVoice() {
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
-    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
+    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000, offlineVoices: true },
     microphones: [{ id: "laptop", name: "Built-in Audio" }],
     providers: [
       provider("deepgram", "nova-3", "DEEPGRAM_API_KEY"), provider("elevenlabs", "scribe_v2", "ELEVENLABS_API_KEY"),
@@ -4827,6 +4839,9 @@ check("the microphone test ends the dictation of the composer, and closing or hi
   await t.see('[data-action="test-microphone"]', "Stop");
   await t.gone(".composer-note");
   await t.evaluate(HIDE_MAIN);
+  await dialogsGone(t);
+  await openVoice(t);
+  await voiceTab(t, "microphone");
   await t.see('[data-action="test-microphone"]', "Test");
   await t.act("test-microphone");
   await t.see('[data-action="test-microphone"]', "Stop");
@@ -5897,11 +5912,31 @@ const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-file
 const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
 
 const savedFiles = `new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Attachment read timed out")), 2500);
+  const fail = (error) => { clearTimeout(timer); reject(error); };
   const opening = indexedDB.open("orbit-attachments");
-  opening.onerror = () => reject(opening.error);
+  opening.onerror = () => fail(opening.error);
   opening.onsuccess = () => {
-    const all = opening.result.transaction("files").objectStore("files").getAll();
-    all.onsuccess = () => { opening.result.close(); resolve(Promise.all(all.result.map((blob) => blob.text()))); };
+    const db = opening.result;
+    try {
+      const tx = db.transaction("files");
+      tx.onabort = () => fail(tx.error || new Error("Attachment read aborted"));
+      const all = tx.objectStore("files").getAll();
+      all.onerror = () => fail(all.error);
+      tx.oncomplete = async () => {
+        try {
+          const files = await Promise.all(all.result.map((blob) => blob.text()));
+          clearTimeout(timer);
+          resolve(files);
+        } catch (error) {
+          fail(error);
+        }
+      };
+    } catch (error) {
+      fail(error);
+    } finally {
+      db.close();
+    }
   };
 })`;
 
@@ -6169,10 +6204,8 @@ check("an answer to the interview leaves the waiting file out of the memory", as
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
   await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
-  const opened = t.once("Page.fileChooserOpened");
   await t.act("composer-menu");
-  await t.pick("Attach files");
-  const { backendNodeId, mode } = await opened;
+  const [{ backendNodeId, mode }] = await Promise.all([t.once("Page.fileChooserOpened"), t.pick("Attach files")]);
   equal(mode, "selectMultiple", "the picker");
   await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
   await waitsFor(t, 1);
@@ -6462,6 +6495,128 @@ check("a Slack draft card sends only the reviewed edit and keeps its receipt", a
   await t.see(card, "View message in Slack");
   equal(await t.evaluate(`document.querySelector(${js(card + " a")}).href`), "https://example.slack.com/archives/C123/p1760000000000100", "the receipt link");
 }, SAVED_THEME);
+
+/** Runs after usedOrbit. Juno makes a Page and is in a room, and what the window saves is there at its next launch. */
+function junoWorks() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const page = { id: "p1", title: "Trip plan", version: 1, updatedAt: "2026-12-01T09:00:00Z" };
+  const at = page.updatedAt;
+  const written = [
+    { seq: 1, at, kind: "turn_started", turnId: "turn-1", text: "Plan the trip" },
+    { seq: 2, at, kind: "tool_call", callId: "c", tool: "write_page", input: { title: page.title }, access: "safe" },
+    { seq: 3, at, kind: "tool_result", callId: "c", status: "ok", output: JSON.stringify(page) },
+    { seq: 4, at, kind: "turn_ended", status: "completed", reason: "" },
+  ];
+  const room = { id: "r1", title: "Plan", members: ["juno", "pip"], lastMessage: null };
+  const answers = {
+    load_documents: async () => ({ orbit: localStorage.getItem("test:orbit") ?? (await invoke("load_documents")).orbit }),
+    follow: async (args) => {
+      await invoke("follow", args);
+      if (args.botId === "juno") shellCallbacks.get(args.updates.id)({ index: 1, message: { kind: "events", events: written } });
+    },
+    save_document: ({ key, text }) => key === "orbit" && localStorage.setItem("test:orbit", text),
+    open_page: () => ({ ...page, latest: 1, html: "<p>Day one</p>", revisions: [page], share: null }),
+    multi_agent: ({ action }) => (action.kind === "listRooms" ? { rooms: [room] } : { room: { ...room, messages: [], approvals: [], subagents: [] } }),
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
+}
+const opensOn = (t, id) => t.until(`document.querySelector('#sidebar [aria-current="true"]')?.dataset.bot === ${js(id)}`);
+const openJuno = async (t) => {
+  await t.click('#sidebar [data-bot="juno"]');
+  await opensOn(t, "juno");
+};
+const SHOWN_PAGE = '[data-action="close-page"]';
+async function openJunosPage(t) {
+  await openUsedDesktop(t, junoWorks);
+  await openJuno(t);
+  await t.click('[data-action="open-page"]');
+  await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
+}
+const pickDefault = async (t, name) => {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="bots"]');
+  await t.click('[data-pick="defaultBot"]');
+  await t.pick(name);
+};
+const primaryBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar .badge-primary")].map((el) => el.closest("[data-bot]").dataset.bot)`);
+
+check("closing the desktop window to the tray leaves the Page and goes to the default Bot", async (t) => {
+  await openJunosPage(t);
+  await writeDraft(t, "Half a thought");
+  await t.evaluate(HIDE_MAIN);
+  await opensOn(t, "pip");
+  await t.gone(SHOWN_PAGE);
+  await openJuno(t);
+  equal([await composer(t), await has(t, SHOWN_PAGE)], ["Half a thought", false], "the draft and the Page of the other Bot");
+});
+check("closing the desktop window closes a Page of the default Bot too", async (t) => {
+  await openJunosPage(t);
+  await t.click(SHOWN_PAGE);
+  await pickDefault(t, "Juno");
+  await cancel(t);
+  await t.click('[data-action="open-page"]');
+  await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
+  await t.evaluate(HIDE_MAIN);
+  await t.gone(SHOWN_PAGE);
+  await opensOn(t, "juno");
+});
+check("closing the desktop window leaves the room", async (t) => {
+  await openUsedDesktop(t, junoWorks);
+  await t.click('#sidebar [data-room="r1"]');
+  await t.until(`document.querySelector('#sidebar [data-room="r1"][aria-current="true"]')`);
+  await t.evaluate(HIDE_MAIN);
+  await opensOn(t, "pip");
+  equal(await has(t, '#sidebar [data-room="r1"][aria-current="true"]'), false, "the open room");
+});
+check("closing the desktop window closes Settings, the dialog over it and menus", async (t) => {
+  await openUsedDesktop(t, junoWorks);
+  await openJuno(t);
+  await askForReset(t, "Start over", "Start over?");
+  await t.evaluate(HIDE_MAIN);
+  await dialogsGone(t);
+  await opensOn(t, "pip");
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "the focus");
+  await botMenu(t, "juno");
+  await t.until(`document.querySelector(".menu")`);
+  await t.evaluate(HIDE_MAIN);
+  await t.gone(".menu");
+  await opensOn(t, "pip");
+});
+check("closing the desktop window halfway through setup keeps the setup wizard", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Welcome to Skydocked");
+  await t.evaluate(HIDE_MAIN);
+  await t.wait(400);
+  await t.see(WIZARD, "Welcome to Skydocked");
+  equal(JSON.parse(await stored(t, FLAG)).value, false, "whether setup is over");
+});
+check("a notification opens its Bot after the desktop window was closed", async (t) => {
+  await openJunosPage(t);
+  await t.evaluate(HIDE_MAIN);
+  await tell(t, "bot-opened", "quill");
+  await opensOn(t, "quill");
+});
+check("the desktop app starts on the default Bot, not on the last one", async (t) => {
+  await openJunosPage(t);
+  await t.until(`JSON.parse(localStorage.getItem("test:orbit"))?.value.view.selected === "juno"`);
+  await t.open(installed);
+  await opensOn(t, "pip");
+  await t.see(".hero-name", "Pip");
+  equal(await has(t, SHOWN_PAGE), false, "an open Page");
+});
+check("Settings changes the default Bot, and the desktop app starts on it", async (t) => {
+  await openUsedDesktop(t, junoWorks);
+  await pickDefault(t, "Juno");
+  await t.see('[data-pick="defaultBot"]', "Juno");
+  await cancel(t);
+  equal(await primaryBot(t), ["juno"], "the primary Bot");
+  await t.until(`JSON.parse(localStorage.getItem("test:orbit"))?.value.world.bots.find(({ id }) => id === "juno").primary`);
+  await t.open(installed);
+  await opensOn(t, "juno");
+  equal(await primaryBot(t), ["juno"], "the primary Bot after a restart");
+  await botMenu(t, "pip", "Archive");
+  await t.gone('#sidebar [data-bot="pip"].pin');
+});
 
 await run(process.argv.slice(2));
 server.close();

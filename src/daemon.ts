@@ -309,7 +309,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
   const reminders = new Reminders({
@@ -319,7 +320,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, ...override.calls });
   const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
@@ -408,8 +408,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.closeAllConnections();
       await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
+      await cliRunner.close();
       killOwned(config.home);
-      cliRunner.close();
       release(releases);
       logger.info('daemon stopped');
     },

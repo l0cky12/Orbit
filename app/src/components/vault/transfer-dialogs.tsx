@@ -1,12 +1,11 @@
 import { useRef, useState } from "react";
-import { savedText, type ImportPreview, type ImportRow } from "../../core/vault";
+import { importReader, savedText, type ImportPreview, type ImportRow, type VaultImport } from "../../core/vault";
 import { saveFile } from "../../ui/actions";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { vault } from "./client";
 import { change, readable } from "./state";
 import { SecretField, VaultForm } from "./vault-form";
 
-const MAX_IMPORT_MB = 8;
 const SOURCES: Readonly<Record<ImportPreview["source"], string>> = { env: ".env file", "1password": "1Password export", bitwarden: "Bitwarden export", chrome: "Chrome export" };
 const STATUSES: Readonly<Record<ImportRow["status"], string>> = { new: "New", changed: "Changed", duplicate: "Already saved", skipped: "Skipped" };
 
@@ -27,8 +26,9 @@ function FileButton({ accept, label, onChoose }: { accept: string; label: string
   );
 }
 
-function PreviewTable({ text, preview: { source, rows }, onBack }: { text: string; preview: ImportPreview; onBack: () => void }) {
-  const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(rows.filter(({ isSuggested }) => isSuggested).map(({ index }) => index)));
+function PreviewTable({ read, onBack }: { read: VaultImport; onBack: () => void }) {
+  const { source, rows } = read.preview;
+  const [picked, setPicked] = useState(read.suggested);
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   const usable = rows.filter(({ status }) => status === "new" || status === "changed");
@@ -42,8 +42,7 @@ function PreviewTable({ text, preview: { source, rows }, onBack }: { text: strin
     setBusy(true);
     setTrouble(null);
     try {
-      const replace = rows.filter(({ index, status }) => status === "changed" && picked.has(index)).map(({ index }) => index);
-      const saved = await change(vault.importRows(text, [...picked], replace));
+      const saved = await change(read.save(picked));
       closeDialog();
       toast(savedText(saved));
     } catch (error) {
@@ -102,24 +101,24 @@ function PreviewTable({ text, preview: { source, rows }, onBack }: { text: strin
 }
 
 function ImportDialog() {
-  const [read, setRead] = useState<{ text: string; preview: ImportPreview } | null>(null);
+  const [read, setRead] = useState<VaultImport | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const show = async (given: string) => {
+  const [load] = useState(() => importReader(vault, (result) => {
+    setRead(result);
+    setBusy(false);
+  }, (error) => {
+    setTrouble(readable(error));
+    setBusy(false);
+  }));
+  const show = (source: File | string) => {
     setBusy(true);
     setTrouble(null);
-    await vault.previewImport(given).then(
-      (preview) => setRead({ text: given, preview }),
-      (error: unknown) => setTrouble(readable(error)),
-    );
-    setBusy(false);
+    setRead(null);
+    void load(source);
   };
-  const choose = async (file: File) => {
-    if (file.size > MAX_IMPORT_MB * 1_000_000) return setTrouble(`${file.name} is too large. The most is ${MAX_IMPORT_MB} MB.`);
-    await show(await file.text());
-  };
-  if (read) return <PreviewTable text={read.text} preview={read.preview} onBack={() => setRead(null)} />;
+  if (read) return <PreviewTable key={read.id} read={read} onBack={() => setRead(null)} />;
   return (
     <div className="vault-import">
       <p>Choose a .env file, or a CSV export from 1Password, Bitwarden or Chrome. You see what is in it before anything is saved.</p>
@@ -130,8 +129,8 @@ function ImportDialog() {
       {trouble && <p className="vault-trouble" role="alert">{trouble}</p>}
       <p>An export holds your passwords as plain text. Delete the file after you import it.</p>
       <footer className="dialog-actions">
-        <FileButton accept=".env,.csv,.txt,text/plain,text/csv" label="Choose file" onChoose={(file) => void choose(file)} />
-        <button className="pill is-solid" data-action="preview-import" disabled={busy || text.trim() === ""} onClick={() => void show(text)}>{busy ? "Reading" : "Preview"}</button>
+        <FileButton accept=".env,.csv,.txt,text/plain,text/csv" label="Choose file" onChoose={show} />
+        <button className="pill is-solid" data-action="preview-import" disabled={busy || text.trim() === ""} onClick={() => show(text)}>{busy ? "Reading" : "Preview"}</button>
       </footer>
     </div>
   );

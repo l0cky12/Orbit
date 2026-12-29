@@ -37,7 +37,7 @@ function isReserved(action: CloudAction): boolean {
 }
 
 export async function act(action: CloudAction): Promise<void> {
-  if (shown.get().busy) return;
+  if (shown.get().busy) return shown.set({ trouble: "Another cloud action was in progress. Please try again." });
   if (isReserved(action)) return shown.set({ trouble: RESERVED });
   actions++;
   shown.set({ busy: action.kind, trouble: null });

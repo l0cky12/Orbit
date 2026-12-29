@@ -146,7 +146,7 @@ class Connection:
         self.objects[p.id] = p
         return p
 
-    def send(self, proxy: Proxy, request: str, args: tuple) -> Any:
+    def send(self, proxy: Proxy, request: str, args: tuple, *, deadline: float | None = None) -> Any:
         if self.closed:
             raise WaylandDisconnected("Wayland connection is closed")
         opcode, spec, since = _REQUESTS[proxy.iface][request]
@@ -187,25 +187,33 @@ class Connection:
             else:
                 raise NotImplementedError(typ)
         msg = struct.pack("<II", proxy.id, ((8 + len(body)) << 16) | opcode) + body
-        self._write(msg, fds)
+        self._write(msg, fds, deadline)
         if not created:
             return None
         return created[0] if len(created) == 1 else tuple(created)
 
-    def _write(self, data: bytes, fds: list[int]) -> None:
+    def _write(self, data: bytes, fds: list[int], deadline: float | None = None) -> None:
         anc = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", fds))] if fds else []
         view = memoryview(data)
+        if deadline is None:
+            deadline = time.monotonic() + 1.0
         try:
             while view:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("compositor did not accept a request in time")
                 try:
                     n = self.sock.sendmsg([view], anc)
                 except BlockingIOError:
-                    select.select([], [self.sock], [], 1.0)
+                    left = deadline - time.monotonic()
+                    if left <= 0 or not select.select([], [self.sock], [], left)[1]:
+                        raise TimeoutError("compositor did not accept a request in time")
                     continue
+                if n == 0:
+                    raise BrokenPipeError("compositor accepted zero bytes")
                 anc = []
                 view = view[n:]
-        except (BrokenPipeError, ConnectionResetError) as e:
-            self.closed = True
+        except OSError as e:
+            self.close()
             raise WaylandDisconnected(f"compositor connection lost: {e}") from e
 
     # -- receiving --------------------------------------------------------
@@ -310,10 +318,11 @@ class Connection:
             self.dispatch(min(left, 0.05))
 
     def roundtrip(self, timeout: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout
         done = []
-        cb = self.display.sync()
+        cb = self.send(self.display, "sync", (), deadline=deadline)
         cb.on("done", lambda serial: done.append(1))
-        if not self.wait_until(lambda: bool(done), timeout):
+        if not self.wait_until(lambda: bool(done), deadline - time.monotonic()):
             raise WaylandProtocolError("compositor did not answer a roundtrip")
 
     def close(self) -> None:

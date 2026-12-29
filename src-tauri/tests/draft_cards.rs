@@ -58,7 +58,7 @@ async fn a_draft_card_is_edited_sent_and_discarded_through_agentd() {
     let edited =
         Draft::Slack { workspace: None, target: "#team".into(), thread_ts: String::new(), body: "Standup moved to eleven.".into() };
     let changes = BTreeMap::from([("body".to_owned(), "Standup moved to eleven.".to_owned())]);
-    let saved = client.save_draft_card(&id, &changes).await.unwrap();
+    let saved = client.save_draft_card(&id, &changes, card.revision).await.unwrap();
     assert_eq!(saved.draft, edited);
 
     assert!(matches!(client.send_draft_card(&id, &edited, 0).await, Err(ApiError::Busy(reason)) if reason.contains("another device")));
@@ -67,7 +67,9 @@ async fn a_draft_card_is_edited_sent_and_discarded_through_agentd() {
         matches!(client.review_draft_card(&id, &edited, saved.revision).await, Err(ApiError::Refused(reason)) if reason.contains("Slack posting is unavailable"))
     );
 
-    assert_eq!(client.discard_draft_card(&id).await.unwrap().state, DraftState::Discarded);
+    assert!(matches!(client.save_draft_card(&id, &changes, 0).await, Err(ApiError::Busy(_))));
+    assert!(matches!(client.discard_draft_card(&id, 0).await, Err(ApiError::Busy(_))));
+    assert_eq!(client.discard_draft_card(&id, saved.revision).await.unwrap().state, DraftState::Discarded);
     assert!(matches!(client.draft_card("nope").await, Err(ApiError::Missing(_))));
 
     quit.send_replace(true);

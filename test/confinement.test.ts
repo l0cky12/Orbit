@@ -84,14 +84,18 @@ describe.concurrent('workspace confinement', () => {
     expect(existsSync(join(outside, 'file.txt'))).toBe(false);
   });
 
-  it('never writes or reads outside while a directory on the path is swapped for a link', async ({ expect }) => {
+  it('never writes or reads outside while a directory on the path is swapped for a link', async ({ expect, onTestFinished }) => {
     const home = makeHome();
     const outside = mkdtempSync(join(home.path, 'outside-'));
     writeFileSync(join(outside, 'secret.txt'), 'outside');
     mkdirSync(home.file('dir'), { recursive: true });
     writeFileSync(home.file('dir/secret.txt'), 'inside');
     const swapper = spawn(process.execPath, ['-e', SWAP_FOREVER, home.file('dir'), outside], { stdio: 'ignore' });
-    onFileFinished(async () => swapper.kill('SIGKILL'));
+    const closed = once(swapper, 'close');
+    onTestFinished(async () => {
+      swapper.kill('SIGKILL');
+      await closed;
+    });
     const workspace = new Workspace(home.workspace);
     const outcomes = { written: 0, read: 0, refused: 0 };
     const count = (success: 'written' | 'read', work: Promise<unknown>) =>

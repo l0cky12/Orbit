@@ -14,6 +14,11 @@ test('schedules read as a sentence', () => {
   expect(scheduleText({ kind: 'interval', everySeconds: 86_400 })).toBe('Every day');
 });
 
+test('rounded durations carry into the next minute', () => {
+  expect([59_949, 59_950, 59_999, 60_000, 60_001].map(durationText)).toEqual(['59.9 s', '1 min 0 s', '1 min 0 s', '1 min 0 s', '1 min 0 s']);
+  expect([119_499, 119_500, 119_999, 120_000, 120_001].map(durationText)).toEqual(['1 min 59 s', '2 min 0 s', '2 min 0 s', '2 min 0 s', '2 min 0 s']);
+});
+
 test('times are relative and short', () => {
   const now = Date.parse('2026-01-10T12:00:00Z');
   expect(relativeTime(now + 10_000, now)).toBe('in a moment');

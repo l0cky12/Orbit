@@ -114,6 +114,38 @@ describe('message search', () => {
     expect(() => db.exec(`INSERT INTO message_index (message_index, rank) VALUES ('integrity-check', 1)`)).not.toThrow();
   });
 
+  it('expands only the requested chat and resolves the limited hits by indexed session ID', ({ expect }) => {
+    const { db, log, find } = open();
+    log.append('a', [created('Harbor'), asked('tide')]);
+    log.append('child', [{ kind: 'session_created', title: 'Task', origin: { kind: 'task', parentSessionId: 'a', original: 'work' } }, answered('tide')]);
+    log.append('b', [created('Other'), asked('tide')]);
+    db.exec(`WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i < 2000)
+      INSERT INTO chat_tasks(session_id,parent,original,created_at) SELECT 'task-' || i, 'root-' || i, 'work', 'now' FROM series`);
+    const prepare = vi.spyOn(db, 'prepare');
+    expect(find('   ', ['a'])).toEqual({ hits: [], total: 0 });
+    expect(prepare.mock.calls.filter(([sql]) => sql.includes('chat_tasks'))).toHaveLength(0);
+
+    const limited = find('tide', ['a'], 1);
+    expect(limited.total).toBe(2);
+    expect(limited.hits).toHaveLength(1);
+    expect(limited.hits[0]).toMatchObject({ sessionId: 'a', seq: 4, role: 'assistant' });
+    const queries = prepare.mock.calls.map(([sql]) => sql).filter(sql => sql.includes('chat_tasks'));
+    prepare.mockRestore();
+    const [expand, search] = queries;
+    expect(queries).toHaveLength(2);
+    const roots = JSON.stringify(['a']);
+    expect(db.prepare(expand!).pluck().all(roots)).toEqual(['child']);
+    const plan = (sql: string, bindings: unknown) =>
+      db.prepare<[unknown], { detail: string }>('EXPLAIN QUERY PLAN ' + sql).all(bindings).map(row => row.detail);
+    expect(plan(expand!, roots)).toContainEqual(expect.stringMatching(/SEARCH chat_tasks USING COVERING INDEX tasks_of_chat/));
+    const steps = plan(search!, { match: '"tide"*', within: '["a","child"]', limit: 1, session: 'a' });
+    expect(steps).toContainEqual(expect.stringMatching(/SEARCH (?:main\.)?chat_tasks USING INDEX .*session_id=.*LEFT-JOIN/));
+    expect(steps).not.toContainEqual(expect.stringMatching(/SCAN (?:main\.)?chat_tasks/));
+    expect(find('tide').hits.filter(hit => hit.sessionId === 'a').slice(0, 1)).toEqual(limited.hits);
+    expect(find('tide', ['child']).hits).toEqual(limited.hits);
+    expect(find('absent', ['a'])).toEqual({ hits: [], total: 0 });
+  });
+
   it('leaves out a reset conversation when the caller names the current ones', ({ expect }) => {
     const { log, find } = open();
     log.append('before-reset', [created('Pip'), asked('tide')]);

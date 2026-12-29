@@ -87,7 +87,9 @@ const stop = {
       await until('the tool to start', async () => (await agent.events(id)).some(({ kind }) => kind === 'tool_started'));
       assert.equal(await agent.stop(id), 'stopped');
       await assertCancelled(id);
-      assert.equal((await sending).code, 0);
+      const { code, output } = await sending;
+      assert.equal(code, 1);
+      assert.match(output, /^\[turn cancelled\] stopped by the user$/m);
     });
     await step('the session answers the next message', async () => {
       await agent.cli('send', id, call('mcp__everything__echo', { message: 'still here' }));

@@ -127,16 +127,16 @@ const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 
 const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: "Worker stopped" } as const;
 
-function turnText({ seq, text, from }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
+function turnText({ seq, text, from, turnId }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
   if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
   if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
   if (from?.kind === "meeting") return { id: `t${seq}`, kind: "text", from: "bot", md: text };
-  return userMessage(seq, text);
+  return userMessage(seq, text, turnId);
 }
 
-function userMessage(seq: number, text: string): TextItem {
+function userMessage(seq: number, text: string, turnId: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
-  const message = { id: `t${seq}`, kind: "text", from: "user" } as const;
+  const message = { id: `t${seq}`, kind: "text", from: "user", turnId } as const;
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
@@ -193,7 +193,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   }
   let { turnId, status, lastAt } = chat;
 
-  const lookup = callLookup(items, events);
+  let lookup = callLookup(items, events);
   const edit = <K extends CallKind>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
     const at = lookup(id, kind);
     const item = items[at];
@@ -216,11 +216,16 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     const before = status;
     let target: string | undefined;
     switch (event.kind) {
-      case "chat_pending":
-        items.push(userMessage(event.seq, event.text));
-        if (event.notice) items.push({ kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice });
-        else track(event.turnId, event.text, event.seq, true);
+      case "chat_pending": {
+        const message = userMessage(event.seq, event.text, event.turnId);
+        if (event.notice !== undefined) {
+          items.push({ ...message, replyable: false }, { kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice, replyable: false });
+        } else {
+          items.push(message);
+          track(event.turnId, event.text, event.seq, true);
+        }
         break;
+      }
       case "chat_cancel":
         active.delete(event.turnId);
         if (!active.size) status = null;
@@ -250,7 +255,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
-        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md });
+        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) });
         break;
       }
       case "tool_call": {
@@ -348,11 +353,14 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = null;
         break;
     }
+    const length = items.length;
     const row = placeQuestionCard(items, event) ?? target;
     if (row && row !== `t${event.seq}`) {
       newTargets ??= new Map(chat.searchTargets);
       newTargets.set(`t${event.seq}`, row);
     }
+    // Removing a failed question shifts existing positions and frees a slot for the next tool.
+    if (event.kind === "tool_result" && items.length < length) lookup = callLookup(items, events);
     // The bar of a voice call shows its own status, and no event here would end one.
     if (event.task?.call) status = before;
     lastAt = at;

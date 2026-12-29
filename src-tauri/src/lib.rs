@@ -47,6 +47,7 @@ pub mod speech;
 pub mod spoken;
 mod sse;
 pub mod store;
+mod subscriptions;
 #[cfg(not(windows))]
 mod template_links;
 #[cfg_attr(windows, path = "tray_windows.rs")]
@@ -59,7 +60,6 @@ pub mod voice_calls;
 mod windows;
 
 use std::{
-    collections::HashMap,
     env,
     error::Error,
     path::PathBuf,
@@ -85,6 +85,7 @@ use crate::{
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
+    subscriptions::Follows,
     voice::{Voice, downloads::Catalog},
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
@@ -96,17 +97,6 @@ const NAME: &str = if NIGHTLY { "Skydocked Nightly" } else { "Skydocked" };
 
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
-
-#[derive(PartialEq, Eq, Hash)]
-enum Followed {
-    Call,
-    Bot(String),
-    Run(String),
-    Routines,
-    Browser,
-}
-
-type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 
 struct Shell {
     client: Arc<Client>,
@@ -122,7 +112,7 @@ struct Shell {
     point_and_chat: PointAndChat,
     voice: Voice,
     kokoro: Kokoro,
-    follows: Mutex<Follows>,
+    follows: Follows,
     in_quick_chat: Mutex<Option<String>>,
 }
 
@@ -290,7 +280,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         point_and_chat: PointAndChat::default(),
         voice,
         kokoro: Kokoro::new(data.join("kokoro-heart"), executable),
-        follows: Mutex::default(),
+        follows: Follows::default(),
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
@@ -415,13 +405,10 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             if label == POINT_AND_CHAT {
                 shell.point_and_chat.clear();
             }
-            shell.follows.lock().unwrap().retain(|(follower, _), task| {
-                let stays = follower != label;
-                if !stays {
-                    task.abort();
-                }
-                stays
-            });
+            if label == QUICK_CHAT {
+                *shell.in_quick_chat.lock().unwrap() = None;
+            }
+            shell.follows.stop(label, None);
         }
         _ => {}
     }

@@ -194,6 +194,7 @@ export class MarketCatalogs {
     if (!api.current()) throw invalid(changedAccount);
     // Keep only indexes in the private session's ETag cache.
     const file = await api.get(`/repos/${repository}/contents/${path}`, GitHubFile, signal, { cache: path === 'catalog.json' }).catch((error: unknown) => {
+      signal.throwIfAborted();
       throw api.current() ? catalogError(error, this.#home) : invalid(changedAccount);
     });
     if (!api.current()) throw invalid(changedAccount);

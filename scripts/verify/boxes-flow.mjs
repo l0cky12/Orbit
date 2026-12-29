@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { launch } from '../../tools/visual/browser.mjs';
-import { daemonFlow, root, servePage, until } from './harness.mjs';
+import { daemonFlow, readyHelper, root, servePage, until } from './harness.mjs';
 
 const realHost = process.env.ORBIT_BOX_TEST_HOST;
 const box = `verify-${randomUUID().slice(0, 8)}`;
 
 async function startMockEngine() {
   const child = spawn(process.execPath, ['--import', 'tsx', 'test/serve-docker-engine.ts'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
-  const [address] = await once(createInterface({ input: child.stdout }), 'line');
-  return { address, close: () => child.kill() };
+  return readyHelper(child);
 }
 
 async function useTab(tab, { agent, step, folder, address, openDesktop }) {
@@ -100,23 +97,24 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
 export const boxesFlow = daemonFlow({
   name: 'boxes',
   async run({ agent, step, folder }) {
-    const engine = realHost ? { address: realHost, close() {} } : await startMockEngine();
-    const [page, browser] = await Promise.all([servePage(agent), launch()]);
-    const openDesktop = async (link) => {
-      const desktop = await browser.page({ width: 1440, height: 900 });
-      await desktop.open(link);
-      await until('the desktop to appear', () => desktop.evaluate('document.documentElement.classList.contains("noVNC_connected")'));
-      await desktop.wait(1_500);
-      writeFileSync(join(folder, '6-desktop.png'), await desktop.screenshot());
-    };
+    const engine = realHost ? { address: realHost, close() {} } : await step('mock Docker engine starts', startMockEngine);
+    let page, browser;
     try {
+      page = await servePage(agent);
+      browser = await launch();
+      const openDesktop = async (link) => {
+        const desktop = await browser.page({ width: 1440, height: 900 });
+        await desktop.open(link);
+        await until('the desktop to appear', () => desktop.evaluate('document.documentElement.classList.contains("noVNC_connected")'));
+        await desktop.wait(1_500);
+        writeFileSync(join(folder, '6-desktop.png'), await desktop.screenshot());
+      };
       const tab = await browser.page({ width: 1536, height: 912 });
       await tab.open(`${page.url}/?agentd&theme=dark`);
       await useTab(tab, { agent, step, folder, address: engine.address, openDesktop });
     } finally {
-      await browser.close();
-      page.close();
-      engine.close();
+      page?.close();
+      await Promise.all([browser?.close(), engine.close()]);
     }
   },
 });

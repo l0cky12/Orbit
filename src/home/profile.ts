@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import type { ChatTasks } from '../chat-tasks.js';
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import { addRoutes, HttpError, ok } from '../http.js';
@@ -41,7 +42,7 @@ function botSchema(selection: z.ZodType<Selection>) {
 type Bot = z.infer<ReturnType<typeof botSchema>>;
 type Preferences = Bot['profile'];
 type Row = { revision: number; preferences: string };
-type Deps = { db: Db; team: Orchestrator; engine: Engine; secrets: Secrets; selection: z.ZodType<Selection> };
+type Deps = { db: Db; team: Orchestrator; engine: Engine; tasks: ChatTasks; secrets: Secrets; selection: z.ZodType<Selection> };
 
 export class HomeProfile {
   readonly bots;
@@ -114,7 +115,7 @@ export class HomeProfile {
   }
 
   save(revision: number, requested: Bot[]) {
-    const { db, team, engine, secrets } = this.#deps;
+    const { db, team, engine, tasks, secrets } = this.#deps;
     return db.transaction(() => {
       const current = this.read();
       const bots = secrets.redactDeep(requested);
@@ -124,7 +125,10 @@ export class HomeProfile {
       for (const old of current.bots) {
         if (bots.some((bot) => bot.id === old.id)) continue;
         if (Object.values(current.botByRoutine).includes(old.id)) throw new HttpError(409, 'Remove the routines for this Bot first.');
-        if (engine.view(old.sessionId)?.status !== 'idle') throw new HttpError(409, 'Stop this Bot’s current work before removing it.');
+        const root = engine.view(old.sessionId);
+        const queued = db.prepare(`SELECT 1 FROM chat_pending WHERE session_id = ?
+          OR session_id IN (SELECT session_id FROM chat_tasks WHERE parent = ?) LIMIT 1`).get(old.sessionId, old.sessionId);
+        if (!root || tasks.view(root).status !== 'idle' || queued) throw new HttpError(409, 'Stop this Bot’s current work before removing it.');
       }
       const roster: Agent[] = withSessions.map(({ id, name, profile, instructions, selection, sessionId }) => {
         if (current.byBot[id] && current.byBot[id] !== sessionId) throw new HttpError(409, 'This Bot already has a different chat.');

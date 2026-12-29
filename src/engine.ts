@@ -48,7 +48,7 @@ export type TurnHooks = {
   /** The Bot of a session that no message has named yet. */
   personaOf(sessionId: string): Persona | undefined;
   /** `askedInTurn` is the turn whose question card this turn answers. */
-  open(sessionId: string, turnId: string, askedInTurn?: string): { context: string[]; from?: TurnSource };
+  open(sessionId: string, turnId: string, askedInTurn?: string, topic?: boolean): { context: string[]; from?: TurnSource };
   /** Text for a running turn, asked for before each model call. */
   interject(sessionId: string, turnId: string): string | null;
 };
@@ -283,7 +283,7 @@ export class Engine {
       const memory = this.#memory.section((persona ?? state.persona)?.id ?? null);
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
-      const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId, card?.askedInTurn)) ?? {};
+      const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId, card?.askedInTurn, state.origin.kind === 'task')) ?? {};
       this.#log.append(sessionId, [
         { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }) },
       ]);

@@ -19,7 +19,6 @@ export const listed = (bots: readonly Bot[]) => bots.filter((bot) => !bot.hidden
 
 export function chooseBot(botId: string) {
   selectBot(botId);
-  void shell.lookingAt(botId);
   focusComposer();
 }
 
@@ -62,6 +61,7 @@ function reportReads() {
     const read = bot && gapIn(core.snapshot().conversations[bot.id]) === null ? bot.id : null;
     if (read === reported) return;
     reported = read;
+    void shell.lookingAt(read);
     reportQuickChatRead(read);
   };
   core.subscribe(report);

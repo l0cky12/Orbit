@@ -19,7 +19,7 @@ import { githubLogin } from './github-login.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { GITHUB_URL, presetView, valuesSchema, type Preset } from './presets.js';
 import { openService, vercelService } from './services.js';
-import { ConnectorName, secretsOf, SecretText, ServerInput, TAILNET_CONNECTOR, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TailnetServer, type TokenAuth } from './store.js';
+import { ConnectorName, isPrivateUrl, oauth, secretsOf, SecretText, ServerInput, TAILNET_CONNECTOR, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TailnetServer, type TokenAuth } from './store.js';
 import { tailnetService } from './tailnet-tools.js';
 import { Tailnets, type TailnetsDeps } from './tailnets.js';
 
@@ -639,7 +639,10 @@ export class Connectors {
       if (auth.type === 'cli') return this.#sendAsGh(name, input, init);
       const response = await request(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init);
       if (response.status !== 401) return response;
-      if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
+      if (auth.type === 'none') {
+        await response.body?.cancel();
+        throw this.#askToSignIn(name, url, live);
+      }
       throw new SignInNeeded('the server refused the token; replace it');
     };
     return new StreamableHTTPClientTransport(new URL(url), {
@@ -649,6 +652,16 @@ export class Connectors {
           throw error;
         }),
     }) as Transport;
+  }
+
+  /** The user need not know how a server signs in. One that turns out to need it becomes a connector with OAuth. */
+  #askToSignIn(name: string, url: string, live: Live): Error {
+    if (!isPrivateUrl(url)) return new Error('the server needs a sign-in, which works only with an https address');
+    const connector = this.#isCurrent(name, live) ? this.#find(name) : null;
+    if (connector?.server.type === 'http' && connector.server.auth.type === 'none') {
+      this.#store.put(name, { ...connector, server: { ...connector.server, auth: oauth({}) } });
+    }
+    return new SignInNeeded('sign in, or add the server again with the HTTP header that it asks for');
   }
 
   async #sendAsGh(name: string, input: string | URL, init?: RequestInit): Promise<Response> {

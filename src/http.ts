@@ -391,7 +391,10 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
-    ['GET', '/v1/sessions/:id', (request) => ok(tasks.view(session(request)))],
+    ['GET', '/v1/sessions/:id', (request) => {
+      const view = session(request);
+      return ok(request.url.searchParams.get('single') === '1' ? view : tasks.view(view));
+    }],
     [
       'POST',
       '/v1/sessions/:id/messages',

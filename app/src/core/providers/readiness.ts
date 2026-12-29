@@ -56,7 +56,7 @@ export function firstModelOf({ provider }: { readonly provider: string }, overvi
  */
 export function startingModel(overview: Overview, disabled?: readonly string[]): Model | undefined {
   const { provider } = overview.configured;
-  if (readinessOf(provider, overview).state === "ready") return firstModelOf({ provider }, overview);
   if (isSilentCli(provider, overview)) return undefined;
-  return firstOf(overview, disabled) ?? firstOf(overview);
+  return firstModelOf({ provider }, overview, disabled) ?? firstOf(overview, disabled)
+    ?? firstModelOf({ provider }, overview) ?? firstOf(overview);
 }

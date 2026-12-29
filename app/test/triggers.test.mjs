@@ -318,3 +318,50 @@ test("only the active run that blocked the scheduled check can raise an approval
   assert.equal(warningFor(routine, [{ ...waiting, outcome: "completed" }]), undefined);
   assert.equal(warningFor(routine, [{ ...waiting, id: "s2" }]), undefined);
 });
+
+test("six-second event reads settle before polling again and switching routines discards old answers", async (t) => {
+  const { watchEventLog } = await load("/src/components/routines/events/state.ts");
+  const { triggers } = await load("/src/components/routines/events/client.ts");
+  const calls = [];
+  const seen = [];
+  const original = triggers.log;
+  t.after(() => { triggers.log = original; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  triggers.log = ({ id }) => new Promise((resolve, reject) => {
+    const read = calls.push(id);
+    setTimeout(() => {
+      if (read === 2) reject(new Error("slow failure"));
+      else resolve({ events: [id, read] });
+    }, 6000);
+  });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const watch = id => watchEventLog(() => ({ id, event: pulls }), state => seen.push(state));
+  const old = watch("old");
+  await tick(5000);
+  assert.deepEqual(calls, ["old"]);
+  await tick(1000);
+  assert.deepEqual(seen.at(-1), { log: { events: ["old", 1] }, trouble: null });
+  await tick(5000);
+  await tick(6000);
+  assert.deepEqual(seen.at(-1), { log: { events: ["old", 1] }, trouble: "slow failure" });
+  await tick(5000);
+  old.refresh();
+  old.refresh();
+  assert.equal(calls.length, 3);
+  await tick(6000);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(seen.at(-1), { log: { events: ["old", 3] }, trouble: null });
+  old.stop();
+  const next = watch("new");
+  await tick(6000);
+  assert.equal(seen.length, 4);
+  assert.deepEqual(seen.at(-1), { log: { events: ["new", 5] }, trouble: null });
+  await tick(5000);
+  next.stop();
+  await tick(30000);
+  assert.equal(seen.length, 4);
+  assert.deepEqual(calls, ["old", "old", "old", "old", "new", "new"]);
+});

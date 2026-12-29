@@ -1,10 +1,11 @@
 import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { isIP, type AddressInfo } from 'node:net';
 import { Accounts } from './accounts.ts';
 import { Billing, stripeClient } from './billing.ts';
 import { Boxes } from './boxes.ts';
 import type { Config } from './config.ts';
 import { connectTokens } from './connect-token.ts';
+import { log, nameOf } from './errors.ts';
 import { createApi } from './http.ts';
 import type { BoxImage, BoxProvider } from './provider.ts';
 import { flyProvider } from './providers/fly.ts';
@@ -45,15 +46,36 @@ export async function startService(config: Config, provider = providerFor(config
   await once(server, 'listening');
 
   const stopping = new AbortController();
+  let initial: 'pending' | 'retry' | 'ready' = 'pending';
   let refreshed = Promise.resolve();
-  const refresh = () =>
-    (refreshed = refreshed.then(async () => {
+  const refresh = () => {
+    const run = refreshed.then(async () => {
+      if (stopping.signal.aborted) return;
+      if (initial === 'retry') initial = 'pending';
       await billing.refresh(stopping.signal);
-      if (!stopping.signal.aborted) boxes.audit();
-    }));
+      if (stopping.signal.aborted) return;
+      boxes.audit();
+      initial = 'ready';
+    });
+    // Keep the queue drainable even when enumeration or the audit itself fails.
+    refreshed = run.catch((error: unknown) => {
+      if (initial !== 'ready') initial = 'retry';
+      log('refresh_failed', { error: nameOf(error) });
+    });
+    return run;
+  };
   // Nothing starts from what the database remembers before Stripe had the chance to correct it.
-  const corrected = refresh();
-  const timers = [setInterval(() => void corrected.then(() => boxes.sweep()), SWEEP_MS), setInterval(() => void refresh(), REFRESH_MS)];
+  void refresh();
+  const sweep = () => {
+    if (initial === 'retry') return void refresh();
+    if (initial !== 'ready') return;
+    try {
+      boxes.sweep();
+    } catch (error) {
+      log('sweep_failed', { error: nameOf(error) });
+    }
+  };
+  const timers = [setInterval(sweep, SWEEP_MS), setInterval(() => void refresh(), REFRESH_MS)];
   let stopped: Promise<void> | undefined;
   async function stop(): Promise<void> {
     timers.forEach(clearInterval);
@@ -70,8 +92,9 @@ export async function startService(config: Config, provider = providerFor(config
     await boxes.idle();
     store.close();
   }
+  const host = isIP(config.HOST) === 6 ? `[${config.HOST}]` : config.HOST;
   return {
-    url: `http://${config.HOST}:${(server.address() as AddressInfo).port}`,
+    url: `http://${host}:${(server.address() as AddressInfo).port}`,
     boxes,
     refresh,
     stop: () => (stopped ??= stop()),

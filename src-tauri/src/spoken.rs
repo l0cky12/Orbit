@@ -94,14 +94,58 @@ impl Client {
     ) -> Result<(), ApiError> {
         let asked = json!({ "provider": provider, "voice": voice, "text": text });
         let mut answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech?stream=1", Some(asked)).await?;
-        let mut waiting = Vec::new();
+        let mut samples = Samples::default();
         while let Some(chunk) = answer.chunk().await? {
-            waiting.extend_from_slice(&chunk);
-            let rest = waiting.split_off(waiting.len() & !1);
-            if !waiting.is_empty() && !part(std::mem::replace(&mut waiting, rest)) {
+            if !samples.push(&chunk, &mut part) {
                 return Ok(());
             }
         }
-        if waiting.is_empty() { Ok(()) } else { Err(ApiError::Refused("The voice sent an incomplete sound.".into())) }
+        samples.finish()
+    }
+}
+
+#[derive(Default)]
+struct Samples(Vec<u8>);
+
+impl Samples {
+    fn push(&mut self, chunk: &[u8], part: &mut impl FnMut(Vec<u8>) -> bool) -> bool {
+        self.0.extend_from_slice(chunk);
+        if self.0.len() < 2 {
+            return true;
+        }
+        let rest = self.0.split_off(self.0.len() & !1);
+        part(std::mem::replace(&mut self.0, rest))
+    }
+
+    fn finish(self) -> Result<(), ApiError> {
+        if self.0.is_empty() { Ok(()) } else { Err(ApiError::Refused("The voice sent an incomplete sound.".into())) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_samples_survive_single_byte_chunks() {
+        let sound = [1, 2, 3, 4];
+        for lengths in [&[1, 3][..], &[1, 1, 1, 1], &[3, 1]] {
+            let mut samples = Samples::default();
+            let mut got = Vec::new();
+            let mut start = 0;
+            for length in lengths {
+                assert!(samples.push(&sound[start..start + length], &mut |bytes| {
+                    assert!(!bytes.is_empty() && bytes.len().is_multiple_of(2));
+                    got.extend(bytes);
+                    true
+                }));
+                start += length;
+            }
+            samples.finish().unwrap();
+            assert_eq!(got, sound);
+        }
+        let mut samples = Samples::default();
+        assert!(samples.push(&[1], &mut |_| panic!("partial sample")));
+        assert!(matches!(samples.finish(), Err(ApiError::Refused(why)) if why.contains("incomplete sound")));
     }
 }

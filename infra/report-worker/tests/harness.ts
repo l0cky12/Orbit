@@ -30,7 +30,7 @@ let clients = 0;
 export const freshIp = () => `198.51.${Math.floor(++clients / 256)}.${clients % 256}`;
 
 let ids = 0;
-export const freshId = () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
+export const freshId = () => `abcdef00-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
 export const report = { id: ID, description: 'The daemon stops when I close the lid.' };
 export const newReport = () => ({ ...report, id: freshId() });
 export const withId = (id: string, change: object = {}) => ({ ...report, ...change, id });

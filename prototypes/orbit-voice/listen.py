@@ -1,12 +1,13 @@
 """Build level-matched anonymous reels and check the text with an independent decoder."""
 
-from voices import lines, np, sf, out, json, lab
+from voices import lines, np, sf, json
+from replay import VOICES, options
 from recognize import recognizer, read
 import subprocess
 
 
 def normalize(path):
-    # Resample with the same filter for all three models.
+    # Resample with the same filter for all selected models.
     cmd = [
         "ffmpeg",
         "-loglevel",
@@ -27,9 +28,15 @@ def normalize(path):
 
 
 if __name__ == "__main__":
+    args = options()
+    out, voices = args.out, args.voices
+    for voice in voices:
+        for j in range(len(lines)):
+            clip = out / f"{voice}-{j}.wav"
+            if not clip.is_file():
+                raise FileNotFoundError(clip)
     display = out.parent / "listen"
     display.mkdir(exist_ok=True)
-    voices = ["qwen3-tts-0.6b", "piper", "kokoro"]
     reels = [[] for _ in voices]
     transcribe = recognizer("parakeet", 4)
     with (out / "audit.jsonl").open("w") as log:
@@ -49,5 +56,5 @@ if __name__ == "__main__":
     for letter, parts in zip("ABC", reels):
         sf.write(display / f"{letter}.wav", np.concatenate(parts[:-1]), 24000)
     (display / "key.txt").write_text(
-        "A   Qwen3-TTS 0.6B Ryan\nB   Piper LibriTTS-R Medium, default speaker\nC   Kokoro v1.0 Heart\n"
+        "".join(f"{letter}   {VOICES[voice]}\n" for letter, voice in zip("ABC", voices))
     )

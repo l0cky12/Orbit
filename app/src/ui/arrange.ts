@@ -1,5 +1,6 @@
 import { emptyLayout, groupsOf, isPinned, moveEntry, placesIn, sectionsOf, stepOf, withoutBot, type Entry, type Group, type SidebarLayout, type Spot } from "../core/arrangement";
 import { team } from "../components/multi-agent/state";
+import type { Bot } from "../core/types";
 import { announce, toast } from "./overlay-state";
 import { core, view } from "./session";
 
@@ -44,8 +45,9 @@ export function step(entry: Entry, by: 1 | -1) {
   if (spot) moveTo(entry, spot);
 }
 
-export function forgetPlace(botId: string) {
-  if (layoutNow().rooms.some(({ after }) => after === botId)) setLayout(withoutBot(core.snapshot().bots, layoutNow(), botId));
+export function forgetPlace(botId: string, before: readonly Bot[]) {
+  const layout = layoutNow();
+  if (layout.rooms.some(({ after }) => after === botId)) setLayout(withoutBot(before, layout, botId));
 }
 
 /** A section that came with a Bot stays when the Bot leaves it, or is deleted. */

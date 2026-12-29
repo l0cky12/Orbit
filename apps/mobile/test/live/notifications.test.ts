@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { teardown } from './teardown';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
 import { emptyInbox } from '../../src/intents/inbox';
@@ -22,7 +23,7 @@ const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url)
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-alerts-'));
 const relay = createRelay({ home });
 const wait = { timeout: 15_000, interval: 25 };
-let daemon: ReturnType<typeof spawn>;
+let daemon: ReturnType<typeof spawn> | undefined;
 let client: DaemonClient;
 let link: { url: string; token: string };
 
@@ -40,13 +41,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  relay.closeAllConnections();
-  relay.close();
-  if (daemon.exitCode === null) {
-    daemon.kill();
-    await once(daemon, 'exit');
-  }
-  rmSync(home, { recursive: true, force: true });
+  await teardown(home, relay, daemon);
 });
 
 test('a sideloaded phone gets the approval card and the reply, and each link leads to the chat', async () => {

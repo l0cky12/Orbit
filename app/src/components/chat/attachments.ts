@@ -106,6 +106,7 @@ export async function sendWithFiles(botId: string, draft: string) {
   }
   // Separate sends can return to the composer together after a failed provider lookup.
   if (files.length > MAX_FILES) return toast(`Remove files before sending. A message can have up to ${MAX_FILES} files.`);
+  const { replyTo } = view.get();
   const excerpts: string[] = [];
   const saved: SavedFile[] = [];
   try {
@@ -118,6 +119,7 @@ export async function sendWithFiles(botId: string, draft: string) {
   }
   if (pendingFor(botId) !== files || adding.has(botId) || !isReady(botId)) return;
   if (excerpts.length && (currentBot()?.id !== botId || (view.get().drafts[botId] ?? "") !== draft || isInterviewing(botId))) return;
+  if (view.get().replyTo !== replyTo) return toast("The reply changed while checking the file. Review the message and send again.");
   sendMessage(messageWith([draft, ...excerpts].filter(Boolean).join("\n\n"), saved), {
     isUnchanged: () => pendingFor(botId) === files,
     onSent: () => setPending(botId, []),

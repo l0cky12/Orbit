@@ -1,13 +1,15 @@
+import { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { haptics } from '../ui/haptics';
 import { Icon } from '../ui/Icon';
 import { Label } from '../ui/Label';
 import { radius, space, useTheme } from '../ui/theme';
 import type { PageCall } from './calls';
-import { openPage } from './viewer';
+import { OpenPage } from './viewer';
 
 export function PageCard({ change, page: { id, title, version } }: Required<PageCall>) {
   const theme = useTheme();
+  const openPage = useContext(OpenPage);
   const detail = `${change === 'created' ? 'Page created' : 'Page updated'} · Version ${version}`;
   return (
     <Pressable

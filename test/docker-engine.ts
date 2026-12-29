@@ -80,34 +80,34 @@ export class DockerEngine {
     this.asked.push(`${method} ${url.pathname}`);
     const refuse = (status: number, message: string): [number, unknown] => [status, { message }];
     if (this.broken !== null) return refuse(500, this.broken);
-    if (url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
+    if (method === 'GET' && url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
     const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
-    const [, kind = '', id = '', action = ''] = path.split('/');
+    const [, kind, id = ''] = path.split('/');
     const container = this.containers.get(id) ?? [...this.containers.values()].find(({ name }) => name === id);
     if (isListed(this.failing, method, url)) return refuse(500, 'it failed on purpose');
     if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
 
-    if (path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
-    if (kind === 'images') return this.hasImage ? [200, {}] : refuse(404, 'No such image');
-    if (path === '/networks/create') {
+    if (method === 'GET' && path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
+    if (method === 'GET' && kind === 'images' && path.endsWith('/json')) return this.hasImage ? [200, {}] : refuse(404, 'No such image');
+    if (method === 'POST' && path === '/networks/create') {
       const { Name } = body as { Name: string };
       if (this.networks.has(Name)) return refuse(409, 'network already exists');
       this.networks.set(Name, body);
       return [201, {}];
     }
-    if (kind === 'networks') return this.networks.has(id) ? [200, this.networks.get(id)] : refuse(404, 'network not found');
+    if (method === 'GET' && id && path === `/networks/${id}`) return this.networks.has(id) ? [200, this.networks.get(id)] : refuse(404, 'network not found');
 
     const { label = [] } = JSON.parse(url.searchParams.get('filters') ?? '{}') as { label?: string[] };
     const [wanted = '', value] = (label[0] ?? '').split('=');
     const isWanted = (labels: Record<string, string> = {}) => (value === undefined ? wanted in labels : labels[wanted] === value);
-    if (path === '/volumes') return [200, { Volumes: [...this.volumes].filter(([, labels]) => isWanted(labels)).map(([Name]) => ({ Name })) }];
-    if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
-    if (path === '/containers/json') {
+    if (method === 'GET' && path === '/volumes') return [200, { Volumes: [...this.volumes].filter(([, labels]) => isWanted(labels)).map(([Name]) => ({ Name })) }];
+    if (method === 'DELETE' && id && path === `/volumes/${id}`) return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
+    if (method === 'GET' && path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
       /* The clock of a host can jump, so every container looks old here, even one in use. */
       return [200, shown.map(({ id: Id, name, state, health, spec }) => ({ Id, Names: [`/${name}`], Created: 0, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
-    if (path === '/containers/create') {
+    if (method === 'POST' && path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
       if (!this.hasImage) return refuse(404, 'No such image');
       if (name && [...this.containers.values()].some((container) => container.name === name)) return refuse(409, 'name is already in use');
@@ -121,20 +121,22 @@ export class DockerEngine {
       for (const volume of anonymous) this.volumes.set(volume, {});
       return [201, { Id: created }];
     }
-    if (!container) return refuse(404, 'No such container');
-    if (method === 'DELETE') {
+    if (kind !== 'containers' || !id || !container) return refuse(404, 'No such container');
+    const route = `/containers/${id}`;
+    if (method === 'DELETE' && path === route) {
       this.containers.delete(container.id);
       if (url.searchParams.get('v') === 'true') for (const volume of container.anonymous) this.volumes.delete(volume);
       return [204, null];
     }
-    if (action === 'json') return [200, { Created: new Date().toISOString(), Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
-    if (action === 'stop') {
+    if (method === 'GET' && path === `${route}/json`) return [200, { Created: new Date().toISOString(), Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
+    if (method === 'POST' && path === `${route}/stop`) {
       if (container.state !== 'running') return [304, null];
       container.state = 'exited';
       return [204, null];
     }
+    if (method !== 'POST' || path !== `${route}/start`) return refuse(404, 'unknown container operation');
     if (container.state === 'running') return [304, null];
-    const taken = Object.values(container.spec.HostConfig.PortBindings).flat().find(({ HostPort }) => this.busyPorts.has(HostPort));
+    const taken = Object.values(container.spec.HostConfig?.PortBindings ?? {}).flat().find(({ HostPort }) => this.busyPorts.has(HostPort));
     if (taken) return refuse(500, `failed to set up container networking: Bind for ${taken.HostIp}:${taken.HostPort} failed: port is already allocated`);
     container.state = 'running';
     return [204, null];
