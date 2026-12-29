@@ -86,7 +86,7 @@ pub fn builder<'a, R: Runtime>(
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {
-    builder(app, MAIN, &[]).title("Skydocked").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
+    builder(app, MAIN, &[]).title(crate::NAME).inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
 }
 
 pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Result<()> {

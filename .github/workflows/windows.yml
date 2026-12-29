@@ -2,6 +2,12 @@ name: Windows
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      nightly:
+        description: The date and the number of a nightly build, which also builds Skydocked Nightly
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -37,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rust, installer]
+        part: ${{ fromJSON(inputs.nightly && '["rust", "installer", "nightly"]' || '["rust", "installer"]') }}
     runs-on: windows-2025
     timeout-minutes: 45
     env:
@@ -73,3 +79,43 @@ jobs:
           path: |
             orbit-windows.png
             src-tauri/target/release/bundle/nsis/*-setup.exe
+      - if: matrix.part == 'nightly'
+        run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
+        env:
+          ORBIT_NIGHTLY: ${{ inputs.nightly }}
+      - name: Install Skydocked Nightly, check it and agentd, and remove it
+        if: matrix.part == 'nightly'
+        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) nightly.png -Nightly
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.part == 'nightly' }}
+        with:
+          name: unchecked-nightly
+          retention-days: 3
+          path: |
+            nightly.png
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+
+  side-by-side:
+    name: Side by side
+    if: inputs.nightly
+    needs: windows-app
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+      - name: Run Skydocked and Skydocked Nightly together
+        run: |
+          $stable = Get-ChildItem built/orbit-windows -Recurse -Filter *-setup.exe
+          $nightly = Get-ChildItem built/unchecked-nightly -Recurse -Filter *-setup.exe
+          src-tauri/tests/side-by-side.ps1 $stable.FullName $nightly.FullName side-by-side.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: side-by-side
+          retention-days: 7
+          path: side-by-side.png

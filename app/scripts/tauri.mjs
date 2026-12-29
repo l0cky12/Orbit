@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(import.meta.resolve("@tauri-apps/cli/tauri.js"));
 const [command, ...args] = process.argv.slice(2);
+// ORBIT_NIGHTLY is the date and the number of a nightly build, such as 20261231.42.
+const nightly = process.env.ORBIT_NIGHTLY;
+if (nightly) {
+  if (!/^\d{8}\.\d+$/.test(nightly)) throw new Error(`ORBIT_NIGHTLY must look like 20261231.42, not ${nightly}`);
+  const [, release] = /^version = "(.+)"$/m.exec(readFileSync(new URL("../../src-tauri/Cargo.toml", import.meta.url), "utf8"));
+  args.unshift("--features", "nightly", "--config", "../src-tauri/nightly.json", "--config", JSON.stringify({ version: `${release}-nightly.${nightly}` }));
+}
 if (process.platform === "win32") {
   if (command === "build" || command === "bundle") args.unshift("--config", "../src-tauri/windows-resources.json");
   if (command === "dev") args.unshift("--no-dev-server");
