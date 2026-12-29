@@ -13,7 +13,7 @@ type User = typeof ANA;
 
 type Grant = { user: User; scopes: string[] };
 type Code = Grant & { challenge: string; redirectUrl: string; consent: boolean };
-export type ApiRequest = { email: string; method: string; path: string; query: URLSearchParams; body: unknown };
+export type ApiRequest = { email: string; ifMatch?: string; method: string; path: string; query: URLSearchParams; body: unknown };
 
 const randomName = (kind: string) => `mock-${kind}-${randomBytes(12).toString('hex')}`;
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -98,9 +98,10 @@ export class MockGoogle {
     }
     const grant = this.acceptsAccessTokens ? this.#access.get((request.headers.authorization ?? '').replace('Bearer ', '')) : undefined;
     if (!grant) return [401, { error: { message: 'Invalid Credentials' } }];
-    this.requests.push({ email: grant.user.email, method: request.method ?? '', path: url.pathname, query: url.searchParams, body: body === '' ? null : JSON.parse(body) });
+    this.requests.push({ email: grant.user.email, ...(request.headers['if-match'] && { ifMatch: request.headers['if-match'] }), method: request.method ?? '', path: url.pathname, query: url.searchParams, body: body === '' ? null : JSON.parse(body) });
     if (request.method === 'DELETE') return [204, null];
-    const answer = this.answers[`${request.method} ${url.pathname}`];
+    const key = `${request.method} ${url.pathname}`;
+    const answer = this.answers[`${key}?pageToken=${url.searchParams.get('pageToken')}`] ?? this.answers[key];
     return answer === undefined ? [404, { error: { message: 'Requested entity was not found.' } }] : [200, answer];
   }
 

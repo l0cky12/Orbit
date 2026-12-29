@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
+import { openWindow } from "./shell.mjs";
 
 process.env.TZ = "America/Chicago";
 globalThis.location = new URL("http://orbit.test/");
@@ -136,6 +137,10 @@ test("agentd is called on the page's own origin for the log, the secret and the 
   sent.length = 0;
   assert.equal(await agentdTriggers(answering({ secret: "whsec_one" })).rotateSecret("r1"), "whsec_one");
   assert.deepEqual([sent[0][0], sent[0][1].method], ["/v1/routines/r1/hook-secret", "POST"]);
+
+  sent.length = 0;
+  await agentdTriggers(answering({ reviewed: true })).reviewSkipped("r/1", 203);
+  assert.deepEqual([sent[0][0], sent[0][1].method, JSON.parse(sent[0][1].body)], ["/v1/routines/r%2F1/review-skipped", "POST", { through: 203 }]);
 
   sent.length = 0;
   const results = [{ type: "pull_request.opened", receivedAt: null, matched: false, reason: "branch is main: main", payload: {} }];
@@ -284,4 +289,32 @@ test("a webhook shows its address, and says when only this computer can reach it
   assert.doesNotMatch(open, /only works on this computer/);
   assert.doesNotMatch(open, /data-hook-secret-value/);
   assert.match(card({ hasSecret: null }), /The keychain did not open/);
+});
+
+test("chat shows one routine warning with a review action and leaves paused routines quiet", async () => {
+  openWindow("");
+  const { RoutineHealthNotice } = await load("/src/components/routines/Routines.tsx");
+  const { placeListing } = await load("/src/native/routines.ts");
+  const health = { checkedAt: at, incident: "failing", skipped: 203, through: 203, blockedBy: null };
+  const render = (change) => {
+    const routines = [routineOf({ botId: "bot", health, ...change })];
+    const [bot] = placeListing({ bots: [{ id: "bot" }], conversations: {} }, { routines, runs: [] }).bots;
+    return renderToStaticMarkup(createElement(RoutineHealthNotice, { bot }));
+  };
+  const notice = render({});
+  assert.match(notice, /Checks for GitHub failed/);
+  assert.equal(notice.match(/>Review<\/button>/g)?.length, 1);
+  assert.equal(render({ paused: true }), "");
+  assert.equal(render({ health: undefined }), "");
+  assert.match(render({ health: { ...health, incident: null } }), /203 matches/);
+  assert.deepEqual(inView([{ outcome: "rate_limited" }, { outcome: "cooldown" }], "limited"), [{ outcome: "rate_limited" }]);
+});
+
+test("only the active run that blocked the scheduled check can raise an approval warning", async () => {
+  const { warningFor } = await load("/src/components/routines/health.ts");
+  const routine = { on: true, id: "r1", health: { blockedBy: "s1", skipped: 0 } };
+  const waiting = { id: "s1", routineId: "r1", outcome: "waiting_approval" };
+  assert.match(warningFor(routine, [waiting]), /approval/);
+  assert.equal(warningFor(routine, [{ ...waiting, outcome: "completed" }]), undefined);
+  assert.equal(warningFor(routine, [{ ...waiting, id: "s2" }]), undefined);
 });

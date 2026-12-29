@@ -1,5 +1,6 @@
 import { describe, it } from 'vitest';
-import { GoogleRequestFailed } from '../src/google/apps.js';
+import { GrantEnded } from '../src/google/oauth.js';
+import { GoogleRequestFailed, GoogleSignInFailed } from '../src/google/apps.js';
 import type { Google } from '../src/google/tools.js';
 import { withHeader } from '../src/mcp/fetch.js';
 import type { Source } from '../src/triggers/event.js';
@@ -233,6 +234,44 @@ describe('the GitHub poller', () => {
     github.isDown = true;
     await poll(0);
     expect(pollers.state(id)).toEqual({ checkedAt: null, problem: expect.stringMatching(/^Skydocked cannot reach GitHub \([A-Z_]+\)$/) });
+  });
+
+  it('keeps one outage across restart and flapping, clears after two reads and ignores a pause', async ({ expect }) => {
+    const { github, routines, poll, open, id } = await makeRig(watch('issue'));
+    const incident = () => routines.get(id)?.health?.incident;
+    await poll(0);
+    github.isDown = true;
+    await poll(1);
+    expect(incident()).toBeUndefined();
+    const again = open();
+    expect(again.state(id).checkedAt).toBe(time(0));
+    await poll(2, again);
+    expect(routines.list()[0]?.health).toMatchObject({ incident: 'failing', checkedAt: time(0) });
+    github.isDown = false;
+    await poll(3, again);
+    expect(incident()).toBe('recovering');
+    github.isDown = true;
+    await poll(4, again);
+    expect(incident()).toBe('failing');
+    github.isDown = false;
+    await poll(5, again);
+    await poll(6, again);
+    expect(incident()).toBeUndefined();
+    github.isDown = true;
+    await poll(7, again);
+    await poll(8, again);
+    routines.update(id, { paused: true }, at(9));
+    expect(incident()).toBeUndefined();
+    expect(again.state(id).problem).toBeNull();
+  });
+
+  it('offers immediate repair for an ended grant without storing the account in health', async ({ expect }) => {
+    const google = { watchedRequestsFor: () => { throw new GoogleSignInFailed(new GrantEnded('invalid_grant'), 'private@example.test'); } };
+    const { routines, poll, id } = await makeRig({ kind: 'gmail', account: 'a' }, { google });
+    await poll(1);
+    const health = routines.get(id)?.health;
+    expect(health?.incident).toBe('reconnect');
+    expect(JSON.stringify(health)).not.toContain('private@');
   });
 
   it('shows why it cannot read, waits longer each time, and recovers', async ({ expect }) => {

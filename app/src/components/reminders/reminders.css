@@ -1,0 +1,15 @@
+.reminder-editor select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--divider-details);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 8px;
+}
+.reminder-editor .field { min-width: 0; }
+.reminder-editor .schedule-days { flex-wrap: wrap; }
+.reminder-editor p, .private-reminder { overflow-wrap: anywhere; }
+.private-reminder .routine-suggestion-plan { white-space: pre-wrap; }
+.private-reminder .routine-suggestion-actions { margin-inline-start: 0; }

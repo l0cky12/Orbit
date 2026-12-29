@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { calendarWrite } from './google/calendar.js';
 import { ModelName } from './selection.js';
 import { untilAborted } from './abort.js';
 import { VAULT_FORM_TOOL } from './cards/vault-form/form.js';
@@ -87,7 +88,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (checks && !answer) return 'review';
   if (answer === 'unclear') return 'ask';
   if (answer?.match === 'block') return 'deny';
-  if (name === VAULT_FORM_TOOL || answer?.match === 'ask') return 'ask';
+  if (name === VAULT_FORM_TOOL || calendarWrite(name, action.input) || answer?.match === 'ask') return 'ask';
   if (settings.mode === 'run') return 'allow';
   if (action.outside) return !secret && tool.access === 'safe' ? null : 'ask';
   if (secret) return !answer ? 'review' : answer.risk === 'authorized_secret' ? 'allow' : 'ask';

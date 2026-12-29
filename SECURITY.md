@@ -51,6 +51,7 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 |---|---|---|
 | A saved block or Never allow matches | Block | Block |
 | A secret form needs your input | Show form | Show form |
+| Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
 | Ask first matches or a rule check fails | Ask | Ask |
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
 | The action uses a saved secret | Review the request and destination | Run |

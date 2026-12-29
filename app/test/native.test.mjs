@@ -678,3 +678,26 @@ test("a blocked action stays visible in chat with a local explanation", () => {
   assert.equal(item.title, "Your rule blocks this action.");
   assert.notEqual(done.status.label, "Checking…");
 });
+
+test("calendar time changes require a check on replay and ordinary edits keep the normal approval", () => {
+  const approval = (tool, input) => addEvents(emptyChat, [started(1, "hi"), {
+    seq: 2, at: at(0), kind: "tool_call", callId: "calendar", tool: "mcp__orbit-calendar__" + tool,
+    input: { account: "me@example.org", ...input }, access: "needs_approval",
+  }]).items.find(item => item.kind === "approval");
+  assert.deepEqual(approval("create_event", { start: at(0), end: at(15) }).calendar, {
+    account: "me@example.org", target: "primary", start: at(0), end: at(15), edit: false,
+  });
+  assert.equal(approval("update_event", { start: at(0) }).calendar.edit, true);
+  assert.equal(approval("update_event", { location: "Room 2" }).calendar, undefined);
+});
+
+test("an approved calendar change blocked by the final check shows a failure note in chat", () => {
+  const chat = addEvents(emptyChat, [started(1, "hi"),
+    { seq: 2, at: at(0), kind: "tool_call", callId: "c", tool: "mcp__orbit-calendar__create_event", input: {}, access: "needs_approval" },
+    { seq: 3, at: at(0), kind: "waiting_approval", callId: "c", reason: "Check availability" },
+    { seq: 4, at: at(0), kind: "approval_decided", callId: "c", decision: "approve" },
+    { seq: 5, at: at(0), kind: "tool_started", callId: "c" },
+    { seq: 6, at: at(0), kind: "tool_result", callId: "c", status: "denied", output: "Something changed" },
+  ]);
+  assert.match(chat.items.at(-1).label, /Calendar change blocked/);
+});

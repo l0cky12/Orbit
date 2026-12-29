@@ -26,6 +26,7 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
+import { CalendarOptions } from './google/calendar.js';
 import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
@@ -421,6 +422,15 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         return ok(settled);
       },
     ],
+    ['POST', '/v1/sessions/:id/calendar/:callId', async request => {
+      const id = param(request, 'id');
+      const callId = param(request, 'callId');
+      const action = await request.body(z.union([CalendarOptions, z.strictObject({ token: z.uuid() })]));
+      if (!('token' in action)) return ok(await orRefuse(engine.reviewCalendar(id, callId, action, request.signal)));
+      const result = engine.decide(id, callId, 'approve', '', action.token);
+      if (result !== 'decided') throw new HttpError(409, 'This calendar check expired or changed. Check availability again.');
+      return ok({ result });
+    }],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
@@ -430,6 +440,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         const refusal = decision === 'approve' ? approvalRefusal?.(param(request, 'id'), param(request, 'callId')) : null;
         if (refusal) throw new HttpError(409, refusal);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
+        if (result === 'calendar_review') throw new HttpError(409, 'Review availability and confirm this calendar change in chat.');
         if (result === 'unknown_call') throw new HttpError(404, 'no call with this id is waiting for approval');
         if (result === 'turn_stopped') throw new HttpError(409, 'the turn was stopped, so this call will not run');
         if (result === 'conflict') throw new HttpError(409, 'this call was already decided the other way');
@@ -668,6 +679,16 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         const { id, source } = onEvents(request);
         const hook = !home && source.kind === 'webhook' ? { url: `${publicUrl ?? request.origin}/hooks/${id}`, isPublic: publicUrl !== null, hasSecret: await hooks.hasSecret(id) } : null;
         return ok({ events: triggers.events(id), hook, poll: source.kind === 'webhook' ? null : pollers.state(id) });
+      },
+    ],
+    [
+      'POST',
+      '/v1/routines/:id/review-skipped',
+      async (request) => {
+        const { through } = await request.body(z.strictObject({ through: z.int().positive() }));
+        const id = known(routines.get(param(request, 'id'))).id;
+        if (!routines.reviewSkipped(id, through)) throw new HttpError(409, 'Refresh this routine before reviewing skipped matches.');
+        return ok({ reviewed: true });
       },
     ],
     [

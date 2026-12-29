@@ -11,7 +11,7 @@ import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/o
 import { scopesOf, ServiceId } from '../src/google/services.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
-import { call, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
+import { call, runEverything, expectPrivateFile, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 
 type Overview = ReturnType<GoogleApps['overview']>;
@@ -639,5 +639,141 @@ describe('renewing tokens', () => {
     const { make, home } = await setUp();
     writeFileSync(join(home.path, 'google-accounts.json'), '{');
     expect(make).toThrow(/google-accounts\.json is not valid/);
+  });
+});
+
+describe('checking and confirming a Calendar change', () => {
+  const create = 'mcp__orbit-calendar__create_event';
+  const update = 'mcp__orbit-calendar__update_event';
+  const path = '/calendar/calendars/primary/events';
+  const slot = { start: '2026-11-01T06:00:00Z', end: '2026-11-01T07:00:00Z' };
+  const draft = { title: 'Lesson', ...slot, attendees: [BO.email] };
+  const page = { timeZone: 'America/New_York', items: [] };
+  const busy = { id: 'busy', status: 'confirmed', summary: 'Private visit', start: { dateTime: slot.start }, end: { dateTime: slot.end } };
+  type Preview = { token: string; overlaps: unknown[]; guests: string[]; alternative: typeof slot };
+
+  async function pending(tool = create, input: object = draft) {
+    const { google, api } = await start();
+    await connect(api, 'calendar');
+    await runEverything(api);
+    google.answers[`GET ${path}`] = page;
+    google.answers[`POST ${path}`] = { id: 'created' };
+    const session = await Session.create(api);
+    const { approvals } = await session.send(call(tool, { account: ANA.email, ...input }));
+    const id = approvals[0]?.callId;
+    if (!id) throw new Error('Calendar write escaped review.');
+    const review = (body: unknown = {}) => api.call<Preview>('POST', `/v1/sessions/${session.id}/calendar/${id}`, body);
+    return { google, api, session, review, id };
+  }
+
+  it('requires a private check even in Run everything and invalidates a taken alternative on dispatch', async ({ expect }) => {
+    const { google, session, review, id } = await pending();
+    await expect(session.decide(id, 'approve')).rejects.toThrow(/availability/);
+    expect(google.requests).toEqual([]);
+    google.answers[`GET ${path}`] = { ...page, nextPageToken: 'more' };
+    google.answers[`GET ${path}?pageToken=more`] = { ...page, items: [busy] };
+    const first = await review();
+    expect(JSON.stringify(first)).not.toContain('Private visit');
+    expect(first.overlaps).toHaveLength(1);
+    expect(first.guests).toEqual([BO.email]);
+    expect(first.alternative).toEqual({ start: '2026-11-01T07:00:00.000Z', end: '2026-11-01T08:00:00.000Z' });
+    const next = await review({ slot: first.alternative });
+    expect(next.overlaps).toEqual([]);
+    await expect(review({ token: first.token })).rejects.toThrow(/expired/);
+    google.answers[`GET ${path}?pageToken=more`] = { ...page, items: [{ ...busy, start: { dateTime: slot.end }, end: { dateTime: '2026-11-01T08:00:00Z' } }] };
+    await review({ token: next.token });
+    await session.settled();
+    expect(google.requests.every(r => r.method === 'GET')).toBe(true);
+    expect(await session.results()).toMatchObject([{ status: 'denied', output: expect.stringContaining('Nothing was saved') }]);
+  });
+
+  it('can keep an overlap once and rechecks the selected calendar before notifying guests', async ({ expect }) => {
+    const { google, session, review } = await pending();
+    google.answers['GET /calendar/calendars/family/events'] = { ...page, items: [busy, busy] };
+    const checked = await review({ calendars: ['family'] });
+    expect(checked.overlaps).toHaveLength(1);
+    await review({ token: checked.token });
+    await session.settled();
+    await expect(review({ token: checked.token })).rejects.toThrow(/expired/);
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET', 'GET', 'GET', 'POST']);
+    expect(google.requests.at(-1)?.query.get('sendUpdates')).toBe('all');
+  });
+
+  it('fails closed on a missing page, then honors revoked read access and cancellation', async ({ expect }) => {
+    const { api, session, review, google } = await pending();
+    google.answers[`GET ${path}`] = { ...page, nextPageToken: 'more' };
+    await expect(review()).rejects.toThrow(/all events on primary/);
+    await api.call('PUT', '/v1/tools/mcp__orbit-calendar__list_events/rule', { rule: 'deny' });
+    await expect(review()).rejects.toThrow(/permissions/);
+    await session.decideNext('deny');
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET']);
+  });
+
+  it('resolves partial edits, skips only the edited instance and rejects a changed original', async ({ expect }) => {
+    const { google, session, review } = await pending(update, { eventId: 'busy', end: '2026-11-01T08:00:00Z' });
+    const original = { ...busy, etag: 'one', attendees: [{ email: BO.email }] };
+    google.answers[`GET ${path}/busy`] = { ...original, recurrence: ['RRULE:FREQ=DAILY'] };
+    await expect(review()).rejects.toThrow(/one occurrence/);
+    google.answers[`GET ${path}/busy`] = original;
+    google.answers[`GET ${path}`] = { ...page, items: [busy, { ...busy, id: 'free', transparency: 'transparent' }, { id: 'gone', status: 'cancelled' }] };
+    const checked = await review();
+    expect(checked.overlaps).toEqual([]);
+    expect(checked.guests).toEqual([BO.email]);
+    google.answers[`GET ${path}/busy`] = { ...original, etag: 'two' };
+    await review({ token: checked.token });
+    await session.settled();
+    expect(google.requests.every(r => r.method === 'GET')).toBe(true);
+  });
+
+  it('confirms an edited slot, preserves omitted guests, and sends a conditional patch exactly once', async ({ expect }) => {
+    const { google, session, review } = await pending(update, { eventId: 'busy', start: '2026-11-01T06:15:00Z', location: 'School' });
+    google.answers[`GET ${path}/busy`] = { ...busy, etag: '"v1"', attendees: [{ email: BO.email }] };
+    google.answers[`PATCH ${path}/busy`] = { id: 'busy' };
+    const moved = { start: '2026-11-01T14:30:00+05:45', end: '2026-11-01T15:00:00+05:45' };
+    const checked = await review({ slot: moved });
+    expect(checked).toMatchObject({ guests: [BO.email], ...moved });
+    await review({ token: checked.token });
+    await session.settled();
+    expect(google.requests.filter(r => r.method === 'PATCH')).toMatchObject([{
+      ifMatch: '"v1"', path: `${path}/busy`, body: { location: 'School', start: { dateTime: moved.start }, end: { dateTime: moved.end } },
+    }]);
+    expect(google.requests.at(-1)?.body).not.toHaveProperty('attendees');
+  });
+
+  it('expires after five minutes and invalidates a review after reconnecting the same email', async ({ expect }) => {
+    const { google, api, session, review } = await pending();
+    const first = await review();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * MINUTE);
+    try {
+      await expect(review({ token: first.token })).rejects.toThrow(/expired/);
+    } finally {
+      clock.mockRestore();
+    }
+    const second = await review();
+    await api.call('DELETE', `/v1/google/calendar/accounts/${ANA.sub}`);
+    await connect(api, 'calendar');
+    await expect(review({ token: second.token })).rejects.toThrow(/expired/);
+    expect(google.requests.map(r => r.method)).toEqual(['GET', 'GET']);
+    await session.decideNext('deny');
+  });
+
+  it('requires offsets on a repeated hour before reading anything', async ({ expect }) => {
+    const { google, session, review } = await pending(create, { ...draft, start: '2026-11-01T01:30:00' });
+    await expect(review()).rejects.toThrow(/offset/);
+    expect(google.requests).toEqual([]);
+    const resolved = await review({ slot: { start: '2026-11-01T01:30:00-05:00', end: '2026-11-01T02:00:00-05:00' } });
+    expect(resolved.overlaps).toEqual([]);
+    await session.decideNext('deny');
+    expect(google.requests.map(r => r.method)).toEqual(['GET']);
+  });
+
+  it('uses a 25-hour all-day interval across a repeated hour and respects an adjacent booking', async ({ expect }) => {
+    const { google, session, review } = await pending(create, { ...draft, start: '2026-11-01', end: '2026-11-02' });
+    google.answers[`GET ${path}`] = { ...page, items: [
+      { ...busy, start: { dateTime: '2026-11-02T04:30:00Z' }, end: { dateTime: '2026-11-02T05:00:00Z' } },
+      { ...busy, id: 'next', start: { dateTime: '2026-11-02T05:00:00Z' }, end: { dateTime: '2026-11-02T06:00:00Z' } },
+    ] };
+    expect((await review()).overlaps).toHaveLength(1);
+    await session.decideNext('deny');
   });
 });

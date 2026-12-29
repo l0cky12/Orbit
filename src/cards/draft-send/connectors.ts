@@ -1,7 +1,7 @@
 import { SlackRefusal } from '../../connectors/slack/api.js';
 import type { DraftWorkspace, SlackApps, SlackDestination } from '../../connectors/slack/apps.js';
 import { GoogleRequestFailed, GoogleSignInFailed, type GoogleApps } from '../../google/apps.js';
-import { composeMail, newestInThread, postMail } from '../../google/tools.js';
+import { composeMail, newestInThread, postMail, type Google } from '../../google/tools.js';
 import { errorMessage } from '../../logger.js';
 import { ConnectorProblem } from '../../mcp/connectors.js';
 import type { Mail, SlackMessage } from './draft.js';
@@ -9,10 +9,10 @@ import type { Mail, SlackMessage } from './draft.js';
 /** The message certainly did not leave. After any other error of a connector, nobody knows. */
 export class NotSent extends Error {}
 
-export type Deliver<Message> = (message: Message, signal: AbortSignal) => Promise<void>;
+export type GmailReceipt = { id: string; threadId: string; accountId: string; email: string; generation: string };
 export type PreparedSlackDraft = { destination: SlackDestination; post(): Promise<string> };
 export type DraftConnectors = {
-  gmail: Deliver<Mail>;
+  gmail: (message: Mail, signal: AbortSignal) => Promise<GmailReceipt | void>;
   slack: { workspaces(): DraftWorkspace[]; prepare(message: SlackMessage, signal: AbortSignal): Promise<PreparedSlackDraft> };
 };
 
@@ -32,8 +32,9 @@ function accountFor(google: GoogleApps, wanted: string) {
   throw new NotSent(wanted === '' ? `Several Gmail accounts are connected. Write the one to use in From: ${emails}.` : `${wanted} is not connected to Gmail. Connected: ${emails}.`);
 }
 
-export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ account: wanted, threadId, to, cc, bcc, subject, body }, signal) => {
+export const sendWithGmail = (google: GoogleApps): DraftConnectors['gmail'] => async ({ account: wanted, threadId, to, cc, bcc, subject, body }, signal) => {
   const account = accountFor(google, wanted);
+  const connection = google.connection('gmail', account.email);
   const notSent = (error: unknown): never => {
     if (error instanceof GoogleSignInFailed) throw new NotSent(`Skydocked cannot use ${account.email} right now (${error.reason.replace(/\.$/, '')}). Check it in Connect apps, then send again.`, { cause: error });
     throw new NotSent(neverConnected(error) ? 'Skydocked could not reach Gmail. Check the internet connection, then send again.' : errorMessage(error), { cause: error });
@@ -48,12 +49,20 @@ export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ acc
     return { requests, mail: await composeMail({ to, cc, bcc, subject, body, replyTo }, requests) };
   };
   const { requests, mail } = await prepare().catch(notSent);
-  await postMail(mail, requests).catch((error: unknown) => {
-    const isRefused = error instanceof GoogleSignInFailed || (error instanceof GoogleRequestFailed && error.status < 500);
-    if (isRefused || neverConnected(error)) return notSent(error);
+  const sent = await deliverGmail(mail, requests).catch((error: unknown) => {
+    if (error instanceof NotSent) return notSent(error.cause);
     throw error;
   });
+  if (connection?.id === account.id) return { ...sent, accountId: account.id, email: account.email, generation: connection.generation };
 };
+
+export function deliverGmail(mail: Awaited<ReturnType<typeof composeMail>>, requests: Google) {
+  return postMail(mail, requests).catch((error: unknown) => {
+    const isRefused = error instanceof GoogleSignInFailed || (error instanceof GoogleRequestFailed && error.status < 500);
+    if (isRefused || neverConnected(error)) throw new NotSent(errorMessage(error), { cause: error });
+    throw error;
+  });
+}
 
 const SLACK_NOT_SENT = new Set(['channel_not_found', 'not_in_channel', 'is_archived', 'thread_not_found', 'restricted_action', 'msg_too_long', 'no_text', 'ratelimited']);
 

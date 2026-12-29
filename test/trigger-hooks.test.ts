@@ -65,6 +65,23 @@ describe('a signed webhook', () => {
     }
   });
 
+  it('reviews skipped matches without changing the hourly limit or starting more work', async ({ expect }) => {
+    const { api, id, url, secret, daemon, home } = await start();
+    const path = `/v1/routines/${id}`;
+    await api.call('PATCH', path, { schedule: { kind: 'event', source: { kind: 'webhook' }, maxRunsPerHour: 1 } });
+    for (const key of ['one', 'two']) expect(await deliver(url, '{}', standard(secret, '{}', { id: key }))).toEqual(ACCEPTED);
+    expect((await api.call<Routine>('GET', path)).health?.skipped).toBe(1);
+    await daemon.stop();
+    const again = await startInProcess(home);
+    expect((await again.api.call<Routine>('GET', path)).health?.skipped).toBe(1);
+    const review = (through: number) => again.api.call('POST', path + '/review-skipped', { through });
+    await expect(review(0)).rejects.toThrow();
+    await expect(review(2)).rejects.toThrow();
+    await review(1);
+    expect((await again.api.call<Routine>('GET', path)).health).toBeUndefined();
+    expect((await again.api.call<{ runs: RoutineRun[] }>('GET', path + '/runs')).runs).toHaveLength(1);
+  });
+
   it('starts a run for a Standard Webhooks signature, once for each message', async ({ expect }) => {
     const { url, secret, overview, runs } = await start();
     const body = JSON.stringify({ type: 'deploy.failed', status: 'failure' });
