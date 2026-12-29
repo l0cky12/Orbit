@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, it } from 'vitest';
 import { Attachments } from '../src/attachments.js';
 import { FakeProvider } from '../src/fake.js';
@@ -13,10 +14,16 @@ const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QD
 
 async function start(provider: Provider = new FakeProvider()) {
   const home = makeHome();
-  const { api } = await startInProcess(home, provider);
+  const { api, daemon } = await startInProcess(home, provider);
+  const url = `${daemon.url}/v1/attachments`;
   return {
     home,
     api,
+    url,
+    put: (query: string, body: Buffer | Readable) => {
+      const headers = { authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' };
+      return fetch(url + query, { method: 'PUT', headers, body, duplex: 'half' });
+    },
     save: async (name: string, data = PIXEL) => (await api.call<{ path: string }>('POST', '/v1/attachments', { name, data })).path,
   };
 }
@@ -24,6 +31,32 @@ async function start(provider: Provider = new FakeProvider()) {
 const naming = (path: string, type = 'image/png') => `Attached file: ${path} (${type}, 70 bytes)`;
 const imagesIn = (request: ModelRequest | undefined) =>
   (request?.messages ?? []).map((message) => message.content.flatMap((block) => (block.type === 'image' ? [block] : [])));
+
+describe('raw attachment uploads', () => {
+  it('saves exactly 100 MB of raw bytes even when Home sends the JSON content type', async ({ expect }) => {
+    const { home, put } = await start();
+    const data = Buffer.alloc(100_000_000, 0xff);
+    data[0] = 0;
+    const response = await put(`?name=${encodeURIComponent('../a + b&c.bin')}`, data);
+    expect(response.status).toBe(201);
+    const { path } = (await response.json()) as { path: string };
+    expect(path).toMatch(/^attachments\/[0-9a-f]{8}\/_\.\._a \+ b&c\.bin$/);
+    expect(readFileSync(home.file(path)).equals(data)).toBe(true);
+  });
+
+  it('rejects unauthenticated, unnamed, empty and oversized raw uploads before saving', async ({ expect }) => {
+    const { home, put, url } = await start();
+    const query = '?name=archive.zip';
+    const byte = Buffer.of(1);
+    expect((await fetch(url + query, { method: 'PUT', body: byte })).status).toBe(401);
+    for (const invalid of ['', '?name=', `?name=${'x'.repeat(1_001)}`]) expect((await put(invalid, byte)).status).toBe(400);
+    expect((await put(query, Buffer.alloc(0))).status).toBe(400);
+    const chunk = Buffer.alloc(1_000_000);
+    const chunks = Array.from({ length: 100 }, () => chunk);
+    expect((await put(query, Readable.from([...chunks, byte]))).status).toBe(413);
+    expect(existsSync(home.file('attachments'))).toBe(false);
+  });
+});
 
 describe.concurrent('files in a message', () => {
   it('saves each file in its own folder of the workspace', async ({ expect }) => {
@@ -50,6 +83,7 @@ describe.concurrent('files in a message', () => {
     const { home, save } = await start();
     await expect(save('a.png', 'not base64!')).rejects.toThrow('data');
     await expect(save('a.png', '')).rejects.toThrow('data');
+    await expect(save('a.pdf', Buffer.alloc(10_000_001).toString('base64'))).rejects.toThrow('data');
     await expect(save('a.pdf', Buffer.alloc(10_000_003).toString('base64'))).rejects.toThrow('data');
     expect(existsSync(home.file('attachments'))).toBe(false);
     expect(await save('a.pdf', Buffer.alloc(10_000_000).toString('base64'))).toContain('a.pdf');
@@ -92,6 +126,17 @@ describe.concurrent('files in a message', () => {
     expect(await countIn(`${image}\nWhat is it?\n\n${pdf}`)).toBe(0);
     expect(await countIn(`> ${image}`)).toBe(0);
     expect(await countIn(`${image}\nAttached file: ../token (image/png, 1 KB)`)).toBe(0);
+  });
+
+  it('keeps images before and after arbitrary files in a message', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api, save } = await start(provider);
+    const file = naming(await save('data.bin', 'AA=='), 'application/octet-stream');
+    const png = naming(await save('first.png'));
+    const gif = naming(await save('second.gif', 'R0lGODlh'), 'image/gif');
+    const session = await Session.create(api);
+    await session.send(['Compare', '', file, png, file, gif, file].join('\n'));
+    expect(imagesIn(provider.requests.at(-1)).flat().map(({ data }) => data)).toEqual([PIXEL, 'R0lGODlh']);
   });
 
   it('shows the ten newest images, and says which are not shown', async ({ expect }) => {

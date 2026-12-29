@@ -1327,27 +1327,27 @@ describe.concurrent('the connector routes', () => {
   });
 });
 
-describe.concurrent('presets', () => {
+describe('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
-  it.sequential('keeps the original setup fields and lists browser presets with categories', async ({ expect }) => {
+  it('lists setup fields and browser presets with categories', async ({ expect }) => {
     vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
     expect(JSON.stringify(listed)).not.toContain('orbit-test');
     expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
-    const original = ['github', 'google-workspace', 'vercel', 'tailscale'];
-    expect(listed.filter(({ id }) => original.includes(id)).map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
+    const special = ['github', 'google-workspace', 'tailscale'];
+    expect(listed.filter(({ id }) => special.includes(id)).map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
       ['github', []],
       ['google-workspace', ['clientSecret']],
-      ['vercel', ['token']],
       ['tailscale', []],
     ]);
+    expect(listed.find(({ id }) => id === 'vercel')).toMatchObject({ fields: [], cli: null, setupUrl: 'https://vercel.com/docs/agent-resources/vercel-mcp' });
     expect(new Set(listed.map(({ id }) => id)).size).toBe(listed.length);
     expect(listed).toContainEqual(expect.objectContaining({ id: 'linear', category: 'Productivity', fields: [], cli: null }));
     expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'paypal', 'scholar-gateway', 'webflow']));
-    for (const { id, fields, cli, category } of listed.filter(({ id }) => !original.includes(id))) {
+    for (const { id, fields, cli, category } of listed.filter(({ id }) => !special.includes(id))) {
       expect(fields).toEqual([]);
       expect(cli).toBeNull();
       expect(category).toBeTruthy();
@@ -1355,34 +1355,86 @@ describe.concurrent('presets', () => {
     }
   });
 
-  it('can cancel, deny, and retry browser sign-in for a catalog app', async ({ expect }) => {
-    const mock = await MockHttpMcp.start({ wanted: 'oauth', publicClient: true });
-    const linear = presets.find(({ id }) => id === 'linear')!;
-    const preset: Preset = {
-      ...linear,
-      build: (values) => {
-        const built = linear.build(values);
-        if (built.server.type !== 'http') throw new Error('expected an HTTP preset');
-        return { ...built, server: { ...built.server, url: mock.url } };
-      },
-    };
-    const { api } = await startInProcess(makeHome(), undefined, { presets: [preset] });
-    await expect(add(api, { preset: 'linear', values: { token: TOKEN } })).rejects.toThrow('400');
-    expect(await add(api, { preset: 'linear', values: {} })).toMatchObject({ preset: 'linear', status: 'needs_sign_in' });
+  async function startVercel() {
+    const resource = 'https://mcp.vercel.com/';
+    const issuer = 'https://vercel.com';
+    const authorize = issuer + '/oauth/authorize';
+    const mock = await MockHttpMcp.start({ wanted: 'oauth', publicClient: true, tools: [
+      { name: 'list_projects', description: 'Lists projects.', annotations: { readOnlyHint: true } },
+      { name: 'deploy_to_vercel', description: 'Deploys a project.' },
+    ] });
+    const { api, daemon } = await startInProcess(makeHome());
+    const send = fetch;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.origin === daemon.url) return send(url, init);
+      if (url.href === resource) {
+        if (new Headers(init?.headers).has('authorization')) return send(mock.url, init);
+        return new Response(null, { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${resource}.well-known/oauth-protected-resource"` } });
+      }
+      if (url.href === resource + '.well-known/oauth-protected-resource') return Response.json({ resource, authorization_servers: [issuer], scopes_supported: ['openid'] });
+      if (url.href === issuer + '/.well-known/oauth-authorization-server') return Response.json({
+        issuer, authorization_endpoint: authorize, token_endpoint: issuer + '/token', registration_endpoint: issuer + '/register',
+        response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+      });
+      if (url.origin + url.pathname === authorize) return send(new URL('/authorize' + url.search, mock.url), init);
+      if (url.origin === issuer && ['/register', '/token'].includes(url.pathname)) return send(new URL(url.pathname, mock.url), init);
+      throw new Error('Unexpected destination ' + url.pathname);
+    });
+    onTestFinished(() => daemon.stop().finally(() => vi.unstubAllGlobals()));
+    return { api, daemon, mock, resource, authorize };
+  }
 
-    const cancelled = await callbackOf(await login(api, 'linear'));
-    await api.call('POST', '/v1/connectors/linear/login/cancel');
+  it('opens Vercel consent and discovers tools only after the user grants access', async ({ expect }) => {
+    const { api, daemon, mock, resource, authorize } = await startVercel();
+    expect(await add(api, { preset: 'vercel', values: {} })).toMatchObject({
+      status: 'needs_sign_in', server: { type: 'http', url: resource, auth: { type: 'oauth', hasClient: false } },
+    });
+    const cancelled = await callbackOf(await login(api, 'vercel'));
+    await api.call('POST', '/v1/connectors/vercel/login/cancel');
     expect((await fetch(cancelled)).status).toBe(400);
 
-    const denied = new URL(await callbackOf(await login(api, 'linear')));
+    const pending = await login(api, 'vercel');
+    const page = new URL(pending.login?.url ?? '');
+    expect(page.origin + page.pathname).toBe(authorize);
+    expect(page.searchParams.get('resource')).toBe(resource);
+    expect(page.searchParams.get('scope')).toBe('openid');
+    expect(page.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(page.searchParams.get('redirect_uri')).toBe(daemon.url + '/oauth/callback');
+    expect(page.searchParams.get('client_id')).toBe(mock.client?.id);
+    const denied = new URL(await callbackOf(pending));
     denied.searchParams.delete('code');
     denied.searchParams.set('error', 'access_denied');
     expect((await fetch(denied)).status).toBe(400);
-    expect((await settled(api, 'linear')).login).toMatchObject({ state: 'failed', error: expect.stringContaining('access_denied') });
+    expect((await settled(api, 'vercel')).login).toMatchObject({ state: 'failed', error: expect.stringContaining('access_denied') });
     expect(mock.issued).toEqual([]);
+    expect(mock.lists).toBe(0);
 
-    expect(await signIn(api, 'linear')).toMatchObject({ status: 'connected', toolCount: 3, login: null });
+    const connected = await signIn(api, 'vercel');
+    expect(connected).toMatchObject({ status: 'connected', toolCount: 2, login: null });
+    expect(connected.tools).toMatchObject([{ name: 'list_projects', safe: false }, { name: 'deploy_to_vercel', safe: false }]);
     expect(mock.registrations).toBe(3);
+
+    const session = await Session.create(api);
+    await session.send(call('mcp__vercel__list_projects', {}));
+    await session.approveAll();
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'list_projects ran' }]);
+  });
+
+  it('keeps a pending deployment on its original Vercel account', async ({ expect }) => {
+    const { api, mock } = await startVercel();
+    await add(api, { preset: 'vercel', values: {} });
+    await signIn(api, 'vercel');
+    const callback = await callbackOf(await login(api, 'vercel'));
+    const session = await Session.create(api);
+    const pending = await session.send(call('mcp__vercel__deploy_to_vercel', {}));
+    expect(pending.approvals).toHaveLength(1);
+    expect((await fetch(callback)).status).toBe(400);
+    expect((await settled(api, 'vercel')).login?.error).toContain('open call to vercel');
+    await expect(login(api, 'vercel')).rejects.toThrow('open call to vercel');
+    expect(mock.calls).toEqual([]);
+    await session.decideNext('deny');
+    expect(await signIn(api, 'vercel')).toMatchObject({ status: 'connected' });
   });
 
   it('build the server of each provider', ({ expect }) => {
@@ -1409,6 +1461,8 @@ describe.concurrent('presets', () => {
     expect(await add(api, { preset: 'github', values: { token: TOKEN } })).toMatchObject({ name: 'github', preset: 'github', status: 'connected', toolCount: 3 });
     expect(await add(api, { preset: 'github', values: {} })).toMatchObject({ status: 'needs_sign_in' });
     await expect(add(api, { preset: 'github', values: { token: '' } })).rejects.toThrow('400');
+    await expect(add(api, { preset: 'vercel', values: { token: '' } })).rejects.toThrow('400');
+    await expect(add(api, { preset: 'linear', values: { token: TOKEN } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'nothing', values: {} })).rejects.toThrow('404');
   });

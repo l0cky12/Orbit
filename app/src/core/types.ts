@@ -171,8 +171,6 @@ export interface EventItem extends ItemBase<"event"> {
 export interface TextItem extends ItemBase<"text"> {
   readonly turnId?: string;
   readonly replyable?: boolean;
-  /** A queued message keeps the ID of chat_pending. Search indexes turn_started. */
-  readonly startedId?: string;
   readonly from: Sender;
   readonly md: string;
   readonly reaction?: string;
@@ -294,7 +292,7 @@ export interface Status {
 
 export type Conversation =
   | { readonly phase: "loading" }
-  | { readonly phase: "ready"; readonly items: readonly Item[] };
+  | { readonly phase: "ready"; readonly items: readonly Item[]; readonly searchTargets?: ReadonlyMap<string, string> };
 
 /** Everything the agent side owns. A new object on every change, so a view can compare by identity. */
 export interface World {

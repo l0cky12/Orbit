@@ -58,6 +58,12 @@ test("a late match is brought to the front, on one line", () => {
   assert.equal(after, " today");
 });
 
+test("a snippet keeps whole characters at both edges of the highlighted context", () => {
+  const before = "🌊" + "x".repeat(23);
+  const after = "y".repeat(65) + "🌎";
+  assert.deepEqual(snippet(`start ${before}Tide${after} end`, "tide"), ["…" + before, "Tide", after]);
+});
+
 test("spaces and line breaks of any length match each other", () => {
   assert.deepEqual(snippet("A high\ntide", "high  tide"), ["A ", "high tide", ""]);
 });

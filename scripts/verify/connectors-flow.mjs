@@ -78,15 +78,30 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await hides('.connector-page');
     await agent.http('DELETE', '/v1/connectors/tailscale');
   });
-  await step('Vercel connects with the sign-in of its program, once there is one', async () => {
-    await tab.click('[data-preset="vercel"]');
-    await shows('[data-cli="signed_out"]');
-    await shoot('1-vercel-signed-out');
+  await step('Vercel defaults to browser sign-in without a token or CLI', async () => {
+    const { presets } = await agent.http('GET', '/v1/connectors');
+    const vercel = presets.find(({ id }) => id === 'vercel');
+    assert.deepEqual(vercel.fields, []);
+    assert.equal(vercel.cli, null);
+    const { connector } = await agent.http('POST', '/v1/connectors', { preset: 'vercel', values: {} });
+    assert.equal(connector.server.url, 'https://mcp.vercel.com/');
+    assert.equal(connector.server.auth.type, 'oauth');
+    await shows('[data-connector="vercel"]');
+    await tab.click('[data-connector="vercel"]');
+    await shows('.connector-page [data-action="sign-in"]');
+    await says('.connector-page', 'Needs you to sign in');
+    await hides('.connector-page [name="token"]');
+    await shoot('1-vercel-sign-in');
+    await tab.key('Escape');
+    await hides('.connector-page');
+    await agent.http('DELETE', '/v1/connectors/vercel');
+    await hides('[data-connector="vercel"]');
+  });
+  await step('a saved Vercel CLI connection still opens in Manage', async () => {
     setProgram(agent, 'vercel', 'signedIn');
-    await tab.click('[data-action="check-cli"]');
-    await shows('[data-cli="ready"]');
-    await says('[data-cli]', 'verify-user');
-    await tab.click('[data-action="use-cli"]');
+    await agent.http('POST', '/v1/connectors', { preset: 'vercel', cli: true });
+    await shows('[data-connector="vercel"]');
+    await tab.click('[data-connector="vercel"]');
     await says('.connector-page', 'Connected, ');
     await shoot('1-vercel-connected');
   });

@@ -192,6 +192,18 @@ describe.concurrent('OpenAI-compatible adapter', () => {
     for (const { body } of server.received.slice(1)) expect(Object.keys(body)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^tool/)]));
   });
 
+  it('keeps normal Qwen3 chat settings and never changes a different provider with the same model name', async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
+    const model = 'qwen3:1.7b';
+    await openai(server.url, { model, kind: 'ollama' }).complete(ask(), never);
+    await openai(server.url, { model }).complete(ask(undefined, { dictation: 'built-in', allowTools: false }), never);
+    for (const { body } of server.received) {
+      expect(body).not.toHaveProperty('reasoning_effort');
+      expect(body).not.toHaveProperty('temperature');
+      expect(body.messages).toHaveLength(2);
+    }
+  });
+
   it('replays OpenRouter reasoning only to OpenRouter', async ({ expect }) => {
     const detail = (part: Record<string, unknown>) => delta({ reasoning_details: [part] });
     const encrypted = { type: 'reasoning.encrypted', data: 'opaque', id: 'call_a', index: 1 };

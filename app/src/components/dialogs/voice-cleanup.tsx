@@ -1,13 +1,17 @@
 import { useEffect } from "react";
-import { brandOf, enabledOf, keyOf, modelsOf, shortNameOf } from "../../core/providers/catalog";
-import type { ModelChoice } from "../../core/providers/types";
+import { brandOf, currentOf, EFFORT_NAMES, modelsOf, shortNameOf, type Model } from "../../core/providers/catalog";
+import type { Effort, ModelChoice } from "../../core/providers/types";
 import { firstCleanup, MAX_CUE, MAX_INSTRUCTIONS, type Cleanup } from "../../core/voice/cleanup";
 import { isNative } from "../../native/bridge";
-import { providers, useDisabledModels, useProviders } from "../../ui/models";
+import { providers, useProviders } from "../../ui/models";
 import { useView, view } from "../../ui/session";
+import { closeMenus, openMenu } from "../../ui/overlay-state";
+import { Icon } from "../Icon";
+import { BrandLogo } from "../models/BrandLogo";
+import { ModelPicker } from "../models/ModelPicker";
 import { Switch } from "../Switch";
 import { Field } from "./form";
-import { PickRow, Row, Section, setPref, type Choice } from "./setting-rows";
+import { PickButton, PickRow, Row, Section, setPref, type Choice } from "./setting-rows";
 import "./voice-extras.css";
 
 const INSTRUCTION_CHOICES: readonly Choice<Cleanup["instructions"]>[] = [
@@ -15,7 +19,6 @@ const INSTRUCTION_CHOICES: readonly Choice<Cleanup["instructions"]>[] = [
   { value: "custom", label: "Your own" },
 ];
 const NOTE = "Sends the transcript and the nearby draft text to the cleanup model. The audio is never sent.";
-const SAME_AS_CHAT = "";
 
 const change = (patch: Partial<Cleanup>) => setPref("cleanup", { ...firstCleanup, ...view.get().prefs.cleanup, ...patch });
 
@@ -26,19 +29,47 @@ function pickModel(model: ModelChoice | undefined) {
 
 function ModelRow({ model }: { model: ModelChoice | undefined }) {
   const { overview } = useProviders();
-  const disabled = useDisabledModels();
   useEffect(() => void providers.load(), []);
-  const listed = overview ? enabledOf(modelsOf(overview), disabled) : [];
-  const found = listed.flatMap(({ key, name, selection }) => (selection ? [{ key, choice: { ...selection, name } }] : []));
-  const chosen = model && { key: keyOf(model.provider, model.model), choice: model };
-  const models = chosen && !found.some(({ key }) => key === chosen.key) ? [chosen, ...found] : found;
-  const choices = models.map(({ key, choice }) => ({ value: key, label: `${shortNameOf(choice.name)}, ${brandOf(choice.provider)?.name ?? choice.provider}` }));
+  const current = model && currentOf(model, overview);
+  const listed = overview && modelsOf(overview).find(({ key }) => key === current?.key);
+  const brand = model && brandOf(model.provider);
+  const api = brand?.cli && brand.id === model?.provider;
+  const name = current ? shortNameOf(current.name) + (api ? " · API" : "") : "Same as the chat";
+  const onPick = (next: Model | undefined) => {
+    closeMenus({ restoreFocus: true });
+    if (!next?.selection) return pickModel(undefined);
+    if (next.key === current?.key) return;
+    const account = model?.provider === next.provider && model.account;
+    pickModel({ ...next.selection, name: next.name, ...(account && { account }) });
+  };
+  const levels = listed?.efforts ?? [];
+  const effort = model?.effort && levels.includes(model.effort) ? model.effort : null;
   return (
-    <PickRow
-      label="Cleanup model" name="cleanup-model" note="A small, fast model is enough."
-      choices={[{ value: SAME_AS_CHAT, label: "Same as the chat" }, ...choices]} value={chosen?.key ?? SAME_AS_CHAT}
-      onPick={(picked) => pickModel(models.find(({ key }) => key === picked)?.choice)}
-    />
+    <Row label="Cleanup model" note="A smaller model or lower effort can speed up dictation.">
+      <div className="cleanup-picks">
+        <button
+          className="select" data-pick="cleanup-model" aria-haspopup="dialog"
+          aria-label={model ? `Cleanup model: ${name}, ${brand?.name ?? model.provider}` : "Cleanup model: Same as the chat"}
+          onClick={({ currentTarget }) => openMenu(currentTarget, [{ body: <ModelPicker cleanup={{ choice: model, onPick }} /> }], {
+            side: "end", className: "picker-menu cleanup-picker", dialogLabel: "Choose a cleanup model",
+          })}
+        >
+          {model && <BrandLogo provider={model.provider} />}
+          <span>{name}</span>
+          <Icon name="chevronDown" size={13} />
+        </button>
+        {model && levels.length > 0 && (
+          <PickButton<Effort | null>
+            label="Cleanup effort" name="cleanup-effort" value={effort}
+            choices={[{ value: null, label: "Default" }, ...levels.map((value) => ({ value, label: EFFORT_NAMES[value] }))]}
+            onPick={(value) => {
+              const { effort: _, ...choice } = model;
+              pickModel({ ...choice, ...(value && { effort: value }) });
+            }}
+          />
+        )}
+      </div>
+    </Row>
   );
 }
 

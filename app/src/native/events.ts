@@ -14,6 +14,8 @@ interface RequestStatus extends ChatActivity {
 }
 
 export interface Chat {
+  /** Indexed messages shown in an existing row or as an event instead of a bubble. */
+  readonly searchTargets: ReadonlyMap<string, string>;
   readonly active?: readonly RequestStatus[];
   readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
@@ -23,7 +25,7 @@ export interface Chat {
   readonly lastAt: number;
 }
 
-export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0 };
+export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0, searchTargets: new Map() };
 
 const THINKING: Status = { state: "thinking", label: "Thinking" };
 const WORKING: Status = { state: "working", label: "Working" };
@@ -79,6 +81,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Sign in to ${oneLine(fieldOf(input, "site"))} with your saved login`, app: "globe" };
     case "browser_screenshot":
       return { title: "Take a picture of the open web page", app: "globe" };
+    case "create_bot":
+      return { title: `Create bot ${oneLine(fieldOf(input, "name"))}`, app: "bot" };
     case "list_teammates":
       return { title: "List teammates", app: "people" };
     case "send_to_agent": {
@@ -171,6 +175,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     return false;
   });
   const approvalOwners = new Map(chat.approvalOwners);
+  let newTargets: Map<string, string> | undefined;
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
     // A queued turn keeps its original bubble when execution starts.
@@ -200,6 +205,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     }
     const at = Date.parse(event.at);
     const before = status;
+    let target: string | undefined;
     switch (event.kind) {
       case "chat_pending": {
         const message = userMessage(event.seq, event.text, event.turnId);
@@ -221,12 +227,13 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        const pending = active.get(event.turnId);
-        if (pending?.queued) {
-          const index = items.findLastIndex(item => item.id === pending.messageId && item.kind === "text");
-          const message = items[index];
-          if (message?.kind === "text") items[index] = { ...message, startedId: `t${event.seq}` };
-        } else items.push(turnText(event));
+        const request = active.get(event.turnId);
+        if (request?.queued) target = request.messageId;
+        else {
+          const item = turnText(event);
+          items.push(item);
+          target = item.id;
+        }
         track(event.turnId, event.text, event.seq, false);
         turnId = event.turnId;
         status = THINKING;
@@ -338,7 +345,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
     }
     const length = items.length;
-    placeQuestionCard(items, event);
+    const row = placeQuestionCard(items, event) ?? target;
+    if (row && row !== `t${event.seq}`) {
+      newTargets ??= new Map(chat.searchTargets);
+      newTargets.set(`t${event.seq}`, row);
+    }
     // Removing a failed question shifts existing positions and frees a slot for the next tool.
     if (event.kind === "tool_result" && items.length < length) lookup = callLookup(items, events);
     // The bar of a voice call shows its own status, and no event here would end one.
@@ -347,12 +358,13 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   }
 
   items.push(...drafts.values());
+  const searchTargets = newTargets ?? chat.searchTargets;
   const requests = [...active.values()];
   turnId = requests.at(-1)?.turnId ?? null;
-  if (!turnId) return { items, turnId, status, waiting: false, lastAt };
+  if (!turnId) return { items, turnId, status, waiting: false, lastAt, searchTargets };
   for (const [callId, owner] of approvalOwners) if (!active.has(owner)) approvalOwners.delete(callId);
   return {
-    items, turnId, active: requests, lastAt, waiting: approvalOwners.size > 0,
+    items, turnId, active: requests, lastAt, searchTargets, waiting: approvalOwners.size > 0,
     ...(approvalOwners.size && { approvalOwners }),
     status: chatStatus(requests, new Set(approvalOwners.values())),
   };

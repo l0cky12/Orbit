@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
-    ipc::{Channel, Invoke, InvokeResponseBody, Response},
+    ipc::{Channel, Invoke, InvokeBody, InvokeResponseBody, Request, Response},
 };
 
 use crate::{
@@ -490,8 +490,21 @@ async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String
     shell.client.save_library_file(&path, &downloads).await
 }
 
+#[tauri::command]
+async fn save_attachment(shell: State<'_, Shell>, request: Request<'_>) -> Answer<String> {
+    let name = request
+        .headers()
+        .get("x-attachment-name")
+        .and_then(|value| percent_encoding::percent_decode(value.as_bytes()).decode_utf8().ok())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| ApiError::Refused("Missing or invalid attachment name.".into()))?;
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err(ApiError::Refused("Expected attachment bytes.".into()));
+    };
+    shell.client.save_attachment(&name, data).await
+}
+
 client_commands! {
-    save_attachment(name: String, data: String) -> Answer<String> => save_attachment(&name, &data);
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
@@ -1079,7 +1092,7 @@ mod home_commands {
     use super::*;
     use tauri::{
         WebviewWindowBuilder,
-        ipc::{CallbackFn, InvokeBody},
+        ipc::CallbackFn,
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
         webview::InvokeRequest,
     };

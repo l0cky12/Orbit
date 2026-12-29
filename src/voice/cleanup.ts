@@ -26,11 +26,12 @@ const RULES = [
 
 /** The draft is cut here, after its secrets are hidden, because half a secret is not recognized. */
 export async function cleanTranscript(provider: Provider, secrets: Secrets, asked: z.infer<typeof CleanupRequest>, signal: AbortSignal): Promise<string> {
-  const { instructions, ...hidden } = secrets.redactDeep(asked);
-  const spoken = { ...hidden, draft: [...hidden.draft].slice(-NEARBY_CHARS).join('') };
+  const { instructions, draft, words, cue, transcript } = secrets.redactDeep(asked);
+  const spoken = { draft: [...draft].slice(-NEARBY_CHARS).join(''), words, cue, transcript };
   const reply = await provider.complete(
     {
       system: `${RULES}\n\nHow to edit:\n${instructions ?? BUILT_IN}`,
+      dictation: instructions === undefined ? 'built-in' : 'custom',
       tools: [],
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(spoken) }] }],
       allowTools: false,

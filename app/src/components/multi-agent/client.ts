@@ -1,6 +1,7 @@
 import type { Question, Settlement } from "../../core/question-card";
 import { isNative, shell } from "../../native/bridge";
 import type { TeamAction } from "../../native/roster";
+import { refreshCreatedBots } from "../../ui/session";
 
 export type Activity = "idle" | "running" | "waiting_approval";
 
@@ -121,7 +122,11 @@ function desktopClient(): TeamClient {
   const call = <T>(action: TeamAction) => shell.multiAgent<T>(action);
   const room = async (action: TeamAction) => (await call<{ room: RoomView }>(action)).room;
   return {
-    rooms: async () => (await call<{ rooms: RoomSummary[] }>({ kind: "listRooms" })).rooms,
+    rooms: async () => {
+      const { rooms, pendingBots } = await call<{ rooms: RoomSummary[]; pendingBots?: boolean }>({ kind: "listRooms" });
+      if (pendingBots) refreshCreatedBots();
+      return rooms;
+    },
     room: (id) => room({ kind: "readRoom", room: id }),
     createRoom: (title, members) => room({ kind: "createRoom", title, members }),
     updateRoom: (id, change) => room({ kind: "updateRoom", room: id, ...change }),

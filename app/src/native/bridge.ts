@@ -67,17 +67,10 @@ interface Point {
   readonly y: number;
 }
 
-/** Files that somebody dropped. Each one arrives when the shell has read it. */
-interface FileDrop extends Point {
-  readonly files: readonly Promise<DroppedFile>[];
-}
-
 export interface DroppedFile {
-  readonly id: number;
   readonly name: string;
   readonly size: number;
-  /** One character for each byte, 256 above it, or null when the shell did not read the file. Above 10 MB, only the first bytes. */
-  readonly data: string | null;
+  readonly data: Blob | null;
 }
 
 /** In `snippet`, every second part is a match. */
@@ -296,31 +289,61 @@ async function subscribe(command: "follow" | "follow_run", target: { botId: stri
   return () => invoke<void>("unfollow", { subscription });
 }
 
-const arriving = new Map<number, (file: DroppedFile) => void>();
+interface Arrival {
+  readonly resolve: (file: DroppedFile) => void;
+  chunks: Blob[] | null;
+}
+
+const arriving = new Map<number, Arrival>();
 let arrivals: Promise<unknown> | undefined;
+
+function waitForFile(id: number): Promise<DroppedFile> {
+  return new Promise((resolve) => arriving.set(id, { resolve, chunks: [] }));
+}
+
+function decodeChunk(data: string) {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes]);
+}
 
 /** It keeps listening when the chat changes, because a file can arrive after that. Quick Chat stays out, because Tauri runs an event in each window that listens for its name. */
 const listenForArrivals = (target: string) =>
-  arrivals ??= params.quick !== null ? Promise.resolve() : listen<DroppedFile>("file-read", ({ payload }) => {
-    arriving.get(payload.id)?.(payload);
-    arriving.delete(payload.id);
-  }, { target });
+  arrivals ??= params.quick !== null ? Promise.resolve() : Promise.all([
+    listen<{ id: number; data: string }>("file-chunk", ({ payload: { id, data } }) => {
+      const file = arriving.get(id);
+      if (!file?.chunks) return;
+      try {
+        file.chunks.push(decodeChunk(data));
+      } catch {
+        file.chunks = null;
+      }
+    }, { target }),
+    listen<{ id: number; name: string; size: number; ok: boolean }>("file-read", ({ payload: { id, name, size, ok } }) => {
+      const file = arriving.get(id);
+      if (!file) return;
+      arriving.delete(id);
+      const data = ok && file.chunks ? new Blob(file.chunks) : null;
+      file.resolve({ name, size, data: data?.size === size ? data : null });
+    }, { target }),
+  ]);
 
-/** Files over this window. `over` gets null when they leave, and stays null for a dragged text or link. */
-export function listenForFiles(over: (at: Point | null) => void, drop: (drop: FileDrop) => void) {
+export function listenForFiles(isTarget: (at: Point) => boolean, mark: (over: boolean) => void, drop: (files: Promise<DroppedFile>[]) => void) {
   const target = getCurrentWindow().label;
   let hasFiles = false;
   const move = (event: string) =>
     listen<{ position: Point; paths?: string[] }>(event, ({ payload: { position, paths } }) => {
       if (paths) hasFiles = paths.some((path) => path.startsWith("/"));
-      over(hasFiles ? position : null);
+      mark(hasFiles && isTarget(position));
     }, { target });
   const listening = listenForArrivals(target).then(() => Promise.all([
     move("tauri://drag-enter"),
     move("tauri://drag-over"),
-    listen("tauri://drag-leave", () => over(null), { target }),
+    listen("tauri://drag-leave", () => mark(false), { target }),
     listen<Point & { readonly ids: readonly number[] }>("files-dropped", ({ payload: { x, y, ids } }) => {
-      drop({ x, y, files: ids.map((id) => new Promise((resolve) => arriving.set(id, resolve))) });
+      mark(false);
+      if (ids.length && isTarget({ x, y })) drop(params.quick !== null ? [] : ids.map(waitForFile));
     }, { target }),
   ]));
   return () => void listening.then((stops) => stops.forEach((stop) => stop()));
@@ -467,7 +490,8 @@ export const shell = {
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
-  saveAttachment: (name: string, data: string) => invoke<string>("save_attachment", { name, data }),
+  saveAttachment: (name: string, data: Uint8Array) =>
+    invoke<string>("save_attachment", data, { headers: { "x-attachment-name": encodeURIComponent(name) } }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),

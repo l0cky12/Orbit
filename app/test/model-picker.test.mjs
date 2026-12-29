@@ -37,6 +37,7 @@ test("choosing the configured row explicitly overrides the Bot until cleared", (
   models.chooseModel(row, null);
   assert.match(trigger(), /Model: Claude Opus 5.6, High reasoning/);
   assert.match(renderToStaticMarkup(createElement(ModelPicker)), /Use Bot defaults/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ModelPicker, { cleanup: { choice: undefined, onPick() {} } })), /Use Bot defaults/);
   sendMessage("Override");
   assert.deepEqual(requests.pop(), configured);
   models.clearModel();
@@ -49,7 +50,7 @@ test("IME confirmation leaves the picker alone until the next Enter", () => {
   view.set({ prefs: { ...view.get().prefs, favorites: [row.key], picksModel: true } });
   let keyDown;
   function ReadPicker() {
-    const picker = ModelPicker();
+    const picker = ModelPicker({});
     keyDown = picker.props.onKeyDown;
     return picker;
   }

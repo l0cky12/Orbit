@@ -102,7 +102,18 @@ impl Client {
                     repaired = true;
                     self.replace_unknown_sessions(bots).await?;
                 }
-                answer => return answer,
+                Ok(reply) => {
+                    if let Some(created) = reply["created"].as_array() {
+                        for bot in created {
+                            let (Some(id), Some(session)) = (bot["id"].as_str(), bot["sessionId"].as_str()) else {
+                                return Err(ApiError::Refused("The new Bot has no chat.".into()));
+                            };
+                            self.sessions.set(id, session)?;
+                        }
+                    }
+                    return Ok(reply);
+                }
+                Err(error) => return Err(error),
             }
         }
     }

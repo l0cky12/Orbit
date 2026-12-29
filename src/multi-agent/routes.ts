@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { addRoutes, HttpError, ok, param, type Route } from '../http.js';
 import type { Selection } from '../selection.js';
 import type { Orchestrator } from './orchestrator.js';
+import type { Agent } from './roster.js';
 import { Refused } from './schema.js';
 
 const Id = z.string().min(1).max(200);
@@ -34,9 +35,12 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
   const SyncAgents = z.strictObject({
     agents: z.array(z.strictObject({ id: Id, name: z.string().trim().min(1).max(200), about: z.string().max(400).optional(), instructions: z.string().max(4_000), selection: selection.nullable().default(null), sessionId: Id })).max(200),
   });
-  const agents = () => ok({ agents: team.roster.list().map(({ id, name, sessionId }) => ({ id, name, sessionId })) });
+  const agents = (created: Agent[] = []) => ok({
+    agents: team.roster.list().map(({ id, name, sessionId }) => ({ id, name, sessionId })),
+    ...(created.length && { created }),
+  });
   return [
-    ['GET', '/v1/agents', agents],
+    ['GET', '/v1/agents', () => agents()],
     [
       'PUT',
       '/v1/agents',
@@ -44,8 +48,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
         await request.canStoreText();
         const { agents: replacement } = await request.body(SyncAgents);
         if (shared()) throw new HttpError(409, 'Save Bots through the Skydocked Home profile so another device cannot overwrite them.');
-        team.syncRoster(replacement);
-        return agents();
+        return agents(team.syncDesktop(replacement));
       },
     ],
     [
@@ -66,7 +69,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
         return ok({ subagent: await team.subagents.stop(param(request, 'id'), 'user') });
       },
     ],
-    ['GET', '/v1/rooms', () => ok({ rooms: team.rooms.list() })],
+    ['GET', '/v1/rooms', () => ok({ rooms: team.rooms.list(), ...(team.roster.hasPending() && { pendingBots: true }) })],
     [
       'POST',
       '/v1/rooms',

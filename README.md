@@ -60,6 +60,12 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Attach files in chat
+
+In the main window, choose **+** and **Attach files**, or drop files on the chat. You can attach up to ten nonempty files of any type, up to 100 MB each. Skydocked copies each whole file to the Bot's workspace when you attach it. The Bot's tools and model determine which files it can read.
+
+Whole Office files can include hidden sheets, comments, and notes. To share only selected text, choose **+** and **Select Office text**. Pick a DOCX, XLSX, or PPTX, open it above the message field, and choose the excerpts. Select **Apply selection** before sending. The original stays on your device.
+
 ## Use multiple model accounts
 
 Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. **Main** keeps your existing sign-in or key. You can rename it. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.
@@ -80,7 +86,9 @@ Open **Apps** and choose **Bot templates**. Your browser opens the [Skydocked ca
 
 The catalog also has Email Inbox Manager, Overheard, Projects Manager, Researchy and Tradbot. Adding one connects no apps and starts no routines.
 
-Try asking Dr. Eggbot to make a bot that drafts email replies. After it asks about your preferences, choose **Review bot** on its proposal. Edit the instructions and choose **Create**. Review each tool request as you would for any other bot.
+Ask Dr. Eggbot or any other bot to make a bot that drafts email replies. Answer any questions about your preferences. When the bot is ready, open it in your bot list and try a sample email. Review each tool request as you would for any other bot.
+
+To check the instructions before creating the bot, ask Dr. Eggbot for a draft. Choose **Review bot**, edit the instructions, and choose **Create**.
 
 New templates and new versions work without another app update. Skydocked uses its offline copy when the ID and version match. Otherwise it downloads that template from www.skydocked.com. Only the public template ID goes in the request. A link cannot supply instructions, turn on an integration or start a schedule. If a template changes while the catalog is open, refresh the page and try again.
 

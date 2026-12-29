@@ -92,11 +92,11 @@ test("nothing is found when no name matches", () => {
 const hits = (...list) => ({ hits: list, total: list.length });
 const messagesIn = (results) => results.filter(({ group }) => group === "Messages").map(({ key, label, parts, note }) => ({ key, label, parts, note }));
 
-test("messages that agentd found come in its order, with literal snippets, and name an archived Bot", () => {
+test("messages that agentd found come in its order, without Markdown, and name an archived Bot", () => {
   const bots = [bot("pip", "Pip"), bot("quill", "Quill", [], { hidden: true })];
   const found = hits({ botId: "quill", seq: 9, snippet: ["The **high\n", "tide", "** is at `six`"] }, { botId: "pip", seq: 4, snippet: ["", "Tide", " tables"] });
   assert.deepEqual(messagesIn(search("tide", { bots, skills: [], conversations: {}, library: {}, found })), [
-    { key: "message quill t9", label: "The **high\ntide** is at `six`", parts: ["The **high\n", "tide", "** is at `six`"], note: "Quill · Archived" },
+    { key: "message quill t9", label: "The high tide is at six", parts: ["The high ", "tide", " is at six"], note: "Quill · Archived" },
     { key: "message pip t4", label: "Tide tables", parts: ["", "Tide", " tables"], note: "Pip" },
   ]);
 });
@@ -106,6 +106,26 @@ test("the loaded conversations are searched when agentd gives no answer or finds
   const expected = [{ key: "message pip t4", label: "Low tides", parts: ["Low t", "ide", "s"], note: "Pip" }];
   assert.deepEqual(messagesIn(search("ide", world)), expected);
   assert.deepEqual(messagesIn(search("ide", { ...world, found: hits() })), expected);
+});
+
+test("message search keeps literal underscores in loaded conversations and agentd snippets", () => {
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", "Review `tide_report.zip`")] } } };
+  const found = hits({ botId: "pip", seq: 4, snippet: ["Review `", "tide_report.zip", "`"] });
+  const expected = [{ key: "message pip t4", label: "Review tide_report.zip", parts: ["Review ", "tide_report.zip", ""], note: "Pip" }];
+  assert.deepEqual(messagesIn(search("tide_report.zip", world)), expected);
+  assert.deepEqual(messagesIn(search("tide_report.zip", { ...world, found })), expected);
+  assert.deepEqual(messagesIn(search("tidereport.zip", world)), []);
+});
+
+test("local search and agentd snippets keep operators inside code", () => {
+  const sql = "SELECT * FROM jobs WHERE count > 2";
+  const md = "```sql\n" + sql + "\n```";
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", md)] } } };
+  assert.deepEqual(messagesIn(search(sql, world)).map(({ parts }) => parts), [["", sql, ""]]);
+  const found = hits({ botId: "pip", seq: 4, snippet: ["```sql\nSELECT * FROM jobs WHERE ", "count", " > 2\n```"] });
+  assert.deepEqual(messagesIn(search("count", { ...world, found })).map(({ parts }) => parts), [["SELECT * FROM jobs WHERE ", "count", " > 2"]]);
+  const language = hits({ botId: "pip", seq: 4, snippet: ["```", "sql", "\n" + sql + "\n```"] });
+  assert.equal(messagesIn(search("sql", { ...world, found: language }))[0].parts[1], "sql");
 });
 
 test("a message found by agentd has the id of that message in its conversation", async () => {
@@ -142,9 +162,10 @@ test("a queued search result jumps once to the pending bubble, and stale waits e
   assert.equal(bubble.id, "t4");
   const { Messages } = await load("/src/components/chat/Messages.tsx");
   const html = renderToStaticMarkup(createElement(Messages, { botId: "pip", items: started.items }));
-  assert.match(html, /data-id="t4" data-started-id="t8"/);
+  assert.equal(started.searchTargets.get("t8"), bubble.id);
+  assert.match(html, /data-key="t4"/);
   const bots = [bot("pip", "Pip")];
-  const world = { bots, skills: [], conversations: { pip: { phase: "ready", items: started.items } }, library: {} };
+  const world = { bots, skills: [], conversations: { pip: { phase: "ready", items: started.items, searchTargets: started.searchTargets } }, library: {} };
   const found = hits({ botId: "pip", seq: 8, snippet: ["", "Follow", " up"] });
   const result = search("Follow", { ...world, found }).find(row => row.group === "Messages");
   const listeners = new Set();
@@ -158,7 +179,7 @@ test("a queued search result jumps once to the pending bubble, and stale waits e
   let rendered = false;
   const scroller = {
     clientHeight: 800, scrollBy: t.mock.fn(),
-    querySelector: selector => rendered && selector.includes(`[data-started-id="${bubble.startedId}"]`) ? message : null,
+    querySelector: selector => rendered && selector === `[data-key="${bubble.id}"]` ? message : null,
   };
   globalThis.document = { getElementById: () => scroller };
   globalThis.CSS = { escape: id => id };

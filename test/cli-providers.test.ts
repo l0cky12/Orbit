@@ -71,6 +71,50 @@ it('reads only complete lines while the stub CLI writes its journal', ({ expect 
   expect(stubs.recorded('codex')).toEqual([{ prompt: 'first' }, { prompt: 'second' }]);
 });
 
+describe('Claude Code dictation', () => {
+  const selection = { provider: 'claude-cli', model: 'claude-opus-5-6', effort: 'low' } as const;
+  const spoken = { transcript: 'meet on monday scratch that tuesday', cue: 'scratch that', words: ['Ada'], draft: 'Hi Ada,' };
+
+  it('asks for just the edited text with retries off and leaves chat alone', async ({ expect }) => {
+    const { daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [says('Meet on Tuesday.')] } });
+    expect(await daemon.api.call('POST', '/v1/voice/cleanup', { ...spoken, selection })).toEqual({ text: 'Meet on Tuesday.' });
+    await (await createSession(daemon.api, selection)).send('hello');
+    const [edit, chat] = stubs.recorded('claude');
+    expect(JSON.parse(edit!.prompt)).toEqual(spoken);
+    expect(edit!.instructions).toContain('Fix punctuation');
+    expect(edit!.args).toEqual(expect.arrayContaining(['--safe-mode', '--tools', '', '--no-session-persistence', selection.model]));
+    expect(edit!.args).not.toContain('--json-schema');
+    expect(effortOf(edit!)).toBe('low');
+    expect(edit!.env.CLAUDE_CODE_MAX_RETRIES).toBe('0');
+    expect(chat!.args).toContain('--json-schema');
+    expect(chat!.env.CLAUDE_CODE_MAX_RETRIES).toBeUndefined();
+  });
+
+  it('reuses a fresh effort listing only on the same account', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('Hi.')] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const tool = { ...claudeCli, models: vi.fn(claudeCli.models) };
+    const edit = (account: string) => new CliProvider({ ...tool, account }, runner, selection)
+      .complete({ ...request, dictation: 'built-in', allowTools: false }, AbortSignal.timeout(5_000));
+    await edit('one');
+    await edit('one');
+    expect(tool.models).toHaveBeenCalledTimes(1);
+    await edit('two');
+    expect(tool.models).toHaveBeenCalledTimes(2);
+    expect(stubs.recorded('claude').map(effortOf)).toEqual(['low', 'low', 'low']);
+  });
+
+  it('rejects partial replies and hides the account details in a rate limit', ({ expect }) => {
+    const read = (fields: object) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, ...fields }), '', true);
+    expect(() => read({ stop_reason: 'max_tokens' })).toThrow('cut off');
+    expect(() => read({ stop_reason: 'tool_use' })).toThrow('cut off');
+    expect(read({ stop_reason: 'refusal' }).refused).toBe(true);
+    expect(() => read({ is_error: true, api_error_type: 'rate_limit_error', result: 'private account details' }))
+      .toThrow(/^Claude is rate limited. Try again later or choose another cleanup model\.$/);
+  });
+});
+
 describe.concurrent('a turn on a CLI subscription', () => {
   it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
     const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')], review: says('ask') } });

@@ -157,6 +157,18 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(core.snapshot().bots[0].name, "Updated without refocusing");
   assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(writes.length, count);
+
+  remote = profile(15, [...remote.bots, { ...legacy, id: "pip", name: "Pip" }]);
+  follows.get("ada")({ kind: "events", events: [
+    { kind: "tool_call", seq: 2, at: new Date().toISOString(), tool: "create_bot", callId: "make", input: { name: "Pip" }, access: "safe" },
+    { kind: "tool_result", seq: 3, at: new Date().toISOString(), callId: "make", status: "ok", output: "Created" },
+  ] });
+  await settled();
+  assert.equal(follows.has("pip"), true);
+  assert.equal(view.get().selected, "ada");
+  assert.equal(view.get().drafts.ada, "private draft");
+  assert.equal(writes.length, count);
+  assert.deepEqual(unsafe, []);
 });
 
 test("a queued message cannot hide a stale or unreachable Home profile", async () => {

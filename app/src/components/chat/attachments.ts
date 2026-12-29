@@ -1,5 +1,5 @@
 import { useEffect, type ClipboardEvent } from "react";
-import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type ChosenFile, type SentFile } from "../../core/attachments/files";
+import { checkFile, dataUrl, MAX_FILES, messageWith, type ChosenFile, type SentFile } from "../../core/attachments/files";
 import { adding, pending, type PendingFile, type OfficeFile, type SavedFile } from "../../core/attachments/pending";
 import { isOffice, previewOffice, checkedSelection } from "../../core/attachments/office";
 import { findFile, forgetFile, keepFile } from "../../core/attachments/store";
@@ -12,7 +12,8 @@ import { currentBot, view } from "../../ui/session";
 import { toast } from "../../ui/overlay-state";
 import { scroller } from "./scrolling";
 
-export const PICKER_ID = "attach-files";
+export const PICKER_ID = { files: "attach-files", excerpts: "select-office-text" };
+type Mode = keyof typeof PICKER_ID;
 
 const NONE: readonly PendingFile[] = [];
 const MAX_PROBLEMS = 3;
@@ -23,8 +24,6 @@ const setPending = (botId: string, files: readonly PendingFile[]) => pending.set
 
 export const usePending = (botId: string) => useStore(pending, ({ files }) => files[botId] ?? NONE);
 
-const save = (file: CheckedFile) => (isNative ? shell.saveAttachment(file.name, file.data) : keepFile(file));
-
 function deleteCopy({ path, file }: SavedFile) {
   const deleting: Promise<unknown> = isNative ? shell.deleteLibraryFile(path) : forgetFile(path);
   deleting.catch((error) => toast(`The copy of ${file.name} was not deleted. ${troubleOf(error)}`));
@@ -32,7 +31,7 @@ function deleteCopy({ path, file }: SavedFile) {
 
 type Chosen = readonly (ChosenFile | Promise<ChosenFile>)[];
 
-async function addFiles(botId: string, chosen: Chosen, resets: number) {
+async function addFiles(botId: string, chosen: Chosen, resets: number, mode: Mode) {
   const isReset = () => pending.get().resets !== resets || !adding.has(botId);
   const problems: string[] = [];
   for await (const file of chosen) {
@@ -40,9 +39,9 @@ async function addFiles(botId: string, chosen: Chosen, resets: number) {
       problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
       continue;
     }
-    if (isOffice(file.name)) {
-      if (!(file instanceof File)) {
-        problems.push("Use Attach files for Office documents so Skydocked can check for changes.");
+    if (mode === "excerpts") {
+      if (!isOffice(file.name)) {
+        problems.push("Choose a DOCX, XLSX or PPTX to select text.");
         continue;
       }
       try {
@@ -56,15 +55,20 @@ async function addFiles(botId: string, chosen: Chosen, resets: number) {
     }
     const checked = await checkFile(file);
     if (isReset()) return;
-    if (!checked.ok) problems.push(checked.problem);
-    else {
-      try {
-        const saved = { path: await save(checked.file), file: checked.file };
-        if (isReset()) return deleteCopy(saved);
-        setPending(botId, [...pendingFor(botId), saved]);
-      } catch (error) {
-        problems.push(`${file.name} could not be saved. ${troubleOf(error)}`);
-      }
+    if (!checked.ok) {
+      problems.push(checked.problem);
+      continue;
+    }
+    try {
+      const data = file.slice(0);
+      const bytes = isNative ? new Uint8Array(await data.arrayBuffer()) : null;
+      if (isReset()) return;
+      const path = bytes ? await shell.saveAttachment(checked.file.name, bytes) : await keepFile(checked.file, data);
+      const saved = { path, file: checked.file };
+      if (isReset()) return deleteCopy(saved);
+      setPending(botId, [...pendingFor(botId), saved]);
+    } catch (error) {
+      problems.push(`${file.name} could not be saved. ${troubleOf(error)}`);
     }
   }
   const more = problems.length - MAX_PROBLEMS;
@@ -72,10 +76,10 @@ async function addFiles(botId: string, chosen: Chosen, resets: number) {
   if (problems.length) toast(problems.join(" "));
 }
 
-export async function attachFiles(botId: string, chosen: Chosen) {
+export async function attachFiles(botId: string, chosen: Chosen, mode: Mode = "files") {
   if (!isMainWindow) return toast("Quick Chat can't take files yet. Attach them in the main Skydocked window.");
   const { resets } = pending.get();
-  const work = (adding.get(botId) ?? Promise.resolve()).then(() => addFiles(botId, chosen, resets));
+  const work = (adding.get(botId) ?? Promise.resolve()).then(() => addFiles(botId, chosen, resets, mode));
   adding.set(botId, work);
   await work;
   if (adding.get(botId) === work) adding.delete(botId);
@@ -143,7 +147,7 @@ export function keepEndAboveFiles() {
   if (el && added && el.scrollHeight - el.scrollTop - el.clientHeight < added + NEAR_END) el.scrollTop = el.scrollHeight;
 }
 
-export const pickFiles = () => document.getElementById(PICKER_ID)?.click();
+export const pickFiles = (mode: Mode) => document.getElementById(PICKER_ID[mode])?.click();
 
 /** Office apps put a picture of the copied text next to the text. There the text is wanted. A browser calls a picture without a file "image.png". */
 export function onPasteFiles(botId: string, event: ClipboardEvent) {
@@ -162,7 +166,7 @@ const fromShell = ({ name, size, data }: DroppedFile): ChosenFile => ({
   size,
   slice(start, end) {
     if (data === null) throw new Error(`${name} was not read`);
-    return new Blob([Uint8Array.from(data.slice(start, end), (byte) => byte.charCodeAt(0) - 256)]);
+    return data.slice(start, end);
   },
 });
 
@@ -195,10 +199,7 @@ export function useFileDrop(botId: string) {
       if (drag?.isOver) add([...drag.transfer.files]);
     });
     const isAtChat = ({ x, y }: { readonly x: number; readonly y: number }) => isInChat(document.elementFromPoint(x, y));
-    const stop = isNative && listenForFiles((at) => mark(at !== null && isAtChat(at)), (drop) => {
-      mark(false);
-      if (drop.files.length && isAtChat(drop)) add(drop.files.map((file) => file.then(fromShell)));
-    });
+    const stop = isNative && listenForFiles(isAtChat, mark, (files) => add(files.map((file) => file.then(fromShell))));
     return () => {
       mark(false);
       listening.abort();

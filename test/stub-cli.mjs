@@ -28,7 +28,7 @@ function finishTurn(reply, prompt, instructionsFile) {
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
-  if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
+  if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? next.answer?.text ?? '', structured_output: args.includes('--json-schema') ? next.answer : undefined, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
     if (next.ownTool) process.stderr.write(`Warning: "${next.ownTool}" names no tool\n`);
     print(next.error ? { type: 'error', message: next.error } : { text: JSON.stringify(next.answer), structuredOutput: next.answer, stopReason: 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'grok-stub': {} } });

@@ -10,7 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
-| `google-sharing.json` | Permission to send built-in Google data to each model provider in this daemon home. Stores opaque recipient IDs and yes or no decisions. A missing or unreadable file grants nothing. |
+| `google-sharing.json` | Permission to send built-in Google data to each model provider in this daemon home. Stores default recipient IDs separately from explicit choices. A missing file enables listed providers by default. If Skydocked cannot read or initialize the file, sharing stays off. Repair the file or its permissions and restart Skydocked. A changed server needs a new choice. |
 | `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
@@ -151,12 +151,12 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 |---|---|---|---|
 | `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
-| `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
+| `vercel` | `{}` for browser sign-in, or `token` for a read-only connection | `vercel` | Vercel MCP for browser sign-in, or the Vercel API for token and CLI connections |
 | `tailscale` | | | The daemon, with one device in each tailnet |
 
 The GitHub App preset has `githubApp: true`. During login, `login.phase` is `authorize` for the browser sign-in or `install` for repository selection. After approval, `server.auth.installations` lists the installation ID, owner, organization flag, and repository selection mode for each accessible installation. GitHub enforces the grant on each request. GitHub triggers use the Marketplace preset. A custom MCP server at the same address cannot supply credentials to triggers.
 
-For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
+For Vercel, `{"preset":"vercel","values":{}}` creates an `http` connector. Start browser sign-in with `POST /v1/connectors/vercel/login`. Vercel controls the available tools and permissions. An explicit `values.token` or `cli: true` creates a read-only `service` connector. You cannot add a `service` in the `{name, server}` form.
 For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.
 `GET /v1/connectors/cli/:program` reports the sign-in of `gh` or `vercel` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
 
@@ -546,9 +546,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/pulled-skills/access` | `{kind: "skill", slug, enabled?, bots?, category?}`, `{kind: "obsidian", slug, enabled?, bots?}` or `{kind: "group", group, enabled?, bots?}`. `bots` for a group applies to each skill in it. | The same list, after the change |
 | `POST /v1/pulled-skills/:id/decision` | | 409. Provider skills need no approval since the switches. The error says where to turn a skill off. |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
-| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. Optional `shareOnConnect` identifies the default provider when it has no saved decision. |
+| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. The flag includes default access and explicit choices. |
 | `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
-| `POST /v1/google/login` | `{service, account?, attempt?, shareWith?}`. Use one service ID and a unique attempt ID. To reuse an account, provide its ID. For a Connect action that names the provider, send `shareOnConnect` as `shareWith`. Only a successful login can enable that recipient, and only if it is still the default with no saved decision. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login` | `{service, account?, attempt?, shareWith?}`. Use one service ID and a unique attempt ID. To reuse an account, provide its ID. Older clients can send `shareWith`. The daemon ignores it. Signing in leaves sharing choices unchanged. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
 | `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |

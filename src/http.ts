@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import type { SlackApps } from './connectors/slack/apps.js';
 import { approvalHistory, toCsv } from './approvals-audit.js';
-import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
+import type { Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
 import { profileOf, type Browser, type BrowserView } from './browser/browser.js';
@@ -66,6 +66,9 @@ import { TestFilter, type Triggers } from './triggers/triggers.js';
 import { hasSignature } from './triggers/webhook.js';
 
 const MAX_BODY_BYTES = 1_048_576;
+const MAX_ATTACHMENT_BYTES = 100_000_000;
+const MAX_LEGACY_BYTES = 10_000_000;
+const MAX_LEGACY_CHARS = Math.ceil(MAX_LEGACY_BYTES / 3) * 4;
 const EVENT_PAGE = 200;
 const HEARTBEAT_MS = 15_000;
 const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
@@ -167,7 +170,15 @@ export type ApiDeps = {
 /** A length is missing while the rest is still being made. */
 type Content = Omit<FileContent, 'size'> & { size?: number };
 type Reply = { status: number; body: unknown } | { content: Content };
-type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; origin: string; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
+type Request = {
+  canStoreText: () => Promise<void>;
+  params: Record<string, string>;
+  url: URL;
+  origin: string;
+  signal: AbortSignal;
+  body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>>;
+  bytes: (maxBytes: number) => Promise<Buffer>;
+};
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -282,7 +293,9 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
-  const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
+  const AttachmentName = z.string().max(1_000);
+  const AttachmentQuery = z.strictObject({ name: AttachmentName.min(1) });
+  const LegacyAttachment = z.strictObject({ name: AttachmentName, data: z.base64().min(1).max(MAX_LEGACY_CHARS) });
   const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
@@ -915,11 +928,23 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     // Desktop apps from before the switches still offer Approve and Reject.
     ['POST', '/v1/pulled-skills/:id/decision', () => Promise.reject(new HttpError(409, NO_DECISION))],
     [
+      'PUT',
+      '/v1/attachments',
+      async (request) => {
+        const { name } = AttachmentQuery.parse(Object.fromEntries(request.url.searchParams));
+        const bytes = await request.bytes(MAX_ATTACHMENT_BYTES);
+        if (bytes.length === 0) throw new HttpError(400, 'the attachment is empty');
+        return ok({ path: await attachments.save(name, bytes) }, 201);
+      },
+    ],
+    [
       'POST',
       '/v1/attachments',
       async (request) => {
-        const { name, data } = await request.body(NewAttachment, MAX_FILE_CHARS + 65_536);
-        return ok({ path: await attachments.save(name, Buffer.from(data, 'base64')) }, 201);
+        const { name, data } = await request.body(LegacyAttachment, MAX_LEGACY_CHARS + 65_536);
+        const bytes = Buffer.from(data, 'base64');
+        if (bytes.length > MAX_LEGACY_BYTES) throw new HttpError(413, 'the attachment data is too large');
+        return ok({ path: await attachments.save(name, bytes) }, 201);
       },
     ],
     ['GET', '/v1/library', async () => ok(await library.list())],
@@ -1176,7 +1201,8 @@ export function createApi(deps: ApiDeps): Server {
       const gone = new AbortController();
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
-      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, signal: gone.signal, body });
+      const bytes = (maxBytes: number) => readBytes(incoming, maxBytes);
+      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, signal: gone.signal, body, bytes });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

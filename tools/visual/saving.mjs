@@ -2078,10 +2078,11 @@ function standInShell() {
 function keepSaved() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.saved = [];
-  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (command !== "save_attachment") return invoke(command, args);
-    globalThis.saved.push(args);
-    return `attachments/0a1b2c3d/${args.name}`;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+    if (command !== "save_attachment") return invoke(command, args, options);
+    const name = decodeURIComponent(options.headers["x-attachment-name"]);
+    globalThis.saved.push({ name, data: args.toBase64() });
+    return `attachments/0a1b2c3d/${name}`;
   };
 }
 
@@ -2226,17 +2227,22 @@ function standInSearch() {
     if (command !== "follow" || args.botId !== "juno") return invoke(command, args);
     const tell = callbacks.get(args.updates.id);
     tell({ index: 0, message: { kind: "opening", lastSeq: 60 } });
-    finder.arrive = () => tell({ index: 1, message: { kind: "events", events } });
+    finder.arrive = (replace = {}) => {
+      const history = events.map(event => replace[event.seq] ? { seq: event.seq, at, ...replace[event.seq] } : event);
+      tell({ index: 1, message: { kind: "events", events: history } });
+    };
     finder.write = (seq, text) => tell({ index: 2, message: { kind: "events", events: [{ ...events[0], seq, content: [{ type: "text", text }] }] } });
+    finder.start = (turn) => tell({ index: 2, message: { kind: "events", events: [{ at, seq: 61, ...turn }] } });
   };
 }
 const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
 const FOUND_ROW = ["The harbor opens at six\nJuno"];
 const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;
-const jumpedInView = (id = "t7") => `(() => {
-  const box = document.querySelector('.msg[data-id="${id}"][data-jumped]')?.getBoundingClientRect();
+const jumpedRowInView = (target) => `(() => {
+  const box = document.querySelector('${target}[data-jumped]')?.getBoundingClientRect();
   return Boolean(box) && box.top > 0 && box.bottom < innerHeight;
 })()`;
+const jumpedInView = (id = "t7") => jumpedRowInView(`.msg[data-id="${id}"]`);
 
 check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
   await openUsedDesktop(t, withoutHistory, standInSearch);
@@ -2255,6 +2261,34 @@ check("the desktop palette shows what agentd found and opens the conversation at
   await t.key("Enter");
   await t.until(jumpedInView());
 });
+
+const harborTurn = { kind: "turn_started", turnId: "port", text: "The harbor opens at six" };
+const harborQuestion = { id: "where", prompt: "Where?", options: [{ id: "port", label: "The harbor opens at six" }, { id: "bay", label: "Bay" }] };
+for (const [name, id, events] of [
+  ["queued request", "t6", { 6: { ...harborTurn, kind: "chat_pending" }, 7: harborTurn }],
+  ["answered card", "pick:q1", {
+    6: { kind: "tool_call", callId: "pick", tool: "ask_question", access: "safe", input: { questions: [harborQuestion] } },
+    7: { ...harborTurn, card: { callId: "pick", state: "answered", answers: [{ questionId: "where", optionIds: ["port"] }] } },
+  }],
+  ["dismissed card", "pick:q1", {
+    6: { kind: "tool_call", callId: "pick", tool: "ask_question", access: "safe", input: { questions: [{ ...harborQuestion, prompt: harborTurn.text }] } },
+    7: { ...harborTurn, card: { callId: "pick", state: "dismissed" } },
+  }],
+  ["worker completion", "ev7", { 7: { ...harborTurn, from: { kind: "subagent", id: "w1", title: harborTurn.text, status: "completed" } } }],
+]) {
+  check(`the desktop palette jumps to the original ${name} when history arrives`, async (t) => {
+    await openUsedDesktop(t, withoutHistory, standInSearch);
+    await openPalette(t, "harbor");
+    await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+    await t.key("Enter");
+    await t.until(junoIsOpen);
+    await t.evaluate(`finder.arrive(${js(events)})`);
+    const target = `[data-key="${id}"]`;
+    await t.until(`document.querySelector('${target}')?.textContent.includes(${js(harborTurn.text)})`);
+    await t.until(jumpedRowInView(target));
+    await shoot(t, name);
+  });
+}
 
 check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
   await openUsedDesktop(t, withoutHistory, standInSearch);
@@ -2292,6 +2326,55 @@ check("the desktop palette keeps an arrow selection when agentd reorders message
   equal(await t.evaluate(`document.querySelector(".palette-field input").getAttribute("aria-activedescendant")`), "palette-0", "reordered selection");
   await t.key("Enter");
   await t.until(jumpedInView("t2"));
+});
+
+check("the desktop palette keeps a queued request selected when agentd answers", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(${js({ 2: { ...harborTurn, kind: "chat_pending" }, 3: harborTurn })});
+    finder.seqs = [7, 3];
+    void (finder.pending = new Promise((resolve) => { finder.release = resolve; }))`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", harborTurn.text);
+  await t.until("finder.asked.length > 0");
+  await t.evaluate("finder.release()");
+  await t.until(`${messageRows}.length === 2`);
+  await t.key("Enter");
+  await t.gone("dialog[open]");
+  await t.until("document.querySelector('[data-jumped]')");
+  await shoot(t, "keyboard");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t2", "the selected message");
+});
+
+check("the desktop palette keeps a daemon result selected when history reveals its queued row", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.click('#sidebar [data-bot="juno"]');
+  await t.until(junoIsOpen);
+  await t.evaluate("finder.seqs = [1, 7]");
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 2`);
+  await t.key("ArrowDown");
+  await t.until(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index === "1"`);
+  await t.evaluate(`finder.arrive(${js({ 6: { ...harborTurn, kind: "chat_pending" }, 7: harborTurn })})`);
+  await t.see(".chat", "Message 60");
+  await t.key("Enter");
+  await t.until("document.querySelector('[data-jumped]')");
+  await shoot(t, "history");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t6", "the selected queued message");
+});
+
+check("the desktop palette keeps a queued request selected as it starts", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(${js({ 2: { ...harborTurn, kind: "chat_pending" } })}); finder.down = true`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", harborTurn.text);
+  await t.evaluate(`finder.start(${js(harborTurn)})`);
+  await t.key("Enter");
+  await t.until("document.querySelector('[data-jumped]')");
+  equal(await t.evaluate("document.querySelector('[data-jumped]').dataset.id"), "t2", "the selected message");
 });
 
 check("the desktop palette refreshes local results as messages arrive with the same query", async (t) => {
@@ -4929,6 +5012,47 @@ check("both dictionaries take words and drop them, and a dictation is written wi
   await openAdvanced(t);
   await hasWords(t, "Your dictionary", ["TypeScript"]);
 });
+check("cleanup picks a provider, model and effort independently of chat", async (t) => {
+  await useSpokenWords(t);
+  await openAdvanced(t);
+  await press(t, '[data-toggle="cleanup"]');
+  const trigger = '[data-pick="cleanup-model"]';
+  await t.evaluate(`document.querySelector('${trigger}').scrollIntoView({block: "center"})`);
+  const chat = await t.evaluate(`document.querySelector('[data-action="model-picker"]').ariaLabel`);
+  await press(t, trigger);
+  await press(t, '[data-shelf="anthropic"]');
+  await shoot(t, "cleanup-picker");
+  await t.type("opu");
+  await t.key("Enter");
+  await t.gone(".cleanup-picker");
+  await t.see(trigger, "Opus");
+  await pickVoice(t, "cleanup-effort", "Low");
+  await shoot(t, "cleanup-selected");
+  await closeSettings(t);
+  equal(await t.evaluate(`document.querySelector('[data-action="model-picker"]').ariaLabel`), chat, "chat model and effort");
+  await t.open(installed);
+  await dictateHere(t);
+  await t.until("cleanups.length === 1");
+  equal(await t.evaluate("cleanups[0].selection"), { provider: "claude-cli", model: "opus", effort: "low" }, "saved cleanup choice");
+  await openVoice(t);
+  await openAdvanced(t);
+  await press(t, trigger);
+  await press(t, ".picker-inherit");
+  await t.see(trigger, "Same as the chat");
+  equal(await has(t, '[data-pick="cleanup-effort"]'), false, "inherited effort");
+});
+check("the cleanup picker fits a narrow window and Escape keeps the current choice", async (t) => {
+  await useSpokenWords(t);
+  await openAdvanced(t);
+  await press(t, '[data-toggle="cleanup"]');
+  const trigger = '[data-pick="cleanup-model"]';
+  await press(t, trigger);
+  await t.until('document.activeElement.matches(".cleanup-picker input")');
+  equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
+  await t.key("Escape");
+  await t.gone(".cleanup-picker");
+  await t.see(trigger, "Same as the chat");
+}, { width: 380, height: 620 });
 check("cleanup sends the text and the nearby draft, and writes the answer", async (t) => {
   await useSpokenWords(t);
   await press(t, "[data-cloud-key=deepgram]");
@@ -5733,7 +5857,8 @@ await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
 await writeFile(fileAt("main.rs"), "fn main() {}\n");
 await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
 await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
-await truncate(fileAt("huge.pdf"), 10_000_001);
+await truncate(fileAt("huge.pdf"), 100_000_001);
+await writeFile(fileAt("table.csv"), 'name,notes\r\nAda,"two, three"\r\n'.repeat(50_000));
 
 const drawing = (width, height) => `(() => {
   const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
@@ -5782,14 +5907,22 @@ const savedFiles = `new Promise((resolve, reject) => {
       tx.onabort = () => fail(tx.error || new Error("Attachment read aborted"));
       const all = tx.objectStore("files").getAll();
       all.onerror = () => fail(all.error);
-      tx.oncomplete = () => { clearTimeout(timer); resolve(all.result); };
+      tx.oncomplete = async () => {
+        try {
+          const files = await Promise.all(all.result.map((blob) => blob.text()));
+          clearTimeout(timer);
+          resolve(files);
+        } catch (error) {
+          fail(error);
+        }
+      };
     } catch (error) {
       fail(error);
     } finally {
       db.close();
     }
   };
-}).then((files) => files.map(atob))`;
+})`;
 
 check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
   await drawFile(t, "drawing.png");
@@ -5799,8 +5932,8 @@ check("files dropped on the chat wait above the composer, and are in the sent me
   await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
   await waitsFor(t, 3);
   equal(await has(t, "[data-dropping]"), false, "the drop area");
-  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
   await imageShows(t, ".pending-files");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
   await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
   await t.send("Look at these");
   await waitsFor(t, 0);
@@ -5897,6 +6030,7 @@ check("a pasted screenshot can be sent without text, and pasted text stays text"
   await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
   await paste(t);
   await waitsFor(t, 1);
+  await imageShows(t, ".pending-files");
   equal(await waiting(t), ["image.png"], "the waiting files");
   await copy(t, `{ "text/plain": "plain words" }`);
   await paste(t);
@@ -5908,14 +6042,15 @@ check("a pasted screenshot can be sent without text, and pasted text stays text"
   await imageShows(t, ".sent-files");
   equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
 });
-check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
-  await drop(t, ["song.mp3", "report.pdf"]);
-  await seesToast(t, "song.mp3 can't be attached. Use an image");
-  await waitsFor(t, 1);
-  await drop(t, ["huge.pdf"]);
+check("binary files and whole CSVs attach alongside an oversized file", async (t) => {
+  await drop(t, ["song.mp3", "huge.pdf", "table.csv"]);
   await seesToast(t, "huge.pdf is too large");
-  await seesToast(t, "PDFs can be up to 10 MB");
-  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+  await seesToast(t, "100 MB");
+  await waitsFor(t, 2);
+  equal(await waiting(t), ["song.mp3, MP3, 6 bytes", "table.csv, CSV, 1.5 MB"], "the waiting files");
+  await t.send("Check these files");
+  await t.see(".sent-files", "table.csv");
+  await t.see(".sent-files", "song.mp3");
 });
 check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
   await drop(t, ["report.pdf", "main.rs"]);
@@ -5935,7 +6070,10 @@ check("a waiting file can be removed, stays with its Bot, and is not added outsi
   await t.wait(200);
   equal((await waiting(t)).length, 1, "the waiting files");
 });
-const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+async function readDrop(t, id, name, ...parts) {
+  for (const part of parts) await tell(t, "file-chunk", { id, data: Buffer.from(part).toString("base64") });
+  await tell(t, "file-read", { id, name, size: Buffer.byteLength(parts.join("")), ok: true });
+}
 
 const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
 const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
@@ -5951,14 +6089,14 @@ check("the desktop app takes the files that its shell read, and only over the ch
   equal(await isMarked(), false, "the drop area under a file over the sidebar");
   await tell(t, "tauri://drag-over", { position: chat });
   equal(await isMarked(), true, "the drop area under a file");
-  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
   await tell(t, "files-dropped", { ...sidebar, ids: [0] });
-  await tell(t, "file-read", { id: 0, ...file });
+  await readDrop(t, 0, "ignored.txt", "ignored");
   await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
-  await tell(t, "file-read", { id: 1, ...file });
-  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
-  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
-  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  await readDrop(t, 1, "main.rs", "// ", "é\r\n");
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, ok: false });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 125_000_000, ok: false });
+  await seesToast(t, "folder could not be read. huge.pdf is too large");
+  await seesToast(t, "100 MB");
   equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
   equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
 });
@@ -5971,7 +6109,7 @@ check("a file that the shell still reads goes to the Bot it was dropped on, and 
   await seesToast(t, "A file is still being added.");
   equal(await t.evaluate("sent"), [], "the sent messages");
   await choose(other);
-  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await readDrop(t, 7, "main.rs", "// ");
   await t.until("saved.length === 1");
   await t.wait(200);
   equal(await waiting(t), [], "the waiting files of the other Bot");
@@ -6017,7 +6155,7 @@ check("Enter picks a skill after a slash and keeps the waiting file, then sends 
 async function attachInDesktop(t) {
   await t.until(`shellEvents.has("files-dropped") && shellEvents.has("file-read")`);
   await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [1] });
-  await tell(t, "file-read", { id: 1, name: "main.rs", size: 3, data: fromShell("// ") });
+  await readDrop(t, 1, "main.rs", "// ");
   await waitsFor(t, 1);
 }
 check("a waiting file stays with its message until a provider is set up", async (t) => {

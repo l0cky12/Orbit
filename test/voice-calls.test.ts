@@ -568,6 +568,8 @@ describe('voice calls', () => {
     ]);
     db.close();
     const { api, daemon } = await startInProcess(home, cast);
+    const { defaultId } = await api.call<{ defaultId: string }>('GET', '/v1/google/sharing');
+    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
     const chat = new Session(api, Ember!.id);
     const call = await begin(api, chat);
     const ear = listen(daemon, call.callId);
@@ -575,8 +577,7 @@ describe('voice calls', () => {
     await call.done(ear);
     expect(ear.updates).toMatchObject([{ kind: 'ended', status: 'failed' }]);
     expect(cast.scenes).toEqual([]);
-    const { recipients } = await api.call<{ recipients: { id: string }[] }>('GET', '/v1/google/sharing');
-    for (const { id } of recipients) await api.call('PUT', '/v1/google/sharing', { recipient: id, allowed: true });
+    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: true });
     await call.say('And now?');
     await call.done(ear, 2);
     await call.end();

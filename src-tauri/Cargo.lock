@@ -2530,6 +2530,7 @@ dependencies = [
  "ksni",
  "libc",
  "libloading",
+ "percent-encoding",
  "png",
  "reqwest",
  "rustix",

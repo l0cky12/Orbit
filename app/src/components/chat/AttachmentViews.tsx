@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { dataUrl, isImage, labelOf, type CheckedFile, type SentFile } from "../../core/attachments/files";
+import { isImage, labelOf, type SentFile } from "../../core/attachments/files";
 import { selection } from "../../core/attachments/office";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
-import type { PendingFile as Pending, OfficeFile } from "../../core/attachments/pending";
+import type { PendingFile as Pending, OfficeFile, SavedFile } from "../../core/attachments/pending";
 import { sizeText } from "../../core/library/rows";
 import { Icon } from "../Icon";
 import { attachFiles, loadImage, PICKER_ID, removeFile, selectOffice } from "./attachments";
@@ -17,10 +17,10 @@ const FileTile = ({ file }: { file: Pick<SentFile, "name" | "type" | "size"> }) 
   </span>
 );
 
-const PendingFile = ({ file }: { file: CheckedFile }) =>
-  isImage(file.type)
-    ? <img className="attached-image" src={dataUrl(file.type, file.data)} alt={file.name} title={file.name} />
-    : <FileTile file={{ ...file, size: sizeText(file.size) }} />;
+function PendingFile({ saved }: { saved: SavedFile }) {
+  const file = { ...saved.file, path: saved.path, size: sizeText(saved.file.size) };
+  return isImage(file.type) ? <AttachedImage file={file} /> : <FileTile file={file} />;
+}
 
 function OfficePreview({ botId, saved }: { botId: string; saved: OfficeFile }) {
   const { office } = saved;
@@ -71,7 +71,7 @@ export function PendingFiles({ botId, files }: { botId: string; files: readonly 
                   <span>{saved.file.name}</span>
                   <small>Review text · {saved.office.selected.length} of {saved.office.rows.length} selected</small>
                 </button>
-              ) : <PendingFile file={saved.file} />}
+              ) : <PendingFile saved={saved} />}
               <button type="button" aria-label={`Remove ${saved.file.name}`} onClick={() => removeFile(botId, saved)}>
                 <Icon name="close" size={11} />
               </button>
@@ -79,18 +79,21 @@ export function PendingFiles({ botId, files }: { botId: string; files: readonly 
           ))}
         </ul>
       )}
-      <input
-        id={PICKER_ID} type="file" multiple hidden
-        onChange={({ currentTarget }) => {
-          void attachFiles(botId, [...(currentTarget.files ?? [])]);
-          currentTarget.value = "";
-        }}
-      />
+      {(["files", "excerpts"] as const).map((mode) => (
+        <input
+          key={mode} id={PICKER_ID[mode]} type="file" multiple hidden
+          accept={mode === "excerpts" ? ".docx,.xlsx,.pptx" : undefined}
+          onChange={({ currentTarget }) => {
+            void attachFiles(botId, [...(currentTarget.files ?? [])], mode);
+            currentTarget.value = "";
+          }}
+        />
+      ))}
     </>
   );
 }
 
-function SentImage({ file }: { file: SentFile }) {
+function AttachedImage({ file }: { file: SentFile }) {
   const [address, setAddress] = useState<string | null>();
   useEffect(() => {
     let isCurrent = true;
@@ -110,7 +113,7 @@ export function SentFiles({ files }: { files: readonly SentFile[] }) {
   const others = files.filter(({ type }) => !isImage(type));
   return (
     <>
-      {images.length > 0 && <div className="sent-files">{images.map((file) => <SentImage file={file} key={file.path} />)}</div>}
+      {images.length > 0 && <div className="sent-files">{images.map((file) => <AttachedImage file={file} key={file.path} />)}</div>}
       {others.length > 0 && <div className="sent-files">{others.map((file) => <FileTile file={file} key={file.path} />)}</div>}
     </>
   );

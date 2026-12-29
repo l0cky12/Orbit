@@ -185,7 +185,7 @@ describe.concurrent('send_to_agent', () => {
     await again.send('the second message');
     await again.send('the third message');
     const { tools, messages } = provider.requests.at(-1)!;
-    expect(tools.map(({ name }) => name)).toContain('send_to_agent');
+    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(['send_to_agent', 'create_bot']));
     expect(JSON.stringify(messages)).toContain('the first message');
     expect(JSON.stringify(messages)).toContain('an older summary');
     expect((await again.events()).filter(({ kind }) => kind === 'segment_started')).toHaveLength(3);

@@ -320,8 +320,9 @@ export class Connectors {
     }
     const { url, auth } = this.#oauthServer(name);
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
-    const github = this.#find(name).preset === 'github' && url === GITHUB_URL;
-    if (github) this.#refuseOpenCall(name);
+    const { preset } = this.#find(name);
+    const github = preset === 'github' && url === GITHUB_URL;
+    if (github || preset === 'vercel') this.#refuseOpenCall(name);
     if (github && !this.#find(name).enabled) throw new ConnectorProblem('conflict', 'turn on GitHub before signing in');
     this.#cancelLogin(name);
     this.#logins.set(name, login);
@@ -400,7 +401,7 @@ export class Connectors {
         void this.#waitForInstallation(name, login, grant, login.github.controller.signal);
         return name;
       }
-      if (login.github) this.#refuseOpenCall(name);
+      if (login.github || this.#find(name).preset === 'vercel') this.#refuseOpenCall(name);
       this.#completeLogin(name, grant);
     } catch (error) {
       login.error = this.#text(error);

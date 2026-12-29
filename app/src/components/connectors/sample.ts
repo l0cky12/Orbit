@@ -25,11 +25,11 @@ const presets: readonly Preset[] = [
     cli: null,
   },
   {
-    id: "vercel", label: "Vercel", description: "Teams, projects, deployments and build logs. Skydocked can only read them.",
-    setup: "Create an access token on Vercel. Its scope decides which teams Skydocked can reach.",
-    setupUrl: "https://vercel.com/account/settings/tokens",
-    fields: [{ name: "token", label: "Access token", secret: true }],
-    cli: { program: "vercel", command: "vercel login" },
+    id: "vercel", label: "Vercel", description: "Teams, projects, deployments and build logs.",
+    setup: "Sign in on Vercel and choose which teams and projects Skydocked can access.",
+    setupUrl: "https://vercel.com/docs/agent-resources/vercel-mcp",
+    fields: [],
+    cli: null,
   },
   {
     id: "tailscale", label: "Tailscale", description: "Your tailnets. Skydocked joins each one as a device of its own.",
@@ -82,11 +82,12 @@ const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "serv
   const { preset } = input;
   if (preset === "github" && "values" in input && !input.values.token)
     return { name: preset, preset, server: { type: "http", url: "https://api.githubcopilot.com/mcp/", auth: { type: "oauth", hasClient: true, signedIn: false } } };
+  if (preset === "vercel" && "values" in input && input.values.token === undefined)
+    return { name: preset, preset, server: { type: "http", url: "https://mcp.vercel.com/", auth: { type: "oauth", hasClient: false, signedIn: false } } };
   if (preset === TAILNET) return { name: preset, preset, server: { type: "tailnet", accounts: [] } };
   if (preset === "google-workspace" && "values" in input)
     return { name: `google-${input.values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
-  const program = presets.find(({ id }) => id === preset)?.cli?.program;
-  const auth = "cli" in input && program ? ({ type: "cli", program } as const) : ({ type: "token", hasToken: true } as const);
+  const auth = "cli" in input && preset === "vercel" ? ({ type: "cli", program: preset } as const) : ({ type: "token", hasToken: true } as const);
   return { name: preset, preset, server: { type: "service", url: `https://${preset}.example`, auth } };
 };
 

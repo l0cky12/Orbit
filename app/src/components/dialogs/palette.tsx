@@ -18,12 +18,13 @@ import { openRoutines } from "../routines/Routines";
 import { openApps, openSkills } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
-import { findMessages, foundInAgentd, jumpToMessage } from "./palette-jump";
+import { findMessages, foundInAgentd, jumpToMessage, searchTarget } from "./palette-jump";
 import { openSettings, settingsPages } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
 interface Result {
   readonly key: string;
+  readonly rowKey?: string;
   readonly group: "Bots" | "Skills" | "Routines" | "Messages" | "Library" | "Commands" | "Settings" | "Skills · by description";
   readonly heading?: string;
   readonly label: string;
@@ -74,7 +75,8 @@ function openMessage(botId: string, itemId: string) {
   stopWaiting?.();
   /* The new chat scrolls to its end as it renders, so it must render before the jump. */
   flushSync(() => selectBot(botId));
-  if (jumpToMessage(itemId)) return;
+  const jump = () => jumpToMessage(searchTarget(core.snapshot().conversations[botId], itemId));
+  if (jump()) return;
   /* agentd can find a message before its event reaches this window. */
   let frame: number | undefined;
   function stop() {
@@ -93,7 +95,7 @@ function openMessage(botId: string, itemId: string) {
     if (frame !== undefined || core.snapshot().conversations[botId]?.phase !== "ready") return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      if (stopWaiting === stop && jumpToMessage(itemId)) stop();
+      if (stopWaiting === stop && jump()) stop();
     });
   }
   const unsubscribe = core.subscribe(retry);
@@ -142,6 +144,8 @@ export function search(query: string, { bots, skills, conversations, library, fo
   const { shown, total } = found?.total ? { shown: foundInAgentd(found, bots), total: found.total } : foundInWindow();
   const messages = shown.map(({ bot, itemId, parts }): Result => ({
     key: `message ${bot.id} ${itemId}`,
+    // A selection can precede either the daemon answer or the history that identifies its row.
+    rowKey: `message ${bot.id} ${searchTarget(conversations[bot.id], itemId)}`,
     group: "Messages",
     ...(total > shown.length && { heading: `Messages · first ${shown.length} of ${total}` }),
     label: parts.join(""),
@@ -273,7 +277,7 @@ function Palette() {
     return null;
   }
   const marked = chosen ?? (found?.total ? undefined : first);
-  const at = Math.max(0, results.findIndex(({ key }) => key === marked));
+  const at = marked === undefined ? 0 : Math.max(0, results.findIndex(({ key, rowKey }) => key === marked || rowKey === marked));
 
   return (
     <>

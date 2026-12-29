@@ -5,6 +5,7 @@ import { approvalOutcome } from "./text";
 import type { ApprovalItem, Bot, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
 const MAX_NAME = 60;
+const MAX_NAME_BYTES = 255 - "orbit--YYYY-MM-DD-HHmmss.html".length;
 
 const escaped = (text: string) =>
   text.replace(/\s+/g, " ").trim()
@@ -17,19 +18,38 @@ function fenced(text: string): string {
   return `${fence}\n${text}\n${fence}`;
 }
 
-const OPENING = /^(\s*(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}(?!.*`)|~{3,}|<!--(?!.*-->))/;
+// Four spaces or a tab make a fence literal code, not a block boundary.
+const OPENING = /^( {0,3}(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}(?!.*`)|~{3,}|<!--(?!.*-->)|<(pre|textarea|style|script)(?=[\s>]|$))/i;
 
 function isClosedBy(line: string, mark: string): boolean {
   if (mark === "<!--") return line.includes("-->");
-  return /^\s*(`+|~+)\s*$/.exec(line)?.[1]?.startsWith(mark) ?? false;
+  if (mark.startsWith("</")) return line.toLowerCase().includes(mark);
+  return /^ {0,3}(`+|~+)[ \t]*$/.exec(line)?.[1]?.startsWith(mark) ?? false;
+}
+
+function columns(prefix: string) {
+  let width = 0;
+  for (const char of prefix) width += char === "\t" ? 4 - width % 4 : 1;
+  return width;
 }
 
 function withClosing(md: string): string {
+  md = md.replace(/\r(?!\n)/g, "\n");
   let mark = "";
   let indent = "";
-  for (const line of md.split("\n")) {
-    if (!mark) [, indent = "", mark = ""] = OPENING.exec(line) ?? [];
-    else if (isClosedBy(line, mark)) mark = "";
+  for (const line of md.split(/\r?\n/)) {
+    // Leaving a list ends its block. The same line can open a new top-level fence.
+    if (mark && indent.trim() && line.trim() && columns(/^[ \t]*/.exec(line)?.[0] ?? "") < columns(indent)) mark = "";
+    if (mark) {
+      if (isClosedBy(line, mark)) mark = "";
+      continue;
+    }
+    const opening = OPENING.exec(line);
+    if (!opening) continue;
+    const [, prefix = "", token = "", tag] = opening;
+    indent = prefix;
+    mark = tag ? `</${tag.toLowerCase()}>` : token;
+    if (tag && isClosedBy(line, mark)) mark = "";
   }
   const endsWithItsList = indent.trim() !== "";
   return mark && !endsWithItsList ? `${md}\n${indent}${mark === "<!--" ? "-->" : mark}` : md;
@@ -129,7 +149,10 @@ function itemMarkdown(
 
 export function safeName(name: string): string {
   const words = name.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? ["conversation"];
-  return [...words.join("-")].slice(0, MAX_NAME).join("").replace(/-$/, "");
+  const stem = [...words.join("-")].slice(0, MAX_NAME).join("");
+  // encodeInto stops before a character that would exceed the UTF-8 filename budget.
+  const { read } = new TextEncoder().encodeInto(stem, new Uint8Array(MAX_NAME_BYTES));
+  return stem.slice(0, read).replace(/-$/, "");
 }
 
 /** The desktop app replaces a download of the same name without asking. */

@@ -7,6 +7,7 @@ import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { markdownOf, resendOf } = await load("/src/components/chat/resend.ts");
+const { plainText } = await load("/src/core/text.ts");
 
 const said = (id, from, md, more) => ({ id, kind: "text", from, md, ...more });
 const question = said("u1", "user", "Plan the **trip**", { turnId: "one" });
@@ -18,6 +19,21 @@ const chat = [question, answer, followUp, lastAnswer];
 test("Copy as Markdown copies the source of a text message", () => {
   const md = "## Plan\n\n- **one**\n- `two`\n\n```js\nrun()\n```";
   assert.equal(markdownOf(said("b1", "bot", md)), md);
+});
+
+test("Copy preserves inline code inside emphasis and literal punctuation in prose", () => {
+  const md = "*Use `x * y` now* with C# and https://example.test/#intro";
+  assert.equal(plainText(said("b1", "bot", md)), "Use x * y now with C# and https://example.test/#intro");
+});
+
+test("Copy keeps the indentation of the first line of a code block", () => {
+  const code = "    if x > 0:\n        return x ** 2";
+  assert.equal(plainText(said("b1", "bot", "```python\n" + code + "\n```")), code);
+});
+
+test("Copy keeps exponent operators on separate lines alongside bold text", () => {
+  const md = "x ** 2\ny ** 3\n**Important**";
+  assert.equal(plainText(said("b1", "bot", md)), "x ** 2\ny ** 3\nImportant");
 });
 
 test("a card has no Markdown source", () => {
