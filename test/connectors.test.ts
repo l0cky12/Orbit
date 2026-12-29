@@ -216,20 +216,25 @@ describe.concurrent('connecting', () => {
     const mock = await MockHttpMcp.start();
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    await patch(api, 'notes', { safe: { read_note: true } });
     const [first, second] = [await Session.create(api), await Session.create(api)];
     let answer = () => {};
     mock.callGate = new Promise((resolve) => (answer = resolve));
     await first.send(call('mcp__notes__write_note', {}));
     const running = first.approveAll();
-    await until('the first call to arrive', () => mock.calls.length === 1);
-    mock.loseSession();
-    mock.callGate = Promise.resolve();
-    await second.send(call('mcp__notes__write_note', {}));
-    await second.approveAll();
-    answer();
-    await running;
-    expect(mock.calls).toEqual(['write_note', 'write_note']);
-    for (const session of [first, second]) expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+    try {
+      await until('the first call to arrive', () => mock.calls.length === 1);
+      mock.loseSession();
+      mock.callGate = Promise.resolve();
+      // Only a safe read can run alongside a pending write on the same server.
+      await second.send(call('mcp__notes__read_note', {}));
+      expect(await second.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
+    } finally {
+      answer();
+      await running;
+    }
+    expect(mock.calls).toEqual(['write_note', 'read_note']);
+    expect(await first.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
   it('keeps a running call when the connector is turned on again', async ({ expect }) => {

@@ -809,6 +809,8 @@ export class Engine {
       }
       if (call.tool === 'write_file' && this.#workspace && ((origin.kind === 'task' && !call.revision) ||
           (call.revision && fileVersion(this.#workspace, input) !== call.revision))) {
+        // A path that left the workspace also has no readable revision.
+        tool.check(call.input, scope);
         return finishCall(turnId, call, 'error', 'The file changed since this edit was prepared. Read it again and reconcile the changes before proposing another edit.');
       }
       if (call.revision && exclusiveKey(call) === 'memory' && call.revision !== this.#memoryVersion(scope)) {
