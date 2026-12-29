@@ -566,7 +566,7 @@ impl Client {
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        self.open(&format!("{}?after={after}", path_of(&["sessions", session, "stream"]))).await
+        self.open(&format!("{}?text=1&after={after}", path_of(&["sessions", session, "stream"]))).await
     }
 
     pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
@@ -619,6 +619,9 @@ impl Client {
         let mut body = message.body(bot);
         if let Some(mode) = voice {
             body["voiceCall"] = json!(mode);
+            if let Some(owner) = chat {
+                body["voiceParent"] = json!(owner);
+            }
         }
         let post = async |session: &str| {
             let mut path = path_of(&["sessions", session, "messages"]);
@@ -626,7 +629,7 @@ impl Client {
                 path.push('?');
                 path.push_str(&url::form_urlencoded::Serializer::new(String::new()).append_pair("skill", skill).finish());
             }
-            if let Some(reply) = chat {
+            if let Some(reply) = chat.filter(|_| voice.is_none()) {
                 path.push(if message.skill.is_some() { '&' } else { '?' });
                 path.push_str("concurrent=1");
                 if !reply.is_empty() {
