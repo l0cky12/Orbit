@@ -29,7 +29,7 @@ async function storedHashes(page) {
       };
     });
     return Promise.all(values.map(async (value) => {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+      const digest = await crypto.subtle.digest("SHA-256", value instanceof Blob ? await value.arrayBuffer() : Uint8Array.from(atob(value), (c) => c.charCodeAt(0)));
       return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     }));
   });
@@ -57,7 +57,7 @@ async function run(build, html, kind, round) {
       name: "notes-" + index + ".txt", mimeType: "text/plain", buffer: Buffer.alloc(size, 65 + index),
     }));
     const names = files.map(({ name }) => name);
-    const expected = files.map(({ buffer }) => hash(buffer.toString("base64"))).sort();
+    const expected = files.map(({ buffer }) => hash(buffer)).sort();
     await page.evaluate((names) => {
       window.selectionTimes = [];
       document.addEventListener("change", (event) => {

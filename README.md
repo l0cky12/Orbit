@@ -60,6 +60,12 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Attach files in chat
+
+In the main window, choose **+** and **Attach files**, or drop files on the chat. You can attach up to ten nonempty files of any type, up to 100 MB each. Skydocked copies each whole file to the Bot's workspace when you attach it. The Bot's tools and model determine which files it can read.
+
+Whole Office files can include hidden sheets, comments, and notes. To share only selected text, choose **+** and **Select Office text**. Pick a DOCX, XLSX, or PPTX, open it above the message field, and choose the excerpts. Select **Apply selection** before sending. The original stays on your device.
+
 ## Use multiple model accounts
 
 Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. **Main** keeps your existing sign-in or key. You can rename it. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.

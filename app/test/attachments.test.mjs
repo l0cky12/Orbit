@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { checkFile, messageWith, splitMessage, toBase64 } = await load("/src/core/attachments/files.ts");
+const { checkFile, labelOf, messageWith, splitMessage, toBase64 } = await load("/src/core/attachments/files.ts");
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const PDF = Buffer.from("%PDF-1.7\n%\xff\xff\n", "latin1");
@@ -21,43 +21,72 @@ test("the content of a file decides its type, not its name", async () => {
   assert.equal(await typeOf("wave.gif", "GIF89a"), "image/gif");
   assert.equal(await typeOf("tiny.webp", "RIFF\n\n\n\nWEBPVP8 "), "image/webp");
   assert.equal(await typeOf("report.pdf", PDF), "application/pdf");
-  assert.equal(await typeOf("cargo.csv", "name,count\nMaple,93"), "text/plain");
+  assert.equal(await typeOf("cargo.csv", "name,count\nCafé,93"), "text/plain");
+  assert.equal(await typeOf("old.csv", Buffer.from("caf\xe9,93", "latin1")), "application/octet-stream");
+  assert.equal(await typeOf("song.mp3", "ID3\0"), "application/octet-stream");
+  assert.equal(await typeOf("archive.png", Buffer.from([0, 255, 0])), "application/octet-stream");
   assert.equal(await typeOf("main.rs", "fn main() {}"), "text/plain");
-  assert.equal(await typeOf("notes.md", "é".repeat(5_000)), "text/plain");
+  assert.equal(await typeOf("notes.md", "#" + "é".repeat(5_000)), "text/plain");
 });
 
-test("a file keeps its content and name, and gets the ending of its type", async () => {
-  assert.deepEqual(await accepted(file("shot.png", PNG)), { name: "shot.png", type: "image/png", size: PNG.length, data: PNG.toString("base64") });
+test("checked metadata keeps a safe name and the ending of a recognized format", async () => {
+  assert.deepEqual(await accepted(file("shot.png", PNG)), { name: "shot.png", type: "image/png", size: PNG.length });
   assert.equal((await accepted(file("Pasted image", PNG))).name, "Pasted image.png");
   assert.equal((await accepted(file("photo.JPEG", Buffer.from([0xff, 0xd8, 0xff])))).name, "photo.JPEG");
   assert.equal((await accepted(file("Makefile", "all:"))).name, "Makefile");
-  assert.equal((await accepted(file("a/b\nc.txt", "x"))).name.includes("\n"), false);
+  assert.equal((await accepted(file("a/b\nc\\d\u2028e.bin", "\0"))).name, "a_b_c_d_e.bin");
 });
 
 test("a refusal names the file and the reason", async () => {
-  assert.equal(await refused(file("song.mp3", "ID3\0")), "song.mp3 can't be attached. Use an image (PNG, JPEG, GIF or WebP), a PDF or a text file.");
-  assert.match(await refused(file("late.bin", "x".repeat(5_000), 1)), /^late\.bin can't be attached/);
-  assert.match(await refused(file("old.txt", Buffer.from("caf\xe9", "latin1"))), /^old\.txt can't be attached/);
   assert.equal(await refused(file("none.txt", "")), "none.txt is empty.");
+  assert.equal(await refused({ name: "gone", size: 42, slice: () => new Blob() }), "gone could not be read.");
   assert.equal(await refused({ name: "folder", size: 4_096, slice: () => ({ arrayBuffer: () => Promise.reject(new Error("a folder")) }) }), "folder could not be read.");
 });
 
-test("each kind of file has its own size limit", async () => {
-  assert.match(await refused(file("big.png", PNG, 3_750_000)), /^big\.png is too large \(.+\)\. Images can be up to 3\.75 MB\.$/);
-  assert.match(await refused(file("big.pdf", PDF, 10_000_000)), /^big\.pdf is too large \(.+\)\. PDFs can be up to 10 MB\.$/);
-  assert.match(await refused(file("big.log", "x".repeat(1_000_001))), /^big\.log is too large \(.+\)\. Text files can be up to 1 MB\.$/);
-  assert.equal((await accepted(file("full.png", PNG, 3_750_000 - PNG.length))).size, 3_750_000);
+test("checking up to 100 MB reads only the head and rejects larger files before reading", async () => {
+  for (const [name, content, type] of [
+    ["binary", "\0", "application/octet-stream"],
+    ["report.pdf", PDF, "application/pdf"],
+    ["rows.csv", "a,b\n", "text/plain"],
+  ]) {
+    const head = new Blob([content, "x".repeat(4096)]);
+    const size = 100_000_000;
+    const reads = [];
+    const slice = (start, end) => {
+      reads.push([start, end]);
+      return head.slice(start, end);
+    };
+    assert.deepEqual(await accepted({ name, size, slice }), { name, type, size });
+    assert.match(await refused({ name, size: size + 1, slice }), /is too large.*100 MB/);
+    assert.deepEqual(reads, [[0, 4096]]);
+  }
+});
+
+test("images above 3.75 MB keep their extension and travel as ordinary files", async () => {
+  assert.equal((await accepted(file("full.png", PNG, 3_750_000 - PNG.length))).type, "image/png");
+  assert.deepEqual(await accepted(file("Pasted image", PNG, 3_750_001 - PNG.length)), {
+    name: "Pasted image.png", type: "application/octet-stream", size: 3_750_001,
+  });
+});
+
+test("tiles use the extension or distinguish generic files from text", () => {
+  const binary = { name: "archive", type: "application/octet-stream", size: "9 KB" };
+  assert.equal(labelOf(binary), "File, 9 KB");
+  assert.equal(labelOf({ ...binary, name: "archive.zip" }), "ZIP, 9 KB");
+  assert.equal(labelOf({ ...binary, type: "text/plain" }), "Text, 9 KB");
 });
 
 test("a message names its files, and the app reads them back", async () => {
   const image = { path: "attachments/3f2a91bc/shot (1).png", file: await accepted(file("shot (1).png", PNG)) };
   const code = { path: "attachments/00000000/main.rs", file: await accepted(file("main.rs", "fn main() {}")) };
+  const binary = { path: "attachments/12345678/data", file: await accepted(file("data", "\0")) };
   const files = [
     { path: image.path, name: "shot (1).png", type: "image/png", size: "70 bytes" },
     { path: code.path, name: "main.rs", type: "text/plain", size: "12 bytes" },
+    { path: binary.path, name: "data", type: "application/octet-stream", size: "1 byte" },
   ];
-  assert.deepEqual(splitMessage(messageWith(" Look at\n\nthese ", [image, code])), { text: "Look at\n\nthese", files });
-  assert.deepEqual(splitMessage(messageWith("", [image, code])), { text: "", files });
+  assert.deepEqual(splitMessage(messageWith(" Look at\n\nthese ", [image, code, binary])), { text: "Look at\n\nthese", files });
+  assert.deepEqual(splitMessage(messageWith("", [image, code, binary])), { text: "", files });
 });
 
 test("only whole lines at the end of a message are files", () => {
@@ -108,9 +137,4 @@ test("native Base64 receives the binary view with default options", (t) => {
     return Buffer.from(this).toString("base64");
   });
   assert.equal(toBase64(view), "/wA=");
-});
-
-test("an encoder failure uses the existing file read error", async (t) => {
-  replaceNativeEncoder(t, () => { throw new Error("encoding failed"); });
-  assert.equal(await refused(file("report.pdf", PDF)), "report.pdf could not be read.");
 });

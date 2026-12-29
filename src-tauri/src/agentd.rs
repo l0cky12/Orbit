@@ -527,7 +527,7 @@ impl Client {
         }
     }
 
-    fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, ApiError> {
+    pub(crate) fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, ApiError> {
         self.endpoint()?.request(&self.http, method, path).map_err(ApiError::Unreachable)
     }
 
@@ -944,7 +944,7 @@ fn login_in(answer: Value) -> Result<Option<Login>, ApiError> {
     Ok(understood::<LoginAnswer>(answer)?.login)
 }
 
-async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiError> {
+pub(crate) async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiError> {
     let status = answer.status();
     if status.is_success() {
         return Ok(answer);

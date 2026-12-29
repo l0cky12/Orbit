@@ -135,7 +135,8 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
 export function openComposerMenu(anchor: HTMLElement, botId: string) {
   const { notes, openQuickChat } = build;
   openMenu(anchor, [
-    { label: "Attach files", icon: "paperclip", run: pickFiles },
+    { label: "Attach files", value: "100 MB", icon: "paperclip", run: () => pickFiles("files") },
+    { label: "Select Office text", icon: "page", run: () => pickFiles("excerpts") },
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
