@@ -8,7 +8,7 @@ docs.mkdir(parents=True, exist_ok=True)
 models = d / "voice-models"
 models.mkdir(exist_ok=True)
 scenario = os.environ["SCENARIO"]
-assert scenario in ("approval", "interrupt", "parakeet-v3", "moonshine-tiny")
+assert scenario in ("approval", "interrupt", "parakeet-v3", "moonshine-tiny", "dictation")
 for dest, src in [
     ("sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27", P(os.environ["LAB"]) / "models/moon"),
     ("sherpa-onnx", P(os.environ["LAB"]) / "desk/sherpa-onnx"),
@@ -45,7 +45,7 @@ v = dict(
         speech="kokoro",
         voice=dict(
             engine="local",
-            model="parakeet-v3" if scenario in ("approval", "interrupt") else scenario,
+            model="parakeet-v3" if scenario in ("approval", "interrupt", "dictation") else scenario,
             modelPath="",
             whisperPath="",
             serverUrl="",
@@ -55,11 +55,22 @@ v = dict(
         ),
     ),
 )
-(docs / "orbit.json").write_text(json.dumps(dict(version=1, value=dict(view=v))))
 (config := home / "agentd").mkdir(exist_ok=True)
 provider = (
     dict(kind="openai-compatible", baseURL="http://127.0.0.1:19675/v1", model="fixture")
     if scenario in ("approval", "interrupt")
     else dict(kind="ollama", baseURL="http://127.0.0.1:11434/v1", model="orbitq")
 )
-(config / "config.json").write_text(json.dumps(dict(port=0, provider=provider)))
+settings = dict(port=0, provider=provider)
+if scenario == "dictation":
+    model = "qwen3:1.7b"
+    provider["model"] = model
+    settings["googleKeepAliveDays"] = 0
+    v["prefs"]["cleanup"] = dict(
+        on=True, instructions="builtin", custom="", cue="scratch that",
+        model=dict(provider="ollama", model=model, name=model),
+    )
+    (home / "dictation-fixture").touch()
+    (docs / "dictation-fixture.json").write_text("true")
+(docs / "orbit.json").write_text(json.dumps(dict(version=1, value=dict(view=v))))
+(config / "config.json").write_text(json.dumps(settings))

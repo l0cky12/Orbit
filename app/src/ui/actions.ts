@@ -19,7 +19,7 @@ import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
 import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, restoreMessage, startView, view, type ChatChange } from "./session";
-import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
+import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { Visits } from "./visits";
 import { voiceOf } from "./voice";
@@ -264,6 +264,8 @@ function dictateFromMicrophone() {
   const bot = currentBot();
   const voice = voiceOf();
   if (!bot) return;
+  // The cleanup reports its own trouble.
+  prepareCleanup(bot.id).catch(() => {});
   dictation = dictate(speechEngine(voice), voice.microphones.map(({ id }) => id), {
     onPhase: (recording) => view.set({ recording }),
     onText: (transcript) => void writeSpoken(bot.id, transcript),

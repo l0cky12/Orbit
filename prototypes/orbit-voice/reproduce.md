@@ -2,6 +2,8 @@
 
 All commands below run in this directory on Linux. The lab scripts use files and arrays. The desktop harness uses a private virtual output and a file-backed recorder. Reruns replace generated measurements, so use a copy to keep the original evidence. No provider accounts are required. Tests depend on Linux network namespaces, FFmpeg, the WebRTC audio processing development package, and Node 24.x and npm as required by Skydocked. A CUDA GPU is required for the Qwen voice and a Vulkan GPU for the 4B chat run. The other profiles run on CPU. On CPU hosts use the [CPU replay](#cpu-replay) below.
 
+For Stop-to-editable-draft latency, see the [desktop dictation replay](desktop/dictation.md).
+
 ## Inspect the saved data
 
 With Python 3.12, NumPy and SoundFile installed, run `python verify.py`. This checks the retained JSONL and mono Opus listening files and computes the percentiles. No model downloads, GPU or Skydocked install are needed for this step. The summary uses linear interpolation at the 50th and 95th percentiles.

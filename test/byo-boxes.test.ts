@@ -99,8 +99,32 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
   it('is not created when a cloud server cannot download the image', async () => {
     const { boxes, clouds } = await signedIn(cloud);
     clouds.imageIsPublic = false;
-    await expect(boxes.create(cloud, SPECS[cloud])).rejects.toMatchObject({ kind: 'image_missing', message: expect.stringContaining('Nothing was created') });
+    const refused = await boxes.create(cloud, SPECS[cloud]).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ kind: 'image_missing', message: expect.stringContaining('Nothing was created') });
+    expect(refused).toMatchObject({ message: expect.stringContaining('missing or private') });
     expect(clouds.changes()).toEqual([]);
+  });
+
+  it.each([
+    ['its sign-in is rate limited', '/token', 429],
+    ['its sign-in is down', '/token', 503],
+    ['its sign-in gives no token', '/token', 200],
+    ['the image is rate limited', '/v2/', 429],
+    ['the image cannot be looked up', '/v2/', 500],
+    ['its sign-in gives an empty token', '/token', 200, { token: ' ' }],
+  ])('says to try again, not that the image is private, when %s', async (_, path, status, body?: object) => {
+    const { boxes, clouds } = await signedIn(cloud);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname.startsWith(path) ? { status, body } : undefined);
+    const refused = await boxes.create(cloud, SPECS[cloud]).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ kind: 'unreachable', message: expect.stringMatching(/ghcr\.io.*Nothing was created.*Try again/) });
+    expect(refused).not.toMatchObject({ message: expect.stringContaining('private') });
+    expect(clouds.changes()).toEqual([]);
+  });
+
+  it('is created when the registry calls its token access_token', async () => {
+    const { boxes, clouds } = await signedIn(cloud);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname === '/token' ? { status: 200, body: { access_token: 'pull' } } : undefined);
+    expect(await boxes.create(cloud, SPECS[cloud])).toMatchObject({ name: 'dev' });
   });
 
   it('is created once when the user asks twice at the same time', async () => {

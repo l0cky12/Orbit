@@ -28,6 +28,7 @@ function finishTurn(reply, prompt, instructionsFile) {
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
+  if (next.noise) process.stderr.write(next.noise);
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? next.answer?.text ?? '', structured_output: args.includes('--json-schema') ? next.answer : undefined, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
     if (next.ownTool) process.stderr.write(`Warning: "${next.ownTool}" names no tool\n`);
@@ -45,6 +46,7 @@ function finishTurn(reply, prompt, instructionsFile) {
     print(next.error ? { type: 'turn.failed', error: { message: next.error } } : { type: 'turn.completed', usage: { output_tokens: 7 } });
   }
   process.exitCode = next.error || next.stderr ? 1 : 0;
+  if (next.lingers) stay();
 }
 
 function signIn() {
@@ -130,8 +132,12 @@ else if (command === 'debug models') {
   print({ models: [model('gpt-full', 'list', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']), model('gpt-small', 'list', ['low', 'medium']), model('gpt-secret', 'hide', ['low'])] });
 } else if (command === 'auth login' || args[0] === 'login') signIn();
 else {
+  appendFileSync(join(directory, `${program}.started`), '.');
   let prompt = '';
-  for await (const chunk of process.stdin.setEncoding('utf8')) prompt += chunk;
+  for await (const chunk of process.stdin.setEncoding('utf8')) {
+    appendFileSync(join(directory, `${program}.heard`), chunk);
+    prompt += chunk;
+  }
   const files = { codex: () => JSON.parse(setting('model_instructions_file')), opencode: () => join(process.env.OPENCODE_CONFIG_DIR, 'opencode.json') };
   finishTurn(replies, prompt, files[program]?.() ?? flag('--system-prompt-file'));
 }

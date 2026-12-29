@@ -137,7 +137,7 @@ export function Updates({ dialog = false }: { dialog?: boolean }) {
       <Fact label="Installed version" value={version ?? ""} />
       {build.revision && <Fact label="Revision" value={build.revision.slice(0, 8)} />}
       <PickRow
-        label="Channel" name="update-channel" note="Preview offers tested Linux AppImages up to once an hour. Early builds can have bugs." choices={CHANNEL_CHOICES} value={channel}
+        label="Channel" name="update-channel" note="Preview offers a new Linux AppImage when changes pass testing. Early builds can have bugs." choices={CHANNEL_CHOICES} value={channel}
         onPick={(picked) => updates.choose(picked)}
       />
       {channel === "preview" && <ToggleRow label="Download updates automatically" name="autoUpdate" note="Checks every 15 minutes while open. You choose when to restart." />}

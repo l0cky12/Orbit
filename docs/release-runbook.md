@@ -62,7 +62,7 @@ Revoke access in the Google account and restart the daemon. Try another search a
 Reconnect and remove the account. Check that Skydocked no longer offers that mailbox.
 
 Check [Google data sharing and verification](google-data-review.md) before a public release.
-Use a local recording provider and fictional data to test refusal, approval and withdrawal.
+Use a local recording provider and fictional data to see what each request contains.
 Check requests after a restart and after switching providers in a conversation that already contains Google results.
 
 Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).

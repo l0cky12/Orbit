@@ -24,13 +24,18 @@ export class RateLimited extends Error {
 }
 
 /** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
-export type ModelListener = { onText?: (delta: string) => void; beforeSend?: () => void };
+export type ModelListener = { onText?: (delta: string) => void };
 
 export interface Provider {
+  /** Does what a dictation with these instructions can do before its text exists. It sends nothing to a model. */
+  prepare?(system: string): Promise<void>;
   complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
 }
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+// Small cuts to reusable history can cost more than reading the same prefix from cache.
+export const MIN_CONTEXT_SAVING = 2_000;
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
 export type ApiKey = { name: string; value: string };

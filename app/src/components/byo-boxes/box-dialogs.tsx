@@ -14,7 +14,7 @@ export const readable = (error: unknown) => troubleOf(error).replace(/✖ (.+)\n
 function CreateBox({ cloud }: { cloud: Cloud }) {
   const { id, label, needsTailscaleKey, priceNote, regions, sizes, stoppedCost } = cloud;
   const formRef = useRef<HTMLFormElement>(null);
-  const [size, setSize] = useState(sizes[0]);
+  const [size, setSize] = useState(() => sizes.find(({ recommended }) => recommended) ?? sizes[0]);
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {

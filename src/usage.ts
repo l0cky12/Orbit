@@ -111,6 +111,7 @@ export class UsageHistory {
       if (!recorded && (isCopy || (kind === 'segment_started' && this.#repeatsSummary(sessionId, seq)))) continue;
       const provider = recorded ?? attribution.provider;
       const { contextTokens, outputTokens } = usage ?? {};
+      if (contextTokens === 0 && outputTokens === 0) continue;
       calls.push({
         at,
         tokens: isCount(contextTokens) && isCount(outputTokens) ? contextTokens + outputTokens : null,

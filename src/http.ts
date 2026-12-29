@@ -54,7 +54,7 @@ import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transc
 import { setTrustedCAs, trustedCAs, TrustedCAInputError } from './trusted-ca.js';
 import type { ToolRegistry } from './tools.js';
 import { OFFLINE_ASSISTANT, offlineCallSystem, OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
-import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
+import { CleanupPreparation, CleanupRequest, cleanTranscript, prepareCleanup } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
 import { VoiceSample } from './voice/voices.js';
@@ -300,6 +300,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
+  const PrepareCleanUp = CleanupPreparation.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -851,6 +852,19 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
           return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null, voiceCall), secrets, spoken, request.signal) });
         } catch (error) {
           if (error instanceof OfflineRouteRefused) throw error;
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
+    [
+      'POST',
+      '/v1/voice/cleanup/prepare',
+      async (request) => {
+        const { selection: chosen, ...asked } = await request.body(PrepareCleanUp);
+        try {
+          await prepareCleanup(providers.resolve(chosen ?? null), secrets, asked);
+          return ok({ ok: true });
+        } catch (error) {
           throw new HttpError(502, errorMessage(error));
         }
       },

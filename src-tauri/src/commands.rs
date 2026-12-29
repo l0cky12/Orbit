@@ -22,7 +22,7 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::{GoogleOverview, GoogleSharing},
+    google::GoogleOverview,
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
@@ -44,7 +44,7 @@ use crate::{
     skills::{PackAction, PulledSkills, Skill, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
-    spoken::{PlaybackProvider, Transcript},
+    spoken::{PlaybackProvider, Preparation, Transcript},
     subscriptions::Followed,
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
@@ -143,7 +143,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         unfollow,
         forget_bot,
         google_overview,
-        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -159,6 +158,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_update,
         installed_version,
         kokoro_installed,
+        prepare_cleanup,
         prepare_kokoro,
         list_dictionary,
         list_library_files,
@@ -226,7 +226,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_routine_suggestion_settings,
         rename_google_account,
         set_google_default,
-        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -450,6 +449,7 @@ client_commands! {
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
     remove_dictionary_word(word: String) -> Answer => remove_word(&word);
     clean_transcript(spoken: Transcript) -> Answer<String> => clean_transcript(&spoken);
+    prepare_cleanup(cleanup: Preparation) -> Answer => prepare_cleanup(&cleanup);
 }
 
 #[tauri::command]
@@ -662,19 +662,11 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
-    google_sharing() -> Answer<GoogleSharing> => google_sharing();
-    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]
-async fn start_google_login(
-    shell: State<'_, Shell>,
-    service: String,
-    account: Option<String>,
-    attempt: String,
-    share_with: Option<String>,
-) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt, share_with.as_deref()).await?;
+async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
         windows::open_google_sign_in(page)
             .await

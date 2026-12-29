@@ -112,6 +112,18 @@ describe('files in Google Drive', () => {
     const { asked } = await run('sheets', 'read_range', { id: 's1', range: "'a/b'!A1:B2" }, { values: [] });
     expect(asked[0]?.path).toBe("/spreadsheets/s1/values/'a%2Fb'!A1%3AB2");
   });
+
+  it('sums only complete numeric columns without sending the cells back', async ({ expect }) => {
+    const input = { id: 's1', range: 'Orders!B2:B1001', aggregate: 'sum' };
+    const values = Array.from({ length: 1000 }, (_, i) => [1000 + i]);
+    const { asked, result } = await run('sheets', 'read_range', input, { values });
+    expect(asked[0]?.query).toEqual({ valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' });
+    expect(result).toEqual({ range: input.range, rows: 1000, sum: 1499500 });
+    for (const bad of [[[1]], [[1], []], [[1, 2], [3]], [['1,200'], [3]], [[1], [0.5]], [[1], [Number.MAX_SAFE_INTEGER]]]) {
+      await expect(run('sheets', 'read_range', { ...input, range: 'B1:B2' }, { values: bad })).rejects.toThrow(/without aggregate/);
+    }
+    await expect(run('sheets', 'read_range', { ...input, range: 'B1:C2' }, { values: [[1], [2]] })).rejects.toThrow(/single column/);
+  });
 });
 
 describe('Google service access', () => {

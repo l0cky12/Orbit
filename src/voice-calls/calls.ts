@@ -1,7 +1,6 @@
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import type { AgentEvent, EventLog, Persona } from '../events.js';
-import type { GoogleGate } from '../google/sharing.js';
 import { HttpError } from '../http.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
@@ -55,7 +54,7 @@ export type NewCall = { voiceCall: VoiceCall; selection?: Selection | undefined;
 export type NewTurn = { turnId: string; text: string; heard?: string | undefined; joins?: boolean | undefined; aside?: boolean | undefined };
 export type ReportView = { state: 'ready'; text: string } | { state: 'writing' } | { state: 'failed'; reason: string };
 
-type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; sharing: Pick<GoogleGate, 'holdsGoogleData'>; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
+type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
 
 /** An app that lost its connection has this long to come back before its call ends. */
 const LEASE_MS = 20_000;
@@ -401,14 +400,11 @@ export class VoiceCalls {
   }
 
   #finish(callId: string, endedAt: string): void {
-    const { log, words, sharing } = this.#deps;
+    const { log, words } = this.#deps;
     const [created, ...rest] = log.read(callId);
     if (created?.kind !== 'session_created' || created.origin.kind !== 'call') return words.forget(callId);
     if (!rest.some(({ kind }) => kind === 'turn_started')) return words.forget(callId);
-    if (!this.#endedIn(callId)) {
-      const google = sharing.holdsGoogleData(callId);
-      log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt, ...(google && { google }) }]);
-    }
+    if (!this.#endedIn(callId)) log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt }]);
     this.#write(callId);
   }
 
@@ -430,14 +426,13 @@ export class VoiceCalls {
   }
 
   async #writeOnce(callId: string): Promise<void> {
-    const { engine, log, words, sharing } = this.#deps;
+    const { engine, log, words } = this.#deps;
     if (this.#reportOf(callId) !== undefined) return words.forget(callId);
     const chat = this.#endedIn(callId);
     if (!chat) return;
     const { text, ...used } = await engine.report(callId, linesOf(this.#whole(callId)), this.#abort.signal);
-    const google = sharing.holdsGoogleData(callId);
     log.transaction(() => {
-      log.append(chat, [{ kind: 'call_report', callId, text, ...(google && { google }) }]);
+      log.append(chat, [{ kind: 'call_report', callId, text }]);
       log.append(callId, [{ kind: 'call_closed', ...used }]);
       words.forget(callId);
     });

@@ -1,4 +1,4 @@
-//! A recognizer that stays loaded during a call. A new process for each sentence spends most of its time on loading the model.
+//! A recognizer that stays loaded during a call or dictation. A new process for each sentence spends most of its time on loading the model.
 
 use std::{
     env,
@@ -13,6 +13,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, ChildStdin, ChildStdout},
     sync::{mpsc, oneshot},
+    task::JoinHandle,
     time::timeout,
 };
 
@@ -30,9 +31,16 @@ const MAX_TEXT_BYTES: usize = 1024 * 1024;
 
 type Request = (Vec<u8>, oneshot::Sender<Answer<String>>);
 
-/// Ends with its last handle.
-#[derive(Clone)]
-pub struct Resident(mpsc::Sender<Request>);
+pub struct Resident {
+    send: mpsc::Sender<Request>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Resident {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
 
 impl Resident {
     /// Loads the model with the options that the sherpa-onnx program takes. The library is the one that came with that program.
@@ -46,7 +54,7 @@ impl Resident {
     async fn start(child: Child) -> Answer<Self> {
         let mut worker = Worker::start(child).await?;
         let (send, mut requests) = mpsc::channel::<Request>(4);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             while let Some((sound, answer)) = requests.recv().await {
                 // A call can drop a request at any time. The exchange still ends, so the pipe stays in step.
                 if answer.is_closed() {
@@ -60,13 +68,36 @@ impl Resident {
                 }
             }
         });
-        Ok(Self(send))
+        Ok(Self { send, task })
+    }
+
+    #[cfg(test)]
+    pub(super) fn counting_bytes() -> Self {
+        let (send, mut requests) = mpsc::channel::<Request>(4);
+        let task = tokio::spawn(async move {
+            while let Some((sound, answer)) = requests.recv().await {
+                let _ = answer.send(Ok(sound.len().to_string()));
+            }
+        });
+        Self { send, task }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.send.is_closed()
     }
 
     pub async fn hear(&self, sound: &[u8]) -> Answer<String> {
-        let (answer, text) = oneshot::channel();
-        self.0.send((sound.to_vec(), answer)).await.map_err(|_| ended())?;
-        text.await.map_err(|_| ended())?
+        #[cfg(unix)]
+        let pieces = super::sound::pieces(sound);
+        #[cfg(windows)]
+        let pieces = [sound];
+        let mut words = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let (answer, text) = oneshot::channel();
+            self.send.send((piece.to_vec(), answer)).await.map_err(|_| ended())?;
+            words.push(text.await.map_err(|_| ended())??);
+        }
+        Ok(words.join("\n"))
     }
 }
 

@@ -128,7 +128,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Save, replace and remove the API token of a cloud | `PUT /v1/byo-boxes/:cloud/token`, `DELETE /v1/byo-boxes/:cloud/token` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "keeps the last known token when a new one is refused"` |
 | Create a box on Fly.io that sleeps when idle | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Machine that sleeps when idle, wakes on a request and keeps its data on a volume"` |
 | Create a box on Hetzner that only the tailnet reaches | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Debian 13 server that nobody can reach from the internet, and that sets itself up"` |
-| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"` |
+| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"`, `npx vitest run test/byo-boxes.test.ts` |
+| Start the published image on Fly.io, run commands in its sandbox and keep the files of the user | `byoBoxImage` | `npx vitest run test/box-image-live.test.ts` |
 | Start and stop a box | `POST /v1/byo-boxes/:cloud/boxes/:box/start`, `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "can be started, stopped and destroyed twice"` |
 | Open the desktop of a box, and connect a phone | `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | `npx vitest run test/byo-boxes.test.ts -t "gives a link with a ticket that the bridge of the box accepts, and an address and token for the phone"` |
 | Destroy a box and its files | `DELETE /v1/byo-boxes/:cloud/boxes/:box` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "is created, stopped, started and destroyed"` |
@@ -257,6 +258,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Carry a call into later messages and calls, also after a crash or a failed report | `GET /v1/voice-calls/:call/report` | `npx vitest run test/voice-calls.test.ts -t "knows the chat"` |
 | Answer a question on a call while a tool runs or an approval card waits | `POST /v1/voice-calls/:call/turns` with `aside` | `npx vitest run test/voice-calls.test.ts -t "never lets a question on the side"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
+| Prepare a cleanup while the person dictates | `POST /v1/voice/cleanup/prepare` | `npm run verify:live -- voice` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
 | Keep the sample of a hosted voice, so it is paid for once | `POST /v1/voice/sample` | `npx vitest run test/voice.test.ts -t "pays for the sample of a voice once"` |
 | List the voices of an xAI or ElevenLabs account | `GET /v1/voice/voices` | `npx vitest run test/voice.test.ts -t "lists the voices of each account"` |

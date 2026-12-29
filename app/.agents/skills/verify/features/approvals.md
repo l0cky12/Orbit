@@ -22,6 +22,8 @@ Run `app/.agents/skills/verify/run approvals`.
 - Click Deny instead. Expect a Denied receipt and Sprocket's refusal to proceed. Reload the page. The receipt remains and the approval card stays absent.
 - Focus Deny and press Tab. Press Enter on Allow and check the receipt.
 
+The spec leaves out Stop. Click the stop button beside Waiting for your approval. Expect a Stopped receipt for Pull requests in tidepool that survives a reload.
+
 ## Gotchas
 
 A settled card cannot take another decision. Use a new context for each branch. Check the trace for external requests. The demo cannot prove a real pull request or daemon permission change.

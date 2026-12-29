@@ -9,7 +9,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard, GmailAction } from "../core/cards/draft-send";
-import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
+import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -25,7 +25,7 @@ import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
-import type { SpokenText } from "../core/voice/cleanup";
+import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
 import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
@@ -457,6 +457,7 @@ export const shell = {
   listDictionary: () => invoke<string[]>("list_dictionary"),
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  prepareCleanup: (cleanup: CleanupSetup) => invoke<void>("prepare_cleanup", { cleanup }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
   prepareKokoro: (pack: VoicePack) => invoke<void>("prepare_kokoro", { pack }),
   kokoroInstalled: (pack: VoicePack) => invoke<boolean>("kokoro_installed", { pack }),
@@ -547,9 +548,7 @@ export const shell = {
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
-  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
-  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
-  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string, shareWith?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account, shareWith }),
+  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),

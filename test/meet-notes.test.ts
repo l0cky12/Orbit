@@ -6,6 +6,41 @@ const notes = () => new MeetingNotes({ redact: (text) => text });
 const caption = (id: number, text: string) => ({ id, speaker: 'Jo', text });
 
 describe('local Google Meet notes', () => {
+  it('keeps a reusable transcript when excerpts would save fewer than 2,000 tokens', async ({ expect }) => {
+    const meeting = notes();
+    meeting.add(Array.from({ length: 76 }, (_, i) => caption(i, 'The team discussed the schedule for each participant and confirmed the room was large enough for everyone.')));
+    meeting.add([caption(12, 'Alder starts on March 14.')]);
+    const provider = new Cast(() => 'March 14.');
+    for (const q of ['When does Alder start?', 'Who owns Alder?']) {
+      await meeting.ask(provider, q, new AbortController().signal);
+      expect(JSON.parse(provider.scenes.at(-1)!.heard).captions).toBe(meeting.transcript());
+    }
+  });
+  it('focuses specific questions while retaining distant corrections and full recaps', async ({ expect }) => {
+    const meeting = notes();
+    const lines = Array.from({ length: 210 }, (_, i) => caption(i, 'For site ' + i + ', the planning team checked the updated seating chart and confirmed that the room has enough space.'));
+    lines[42] = caption(42, 'The proposed date for the Alder launch is March 14.');
+    lines[83] = caption(83, 'Vera is taking over from Jo as owner effective immediately.');
+    lines[112] = caption(112, 'The briefing will be in Cedar Hall.');
+    lines[175] = caption(175, 'Actually, make that March 19 instead.');
+    lines[203] = caption(203, 'Friday works better for us.');
+    meeting.add(lines);
+    const provider = new Cast(() => 'March 19.');
+    const ask = async (question: string | null) => {
+      await meeting.ask(provider, question, new AbortController().signal);
+      return provider.scenes.at(-1)!.heard;
+    };
+    const focused = await ask('What date did we agree on for Alder?');
+    for (const part of ['March 14', 'March 19', 'site 41', 'site 176', 'Friday works better', '…']) expect(focused).toContain(part);
+    expect(focused).not.toContain('site 100');
+    expect(focused.length).toBeLessThan(2000);
+    expect(await ask('Who owns the Alder launch now?')).toContain('Vera is taking over');
+    expect(await ask('Where is the Alder briefing now?')).toContain('Cedar Hall');
+    for (const question of [null, 'recap', 'When did we decide?', 'Who is working on Maple?', 'When did we discuss Alder and Maple?']) {
+      expect(await ask(question)).toContain('site 100');
+    }
+    expect(meeting.transcript()).toContain('site 100');
+  });
   it('accepts a direct mention or a bare name for a recap, including multiword Bot names', ({ expect }) => {
     expect(questionFor('Alpha Beta', ' @ALPHA  Beta: What did I miss?  ')).toBe('What did I miss?');
     expect(questionFor('Jo', '@Jo')).toBe('recap');
