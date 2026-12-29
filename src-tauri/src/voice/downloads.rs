@@ -230,7 +230,18 @@ impl Downloads {
     }
 
     fn program(&self) -> Answer<Missing> {
-        let source = self.catalog.runtimes.get(ARCH).ok_or_else(|| format!("sherpa-onnx has no download for {ARCH} computers"))?;
+        let source = self
+            .catalog
+            .runtimes
+            .get(if cfg!(windows) {
+                if ARCH != "x86_64" {
+                    return Err("Offline recognition requires Windows x64".into());
+                }
+                "windows-x86_64"
+            } else {
+                ARCH
+            })
+            .ok_or_else(|| format!("sherpa-onnx has no download for {ARCH} computers"))?;
         Ok(Missing { source: source.clone(), place: self.models.join("sherpa-onnx.tar.bz2") })
     }
 
@@ -290,7 +301,7 @@ async fn matches(folder: PathBuf, model: Model) -> Answer<bool> {
     spawn_blocking(check).await.map_err(plain)?.map_err(|error: io::Error| plain(error))
 }
 
-fn hex(sum: Sha256) -> String {
+pub(super) fn hex(sum: Sha256) -> String {
     sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -323,7 +334,14 @@ fn unpack(archive: PathBuf, models: &Path) -> io::Result<()> {
         let path = entry.path()?.into_owned();
         let Some(name) = path.file_name() else { continue };
         let inside = path.parent().and_then(Path::file_name).unwrap_or_default();
-        if inside == "bin" && name == SHERPA.name {
+        #[cfg(windows)]
+        if !entry.header().entry_type().is_file()
+            || inside != "lib"
+            || !matches!(name.to_str(), Some("onnxruntime.dll" | "sherpa-onnx-c-api.dll"))
+        {
+            continue;
+        }
+        if inside == (if cfg!(windows) { "lib" } else { "bin" }) && name == SHERPA.name {
             entry.unpack(&part.0)?;
         } else if inside == "lib" && !entry.header().entry_type().is_dir() {
             entry.unpack(libraries.join(name))?;

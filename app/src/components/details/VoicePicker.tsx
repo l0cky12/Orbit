@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
-import { hostedOf, sameVoice, sourceNames, troubleWith, type CatalogVoice, type VoiceSource } from "../../core/voice/voices";
+import { hostedOf, isConversationVoice, sameVoice, sourceNames, troubleWith, type CatalogVoice, type VoiceSource } from "../../core/voice/voices";
 import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
 import {
@@ -134,7 +134,7 @@ function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
   const voices = useReadyVoices();
   const { packs } = useFound();
   const chosen = useVoiceOf(bot);
-  const [only, setOnly] = useState<VoiceSource | null>(null);
+  const [only, setOnly] = useState<VoiceSource | "conversation" | null>(null);
   const [reached, setReached] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -151,13 +151,17 @@ function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
     return byVoice;
   }, [bots, prefs]);
   const sources = [...new Set(voices.map(({ source }) => source))];
-  const shown = only && sources.includes(only) ? voices.filter(({ source }) => source === only) : voices;
+  const conversation = voices.filter(isConversationVoice);
+  const filters = [null, ...(conversation.length ? ["conversation" as const] : []), ...sources];
+  const showFilters = sources.length > 1 && voices.length > FILTER_FROM;
+  const filter = showFilters && filters.includes(only) ? only : null;
+  const shown = filter === "conversation" ? conversation : filter ? voices.filter(({ source }) => source === filter) : voices;
   const chosenIndex = shown.findIndex((voice) => sameVoice(voice, chosen));
   const reachable = shown.find((voice) => keyOfVoice(voice) === reached) ?? shown[Math.max(0, chosenIndex)];
   const isListed = chosenIndex >= 0;
   useLayoutEffect(() => {
     grid.current?.querySelector(".is-chosen")?.scrollIntoView({ block: "nearest" });
-  }, [isListed, only]);
+  }, [isListed, filter]);
   if (packs === null && !voices.length) return <><Speed bot={bot} /><p className="voice-none" role="status">Looking for voices…</p></>;
   if (!voices.length) return <NoVoices />;
   const card = (voice: CatalogVoice) => {
@@ -168,11 +172,11 @@ function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
     <div className="voice-picker" onKeyDown={(event) => { if (keepTabInside(event)) event.preventDefault(); }}>
       {reason && <p className="voice-reason" role="alert">{reason}</p>}
       <Speed bot={bot} />
-      {sources.length > 1 && voices.length > FILTER_FROM && (
+      {showFilters && (
         <div className="voice-filters" role="group" aria-label="Show voices from">
-          {[null, ...sources].map((source) => (
-            <button key={source ?? "all"} className="filter" aria-pressed={source === only} onClick={() => setOnly(source)}>
-              {source ? sourceNames[source] : "All"}
+          {filters.map((source) => (
+            <button key={source ?? "all"} className="filter" aria-pressed={source === filter} onClick={() => setOnly(source)}>
+              {source === "conversation" ? "Conversation" : source ? sourceNames[source] : "All"}
             </button>
           ))}
         </div>

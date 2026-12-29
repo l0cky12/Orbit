@@ -1,6 +1,11 @@
 {
   "host": "https://huggingface.co",
   "runtimes": {
+    "windows-x86_64": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+      "bytes": 7777074,
+      "sha256": "ef80beb418fa56d12c5863397848de3b3dd4fac1e61b7f8dc682174f1ea30ae4"
+    },
     "x86_64": {
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared.tar.bz2",
       "bytes": 45551496,

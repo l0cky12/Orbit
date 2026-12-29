@@ -16,9 +16,11 @@ async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis()
     for speed in [0.69, 1.51, f32::NAN] {
         assert!(kokoro.speak("Stay local.", None, Some(speed)).await.unwrap_err().contains("speed"));
     }
-    let unavailable = "Offline voices are only available on Linux.";
+    let unavailable = "Offline voices require Linux x64, Linux ARM64 or Windows x64.";
     let reason = kokoro.speak("Stay local.", None, None).await.unwrap_err();
-    if cfg!(target_os = "linux") {
+    let supported =
+        cfg!(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))));
+    if supported {
         assert!(reason.contains("Install Kokoro"));
     } else {
         assert_eq!(reason, unavailable);
@@ -39,7 +41,7 @@ async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis()
             kokoro.cancel();
         })
         .await;
-    assert_eq!(started, cfg!(target_os = "linux"));
+    assert_eq!(started, supported);
     if started {
         assert!(result.unwrap_err().contains("cancelled"));
     } else {
@@ -268,4 +270,46 @@ async fn stopping_only_the_requested_utterance_releases_the_worker() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "downloads approximately 980 MB of pinned model and runtime files"]
+async fn conversation_voices_install_speak_and_remove() {
+    let data = tempfile::tempdir().unwrap();
+    let manager = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let cases: &[(Pack, &[&str], u32)] = &[
+        (Pack::Paradee, &["am_puck", "bm_fable"], 24_000),
+        (Pack::Pico, &["Otis"], 24_000),
+        (Pack::Northern, &["northern_english_male"], 22_050),
+        (Pack::Supertonic, &["F1", "M4", "F5"], 44_100),
+        (Pack::Kokoro, &["bm_george", "bf_emma"], 24_000),
+    ];
+    for &(pack, speakers, rate) in cases {
+        assert_eq!(pack.sample_rate(), rate);
+        let model = manager.pack(pack);
+        let mut last = (0, 0);
+        model.install(|step| last = (step.done, step.total)).await.unwrap();
+        assert!(model.installed());
+        assert!(last.0 > 0 && last.0 == last.1);
+        model.install(|_| panic!("unexpected reinstall")).await.unwrap();
+        let mut previous = Vec::new();
+        for &speaker in speakers {
+            let audio =
+                model.speak("Oh, that's a relief! I was starting to worry we'd missed the train.", Some(speaker), None).await.unwrap();
+            assert_pcm(&audio);
+            assert!(!previous.contains(&audio));
+            println!("{pack:?} {speaker}: {} samples at {rate} Hz", audio.len() / 2);
+            if let Some(dir) = env::var_os("ORBIT_TEST_VOICE_SAMPLES") {
+                let file = PathBuf::from(dir).join(format!("{pack:?}-{speaker}-{rate}.pcm"));
+                fs::write(file, &audio).unwrap();
+            }
+            previous.push(audio);
+        }
+        let faster = model.speak("Oh, that's a relief! I was starting to worry we'd missed the train.", None, Some(1.4)).await.unwrap();
+        assert_pcm(&faster);
+        assert!(faster.len() < previous[0].len(), "{pack:?} did not speed up");
+        model.remove().await.unwrap();
+        assert!(!model.installed());
+    }
+    assert!(data.path().read_dir().unwrap().next().is_none());
 }

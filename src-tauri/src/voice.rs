@@ -2,7 +2,6 @@ use std::{
     ffi::OsString,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
-    process::Output,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -21,16 +20,17 @@ use crate::agentd::end_with_this_thread;
 use crate::agentd::{ApiError, Client};
 use call::CallControl;
 use downloads::{Catalog, Downloads, Progress};
-use microphones::{Microphone, Recording, open_microphone, recorders};
+use microphones::{Microphone, Recording, open_microphone};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
 use resident::Resident;
 use sound::{BYTES_PER_SECOND, wav_header};
 #[cfg(unix)]
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 
 mod call;
 pub use call::CallEvent;
 pub mod downloads;
+#[cfg_attr(windows, path = "voice/windows.rs")]
 pub mod microphones;
 pub mod programs;
 mod resident;
@@ -136,15 +136,11 @@ impl Voice {
 
     /// Downloads what the model still needs. That can be only the program, when the model came from another app.
     pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
-        if cfg!(windows) {
-            return Err(no_recorder());
-        }
         self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
     }
 
     pub async fn microphones(&self) -> Answer<Vec<Microphone>> {
-        let recorder = recorders(&self.search).next().ok_or_else(no_recorder)?.0;
-        recorder.microphones(&self.search).await
+        microphones::list(&self.search).await
     }
 
     /// Records with the first of the microphones that is connected, or with another one.
@@ -252,6 +248,11 @@ impl Voice {
     }
 
     fn found(&self, tool: &Tool) -> Option<PathBuf> {
+        #[cfg(windows)]
+        if tool.place == SHERPA.place {
+            let dll = self.place.join(tool.place);
+            return (dll.is_file() && dll.with_file_name("onnxruntime.dll").is_file()).then_some(dll);
+        }
         let set_up = Some(self.place.join(tool.place)).filter(|file| is_program(file));
         set_up.or_else(|| on_path(&self.search, tool.name))
     }
@@ -314,10 +315,19 @@ enum Recognizer {
 
 impl Recognizer {
     /// Keeps the model in memory for as long as this recognizer lives. Without that, each recording loads it again.
-    async fn stay_loaded(&mut self) {
+    async fn stay_loaded(&mut self) -> Answer {
         if let Self::Model { program, arguments, loaded } = self {
-            *loaded = Resident::load(program, arguments).await.ok();
+            let resident = Resident::load(program, arguments).await;
+            #[cfg(windows)]
+            {
+                *loaded = Some(resident?);
+            }
+            #[cfg(unix)]
+            {
+                *loaded = resident.ok();
+            }
         }
+        Ok(())
     }
 
     /// Whether it can start on a sentence that may go on. A paid service would charge for what is thrown away.
@@ -398,14 +408,18 @@ async fn ask_server(http: &reqwest::Client, url: &Url, model: &str, sound: &[u8]
 pub(crate) fn child(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
     #[cfg(unix)]
     end_with_this_thread(command.as_std_mut());
     command
 }
 
 /// sherpa-onnx gives the reason first, and then this line.
+#[cfg(unix)]
 const SHERPA_REFUSAL: &str = "Errors in config!";
 
+#[cfg(unix)]
 fn complaint(output: &Output) -> String {
     let errors = String::from_utf8_lossy(&output.stderr);
     let last = errors.lines().rev().map(str::trim).find(|line| !line.is_empty() && *line != SHERPA_REFUSAL);
@@ -508,11 +522,6 @@ fn shown(path: PathBuf) -> String {
 
 fn plain(error: impl ToString) -> String {
     error.to_string()
-}
-
-#[cfg(windows)]
-fn no_recorder() -> String {
-    "Dictation is unavailable on Windows.".into()
 }
 
 #[cfg(unix)]

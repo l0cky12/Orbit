@@ -202,6 +202,8 @@ test("new installs default to Heart and existing Maple installs retain their spe
 
 test("voice storage includes the runtime for the detected architecture", async () => {
   const { storageOf } = await load("/src/core/voice/local-speech.ts");
+  assert.equal(storageOf("supertonic", false, "x86_64", true), "495 MB download · 423 MB on disk.");
+  assert.equal(storageOf("paradee", true, "x86_64", true), "32 MB on disk.");
   assert.equal(storageOf("kitten", false, "x86_64"), "41 MB download · 78 MB on disk.");
   assert.equal(storageOf("kitten", true, "aarch64"), "85 MB on disk.");
   assert.equal(storageOf("kokoro", false), "360 to 363 MB download · 434 to 441 MB on disk.");

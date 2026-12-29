@@ -3,7 +3,7 @@ import { packs, recommendedPack, storageOf, type VoicePack } from "../../core/vo
 import type { HostedSpeech } from "../../core/voice/read-aloud";
 import { CATALOG, defaultVoice, hostedOf, isSourceReady, packOf, sourceNames, voiceModelOf, VOICE_SOURCES, type VoiceSource } from "../../core/voice/voices";
 import { createStore, useStore } from "../../lib/store";
-import { isNative, shell, troubleOf, type DownloadProgress } from "../../native/bridge";
+import { isNative, isWindows, shell, troubleOf, type DownloadProgress } from "../../native/bridge";
 import { afterRemoving, botsWith, findVoices, found, keyOfVoice, lookAgainAt, namesOf, playSample, sample, stopSample, useFound, voiceModel } from "../../ui/bot-voices";
 import { providers, useProviders } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
@@ -129,7 +129,7 @@ function noteOf(source: VoiceSource, ready: boolean | null, arch: string | undef
   const hosted = hostedOf(source);
   if (hosted) return `${count(source)}. Sends the text of each reply to ${sourceNames[source]}. ${rates[hosted]}.`;
   const pack = packOf(source);
-  if (pack) return `${count(source)}. ${packs[pack].description} ${storageOf(pack, !!ready, arch)}`;
+  if (pack) return `${count(source)}. ${packs[pack].description} ${storageOf(pack, !!ready, arch, isWindows())}`;
   return ready === false ? "This computer has no system voice." : "The voice that this computer already has. No key and no download.";
 }
 
@@ -194,11 +194,11 @@ export function ReadAloudSettings() {
   const { value: hardware } = useAnswer(shell.detectHardware);
   useEffect(() => {
     findVoices();
-        window.addEventListener("focus", findVoices);
+    window.addEventListener("focus", findVoices);
     return () => window.removeEventListener("focus", findVoices);
   }, []);
   const recommended = hardware && recommendedPack(hardware);
-  const noPacks = !isNative || (hardware?.arch !== undefined && !["x86_64", "aarch64"].includes(hardware.arch));
+  const noPacks = !isNative || (hardware?.arch !== undefined && !(isWindows() ? ["x86_64"] : ["x86_64", "aarch64"]).includes(hardware.arch));
   const shown = VOICE_SOURCES.filter((source) => (isNative || source === "system") && !(noPacks && packOf(source)));
   return (
     <>
@@ -216,7 +216,7 @@ export function ReadAloudSettings() {
       </Section>
       <Section title="Voice models">
         {shown.map((source) => <ModelRow key={source} source={source} recommended={source === recommended} arch={hardware?.arch} />)}
-        {isNative && noPacks && <Row label="Offline voices are unavailable" note="Downloads support Linux on x86-64 and ARM64.">{null}</Row>}
+        {isNative && noPacks && <Row label="Offline voices are unavailable" note="Downloads support Windows x64 and Linux on x64 and ARM64.">{null}</Row>}
       </Section>
       <p className="voice-hint">The model in use gives new Bots their first voice. Bots that you already have keep theirs. Choose the voice of a Bot in its side panel.</p>
     </>

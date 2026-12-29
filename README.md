@@ -100,7 +100,11 @@ To browse templates from your configured GitHub catalogs without leaving Skydock
 
 ## Call a Bot
 
-In Settings > Voice, the Models tab chooses how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. On the Read aloud tab, download the voice model that Skydocked recommends for your computer, or add the key of an online service. Piper is the fastest, KittenTTS is the smallest download, and Kokoro has 26 US and UK voices for a computer with four or more cores. All of them run on the processor and speak English.
+In Settings > Voice, the Models tab chooses how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. On the Read aloud tab, download the voice model that Skydocked recommends for your computer, or add the key of an online service. Offline packs run on the CPU on Windows x64 and Linux x64 or ARM64. Paradee is the smallest download. Kokoro offers 26 US and UK voices.
+
+For the nine conversation voices, download Paradee 1.3 (Puck and Fable), Supertonic 3 FP32 (F1, M4 and F5), KittenTTS 2 Pico (Otis), Piper Northern English (Northern English Male) and Kokoro (George and Emma). In the Bot’s voice picker, choose **Conversation** to show just those installed voices. The filter appears when the picker has more than eight voices from multiple sources. Check the [Supertonic model terms](https://huggingface.co/Supertone/supertonic-3/blob/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE) before using that pack.
+
+On Windows x64, select Moonshine Tiny under **Settings > Voice > Models** for local English recognition. If it is installed and no recognition model is selected, Skydocked picks it automatically. Use **Microphone > Test** to check your input. Wear headphones during calls because Windows capture does not provide echo cancellation. Skydocked keeps up to 12 fixed preview clips in memory for quick replay. It does not cache the text or audio of your replies for this feature.
 
 Each Bot has its own voice for calls and Play. Open the Bot's side panel and choose Voice to hear samples, choose a voice and set the speed. New Bots start with the first voice of the voice model in use. During a call, use Change voice beside Mute to change the next reply.
 

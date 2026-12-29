@@ -2,7 +2,7 @@ import type { CallVoice } from "../core/voice/call";
 import { localSpeed, type LocalSpeech } from "../core/voice/local-speech";
 import { hostedOf, packOf, speechOf, type BotVoice } from "../core/voice/voices";
 import { shell } from "./bridge";
-import { bufferOf, NO_SOUND, speak, START_MS, type Speaking } from "./speaking";
+import { bufferOf, NO_SOUND, silenceBefore, speak, START_MS, type Speaking } from "./speaking";
 
 interface LiveEvents {
   /** The voice started to speak, or has nothing left to say. */
@@ -27,15 +27,6 @@ interface Clip {
 const WORTH_STOPPING_CHARS = 80;
 /** Leaves room to schedule the first sound. */
 const LEAD_S = 0.02;
-/** Voices begin with up to a quarter of a second of silence, which only delays an answer. */
-const SILENT = 0.004;
-const KEPT_SILENCE_S = 0.03;
-
-function silenceBefore(buffer: AudioBuffer): number {
-  const first = buffer.getChannelData(0).findIndex((sample) => Math.abs(sample) > SILENT);
-  return first < 0 ? 0 : Math.max(0, first / buffer.sampleRate - KEPT_SILENCE_S);
-}
-
 const partOf = (text: string, share: number) => {
   const words = text.split(" ");
   return words.slice(0, Math.floor(words.length * share)).join(" ");

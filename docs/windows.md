@@ -32,6 +32,15 @@ If Bots cannot run commands, look for `run_command is off` in `%APPDATA%\io.gith
 
 If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
 
+## Voice conversations
+
+1. Open **Settings > Voice > Models** and choose **Moonshine Tiny** for local English recognition. The app uses it automatically when it is already installed and no recognition model was chosen.
+2. Under **Microphone**, move your preferred device to the top and choose **Test**. The recording plays locally and is discarded. If audio is missing, check **Windows Settings > Privacy & security > Microphone > Let desktop apps access your microphone**.
+3. In **Read aloud**, download a voice pack. In the Bot’s side panel, choose **Voice** and preview a speaker. Use headphones to prevent the reply from feeding back into the microphone.
+4. Choose **Start voice chat** beside the composer. A chat provider must be configured. For a fully local call, choose an installed Ollama chat model and enable **Offline calls only**.
+
+Windows x64 uses WASAPI capture and the downloaded sherpa-onnx runtime. Custom whisper-cli executables remain Linux-only.
+
 ## Windows limits
 
 - **Add bot** links from the template site open Skydocked only after you run the installer. The release folder does not register them.

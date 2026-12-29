@@ -16,7 +16,6 @@ use super::{
 mod speech;
 use speech::{Detection, Detector, FRAME_BYTES};
 
-// A call needs a recorder, which Skydocked has only on Unix. tests/voice_windows.rs checks that Windows refuses one.
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -107,7 +106,7 @@ impl Voice {
         tokio::spawn(async move {
             let open = async {
                 recognizer.ready().await?;
-                recognizer.stay_loaded().await;
+                recognizer.stay_loaded().await?;
                 open_input(&search, &microphones, true).await
             };
             let input = tokio::select! {

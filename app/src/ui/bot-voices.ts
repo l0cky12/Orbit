@@ -141,7 +141,7 @@ export function playSample(voice: VoiceRef, speed: number) {
   view.set({ reading: null });
   sample.set({ playing: keyOfVoice(voice), started: false, timing: null });
   const speech = speechOf(voice);
-  const start = () => { speaking = speak(providerOf(voice.source), [SAMPLE_LINE], speed, {
+  speaking = speak(providerOf(voice.source), [SAMPLE_LINE], speed, {
     onPassage: () => { if (isCurrent()) sample.set({ started: true }); },
     onReady: (seconds, audio) => { if (isCurrent()) sample.set({ timing: { seconds, audio } }); },
     onEnd: () => { if (isCurrent()) stopSample(); },
@@ -151,14 +151,5 @@ export function playSample(voice: VoiceRef, speed: number) {
       toast(troubleOf(trouble));
       findVoices();
     },
-  }, "pack" in speech ? speech : { ...speech, sample: true }); };
-  const pack = packOf(voice.source);
-  if (!pack) return start();
-  // A call loads the model before it connects, so the time of a sample leaves that wait out.
-  shell.prepareKokoro(pack).then(() => { if (isCurrent()) start(); }, (error: unknown) => {
-    if (!isCurrent()) return;
-    stopSample();
-    toast(troubleOf(error));
-    findVoices();
-  });
+  }, { ...speech, sample: true });
 }

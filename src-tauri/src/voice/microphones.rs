@@ -152,6 +152,11 @@ pub fn recorders(search: &[PathBuf]) -> impl Iterator<Item = (Recorder, PathBuf)
     RECORDERS.into_iter().filter_map(|recorder| Some((recorder, on_path(search, recorder.name)?)))
 }
 
+pub(super) async fn list(search: &[PathBuf]) -> Answer<Vec<Microphone>> {
+    let recorder = recorders(search).next().ok_or_else(no_recorder)?.0;
+    recorder.microphones(search).await
+}
+
 pub type Levels = Box<dyn FnMut(f32) + Send>;
 
 /// Tries the connected ones of the wanted microphones in their order, and then the other ones.

@@ -5207,9 +5207,40 @@ check("voice models install, cancel, retry and are removed, and a Bot that loses
   await press(t, PLAY);
   await t.until(`voice.spokenLocally?.voice === "bf_emma"`);
 });
+check("Conversation shows only the nine local picks and keeps Paradee Puck distinct from Kokoro Puck", async (t) => {
+  await useSpokenWords(t);
+  await t.evaluate(`if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
+    for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
+    window.dispatchEvent(new Event("focus"))`);
+  await closeSettings(t);
+  await t.act("voice-menu");
+  await t.until('document.querySelectorAll(".voice-card").length === 33');
+  await t.evaluate('[...document.querySelectorAll(".voice-filters button")].find(b => b.textContent === "Conversation").click()');
+  await t.until('document.querySelectorAll(".voice-card").length === 9');
+  const picks = [
+    "kokoro/bf_emma", "kokoro/bm_george", "northern/northern_english_male", "paradee/am_puck", "paradee/bm_fable",
+    "pico/Otis", "supertonic/F1", "supertonic/F5", "supertonic/M4",
+  ];
+  equal(await t.evaluate('Array.from(document.querySelectorAll(".voice-card"), el => el.dataset.voice).sort()'), picks, "conversation voices");
+  for (const key of picks) {
+    const [pack, voice] = key.split("/");
+    await press(t, `[data-voice="${key}"] .voice-play`);
+    await t.until(`voice.spokenLocally?.voice === "${voice}"`);
+    equal(await t.evaluate("voice.spokenLocally"), { text: "Hello, how are you today? How may I help you?", pack, voice, speed: 1 }, key);
+  }
+  await t.evaluate("delete voice.spokenLocally");
+  await pickCard(t, "paradee/am_puck");
+  await chosenCard(t, "paradee/am_puck");
+  await t.key("Escape");
+  await readReply(t, "Nice to meet you.");
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally"), { text: "Nice to meet you.", pack: "paradee", voice: "am_puck", speed: 1 }, "Puck model");
+});
 check("a sample plays without a choice, one at a time, and Tab reaches one card with two buttons", async (t) => {
   await useSpokenWords(t);
-  await t.evaluate(`localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
+  // Keep the single-source keyboard test independent of voices installed on the host.
+  await t.evaluate(`if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
+    localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
   await t.act("voice-menu");
   await t.until(`document.querySelectorAll(".voice-card").length === 26`);
