@@ -111,9 +111,10 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
     ['its sign-in gives no token', '/token', 200],
     ['the image is rate limited', '/v2/', 429],
     ['the image cannot be looked up', '/v2/', 500],
-  ])('says to try again, not that the image is private, when %s', async (_, path, status) => {
+    ['its sign-in gives an empty token', '/token', 200, { token: ' ' }],
+  ])('says to try again, not that the image is private, when %s', async (_, path, status, body?: object) => {
     const { boxes, clouds } = await signedIn(cloud);
-    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname.startsWith(path) ? { status } : undefined);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname.startsWith(path) ? { status, body } : undefined);
     const refused = await boxes.create(cloud, SPECS[cloud]).catch((error: unknown) => error);
     expect(refused).toMatchObject({ kind: 'unreachable', message: expect.stringMatching(/ghcr\.io.*Nothing was created.*Try again/) });
     expect(refused).not.toMatchObject({ message: expect.stringContaining('private') });

@@ -70,10 +70,22 @@ jobs:
             echo "$found" >&2
             exit 1
           fi
-      # To go back to an older image, run the workflow of its commit again.
+      # A run of an older commit can finish or be repeated later, and must not take debian13 back.
       - name: Move debian13 to it
         if: github.ref == 'refs/heads/main'
-        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:debian13" "$IMAGE:$TAG"
+        run: |
+          if current=$(docker buildx imagetools inspect "$IMAGE:debian13" --format '{{index .Image.Config.Labels "org.opencontainers.image.revision"}}' 2>&1); then
+            if [[ $(gh api "repos/$GITHUB_REPOSITORY/compare/$current...$GITHUB_SHA" --jq .status) == behind ]]; then
+              echo "debian13 is already at the newer commit $current"
+              exit 0
+            fi
+          elif [[ $current != *"$IMAGE:debian13: not found"* ]]; then
+            echo "$current" >&2
+            exit 1
+          fi
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:debian13" "$IMAGE:$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Download it without an account
         run: |
           docker logout ghcr.io

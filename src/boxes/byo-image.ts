@@ -14,8 +14,9 @@ const MANIFESTS = [
 
 export const BoxImage = z.string().regex(IMAGE, 'must name a registry, an image and a tag, such as ghcr.io/you/orbit-box:debian13');
 
+const Token = z.string().trim().min(1);
 /** The registry specification allows both names. */
-const PullToken = z.union([z.object({ token: z.string() }).transform(({ token }) => token), z.object({ access_token: z.string() }).transform((answer) => answer.access_token)]);
+const PullToken = z.union([z.object({ token: Token }).transform(({ token }) => token), z.object({ access_token: Token }).transform((answer) => answer.access_token)]);
 /** A registry gives these answers for a missing image and for a private one, and does not say which. */
 const MISSING_OR_PRIVATE = [401, 403, 404];
 

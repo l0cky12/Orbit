@@ -517,7 +517,7 @@ A cloud is the only record of its boxes. `agentd` finds them by the app name on 
 The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connect apps dialog. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
-A push to `main` that changes the image publishes it to `ghcr.io/l0cky12/orbit-box`. The tag `debian13-<commit>` never changes. The tag `debian13` moves to the newest image from `main`, so an installed app gets it for its next new box without an update. To go back to an older image, run the **Box image** workflow of its commit again.
+A push to `main` that changes the image publishes it to `ghcr.io/l0cky12/orbit-box`. The tag `debian13-<commit>` never changes. The tag `debian13` moves to the newest image from `main`, so an installed app gets it for its next new box without an update. It never moves to an older commit, so to go back, revert the change on `main`.
 To publish the image of another branch under its commit tag only, start the workflow by hand on that branch.
 
 ## Boxes
