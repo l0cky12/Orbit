@@ -52,7 +52,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.type(text);
     await tab.key('Enter');
   };
-  // Every Bot takes a message that names nobody, and each of them would make the call.
+  // Address one Bot so a tool call runs only once even in Everyone mode.
   const tellMarlow = (text) => say(`@Marlow\n${text}`);
   const workspace = (name) => join(agent.home, 'workspace', name);
   const spawn = (title, path) => tellMarlow(call('spawn_subagent', { title, task: call('write_file', { path, content: `${title}\n` }) }));
@@ -89,19 +89,23 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('Enter');
     await says('.room-picks [role="status"]', '2 selected');
     await tab.key('Escape');
+    await says('dialog[open] .room-picks', 'In Auto, the Bots decide who should respond');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".room-picks input:checked").length'), 2);
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
     await shows('.room-pane #composer-input');
     await shows('.room-row[aria-current]');
-    assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message every Bot, or @ one');
+    assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message the room or @ a Bot');
     const { rooms } = await agent.http('GET', '/v1/rooms');
+    assert.equal(rooms[0].replyMode, 'auto');
     assert.deepEqual(rooms[0].members.map(({ id }) => id), ['marlow', 'pip']);
   });
-  await step('a message goes to every Bot, and each answer shows with a name', async () => {
+  await step('an ordinary message shows the name of the Bot chosen by the test provider', async () => {
     await say('hello team');
     await bubbles('hello team');
     await bubbles('ok');
-    for (const name of ['Marlow', 'Pip']) await becomes(`[...document.querySelectorAll('.room-pane .byline')].some((line) => line.textContent.includes('${name}'))`);
+    await says('.room-pane .byline', 'Marlow');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".room-pane .byline").length'), 1);
   });
   await step('a typed command makes one Bot reply for the room, and the X brings every Bot back', async () => {
     await say('only Marlow respond to me');
@@ -113,6 +117,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shoot('1-one-bot-replies');
     await tab.click('[data-action="clear-speaker"]');
     await hides('.room-speaker');
+    assert.equal((await agent.http('GET', '/v1/rooms')).rooms[0].replyMode, 'everyone');
   });
   await step('selected room text becomes an editable draft and submits from the sidebar', async () => {
     await tab.evaluate('getSelection().selectAllChildren(document.querySelector(".room-pane .bubble"))');
@@ -122,7 +127,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.evaluate('document.querySelector(".room-row[aria-current]").focus()');
     await tab.key('Enter', { ctrl: true });
     await bubbles('hello team again');
-    await becomes('document.querySelectorAll(".room-pane .byline").length >= 2');
+    await becomes('document.querySelectorAll(".room-pane .byline").length >= 4');
   });
   await step('typing @ offers the Bots, and a pick names one of them', async () => {
     await tab.click('#composer-input');
@@ -200,7 +205,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await hides('.worker-menu');
     const { room } = await agent.http('GET', `/v1/rooms/${(await agent.http('GET', '/v1/rooms')).rooms[0].id}`);
     const worker = room.subagents.find(({ title }) => title === 'Keys');
-    const heard = JSON.stringify([...await agent.events(room.members[0].sessionId), ...await agent.events(worker.sessionId)]);
+    const heard = JSON.stringify([...await agent.events(room.members.find(({ id }) => id === 'marlow').sessionId), ...await agent.events(worker.sessionId)]);
     assert.doesNotMatch(heard, /(room|worker)-test-value/);
     assert.match(heard, /ROOM_KEY/);
   });

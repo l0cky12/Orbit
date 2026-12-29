@@ -16,7 +16,7 @@ async function start(build) {
   writeFileSync(join(home, 'config.json'), JSON.stringify({ provider: { kind: 'fake' }, port: 0 }));
   const daemon = await startDaemon(home);
   const db = openDatabase(join(home, 'agentd.sqlite'));
-  const agent = db.prepare('INSERT INTO agents VALUES (?, ?, ?, NULL, ?, ?)');
+  const agent = db.prepare('INSERT INTO agents (id, name, instructions, selection, session_id, position) VALUES (?, ?, ?, NULL, ?, ?)');
   const room = db.prepare('INSERT INTO rooms VALUES (?, ?, ?)');
   const seat = db.prepare('INSERT INTO room_members VALUES (?, ?, ?, ?, 0)');
   const event = db.prepare('INSERT INTO events(session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
@@ -67,6 +67,8 @@ const servers = [];
 try {
   for (const build of process.argv.slice(2, 4)) servers.push(await start(build));
   assert.equal(servers.length, 2);
+  // Finish startup discovery before timing the rooms or closing a short-lived fixture.
+  await Promise.all(servers.map((server) => server.get('skills')));
   console.log('rooms done waiting path baseline candidate (median/min/max ms, n=' + samples + ')');
   for (const shape of [[2, 20, 0], [50, 20, 0], [50, 20000, 0], [50, 20000, 500]]) {
     for (const server of servers) server.seed(...shape);

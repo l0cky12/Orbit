@@ -13,6 +13,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 function previewOf(room: RoomSummary) {
   const working = room.members.filter(({ status }) => status !== "idle").map(({ name }) => name);
   if (working.length > 0) return { busy: true, text: `${working.join(", ")} ${working.length === 1 ? "is" : "are"} working` };
+  if (room.routing) return { busy: true, text: "Choosing who should respond…" };
   const asking = room.members.filter(({ asks }) => asks).map(({ name }) => name);
   if (asking.length > 0) return { busy: false, text: `${asking.join(", ")} ${asking.length === 1 ? "needs" : "need"} you` };
   const last = room.lastMessage;
