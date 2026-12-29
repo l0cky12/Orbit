@@ -8,6 +8,7 @@ import { openPointAndChat, PointAndChatWindow } from "./components/point-and-cha
 import { attachInspector } from "./inspect";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/brand.css";
 import "./styles/avatar.css";
 import "./styles/sidebar.css";
 import "./styles/chat.css";

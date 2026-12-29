@@ -154,7 +154,7 @@ export function openAccountMenu(anchor: Anchor) {
         icon: "more",
         sub: [
           { label: "Keyboard shortcuts", icon: "keyboard", run: openShortcuts },
-          { label: "About Skydocked", icon: "star", run: openAbout },
+          { label: "About Skydocked", icon: "skydocked", run: openAbout },
         ],
       },
       "-",

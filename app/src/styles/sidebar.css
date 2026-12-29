@@ -158,8 +158,7 @@
 }
 .sidebar-foot > .only-full { bottom: var(--footer-inset); }
 .sidebar-foot > .only-compact { position: absolute; bottom: 60px; left: var(--compact-control-left); }
-.account { position: absolute; bottom: 18px; left: var(--pane-gutter); width: 32px; height: 32px; border-radius: 50%; background: #3a4a63; color: #dbe6f8; font-size: 11px; font-weight: 600; line-height: 32px; text-align: center; }
-.account span { display: block; }
+.account { position: absolute; bottom: 18px; left: var(--pane-gutter); border-radius: 50%; }
 .account:hover { box-shadow: 0 0 0 3px var(--control-hover); }
 .connect { justify-content: flex-start; width: 138px; padding-left: 14px; }
 .update { background: var(--accent-fill); border-color: var(--accent-border); color: #fff; }

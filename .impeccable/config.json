@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "prototype/index.html"
+        ],
+        "createdAt": "2026-12-29T02:35:01.381Z",
+        "reason": "Existing .shimmer indicates busy status in the visual prototype and matches the app. The Curl artwork uses flat fills."
+      }
+    ]
+  }
+}
