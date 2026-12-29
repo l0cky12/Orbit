@@ -24,7 +24,7 @@ function read(text: string): Record<string, unknown> {
 }
 
 /** Sends only the names and the descriptions. A skill whose answer does not fit is left for the next pull. */
-export const sortSkills = (findProvider: () => Provider, stop: AbortSignal): Sort => async (skills, file) => {
+export const sortSkills = (findProvider: () => Provider): Sort => async (skills, file, stop) => {
   for (let start = 0; start < skills.length; start += PER_CALL) {
     const batch = skills.slice(start, start + PER_CALL);
     const list = JSON.stringify(batch.map(({ slug, name, description }) => ({ slug, name, description })));

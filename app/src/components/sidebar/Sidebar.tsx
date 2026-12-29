@@ -4,12 +4,14 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
+import { build } from "../../ui/build";
 import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
+import { openUpdates, useUpdateAvailable } from "../dialogs/updates";
 import { Icon } from "../Icon";
 import { RoomPolling, RoomRow } from "../multi-agent/Rooms";
 import { roomsWork, team, useTeam } from "../multi-agent/state";
@@ -203,6 +205,24 @@ function Toggle() {
   );
 }
 
+function UpdateButton() {
+  const available = useUpdateAvailable();
+  if (!build.simulated && !available) return null;
+  const label = build.simulated ? "Updates" : "Update ready";
+  return (
+    <button
+      className={build.simulated ? "round" : "round update"}
+      data-action="open-update"
+      aria-label={label}
+      data-tip={label}
+      data-tip-end=""
+      onClick={build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates}
+    >
+      <Icon name="update" size={18} />
+    </button>
+  );
+}
+
 export const Sidebar = () => (
   <>
     <Toggle />
@@ -237,16 +257,7 @@ export const Sidebar = () => (
         <button className="pill connect" data-action="open-apps" onClick={openApps}>
           Apps
         </button>
-        <button
-          className="round update"
-          data-action="open-update"
-          aria-label="Update ready"
-          data-tip="Update ready"
-          data-tip-end=""
-          onClick={() => toast("Updates arrive with the packaged app")}
-        >
-          <Icon name="update" size={18} />
-        </button>
+        <UpdateButton />
       </div>
     </div>
   </>
