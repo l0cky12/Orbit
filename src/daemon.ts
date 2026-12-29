@@ -209,9 +209,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`, { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  if (config.approvalReviewer && policy.permissions.current.reviewer === undefined) {
-    policy.permissions.current = { ...policy.permissions.current, reviewer: config.approvalReviewer };
-  }
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
   let activeGitHub: GitHubApi | undefined;
   const github = () => {

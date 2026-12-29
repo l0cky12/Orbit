@@ -156,7 +156,7 @@ it.for([
     if (request.allowTools) return reply;
     ready.open();
     await release.opened;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ ...ordinary, match }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ ...ordinary, match, reason: 'pay' }) }] };
   } });
   const initial = await api.call<Permissions>('GET', '/v1/permissions');
   const settings = { ...initial, neverAllow: ['Block payroll'], askFirst: ['Ask before editing budgets'] };
@@ -176,6 +176,7 @@ it.for([
   expect(events.some(event => event.kind === 'tool_started')).toBe(result === 'run');
   expect(events.some(event => event.kind === 'waiting_approval')).toBe(result === 'ask' || result === 'changed');
   expect(events.some(event => event.kind === 'tool_result' && event.status === 'denied')).toBe(result === 'block');
+  if (result === 'changed') expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'I could not verify this action.' });
   expect(home.read(path)).toBe(result === 'run' ? 'ok' : null);
 });
 
@@ -187,7 +188,10 @@ it('uses the new reviewer immediately and can switch back to the chat provider',
     return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
   } });
   const settings = await api.call<Permissions>('GET', '/v1/permissions');
-  expect(settings.reviewer).toEqual({ provider: 'unavailable', model: 'old' });
+  expect(settings).toMatchObject({ inheritedReviewer: { provider: 'unavailable', model: 'old' } });
+  expect(settings).not.toHaveProperty('reviewer');
+  await api.call('PUT', '/v1/permissions', { ...settings, neverAsk: ['Draft notes'] });
+  expect(new PermissionStore(home.path).current).not.toHaveProperty('reviewer');
   const chat = await Session.create(api);
   await api.call('PUT', '/v1/permissions', { ...settings, reviewer: null });
   await chat.send(call('write_file', { path: 'draft', content: 'one' }));

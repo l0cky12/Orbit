@@ -209,7 +209,6 @@ describe.concurrent('connecting', () => {
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     await patch(api, 'notes', { safe: { read_note: true } });
-    await api.call('PUT', '/v1/tools/mcp__notes__read_note/rule', { rule: 'ask' });
     mock.callStatus = 404;
     const session = await Session.create(api);
     await session.send(call('mcp__notes__read_note', {}));
@@ -826,7 +825,6 @@ describe.concurrent('signing in with OAuth', () => {
     await signIn(api, 'notes');
     await until('the stream to open', () => mock.streamsOpened === 1);
     await patch(api, 'notes', { safe: { read_note: true } });
-    await api.call('PUT', '/v1/tools/mcp__notes__read_note/rule', { rule: 'ask' });
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__read_note', {}));
     expect(waiting.approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);

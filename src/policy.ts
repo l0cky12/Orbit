@@ -26,7 +26,6 @@ export const allowRefusal = (tool: string): string | null => ALLOW_REFUSALS[tool
 const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) });
 
 export const ASKED_BY_RULE = 'your rule asks before this tool runs';
-export const allowedByRule = (tool: string) => `Allowed without asking by your rule for ${tool}`;
 export const deniedByRule = (tool: string) =>
   `Not run: the user set a rule that never runs ${tool}. Do not try to get the same effect another way. Tell the user, and they can change the rule in Settings.`;
 
@@ -65,10 +64,10 @@ export class ToolPolicy implements ToolRules {
   ruleFor = (tool: string): Rule | null => this.#rules.get(tool) ?? null;
   entries = (): [string, Rule][] => [...this.#rules];
 
-  set(tool: string, rule: Rule | null): boolean {
+  set(tool: string, rule: 'deny' | null): boolean {
     const next = new Map(this.#rules);
     const had = next.delete(tool);
-    if (rule !== null) next.set(tool, rule);
+    if (rule === 'deny') next.set(tool, rule);
     const content = RulesFile.parse({ rules: Object.fromEntries(next) });
     writePrivateJson(this.#path, content);
     this.#rules = next;

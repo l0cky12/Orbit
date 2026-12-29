@@ -172,7 +172,7 @@ export function Permissions() {
       <PickRow label="Review mode" name="review-mode" choices={MODE_CHOICES} value={settings.mode} disabled={busy}
         note={settings.mode === "auto" ? "One reviewer checks actions for all bots." : "Outside events can start actions too. Ask first and Never allow still apply."}
         onPick={mode => void save({ mode })} />
-      {settings.mode === "auto" && <ReviewerRow model={settings.reviewer} pick={reviewer => void save({ reviewer })} />}
+      {settings.mode === "auto" && <ReviewerRow model={settings.reviewer === undefined ? settings.inheritedReviewer : settings.reviewer} pick={reviewer => void save({ reviewer })} />}
     </Section>
     <p className="rules-intro">The reviewer’s provider can see your rules, the action and its details, and up to four recent messages.</p>
     <section aria-label="Rules">

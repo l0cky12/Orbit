@@ -1,3 +1,4 @@
+import type { Config } from './config.js';
 import { Capacity, exclusiveKey, fileVersion } from './task-capacity.js';
 import type { Workspace } from './workspace.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,7 +15,7 @@ import { errorMessage, type Logger } from './logger.js';
 import type { FactOrigins, MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
 import { decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
-import { allowedByRule, approvalReason, deniedByRule, type Gated } from './policy.js';
+import { approvalReason, deniedByRule, type Gated } from './policy.js';
 import { isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
@@ -124,7 +125,7 @@ export class Engine {
   readonly #skills: SkillSource;
   readonly #secrets: Secrets;
   readonly #providers: ProviderChoice;
-  readonly #approvalReviewer: Selection | undefined;
+  readonly inheritedReviewer: Config['approvalReviewer'];
   readonly #sharing: GoogleGate;
   readonly #attachments: Attachments;
   readonly #limits: Limits;
@@ -140,7 +141,7 @@ export class Engine {
   readonly #resources = new Capacity(12,1);
   readonly #workspace: Workspace | undefined;
 
-  constructor(deps: { workspace?: Workspace; approvalReviewer?: Selection | undefined; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
+  constructor(deps: { workspace?: Workspace; approvalReviewer?: Config['approvalReviewer']; log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; sharing: GoogleGate; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; suggestions?: RoutineSuggestions; holdFollowUps?: (sessionId: string) => void }) {
     this.#models = new Capacity(deps.limits.chatConcurrency ?? 3, deps.limits.chatConcurrency ?? 3, deps.limits.chatProviderLimits);
     this.#workspace = deps.workspace;
     this.#log = deps.log;
@@ -149,7 +150,7 @@ export class Engine {
     this.#skills = deps.skills;
     this.#secrets = deps.secrets;
     this.#providers = deps.providers;
-    this.#approvalReviewer = deps.approvalReviewer;
+    this.inheritedReviewer = deps.approvalReviewer;
     this.#sharing = deps.sharing;
     this.#attachments = deps.attachments;
     this.#limits = deps.limits;
@@ -620,7 +621,7 @@ export class Engine {
     const refused = isGoogleTool(block.name) ? this.#sharing.refused(selection, voiceCall) : null;
     if (refused) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: googleToolRefusal(refused) }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial } = this.#gate(block.name, block.input, origin, review);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, origin, review);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -632,7 +633,7 @@ export class Engine {
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input, scope);
-      const reason = rule === 'ask' && review ? reviewReason(review.verdict) : approvalReason(rule, tool);
+      const reason = rule === 'ask' && verdict ? reviewReason(verdict) : approvalReason(rule, tool);
       if (reason !== null) {
         return [
           { ...call, access: 'needs_approval' },
@@ -640,8 +641,7 @@ export class Engine {
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
-      const policyReason = this.#tools.ruleFor(block.name) === 'allow' ? allowedByRule(block.name)
-        : this.#tools.permissions?.mode === 'run' ? 'Run everything is on'
+      const policyReason = this.#tools.permissions?.mode === 'run' ? 'Run everything is on'
         : review ? 'Auto-review approved this action'
         : 'Allowed by your permissions';
       return [
@@ -669,8 +669,7 @@ export class Engine {
       const { settings, key, secret } = check;
       const action = { name: block.name, input: this.#secrets.redactDeep(block.input), secret };
       try {
-        const selected = settings.reviewer === undefined ? this.#approvalReviewer : settings.reviewer;
-        const selection = selected ?? turn.selection;
+        const selection = settings.reviewer ?? turn.selection;
         const provider = this.#guarded({ sessionId, selection, voiceCall: turn.voiceCall }, () => {}, google || isGoogleTool(block.name));
         const rules = this.#secrets.redactDeep(settings);
         const verdict = await reviewAction(provider, rules, action, this.#secrets.redactDeep(messages), signal);
@@ -681,9 +680,12 @@ export class Engine {
     }));
   }
 
-  #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #gate(name: string, input: unknown, origin: SessionOrigin, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const base = this.#tools.gate(name, origin);
-    const settings = this.#tools.permissions ?? defaults;
+    const saved = this.#tools.permissions ?? defaults;
+    // Bind the review to the effective model without persisting an inherited choice.
+    const settings = saved.reviewer === undefined && this.inheritedReviewer
+      ? { ...saved, reviewer: this.inheritedReviewer } : saved;
     const restricted = isRestricted(origin) ? this.#suggestions?.gate(origin, name, input) ?? { tool: null, rule: 'deny' as const } : undefined;
     if (restricted?.rule === 'deny') return restricted;
     const parent = origin.kind === 'subagent' ? this.#log.read(origin.parentSessionId, 0, 1)[0] : undefined;
@@ -694,7 +696,7 @@ export class Engine {
     const answer = review && (review.key === key ? review.verdict : 'unclear');
     const rule = decide(settings, action, answer);
     if (rule === 'review') return { ...base, rule: 'ask', pending: { settings, key, secret } };
-    return { ...base, rule };
+    return { ...base, rule, verdict: answer };
   }
 
   #uncertain(sessionId: string, turn: Turn, call: Call): EventBody[] {

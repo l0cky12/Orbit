@@ -440,8 +440,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
-| `GET /v1/permissions` | | Returns the current permissions and cloud route status. |
+| `GET /v1/permissions` | | Returns permissions and cloud route status. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send the full GET result. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
+| `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |

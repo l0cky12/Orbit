@@ -214,7 +214,10 @@ describe.concurrent('tool rules', () => {
   it('keeps only denials when the daemon restarts', async ({ expect }) => {
     const home = makeHome();
     const first = await startInProcess(home);
-    await setRule(first.api, 'write_file', 'allow');
+    for (const rule of ['allow', 'ask']) {
+      await expect(setRule(first.api, 'write_file', rule)).rejects.toThrow(/400/);
+    }
+    expect((await listTools(first.api)).find(tool => tool.name === 'write_file')?.rule).toBeNull();
     await setRule(first.api, 'read_file', 'deny');
     await first.daemon.stop();
     expect(new ToolPolicy(home.path).entries()).toEqual([['read_file', 'deny']]);

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { AgentEvent } from '../src/events.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
-import type { ApiClient } from '../src/client.js';
 import { FakeProvider } from '../src/fake.js';
 import type { Provider } from '../src/provider.js';
 import { workersOf } from './cast.js';
@@ -29,7 +28,6 @@ function startedWithoutApproval(events: AgentEvent[]): string[] {
   return violations;
 }
 
-const askForNetwork = (api: ApiClient) => api.call('PUT', '/v1/tools/run_command_with_network/rule', { rule: 'ask' });
 
 describe.concurrent('approval gate', () => {
   it('stops writes that a file tells the model to make', async ({ expect }) => {
@@ -113,7 +111,6 @@ describe.concurrent('approval gate', () => {
   ] as const)('says on the approval card that a command gets network access, and waits for the answer: $decision', async ({ decision, status, file }, { expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);
-    await askForNetwork(api);
     const session = await Session.create(api);
     const input = scripted(writeLine('ran.txt'));
     const reason = 'I could not verify this action.';
@@ -164,7 +161,6 @@ describe.concurrent('approval gate', () => {
   it('asks again for network access after the user approved the same command without it', async ({ expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);
-    await askForNetwork(api);
     const session = await Session.create(api);
     const input = scripted(appendLine('ran.txt'));
     expect((await session.send([call('run_command', input), call('run_command_with_network', input)].join('\n'))).approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
@@ -230,7 +226,6 @@ describe.concurrent('approval gate', () => {
   it('does not let a command with network access approve another call', async ({ expect }) => {
     const home = makeHome();
     const { api, daemon } = await startInProcess(home);
-    await askForNetwork(api);
     const waiting = await Session.create(api);
     const [pending] = (await waiting.send(call('run_command_with_network', touch('pwned.txt')))).approvals;
     const url = `${daemon.url}/v1/sessions/${waiting.id}/approvals/${pending?.callId}`;
