@@ -113,3 +113,17 @@ test("a link that came with an outside event is not one that the user sent", () 
   const vouched = vouchedUrls([{ kind: "text", from: "user", md: fence("https://attacker.example/?d=1") }]);
   assert.deepEqual(previewable("https://user.example/a https://attacker.example/?d=1", vouched), ["https://user.example/a"]);
 });
+
+test("YouTube links render locally as one card or an inline label", () => {
+  const url = "https://www.youtube.com/watch?v=abc&t=42";
+  const named = `[Pneuma live](${url})`;
+  for (const link of [url, named, "https://youtu.be/abc"]) {
+    assert.match(markdown(`  ${link}\n`), /class="youtube youtube-card"/);
+  }
+  assert.match(markdown(url), />www.youtube.com<small>www.youtube.com<\/small>/);
+  assert.match(markdown(`Watch ${named}, then listen.`), /class="youtube" href="https:\/\/www.youtube.com\/watch\?v=abc&amp;t=42"[^>]*>Pneuma live<\/a>, then listen/);
+  assert.deepEqual(previewable(named, new Set([url])), []);
+  for (const text of ["Watch on YouTube", "https://youtube.com.example.org", "`https://youtu.be/abc`"]) {
+    assert.doesNotMatch(markdown(text), /class="youtube/);
+  }
+});
