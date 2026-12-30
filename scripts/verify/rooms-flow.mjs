@@ -37,7 +37,7 @@ async function enlist(agent, ...bots) {
 }
 
 export function pipReply(room, previous) {
-  const request = room.messages.find(message => message.kind === 'user' && !previous.has(message.id) && message.text === '@Pip what do you think?');
+  const request = room.messages.find(message => message.kind === 'user' && !previous.has(message.id) && message.text === '@pip what do you think?');
   if (!request || room.routing || room.members.some(member => member.status !== 'idle')) return;
   const replies = room.messages.filter(message => message.kind === 'agent' && message.requestId === request.id);
   assert.deepEqual(replies.map(message => message.authorId), ['pip']);
@@ -150,7 +150,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     const previous = new Set((await agent.http('GET', path)).room.messages.map(message => message.id));
     await tab.type('what do you think?');
     await tab.key('Enter');
-    await bubbles('what do you think?');
+    await bubbles('@Pip what do you think?');
     const reply = await until('Pip alone to answer the new mention', async () => pipReply((await agent.client.call('GET', path)).room, previous));
     await says(`.room-pane .msg[data-id="${reply}"] .byline`, 'Pip');
   });
