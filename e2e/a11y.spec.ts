@@ -40,8 +40,16 @@ test.describe("Skydocked accessibility", () => {
     expect(search.outlineWidth).toBe("2px");
 
     await tabUntil(page, async () => (await page.evaluate(() => document.activeElement?.id === "composer-input")));
-    const composer = await focusedDescriptor(page);
-    expect(composer.id).toBe("composer-input");
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      const composer = await focusedDescriptor(page);
+      expect(composer.id).toBe("composer-input");
+      expect(composer.outlineStyle, theme).toBe("solid");
+      expect(parseFloat(composer.outlineWidth!), theme).toBeGreaterThanOrEqual(2);
+      const fill = await page.locator("#composer").evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(composer.outlineColor, theme).toMatch(/^rgb\(/);
+      expect(contrastRatio(parseRgb(composer.outlineColor!)!, parseRgb(fill)!), theme).toBeGreaterThanOrEqual(3);
+    }
   });
 
   test("keeps Settings in a modal tab cycle and closes it with Escape", async ({ page }) => {
