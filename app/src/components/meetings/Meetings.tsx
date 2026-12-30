@@ -412,6 +412,15 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const [code, setCode] = useState(codes.length === 1 ? codes[0]! : "");
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
+  const methods: [GuestEntry, string][] = [];
+  // Older daemons have a single automatic mode and do not report the browser.
+  if (data.guestElectron === undefined) methods.push(["automatic", "Automatic (experimental)"]);
+  else {
+    const chrome = !data.guestElectron && data.guestEntry === "automatic" ? "automatic" : "automaticChrome";
+    methods.push([chrome, "Automatic in Chrome"]);
+    if (data.guestElectron) methods.push(["automatic", "Automatic in Electron (experimental)"]);
+  }
+  methods.push(["assisted", "Assisted"], ["manual", "Manual"]);
   const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, busy, data.supportsAvatarMotion, data.supportsAvatarHD);
   const disabled = busy || !code || data.signingIn || video.blocked;
   const choose = (mode: "notes" | "replies") => void tracker.refresh({
@@ -430,10 +439,10 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
       <GuestIdentity botId={botId} name={name} />
       {canChoose && <fieldset disabled={busy}>
         <legend>How should I join?</legend>
-        {(["assisted", "manual", "automatic"] as const).map(method => (
+        {methods.map(([method, label]) => (
           <label key={method} className="meet-choice">
             <input type="radio" name={"entry-" + id} checked={entry === method} onChange={() => setEntry(method)} />
-            {method === "assisted" ? "Assisted (recommended)" : method === "manual" ? "Manual" : "Automatic (experimental)"}
+            {label}
           </label>
         ))}
       </fieldset>}
@@ -442,7 +451,7 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
         ? "You’ll finish joining in a guest window on this computer. Keep it open during the call."
         : entry === "assisted"
           ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
-          : "I’ll request entry automatically. Google may refuse the request. Keep the guest window open."}</p>}
+          : <>I’ll fill in my name and click <b>Ask to join</b> or <b>Join now</b> automatically, once. Keep the guest window open. The host may need to admit me.</>}</p>}
       <b>Can people talk to me in this call?</b>
       <p>The microphone and physical camera stay blocked. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
       <p>I save notes and captions here. I send captions to {offer.provider || "my model provider"} for your recap, plus questions if enabled. Get everyone’s permission first.</p>

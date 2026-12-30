@@ -5,7 +5,7 @@ import type { AvatarCamera, AvatarSource } from './avatar-video.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
-export type GuestEntry = 'assisted' | 'manual' | 'automatic';
+export type GuestEntry = 'assisted' | 'manual' | 'automatic' | 'automaticChrome';
 export type Join = { code: string; name: string; signedIn: boolean; replies: boolean; avatarFrame?: AvatarSource; entry?: GuestEntry };
 export type GuestPrompt = 'media' | 'guest' | 'name' | 'sign_in' | 'loading' | 'ready';
 export type Screen =

@@ -29,6 +29,7 @@ const live = (text = '', messages: string[] = []): Screen => ({
 
 class Room implements MeetBrowser {
   guestWindow = false;
+  guestElectron = false;
   supportsAvatarVideo = false;
   available = true;
   canSignIn = true;
@@ -333,6 +334,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await expect(decide(offer, { mode, autoJoin: true })).rejects.toThrow();
       await expect(decide(offer, { mode, entry: 'assisted' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'automatic' })).rejects.toThrow('manual entry');
+      await expect(decide(offer, { mode, entry: 'automaticChrome' })).rejects.toThrow('manual entry');
       await decide(offer, { mode });
       await expect(decide(offer, { mode })).rejects.toThrow();
       expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: mode === 'replies' }]);
@@ -349,7 +351,9 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     });
 
     it.for(['notes', 'replies'])('waits for a person to submit the prepared guest form for %s', async (mode, { expect }) => {
-      const { bots, room, model, view, decide, finish, leave } = await setup();
+      const { bots, room, model, view, decide, finish, leave } = await setup(undefined, {
+        browser: { meetGuestWindow: '/path/to/chrome', meetGuestEntry: 'assisted' },
+      });
       room.guestWindow = true;
       room.profiles.add('bot-sam');
       room.rest = { state: 'guest_window', prompt: 'ready' };
@@ -404,17 +408,18 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(model.scenes).toEqual([]);
     });
 
-    it('automates a guest window only for an approved chat invitation', async ({ expect }) => {
+    it.for(['automaticChrome', 'automatic'])('automates %s only for an approved chat invitation', async (entry, { expect }) => {
       const { bots, room, model, view, decide, finish, leave, join } = await setup();
       room.guestWindow = true;
       room.rest = { state: 'opening', prompt: 'name' };
       await bots.Sam!.post(link);
       const offer = (await view()).offer!;
-      expect((await view()).guestWindow).toBe(true);
-      expect((await view()).guestEntry).toBe('assisted');
+      expect(await view()).toMatchObject({ guestWindow: true, guestElectron: false, guestEntry: 'automaticChrome' });
+      room.guestElectron = true;
+      expect(await view()).toMatchObject({ guestElectron: true, guestEntry: 'automaticChrome' });
       expect(room.opened).toHaveLength(0);
-      await decide(offer, { entry: 'automatic' });
-      expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry: 'automatic' }]);
+      await decide(offer, { entry });
+      expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry }]);
       expect((await view()).active).toMatchObject({ status: 'opening', guestPrompt: 'name', count: 0 });
       room.rest = { state: 'waiting' };
       await until('waiting', async () => (await view()).active?.status === 'waiting');

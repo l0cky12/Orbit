@@ -828,8 +828,9 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       }
       assert.fail('Expected ' + label + ', got ' + (state.active?.status ?? state.history[0]?.notice));
     };
-    for (const mode of ['refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
+    for (const mode of ['chrome', 'chrome-refused', 'refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
       const refused = mode.endsWith('refused');
+      const chrome = mode.startsWith('chrome');
       const assisted = mode.startsWith('assisted');
       const automatic = !assisted && !mode.startsWith('manual');
       inputs.length = events.length = 0;
@@ -850,7 +851,18 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
           });
         </script>` : `<!doctype html><title>${title}</title><body>
         <style>input,#ask { position:fixed; top:30%; height:50%; width:40% } input { left:0 } #ask { left:50% }</style>
-        <label>Your name<input></label><button id="ask">Ask to join</button>
+        ${chrome ? `
+          <h2 id="name">Enter your name to join</h2>
+          <input maxlength="60" aria-labelledby="name">
+          <button id="ask" disabled><span>Ask to join</span></button>
+          <button onclick="fetch('/wrong-control')">Other ways to join</button>
+          <button aria-label="Turn off camera" onclick="fetch('/wrong-control')">Video</button>
+          <script>
+            document.querySelector('input').oninput = () => {
+              fetch('/filled');
+              setTimeout(() => document.querySelector('#ask').disabled = false, 1100);
+            };
+          </script>` : '<label>Your name<input></label><button id="ask">Ask to join</button>'}
         <script>
           document.querySelector('#ask').onclick = async event => {
             fetch('/knock-' + (event.isTrusted === ${!automatic} && document.querySelector('input').value === 'Pip (AI Bot) - transcribing'));
@@ -903,14 +915,15 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       } else {
         const text = mode === 'refused' ? 'join this metting' + link : link;
         await api.call('POST', session + '/messages', { text });
-        const { offer } = await view();
+        const { offer, guestEntry } = await view();
+        if (chrome) assert.equal(guestEntry, 'automaticChrome');
         assert.deepEqual(offer?.codes, ['abc-defg-hij']);
         assert.deepEqual(inputs, []);
         assert.deepEqual(events, []);
         id = offer.id;
         const decide = () => api.call('POST', path + '/' + id + '/decide', {
-          ...(automatic && { entry: 'automatic' }),
-          ...((mode === 'assisted' || mode === 'notes') && { avatarFrame }),
+          ...(automatic && { entry: chrome ? guestEntry : 'automatic' }),
+          ...((mode === 'assisted' || mode === 'notes' || mode === 'chrome') && { avatarFrame }),
           ...(mode === 'assisted-refused' && { entry: 'assisted' }),
           ...(mode.startsWith('manual-') && { manual: true }),
           mode: mode === 'replies' ? 'replies' : 'notes', token: offer.token, code: offer.codes[0], useModel: true,
@@ -976,7 +989,11 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       }
       const { history: [saved] } = await until('saved meeting', state => !state.active);
       assert.equal(saved.id, id);
-      assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic);
+      assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic && !chrome);
+      if (mode === 'chrome') {
+        assert.deepEqual(events.filter(url => url === '/filled' || url === '/wrong-control'), ['/filled']);
+        console.info('Automatic Chrome filled the guest name once, submitted once and waited for admission');
+      }
       const record = await api.call('GET', path + '/notes/' + id);
       const chat = await api.call('GET', session + '/events');
       const recaps = chat.events.filter(e => e.kind === 'turn_started' && e.from?.meetingId === id);

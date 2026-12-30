@@ -408,7 +408,7 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
   }
 });
 
-async function openDesktop(page: Page, system: string, guestWindow = false, guestEntry = "assisted") {
+async function openDesktop(page: Page, system: string, guestWindow = false, guestEntry = "automaticChrome") {
   await page.addInitScript(({ userAgent, call, saved, guestWindow, guestEntry }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
     let active: (typeof call & { guestPrompt?: string; assisted?: boolean; avatarVideo?: boolean }) | null = null;
@@ -470,7 +470,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
         }
         if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
-        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, supportsAvatarHD: guestWindow, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
+        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, supportsAvatarHD: guestWindow, guestWindow, guestEntry, guestElectron: guestWindow, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -681,7 +681,7 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   await motion.uncheck();
   await expect(dance).toHaveCount(0);
   const before = await pixels();
-  await card.getByRole("radio", { name: /Automatic/ }).check();
+  await card.getByRole("radio", { name: /Automatic in Electron/ }).check();
   await expect(share).toBeChecked();
   await card.getByRole("radio", { name: /Assisted/ }).check();
   await expect(share).toBeChecked();
@@ -717,14 +717,14 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   await expect(card).toContainText("check for the avatar before joining");
 });
 
-test("assisted entry defaults to a user click, then waits for the host", async ({ page }) => {
-  await openDesktop(page, "X11; Linux x86_64", true);
+test("an explicit assisted default waits for a user click, then waits for the host", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64", true, "assisted");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
-  await expect(card.getByRole("radio", { name: "Assisted (recommended)" })).toBeChecked();
+  await expect(card.getByRole("radio", { name: "Assisted" })).toBeChecked();
   await expect(card).toContainText("You click Ask to join");
   await card.getByRole("button", { name: "Let people talk to me" }).click();
   expect(await page.evaluate(() => Reflect.get(window, "decision"))).toMatchObject({
@@ -785,7 +785,10 @@ test("the local guest window submits a chat invitation without an account or man
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
-  await card.getByRole("radio", { name: "Automatic (experimental)" }).check();
+  await expect(card.getByRole("radio", { name: "Automatic in Chrome" })).toBeChecked();
+  await expect(card.getByRole("radio", { name: /Automatic in Electron/ })).not.toBeChecked();
+  await expect(card).toContainText("click Ask to join");
+  expect(await page.evaluate(() => "decision" in window)).toBe(false);
   await expect(card).toContainText("automatically", { timeout: 3000 });
   await expect(card).not.toContainText(/sign.in|profile|account|email/i);
   await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
@@ -793,6 +796,7 @@ test("the local guest window submits a chat invitation without an account or man
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
   await expect(card).toContainText("Preparing meeting controls");
   await expect(card).toContainText("Avatar video is selected");
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.entry)).toBe("automaticChrome");
   expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.poses.length)).toBe(180);
   await expect(card).not.toContainText(/Waiting for the host|Ask to join|Taking notes/);
   await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));

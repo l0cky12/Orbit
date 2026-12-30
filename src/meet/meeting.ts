@@ -117,7 +117,7 @@ export class Meeting {
     const manualCaptions = this.#options.browser.guestWindow && !join.signedIn && this.#status === 'captions';
     return {
       id: this.id, startedAt: this.startedAt, name: join.name, signedIn: join.signedIn, code: join.code, status: this.#status,
-      ...((this.#status === 'guest_window' || (this.#status === 'opening' && join.entry === 'automatic')) &&
+      ...((this.#status === 'guest_window' || (this.#status === 'opening' && (join.entry === 'automatic' || join.entry === 'automaticChrome'))) &&
         this.#guestPrompt && { guestPrompt: this.#guestPrompt }),
       ...(join.avatarFrame && { avatarVideo: true }),
       ...(this.#status === 'guest_window' && join.entry === 'assisted' && { assisted: true }),

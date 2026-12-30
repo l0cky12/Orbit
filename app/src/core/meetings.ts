@@ -17,7 +17,7 @@ export interface MeetingOffer {
   provider?: string;
 }
 
-export type GuestEntry = "assisted" | "manual" | "automatic";
+export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome";
 
 export type MeetingDecision =
   | { mode: "cancel" }
@@ -62,6 +62,7 @@ export interface Meetings {
   supportsAvatarMotion?: boolean;
   supportsAvatarHD?: boolean;
   guestWindow?: boolean;
+  guestElectron?: boolean;
   guestEntry?: GuestEntry;
   offer?: MeetingOffer | null;
   available: boolean;

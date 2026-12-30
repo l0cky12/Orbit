@@ -13,6 +13,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let choice = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t"});
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
     let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
+    let chrome = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automaticChrome","avatarFrame":"pixels"});
     let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic","avatarFrame":{"background":"scene","body":"bot","poses":[{"x":210,"y":38,"gazeX":-7,"gazeY":2,"eyeRows":60}],"eyes":{"pixels":"eyes","x":38,"y":75}}});
     let mut hd = automatic.clone();
     hd["avatarFrame"] = json!({"hd":true, "background":"base","body":"bot","poses":[],
@@ -29,6 +30,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
         (json!({"kind":"decide","id":"c/d","choice":choice}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", choice),
         (json!({"kind":"decide","id":"c/d","choice":manual}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", manual),
         (json!({"kind":"decide","id":"c/d","choice":assisted}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", assisted),
+        (json!({"kind":"decide","id":"c/d","choice":chrome}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", chrome),
         (json!({"kind":"decide","id":"c/d","choice":automatic}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", automatic),
         (json!({"kind":"leave","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/leave", json!({})),
         (json!({"kind":"mute","id":"call","muted":true}), "POST /v1/meetings/bots/a%2Fb/call/mute", json!({"muted": true})),
