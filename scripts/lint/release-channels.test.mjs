@@ -101,3 +101,20 @@ test('release planning waits for both checks, skips repeats and promotes the tes
   assert.equal(plan({ STABLE: 'true' }), `stamp=\nsha=${previous}\nversion=0.2.2\nprevious=${previous}\n`);
   assert.throws(() => plan({ STABLE: 'true', NIGHTLY: 'true' }), /Choose just one/);
 });
+
+test('Nightly uses the Cargo version when Actions supplies an empty version and honors a planned release', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'skydocked-tauri-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const path of ['app/scripts', 'src-tauri', 'node_modules/@tauri-apps/cli']) mkdirSync(join(dir, path), { recursive: true });
+  writeFileSync(join(dir, 'app/scripts/tauri.mjs'), readFileSync(new URL('../../app/scripts/tauri.mjs', import.meta.url)));
+  writeFileSync(join(dir, 'src-tauri/Cargo.toml'), 'version = "0.2.0"\n');
+  writeFileSync(join(dir, 'node_modules/@tauri-apps/cli/tauri.js'), `
+    const config = process.argv.find(arg => arg.startsWith('{"version":'));
+    process.stdout.write(JSON.parse(config).version);
+  `);
+  const build = (version) => execFileSync(process.execPath, ['app/scripts/tauri.mjs', 'build'], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, SKYDOCKED_VERSION: version, ORBIT_NIGHTLY: '20261229.30' },
+  });
+  assert.equal(build(''), '0.2.0-nightly.20261229.30');
+  assert.equal(build('0.2.2-nightly.20261229.30'), '0.2.2-nightly.20261229.30');
+});

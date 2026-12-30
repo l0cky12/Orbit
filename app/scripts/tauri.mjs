@@ -12,7 +12,7 @@ if (nightly) {
   if (!/^\d{8}\.\d+$/.test(nightly)) throw new Error(`ORBIT_NIGHTLY must look like 20261231.42, not ${nightly}`);
   const [, release] = /^version = "(.+)"$/m.exec(readFileSync(new URL("../../src-tauri/Cargo.toml", import.meta.url), "utf8"));
   if (planned && !planned.endsWith(`-nightly.${nightly}`)) throw new Error("Nightly number mismatch");
-  args.unshift("--features", "nightly", "--config", "../src-tauri/nightly.json", "--config", JSON.stringify({ version: planned ?? `${release}-nightly.${nightly}` }));
+  args.unshift("--features", "nightly", "--config", "../src-tauri/nightly.json", "--config", JSON.stringify({ version: planned || `${release}-nightly.${nightly}` }));
 }
 if (planned && !nightly && !planned.includes("-")) args.unshift("--config", JSON.stringify({ version: planned }));
 if (process.platform === "win32") {
