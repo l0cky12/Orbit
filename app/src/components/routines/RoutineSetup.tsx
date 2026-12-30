@@ -80,7 +80,7 @@ function questionsFor(weather: boolean, task: string): Question[] {
     weather
       ? { id: "city", prompt: "Which city should I check the weather for?", options: options("Chicago", "New York"), allowCustom: true }
       : { id: "task", prompt: "What should the routine do?", options: task ? options(task) : options("Review my calendar", "Summarize my tasks"), allowCustom: true },
-    { id: "time", prompt: `What time should it run each day (${zone ?? "local time"})?`, options: options("6:00 AM", "7:00 AM", "8:00 AM"), allowCustom: true },
+    { id: "time", prompt: `What time should it run each day (${zone?.replace(/ Time$/, " time") ?? "local time"})?`, options: options("6:00 AM", "7:00 AM", "8:00 AM"), allowCustom: true },
     weather
       ? { id: "include", prompt: "What should each update include?", options: weatherOptions, select: "multiple" }
       : { id: "days", prompt: "Which days should it run?", options: options("Every day", "Weekdays", "Weekends") },

@@ -52,11 +52,11 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
   const schedule = routine.when.replace(/^Every day at /, "Every day around ");
   const state = localTrigger ? "Paused · Event trigger" : routine.on ? schedule : "Paused";
   const menu = (anchor: Anchor) => openMenu(anchor, [
-    ...(!localTrigger ? [{ label: routine.on ? "Pause" : "Resume", icon: routine.on ? "pause" : "play", run: toggle } as const] : []),
-    { label: "Edit", icon: "edit", run: () => startRoutine(bot.id, routine) },
+    ...(!localTrigger ? [{ label: routine.on ? "Pause" : "Resume", icon: routine.on ? "pause" : "playOutline", run: toggle } as const] : []),
+    { label: "Edit", icon: "chatOutline", run: () => startRoutine(bot.id, routine) },
     "-",
     { label: "Delete", icon: "trash", danger: true, run: () => confirmDeleteRoutine(bot.id, routine) },
-  ], { width: 200 });
+  ], { width: 200, className: "routine-options" });
   return (
     <div className="routine" data-routine={routine.id} onContextMenu={(event) => {
       event.preventDefault();

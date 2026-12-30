@@ -126,10 +126,11 @@ test.describe("Routine setup in chat", () => {
     await input.press("Enter");
     const card = page.getByRole("region", { name: "Routine setup" });
     await card.getByRole("radio", { name: "New York" }).click();
-    await expect(card.getByRole("heading")).toContainText("Central Time");
+    await expect(card.getByRole("heading")).toContainText("Central time");
     await card.getByRole("radio", { name: "6:00 AM" }).click();
     const wear = card.getByRole("checkbox", { name: "What to wear" });
     await wear.click();
+    await expect(wear.locator(".chip")).toHaveCSS("background-color", "rgb(16, 117, 214)");
     await page.locator('#sidebar [data-bot="pip"]').click();
     await expect(card).toHaveCount(0);
     await page.locator('#sidebar [data-bot="marlow"]').click();
