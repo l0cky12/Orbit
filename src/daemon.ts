@@ -398,7 +398,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     });
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared(), () => appSettings?.hasWaiting() ?? false);
-  writeEndpoint(config.home, url);
+  writeEndpoint(config.home, url, workspace.root);
   if (!moves.frozen) {
     voiceCalls.recover();
     resume();

@@ -25,7 +25,7 @@ use crate::{
     google::GoogleOverview,
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
-    library::{FilePreview, LibraryFiles, downloads_folder},
+    library::{FilePreview, LibraryFiles, VideoThumbnail, downloads_folder},
     link_preview::PreviewAnswer,
     meetings::Action as MeetingAction,
     memories::{Memory, NewMemory},
@@ -162,6 +162,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         kokoro_installed,
         prepare_cleanup,
         prepare_kokoro,
+        library_video_thumbnail,
         list_dictionary,
         list_library_files,
         list_memories,
@@ -478,6 +479,7 @@ client_commands! {
     set_tool_rule(name: String, rule: Option<Rule>) -> Answer => set_tool_rule(&name, rule);
     export_approvals(format: HistoryFormat) -> Answer<String> => export_approvals(format);
     list_library_files() -> Answer<LibraryFiles> => library_files();
+    library_video_thumbnail(path: String) -> Answer<VideoThumbnail> => library_video_thumbnail(&path);
     preview_library_file(path: String) -> Answer<FilePreview> => preview_library_file(&path);
     preview_link(url: String) -> Answer<PreviewAnswer> => link_preview(&url);
     open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
@@ -500,8 +502,15 @@ async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String
     shell.client.save_library_file(&path, &downloads).await
 }
 
+#[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+struct Picker {
+    index: usize,
+    batch: Option<crate::attachments::Batch>,
+}
+
 #[tauri::command]
-async fn save_attachment(shell: State<'_, Shell>, request: Request<'_>) -> Answer<String> {
+async fn save_attachment(window: WebviewWindow, shell: State<'_, Shell>, request: Request<'_>) -> Answer<String> {
     let name = request
         .headers()
         .get("x-attachment-name")
@@ -511,6 +520,25 @@ async fn save_attachment(shell: State<'_, Shell>, request: Request<'_>) -> Answe
     let InvokeBody::Raw(data) = request.body() else {
         return Err(ApiError::Refused("Expected attachment bytes.".into()));
     };
+    #[cfg(target_os = "linux")]
+    if let Some(picker) = request.headers().get("x-picker").and_then(|value| serde_json::from_slice::<Picker>(value.as_bytes()).ok())
+        && window.label() == windows::MAIN
+        && let Some(workspace) = shell.client.local_workspace()
+    {
+        let path = crate::attachments::picker::selected(&window, picker.index).await;
+        let bytes = data.clone();
+        let filename = name.to_string();
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::attachments::picker::save(&workspace, path.as_deref(), &filename, &bytes, picker.batch.as_ref())
+        })
+        .await
+        .map_err(|error| ApiError::Storage(error.to_string()))?;
+        if let Some(result) = saved {
+            return result;
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
     shell.client.save_attachment(&name, data).await
 }
 

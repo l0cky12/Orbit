@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { setImmediate } from 'node:timers/promises';
@@ -8,6 +10,8 @@ const WALK_LIMITS = { entries: 5_000, depth: 20 };
 const LIST_BATCH_TURNS = 4;
 const MAX_TEXT_BYTES = 262_144;
 const MAX_IMAGE_BYTES = 8_388_608;
+const MAX_VIDEO_DECODERS = 2;
+const MAX_THUMBNAIL_OUTPUT = 128 * 1024;
 
 const UNKNOWN_TYPE = 'application/octet-stream';
 const TYPES: Readonly<Record<string, string>> = {
@@ -41,6 +45,8 @@ const TYPES: Readonly<Record<string, string>> = {
 };
 
 export type LibraryFile = { path: string; type: string; size: number; modifiedAt: string };
+export type Thumbnail = { data: string | null; duration: number | null };
+const NO_THUMBNAIL: Thumbnail = { data: null, duration: null };
 type Listing = { files: LibraryFile[]; truncated: boolean };
 export type Preview = { kind: 'text'; text: string; truncated: boolean } | { kind: 'image'; data: string } | { kind: 'none'; reason: 'too_large' | 'not_supported' };
 
@@ -70,9 +76,38 @@ function decode(bytes: Buffer, truncated: boolean): string | null {
   }
 }
 
+async function videoThumbnail(fd: number, format: 'mov' | 'matroska'): Promise<Thumbnail> {
+  const child = spawn('ffmpeg', [
+    '-nostdin', '-hide_banner', '-nostats', '-threads', '1', '-filter_threads', '1',
+    '-protocol_whitelist', 'fd', '-f', format, '-i', 'fd:',
+    '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=112:112:force_original_aspect_ratio=decrease',
+    '-threads', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
+  ], {
+    stdio: [fd, 'pipe', 'pipe'], windowsHide: true, timeout: 4_000, killSignal: 'SIGKILL',
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+  });
+  const image: Buffer[] = [];
+  const log: Buffer[] = [];
+  let bytes = 0;
+  function capture(chunks: Buffer[], chunk: Buffer) {
+    bytes += chunk.length;
+    if (bytes <= MAX_THUMBNAIL_OUTPUT) chunks.push(chunk);
+    else child.kill('SIGKILL');
+  }
+  child.stdout?.on('data', (chunk: Buffer) => capture(image, chunk));
+  child.stderr?.on('data', (chunk: Buffer) => capture(log, chunk));
+  const [code] = await once(child, 'close');
+  if (code !== 0 || bytes > MAX_THUMBNAIL_OUTPUT || !image.length) return NO_THUMBNAIL;
+  const time = /^  Duration: (\d+):(\d+):(\d+(?:\.\d+)?),/m.exec(Buffer.concat(log).toString());
+  const duration = time ? Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]) : null;
+  return { data: Buffer.concat(image).toString('base64'), duration };
+}
+
 export class Library {
   readonly #workspace: Workspace;
   #pendingList: Promise<Listing> | undefined;
+  #decoders = 0;
+  #missingFfmpeg = false;
 
   constructor(workspace: Workspace) {
     this.#workspace = workspace;
@@ -97,12 +132,16 @@ export class Library {
     return { files: files.map(describe), truncated };
   }
 
-  async preview(path: string): Promise<{ file: LibraryFile; preview: Preview }> {
+  async preview(path: string, binaryImage = false): Promise<{ file: LibraryFile; preview: Preview } | { content: FileContent }> {
     const { file, size, modifiedAt } = await this.#at(path, () => this.#workspace.open(path));
     try {
       const described = describe({ path, size, modifiedAt });
       const isImage = described.type.startsWith('image/');
-      const { bytes, truncated } = await readUpTo(file, isImage ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES);
+      const { bytes, truncated } = await readUpTo(file, isImage ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES, size);
+      if (isImage && binaryImage && !truncated && bytes.length === size) {
+        const header = Buffer.from(JSON.stringify(described) + '\n');
+        return { content: { size: header.length + size, stream: Readable.from([header, bytes]) } };
+      }
       if (isImage) return { file: described, preview: truncated ? { kind: 'none', reason: 'too_large' } : { kind: 'image', data: bytes.toString('base64') } };
       const text = decode(bytes, truncated);
       return { file: described, preview: text === null ? { kind: 'none', reason: 'not_supported' } : { kind: 'text', text, truncated } };
@@ -111,9 +150,28 @@ export class Library {
     }
   }
 
+  async thumbnail(path: string): Promise<Thumbnail> {
+    const { file } = await this.#at(path, () => this.#workspace.open(path));
+    try {
+      const type = typeOf(path);
+      if (!type.startsWith('video/') || this.#missingFfmpeg || this.#decoders >= MAX_VIDEO_DECODERS) return NO_THUMBNAIL;
+      this.#decoders++;
+      try {
+        return await videoThumbnail(file.fd, type === 'video/webm' ? 'matroska' : 'mov');
+      } catch (error) {
+        if (hasCode(error, 'ENOENT')) this.#missingFfmpeg = true;
+        return NO_THUMBNAIL;
+      } finally {
+        this.#decoders--;
+      }
+    } finally {
+      await file.close();
+    }
+  }
+
   async content(path: string): Promise<FileContent> {
     const { file, size } = await this.#at(path, () => this.#workspace.open(path));
-    if (size > 0) return { size, stream: file.createReadStream({ end: size - 1 }) };
+    if (size > 0) return { size, stream: file.createReadStream({ end: size - 1, highWaterMark: 512 * 1024 }) };
     await file.close();
     return { size, stream: Readable.from([]) };
   }

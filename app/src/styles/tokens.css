@@ -70,7 +70,7 @@
   --tab-height: 26px;
   --search-height: 36px;
   --filter-height: 28px;
-  --library-row: 60px;
+  --library-row: 62px;
 
   --menu-row: 34px;
   --menu-radius: 14px;
@@ -304,7 +304,7 @@
   --row-height: 44px;
   --row-gap: 2px;
   --row-avatar: 30px;
-  --library-row: 48px;
+  --library-row: 54px;
   --bubble-pad-y: 4px;
   --stack-gap: 6px;
   --turn-gap: 10px;

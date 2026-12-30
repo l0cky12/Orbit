@@ -149,9 +149,10 @@
   .msg-body { max-width: min(var(--bubble-max), 100%); }
 }
 
-.bubble > * + * { margin-top: 10px; }
+.bubble > :where(:not(:first-child)) { margin-top: 10px; }
 .bubble h4 { font-weight: var(--weight-strong); }
-.bubble > h4 + * { margin-top: 4px; }
+/* A heading sits 4px above what follows: the 10px between blocks, less 6px. */
+.bubble > h4:not(:last-child) { margin-bottom: -6px; }
 .bubble strong { font-weight: var(--weight-strong); }
 .bubble ul, .bubble ol { padding-left: 21px; }
 .bubble li + li { margin-top: 3px; }

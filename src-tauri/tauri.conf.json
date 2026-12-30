@@ -39,6 +39,7 @@
     "category": "Utility",
     "linux": {
       "deb": {
+        "recommends": ["ffmpeg"],
         "provides": ["orbit"],
         "conflicts": ["orbit"],
         "replaces": ["orbit"]

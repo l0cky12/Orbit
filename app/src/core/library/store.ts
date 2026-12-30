@@ -17,9 +17,12 @@ export interface LibraryState {
 export function createLibrary(service: LibraryService, troubleOf: (error: unknown) => LibraryTrouble) {
   const store = createStore<LibraryState>({ items: null, truncated: false, trouble: null });
   let latest = 0;
+  let automatic: Promise<void> | undefined;
+  let pending = false;
 
   /** A slow answer must not replace the answer to a later request. */
   async function refresh() {
+    pending = false;
     const request = ++latest;
     try {
       const { files, truncated } = await service.listLibraryFiles();
@@ -29,9 +32,21 @@ export function createLibrary(service: LibraryService, troubleOf: (error: unknow
     }
   }
 
+  function requestRefresh() {
+    if (automatic) {
+      pending = true;
+      return;
+    }
+    automatic = refresh().finally(() => {
+      automatic = undefined;
+      if (pending) requestRefresh();
+    });
+  }
+
   return {
     ...store,
     refresh,
+    requestRefresh,
     preview: (path: string) => service.previewLibraryFile(path),
     save: (path: string) => service.saveLibraryFile(path),
     async remove(path: string) {

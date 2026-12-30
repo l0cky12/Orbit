@@ -39,7 +39,7 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
 type FileRequest =
   | { op: 'names'; path: string; limit: number }
   | { op: 'metadata' | 'identity' | 'remove' | 'removeFile'; path: string }
-  | { op: 'write'; path: string; content: string };
+  | { op: 'writeBytes'; path: string; content: Buffer };
 const FileReply = z.object({
   code: z.string().optional(),
   message: z.string().optional(),
@@ -54,7 +54,7 @@ type FileReply = z.infer<typeof FileReply>;
 
 /** Runs file operations that no link can redirect. The helper answers in order, and lives as long as this process. */
 class FileHelper {
-  readonly #child = spawn(windowsHelper, ['files'], { cwd: dirname(windowsHelper), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  readonly #child = spawn(windowsHelper, ['files-v2'], { cwd: dirname(windowsHelper), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   readonly #waiting: { resolve(reply: FileReply): void; reject(error: Error): void }[] = [];
   failure: Error | null = null;
 
@@ -82,7 +82,10 @@ class FileHelper {
     return new Promise((resolve, reject) => {
       this.#hold('ref');
       this.#waiting.push({ resolve, reject });
-      this.#child.stdin.write(`${JSON.stringify({ root, ...request })}\n`);
+      // Queue both parts together so another request can never split a header from its bytes.
+      const header = request.op === 'writeBytes' ? { op: request.op, path: request.path, length: request.content.length } : request;
+      this.#child.stdin.write(`${JSON.stringify({ root, ...header })}\n`);
+      if (request.op === 'writeBytes') this.#child.stdin.write(request.content);
     });
   }
 

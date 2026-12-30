@@ -104,6 +104,7 @@ const COMMANDS: &[&str] = &[
     "kokoro_installed",
     "prepare_cleanup",
     "prepare_kokoro",
+    "library_video_thumbnail",
     "list_dictionary",
     "list_library_files",
     "list_memories",

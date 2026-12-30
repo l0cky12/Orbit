@@ -95,7 +95,7 @@
 .box-member > .icon { flex: none; color: var(--text-soft); }
 .box-seat { position: relative; display: flex; align-items: center; }
 .box-seat:has(.box-screen) .box-member > .box-grow { margin-right: 84px; }
-.box-shell > :is(.box-seat, .box-member, .box-vacant), .box-group > * + * { border-top: 1px solid var(--panel-border); }
+.box-shell > :is(.box-seat, .box-member, .box-vacant), .box-group > :where(:not(:first-child)) { border-top: 1px solid var(--panel-border); }
 .box-shell > :last-child, .box-shell > :last-child > .box-member, .box-group > :last-child { border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; }
 .box-group > :first-child { border-top-left-radius: 13px; border-top-right-radius: 13px; }
 .box-screen { position: absolute; right: 34px; min-height: 30px; padding: 0 5px; color: var(--text-soft); }
@@ -141,7 +141,7 @@
 .boxes-page .field > select { padding-right: 6px; }
 .boxes-page .field > :is(input, select):focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
 .boxes-page .box-field > small { margin: 5px 0 0 calc(29% + 12px); font-size: var(--small-size); line-height: 16px; }
-.boxes-page :is(.box-panel, .box-fields, .box-advanced) > * + * { margin-top: 12px; }
+.boxes-page :is(.box-panel, .box-fields, .box-advanced) > :where(:not(:first-child)) { margin-top: 12px; }
 .boxes-page .box-panel > .box-fact { margin-top: 0; }
 .box-advanced > summary { width: fit-content; border-radius: 6px; color: var(--box-ink, var(--accent)); font-size: var(--label-size); font-weight: var(--weight-medium); cursor: pointer; }
 

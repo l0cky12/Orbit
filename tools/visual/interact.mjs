@@ -413,20 +413,109 @@ check("the Browser tab says that it needs the desktop app", async (t) => {
   await t.click('[data-tab="browser"]');
   await t.see("#details", "The browser needs the desktop app");
 });
+/* Rows built ahead behind "Show all" are in the page but not shown. */
+const shownRows = `document.querySelectorAll("[data-index]:not([data-waiting]) .library-row")`;
 check("the library filters by type, searches and clears", async (t) => {
   await t.select_bot("quill");
   await t.click('[data-tab="library"]');
-  const all = await t.evaluate(`document.querySelectorAll(".library-row").length`);
+  const all = await t.evaluate(`${shownRows}.length`);
   await t.click('[data-action="set-filter"]:not([aria-pressed="true"])');
-  await t.until(`document.querySelectorAll(".library-row").length < ${all}`);
+  await t.until(`${shownRows}.length < ${all}`);
   await t.click(`[data-action="set-filter"]`);
   await t.click('[data-input="library"]');
   await t.type("zzz");
   await t.see(".library-none", "No matching results");
   await t.act("library-clear");
-  await t.until(`document.querySelectorAll(".library-row").length === ${all}`);
+  await t.until(`${shownRows}.length === ${all}`);
   await t.act("sort-menu");
   await t.see(".menu", "Sort");
+});
+if (process.env.ORBIT_PAGE) check("library rows keep duplicate filenames and their folders readable", async (t) => {
+  const folders = ["press-page", "blog-main", "blog-search", "blog-aws", "blog-buck", "press-list", "releases-feed"];
+  const files = folders.map((folder, i) => {
+    const name = i === 6 ? "quarterly-press-release-and-financial-report.html" : "page.html";
+    return { name, path: `downloads/nvidia-${folder}/${name}`, group: "Yesterday", type: "HTML", size: "124 KB", filter: "files" };
+  });
+  await t.evaluate(`Orbit.data.library = { pip: ${JSON.stringify(files)} };
+    Orbit.set({ selected: "pip", tab: "library", prefs: { ...Orbit.state.prefs, detailsWidth: 280, density: "compact" } })`);
+  await t.see(".library-row", "page.html");
+  for (const count of [6, files.length]) {
+    if (count > 6) await t.act("library-more");
+    const rows = await t.evaluate(`[...${shownRows}].map(row => {
+      const bounds = row.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(row.querySelector(".library-open"));
+      const fits = [...text.getClientRects()].every(r => r.top >= bounds.top && r.bottom <= bounds.bottom);
+      const folder = row.querySelector(".library-folder");
+      if (!folder) return { fits };
+      text.selectNodeContents(folder);
+      const endVisible = text.getBoundingClientRect().right <= folder.getBoundingClientRect().right + 1;
+      return { fits, folder: endVisible && folder.innerText };
+    })`);
+    if (rows.length !== count) throw new Error(`Expected ${count} files, saw ${rows.length}`);
+    for (const [i, row] of rows.entries()) {
+      if (!row.fits) throw new Error(`Text overflows the row for ${files[i].path}`);
+      if (!row.folder || !row.folder.endsWith(folders[i])) throw new Error(`Hidden folder for ${files[i].path}`);
+    }
+  }
+  await t.evaluate('document.querySelectorAll(".library-more")[5].focus()');
+  await t.key("Tab");
+  const revealed = await t.evaluate(`(() => {
+    const file = document.querySelector(".library-open:focus-visible");
+    return file && [...file.querySelectorAll("b, small")].every(line => line.scrollWidth <= line.clientWidth);
+  })()`);
+  if (!revealed) throw new Error("Keyboard focus did not reveal the long filename and folder");
+});
+if (process.env.ORBIT_PAGE) check("large library groups scroll to the last file and keep keyboard focus", async (t) => {
+  await t.evaluate(`Orbit.data.library = { pip: Array.from({ length: 1000 }, (_, i) => ({
+    name: "report.pdf", path: "case-" + i + "/report.pdf", group: "Today", type: "PDF", size: "124 KB", filter: "files"
+  })) };
+  Orbit.set({ selected: "pip", tab: "library", prefs: { ...Orbit.state.prefs, detailsWidth: 280 } })`);
+  await t.see(".library-count", "6 of 1000");
+  await t.click('[data-filter="files"]');
+  await t.evaluate('document.querySelector(".show-more").focus()');
+  await t.key("Enter");
+  await t.see(".library-count", "1000");
+  const focused = (i) => t.until(`document.activeElement.dataset.name === "case-${i}/report.pdf"`);
+  await focused(6);
+  await t.click("#library-search");
+  await t.key("ArrowDown");
+  await focused(0);
+  await t.key("End");
+  await focused(999);
+  await t.key("ArrowUp");
+  await focused(998);
+  const pane = "document.getElementById('details-scroll')";
+  const middle = `document.elementFromPoint(${pane}.getBoundingClientRect().left + 110, 500)?.closest(".library-open")`;
+  await t.evaluate(`${pane}.scrollTop = ${pane}.scrollHeight / 2`);
+  await t.until(`${middle}?.dataset.name.startsWith("case-50")`);
+  await focused(998);
+  if (await t.evaluate('document.querySelectorAll(".library-row").length > 150 || document.querySelector(\'[data-name="case-250/report.pdf"]\') !== null')) throw new Error("Offscreen rows remained mounted");
+  await t.until('document.querySelector(".library-search").getBoundingClientRect().top > 0');
+  await t.click("#library-search");
+  await t.type("case-875/");
+  await t.see(".library-row", "case-875");
+  await t.act("library-clear");
+  await t.until('document.querySelector("[data-filter=files]").ariaPressed === "true"');
+  await t.key("ArrowDown");
+  await focused(0);
+  await t.key("Enter");
+  await t.see(".dialog-file", "report.pdf");
+});
+if (process.env.ORBIT_PAGE) check("the Library toolbar leaves the focused file visible across expanded groups", async (t) => {
+  await t.evaluate(`Orbit.data.library = { pip: Array.from({ length: 600 }, (_, i) => ({
+    name: "report.pdf", path: "group-" + i + "/report.pdf", group: i < 300 ? "Today" : "Yesterday", type: "PDF", size: "144 KB", filter: "files"
+  })) };
+  Orbit.set({ selected: "pip", tab: "library", prefs: { ...Orbit.state.prefs, detailsWidth: 280, density: "compact" } })`);
+  await t.see(".library-count", "6 of 300");
+  await t.act("library-more");
+  await t.evaluate('document.querySelector(".show-more").focus()');
+  for (const [key, index] of [["Enter", 306], ["End", 599], ["Home", 300], ["ArrowUp", 299], ["ArrowDown", 300]]) {
+    await t.key(key);
+    await t.until(`document.activeElement.dataset.name === "group-${index}/report.pdf"`);
+    await t.until(`document.activeElement.getBoundingClientRect().top >= document.querySelector(".library-tools").getBoundingClientRect().bottom - 1
+      && document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1`);
+  }
 });
 check("the Bot name is editable in the details pane", async (t) => {
   await t.click('[data-input="name"]');

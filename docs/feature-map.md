@@ -247,6 +247,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List the files in the workspace | `GET /v1/library` | `npx vitest run test/library.test.ts -t "lists the files in every folder with their type, size and time, newest first"`, `npx vitest run test/library.test.ts -t "leaves out links, hidden files and installed packages"`, `npx vitest run test/library.test.ts -t "stops at its limits and says so"` |
 | Preview text or an image | `GET /v1/library/preview` | `npx vitest run test/library.test.ts -t "previews text and images"`, `npx vitest run test/library.test.ts -t "bounds a preview and says why there is none"` |
+| Show a video thumbnail and duration | `GET /v1/library/thumbnail` | `npx vitest run test/library.test.ts` |
 | Read a whole file | `GET /v1/library/content` | `npx vitest run test/library.test.ts -t "sends the whole content of a file that is too large to preview"`, `npx vitest run test/library.test.ts -t "fails the transfer of a file that is cut short, and leaves out what is added meanwhile"` |
 | Attach any file of 1 to 100,000,000 bytes to a message | `PUT /v1/attachments` with a URL-encoded `name` query parameter and raw bytes. Older clients use `POST /v1/attachments` with Base64 for files up to 10,000,000 bytes. | `npx vitest run test/attachments.test.ts` |
 | Delete a file | `DELETE /v1/library` | `npx vitest run test/library.test.ts -t "deletes one file and nothing else"`, `npx vitest run test/library.test.ts -t "does not delete what is not a regular file"` |
