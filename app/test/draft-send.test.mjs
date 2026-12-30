@@ -164,20 +164,24 @@ test("keeps the words typed here and the field another device changed", async ()
   assert.deepEqual([shown().body, shown().to], ["typed here", "lee@example.com"]);
 });
 
-test("serializes page exit with a delayed save and keeps the latest edit until acknowledged", async () => {
-  const { editor, calls, hold } = await open();
-  const release = hold("save");
-  editor.edit({ body: "one" });
-  editor.flush();
-  editor.edit({ body: "two" });
-  editor.leave();
-  assert.deepEqual(calls, [["save", { body: "one" }, 0]]);
-  assert.deepEqual(editor.store.get().unsaved, { body: "two" });
-  await release();
-  assert.deepEqual(calls, [["save", { body: "one" }, 0], ["save", { body: "two" }, 1]]);
-  assert.deepEqual(editor.store.get().unsaved, {});
-  assert.equal(editor.store.get().card.draft.body, "two");
-});
+for (const field of ["body", "subject", "to"]) {
+  test(`leaving during a save serializes subsequent ${field} edits`, async () => {
+    const { editor, calls, hold } = await open();
+    const release = hold("save");
+    editor.edit({ [field]: "one" });
+    editor.flush();
+    for (const value of ["two", "three"]) {
+      editor.edit({ [field]: value });
+      editor.leave();
+      assert.equal(calls.length, 1);
+      assert.deepEqual(editor.store.get().unsaved, { [field]: value });
+    }
+    await release();
+    assert.deepEqual(calls, [["save", { [field]: "one" }, 0], ["save", { [field]: "three" }, 1]]);
+    assert.deepEqual(editor.store.get().unsaved, {});
+    assert.equal(editor.store.get().card.draft[field], "three");
+  });
+}
 
 test("asks for the card once while agentd does not answer", async () => {
   const { editor, calls, hold } = await open();
@@ -454,3 +458,26 @@ test("a transcript larger than the idle cache shares its follow-up edits after n
   assert.deepEqual(sharedEditor("batch-0").store.get().pendingFollowUp, { revision: 5, text: "Keep my reply" });
   first.discardFollowUpEdit();
 });
+
+for (const field of ["body", "subject", "to"]) {
+  for (const choice of ["local", "remote"]) {
+    test(`resolving ${field} in favor of ${choice} preserves every disjoint edit`, async () => {
+      const { editor, set, calls, sync } = await open();
+      editor.edit({ [field]: "Local", cc: "alice@example.com" });
+      set({ draft: { ...mail, [field]: "Remote", bcc: "bob@example.com" } });
+      await sync();
+      await editor.send();
+      assert.equal(calls.some(([name]) => name === "send"), false);
+      const { card, unsaved, conflicts } = editor.store.get();
+      assert.equal(card.draft[field], "Remote");
+      assert.equal(unsaved[field], "Local");
+      assert.deepEqual(conflicts, [field]);
+      editor.resolve(choice);
+      await sync();
+      assert.deepEqual(editor.store.get().card.draft, {
+        ...mail, cc: "alice@example.com", bcc: "bob@example.com", [field]: choice === "local" ? "Local" : "Remote",
+      });
+      assert.deepEqual(editor.store.get().unsaved, {});
+    });
+  }
+}

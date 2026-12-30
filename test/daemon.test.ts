@@ -71,8 +71,10 @@ describe.concurrent('daemon', () => {
   it('can start again after a failed start in the same process', async ({ expect }) => {
     const { daemon } = await startInProcess(makeHome());
     const home = makeHome({ port: Number(new URL(daemon.url).port) });
-    await expect(startInProcess(home)).rejects.toThrow('EADDRINUSE');
-    expect(existsSync(join(home.path, 'slack.sqlite-wal'))).toBe(false);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await expect(startInProcess(home)).rejects.toThrow('EADDRINUSE');
+      expect(existsSync(join(home.path, 'slack.sqlite-wal')), 'attempt ' + attempt).toBe(false);
+    }
     await daemon.stop();
     const { api } = await startInProcess(home);
     expect((await (await Session.create(api)).send('hello')).lastTurn).toMatchObject({ status: 'completed' });

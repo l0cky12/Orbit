@@ -18,10 +18,14 @@ it('keeps a local client together and never combines a partial override with the
   const file = pathToFileURL(join(makeHome().path, 'desktop-client.json'));
   expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id }, file)).toBeNull();
   writeFileSync(file, JSON.stringify(desktop));
-  expect(findClient({}, file)).toEqual({ ...desktop, packaged: true });
-  expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id }, file)).toEqual({ ...desktop, packaged: true });
-  expect(findClient({ [CLIENT_SECRET_NAME]: CLIENT.secret }, file)).toEqual({ ...desktop, packaged: true });
-  expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret }, file)).toEqual(CLIENT);
+  for (const id of [undefined, '  ', CLIENT.id, ` ${CLIENT.id} `]) {
+    for (const secret of [undefined, '  ', CLIENT.secret, ` ${CLIENT.secret} `]) {
+      const stored: Record<string, string> = {};
+      if (id) stored[CLIENT_ID_NAME] = id;
+      if (secret) stored[CLIENT_SECRET_NAME] = secret;
+      expect(findClient(stored, file)).toEqual(id?.trim() && secret?.trim() ? CLIENT : { ...desktop, packaged: true });
+    }
+  }
 });
 
 it('recommends an update only for a rejected packaged client', async ({ expect }) => {

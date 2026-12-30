@@ -62,11 +62,13 @@ test("IME confirmation leaves the picker alone until the next Enter", () => {
     key, ctrlKey, target: new HTMLInputElement(), currentTarget: { querySelector: () => null }, nativeEvent: { isComposing },
     preventDefault: () => prevented++, stopPropagation() {},
   });
-  press("Enter", true);
-  press("1", true, true);
-  press("ArrowDown", true);
-  assert.equal(view.get().prefs, before);
-  assert.equal(prevented, 0);
+  for (const key of ["Enter", "1", "ArrowDown", "ArrowUp"]) {
+    for (const ctrl of [false, true]) {
+      press(key, true, ctrl);
+      assert.equal(view.get().prefs, before);
+      assert.equal(prevented, 0);
+    }
+  }
   press("Enter", false);
   assert.equal(prevented, 1);
   assert.equal(view.get().prefs.model.provider, "anthropic");

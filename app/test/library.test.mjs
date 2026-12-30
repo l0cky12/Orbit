@@ -25,7 +25,7 @@ const files = [
 const items = itemsOf(files, NOW);
 const sort = { by: "Date", order: "Descending", group: "None" };
 const choice = { query: "", filter: "all", sort };
-const shown = (change) => Object.fromEntries([...groupsOf(items, { ...choice, ...change })].map(([name, rows]) => [name, rows.map(({ path }) => path)]));
+const shown = (change, rows = items) => Object.fromEntries([...groupsOf(rows, { ...choice, ...change })].map(([name, rows]) => [name, rows.map(({ path }) => path)]));
 
 const troubleOf = ({ kind, message }) => ({ reason: message, isUnreachable: kind === "unreachable" });
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
@@ -48,9 +48,13 @@ test("a size never rounds up to a thousand of its unit", () => {
 test("files are listed newest first, and by name or oldest first on request", () => {
   assert.deepEqual(shown({})[""].slice(-3), ["charts/cost.png", "archive/plan.md", "notes/plan.md"]);
   assert.deepEqual(shown({ sort: { ...sort, order: "Ascending" } })[""].slice(0, 3), ["notes/plan.md", "archive/plan.md", "charts/cost.png"]);
-  const byName = (order) => shown({ sort: { ...sort, by: "Name", order } })[""];
-  assert.deepEqual(byName("Ascending"), ["charts/cost.png", "data.csv", "Makefile", "archive/plan.md", "notes/plan.md"]);
-  assert.deepEqual(byName("Descending"), ["archive/plan.md", "notes/plan.md", "Makefile", "data.csv", "charts/cost.png"]);
+  for (let i = 0; i < items.length; i++) {
+    const rows = [...items.slice(i), ...items.slice(0, i)];
+    const tied = rows.filter(row => row.name === "plan.md").map(row => row.path);
+    const byName = (order) => shown({ sort: { ...sort, by: "Name", order } }, rows)[""];
+    assert.deepEqual(byName("Ascending"), ["charts/cost.png", "data.csv", "Makefile", ...tied]);
+    assert.deepEqual(byName("Descending"), [...tied, "Makefile", "data.csv", "charts/cost.png"]);
+  }
 });
 
 test("a search looks in the name and the folder, and works together with a filter", () => {

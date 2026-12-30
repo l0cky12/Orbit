@@ -40,7 +40,7 @@ function setup(hasOpenCall = () => false) {
   return { connectors, home };
 }
 
-it.for([undefined, '   '])('offers gh and a token when the GitHub client ID is %j', (clientId, { expect }) => {
+it.for([undefined, '', '   ', '\n\t', '\u00a0'])('offers gh and a token when the GitHub client ID is %j', (clientId, { expect }) => {
   const { connectors } = setup();
   vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', clientId);
   expect(connectors.overview().presets.find(({ id }) => id === 'github')).toMatchObject({

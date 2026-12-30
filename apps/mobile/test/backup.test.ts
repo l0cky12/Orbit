@@ -147,9 +147,11 @@ describe('reading chats', () => {
   });
 
   test('rejects a repeated or empty page before the advertised end without counting the chat', async () => {
-    const same = vi.fn(async () => chat.slice(0, 2));
-    await expect(readConversation({ events: same }, session('a', 99))).rejects.toThrow(/incomplete history/i);
-    expect(same).toHaveBeenCalledTimes(2);
+    for (let size = 1; size <= chat.length; size++) {
+      const same = vi.fn(async () => chat.slice(0, size));
+      await expect(readConversation({ events: same }, session('a', size + 1))).rejects.toThrow(/incomplete history/i);
+      expect(same).toHaveBeenCalledTimes(2);
+    }
     const onRead = vi.fn();
     const incomplete = readConversations({ events: async () => [] }, [session('a', 9)], onRead);
     await expect(incomplete).rejects.toBeInstanceOf(DaemonError);

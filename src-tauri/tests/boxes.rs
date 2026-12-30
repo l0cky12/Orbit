@@ -9,6 +9,16 @@ fn research() -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn checking_a_host_preserves_the_optional_fingerprint() {
+    let full = "AB:".repeat(31) + "01";
+    for answer in [json!({}), json!({ "certificate": null }), json!({ "certificate": "00:AF" }), json!({ "certificate": full })] {
+        let expected = answer["certificate"].as_str().map(str::to_owned);
+        let daemon = Daemon::answering(move |_| (200, answer.clone())).await;
+        assert_eq!(daemon.client.check_box_host(json!({"name": "lab"})).await.unwrap(), expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_overview_shows_hosts_that_answer_and_hosts_that_do_not() {
     let hosts = json!([
         {

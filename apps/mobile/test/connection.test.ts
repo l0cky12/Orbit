@@ -74,7 +74,13 @@ test('unsent messages of one computer do not follow you to another', async () =>
   expect(connection.unsent.store.get().byChat).toEqual({});
 });
 
-test.each(['not json', '{"s1":{"text":1}}'])('starts without unsent messages when the saved ones are damaged: %s', async (text) => {
+test.each([
+  { text: 'not json', readable: false },
+  { text: '{', readable: false },
+  { text: '{"s1":{"text":1}}', readable: true },
+  { text: '{"s1":null}', readable: true },
+  { text: '{"s1":7,"s2":false}', readable: true },
+])('starts without unsent messages when the saved ones are damaged: $text', async ({ text, readable }) => {
   const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': text });
   const read = vi.spyOn(vault, 'read');
   const connection = createConnection({ vault, ...healthy().network });
@@ -84,11 +90,11 @@ test.each(['not json', '{"s1":{"text":1}}'])('starts without unsent messages whe
   expect(connection.unsent.store.get().byChat).toEqual({});
   connection.unsent.keep('other', unsentMessage);
   await connection.unsent.flush();
-  if (text === 'not json') {
+  if (!readable) {
     expect(vault.saved['orbit.unsent']).toBe(text);
     expect(connection.unsent.store.get().saving).toBe('failed');
   } else {
-    expect(JSON.parse(vault.saved['orbit.unsent']!)).toEqual({ s1: { text: 1 }, other: unsentMessage });
+    expect(JSON.parse(vault.saved['orbit.unsent']!)).toEqual({ ...JSON.parse(text), other: unsentMessage });
   }
 });
 

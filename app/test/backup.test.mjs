@@ -373,3 +373,20 @@ test("splitting one conversation also budgets the extra copy metadata", () => {
   assert.ok(file.parts.every((part) => !part.warning));
   assert.match(file.warning, /shared 2 MiB limit/);
 });
+
+test("splitting a workspace preserves the exact message sequence for every UTF-8 width", async () => {
+  for (const char of ["x", "é", "界", "𠀀"]) {
+    const chunk = char.repeat(Math.ceil(750_000 / Buffer.byteLength(char)));
+    const chat = ready(...[1, 2, 3].map(i => said(i + chunk)));
+    const file = exportWorkspace(worldOf({ pip: chat }), now);
+    const restored = [];
+    for (const part of file.parts ?? [file]) {
+      const blob = new Blob([part.text]);
+      assert.ok(blob.size <= 2 * MB, `${char}: ${blob.size} bytes`);
+      const result = await readImport(blob, 2);
+      assert.equal(result.ok, true, result.reason);
+      restored.push(...result.conversations.flatMap(conversation => conversation.items));
+    }
+    assert.deepEqual(restored, chat.items);
+  }
+});

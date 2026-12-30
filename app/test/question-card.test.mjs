@@ -108,7 +108,17 @@ test("a failed question cannot hide the next tool start or result during replay"
   const running = addEvents(emptyChat, events.slice(0, -1));
   assert.deepEqual(running.items.at(-1).steps, [{ label: "Running", active: true }]);
   const replay = addEvents(emptyChat, events);
-  assert.deepEqual(replay, events.reduce((chat, next) => addEvents(chat, [next]), emptyChat));
+  for (let mask = 0; mask < 2 ** (events.length - 1); mask++) {
+    let chat = emptyChat;
+    let start = 0;
+    for (let end = 1; end <= events.length; end++) {
+      if (end === events.length || (mask & (1 << (end - 1)))) {
+        chat = addEvents(chat, events.slice(start, end));
+        start = end;
+      }
+    }
+    assert.deepEqual(chat, replay, `batch boundaries ${mask.toString(2)}`);
+  }
   assert.deepEqual(kinds(replay), ["text", "tool done"]);
   assert.deepEqual(replay.items.at(-1).steps, [{ label: "ready", done: true }]);
 });

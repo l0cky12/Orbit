@@ -194,11 +194,16 @@ test("the speaker menu distinguishes bots with identical names", async ({ page }
 test("room Find spans an inline mention and highlights the whole phrase", async ({ page }) => {
   await openReviewRoom(page, ["Alex", "Alex May"]);
   await page.locator("#composer-input").press("Control+f");
-  const query = "@Alex May I get the report?";
-  await expect(page.locator(".from-user .bubble")).toHaveText(query);
-  await page.locator("#find-input").fill(query);
-  await expect(page.locator("#find-count")).toHaveText("1/1");
-  expect(await page.evaluate(() => String(Array.from(CSS.highlights.get("find-current")!)[0]))).toBe(query);
+  const text = "@Alex May I get the report?";
+  await expect(page.locator(".from-user .bubble")).toHaveText(text);
+  for (const start of [0, 1, 4]) {
+    for (const end of [5, 7, text.length]) {
+      const query = text.slice(start, end);
+      await page.locator("#find-input").fill(query);
+      await expect(page.locator("#find-count")).toHaveText("1/1");
+      await expect.poll(() => page.evaluate(() => String(Array.from(CSS.highlights.get("find-current") ?? [])[0]))).toBe(query);
+    }
+  }
 });
 
 test("a removed mention stops sending after reload and leaves the draft editable", async ({ page }) => {

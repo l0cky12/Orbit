@@ -350,18 +350,22 @@ describe.concurrent('a turn on a CLI subscription', () => {
     await expect(provider.complete(request, new AbortController().signal)).rejects.toThrow(RequestRejected);
   });
 
-  it('runs the Claude Code alias for a rejected model only when the live listing maps that alias to it', async ({ expect }) => {
+  it.for([
+    ['claude-sonnet-5-6', 'sonnet'],
+    ['claude-opus-5-6', 'opus'],
+    ['claude-haiku-4-5-20251001', 'haiku'],
+  ] as const)('retries a rejected %s once with its listed alias %s', async ([id, alias], { expect }) => {
     const home = makeHome();
-    const stubs = installStubs(home, { claude: { replies: [says('hello')], rejects: ['claude-sonnet-5', 'claude-sonnet-5-6', 'claude-fable-5-1'] } });
+    const stubs = installStubs(home, { claude: { replies: [says('hello')], rejects: ['claude-sonnet-5', id, 'claude-fable-5-1'] } });
     const runner = new CliRunner(home.path, [stubs.directory]);
     const turnModels = () => stubs.recorded('claude').map(modelOf);
     const complete = (model: string) => new CliProvider(claudeCli, runner, { model }).complete(request, new AbortController().signal);
-    expect(await complete('claude-sonnet-5-6')).toMatchObject({ model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'hello' }], stopReason: 'end_turn' });
-    expect(turnModels()).toEqual(['claude-sonnet-5-6', 'sonnet']);
+    expect(await complete(id)).toMatchObject({ model: alias === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1', content: [{ type: 'text', text: 'hello' }], stopReason: 'end_turn' });
+    expect(turnModels()).toEqual([id, alias]);
     for (const unmatched of ['claude-sonnet-5', 'claude-fable-5-1']) {
       await expect(complete(unmatched)).rejects.toThrow(`There's an issue with the selected model (${unmatched})`);
     }
-    expect(turnModels()).toEqual(['claude-sonnet-5-6', 'sonnet', 'claude-sonnet-5', 'claude-fable-5-1']);
+    expect(turnModels()).toEqual([id, alias, 'claude-sonnet-5', 'claude-fable-5-1']);
     stubs.set('claude', { replies: [{ error: 'overloaded' }] });
     await expect(complete('claude-opus-5-6')).rejects.toThrow('overloaded');
     expect(turnModels().slice(4)).toEqual(['claude-opus-5-6']);

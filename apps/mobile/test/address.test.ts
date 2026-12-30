@@ -31,3 +31,14 @@ test.each([
 ])('refuses %s', (typed, problem) => {
   expect(parseAddress(typed)).toEqual({ ok: false, problem: expect.stringMatching(problem) });
 });
+
+test('bare relay names keep the explicit port with or without trailing slashes', () => {
+  for (const host of ['cafe', 'my-computer', 'localhost', '[::1]', '100.64.0.1']) {
+    for (const port of [7718, 8000, 65535]) {
+      const url = `http://${host}:${port}`;
+      for (const end of ['', '/', '//']) {
+        expect(parseAddress(` ${host}:${port}${end} `)).toEqual({ ok: true, url });
+      }
+    }
+  }
+});

@@ -93,11 +93,15 @@ test('an edit starts without secrets and leaves out the ones that were not typed
 });
 
 test('an email edit preserves addresses with the same display text but different fields', () => {
-  const shipping = { ...home, street: '10 Main', street2: 'Suite 2' };
-  const billing = { ...home, street: '10 Main, Suite 2', street2: '' };
-  const draft = draftOf({ ...contact, shipping, billing });
-  expect(draft.isBillingSame).toBe(false);
-  expect(bodyOf(withValues(draft, { email: 'changed@example.com' }), false)).toMatchObject({ shipping, billing, email: 'changed@example.com' });
+  for (const extra of ['Suite 2', 'Étage 3', 'Unit A, Building B']) {
+    const split = { ...home, street: '10 Main', street2: extra };
+    const single = { ...home, street: '10 Main, ' + extra, street2: '' };
+    for (const [shipping, billing] of [[split, single], [single, split]] as const) {
+      const draft = draftOf({ ...contact, shipping, billing });
+      expect(draft.isBillingSame).toBe(false);
+      expect(bodyOf(withValues(draft, { email: 'changed@example.com' }), false)).toMatchObject({ shipping, billing, email: 'changed@example.com' });
+    }
+  }
 });
 
 test('a billing address can follow the shipping address, and an empty address is none', () => {

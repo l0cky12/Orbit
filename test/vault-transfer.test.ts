@@ -14,7 +14,7 @@ function storeIn(home: string) {
 }
 
 describe('Vault transfer', () => {
-  it('remembers a newer timestamp after a phone number changes back', async ({ expect }) => {
+  it.for(['123', '132', '213', '231', '312', '321'])('restores the newest phone number and timestamp in order %s', async (order, { expect }) => {
     const home = makeHome();
     const store = storeIn(home.path);
     const first = {
@@ -22,21 +22,21 @@ describe('Vault transfer', () => {
       fields: { category: 'contact', fullName: 'Ana', email: 'ana@example.test', phone: 'A', shipping: null, billing: null },
     } satisfies Entry;
     const newest = { ...first, handle: 'REMOTE', lastUsed: null, updatedAt: '2026-01-03T00:00:00.000Z' };
-    await store.restore([first]);
-    await store.restore([newest]);
-    await store.restore([{ ...first, fields: { ...first.fields, phone: 'B' }, updatedAt: '2026-01-02T00:00:00.000Z' }]);
+    const middle = { ...first, fields: { ...first.fields, phone: 'B' }, updatedAt: '2026-01-02T00:00:00.000Z' };
+    const versions = [first, middle, newest];
+    for (const index of order) await store.restore([versions[Number(index) - 1]!]);
     const reopened = storeIn(home.path);
-    const expected = [{ ...first, updatedAt: newest.updatedAt }];
+    const expected = [{ ...versions[Number(order[0]) - 1]!, fields: newest.fields, updatedAt: newest.updatedAt }];
     expect(await reopened.entries()).toEqual(expected);
     expect(await reopened.restore([newest])).toEqual({ added: 0, updated: 0, unchanged: 1 });
     expect(await reopened.entries()).toEqual(expected);
   });
 
-  it('preserves quoted line endings when importing CSV with mixed record separators', async ({ expect }) => {
+  it.for(['\r\n', '\n', '\r'])('preserves quoted line endings after a CSV header ending in %j', async (ending, { expect }) => {
     const home = makeHome();
     const store = storeIn(home.path);
     const password = 'first\r\nsecond\rthird\nfourth';
-    const csv = `name,url,username,password\r\nShop,https://shop.test,ana,"${password}"\r\nShop,https://shop.test,bo,other\rShop,https://shop.test,cy,last\n`;
+    const csv = `name,url,username,password${ending}Shop,https://shop.test,ana,"${password}"\r\nShop,https://shop.test,bo,other\rShop,https://shop.test,cy,last\n`;
     expect(await store.import(csv, [0, 1, 2], [])).toEqual({ added: 3, updated: 0, unchanged: 0 });
     const entries = await storeIn(home.path).entries();
     expect(entries.map(({ fields }) => fields.category === 'login' && fields.password)).toEqual([password, 'other', 'last']);

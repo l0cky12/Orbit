@@ -62,3 +62,20 @@ test("a routine made after Start over shows under a Bot that had one before, and
   late(listingOf("old", botId));
   assert.deepEqual(shown(), { routines: ["new"], runs: ["run-new"] });
 });
+
+test("only fresh listings affect routines and runs in any delivery order after reset", async () => {
+  for (let mask = 0; mask < 8; mask++) {
+    const { botId, late, fresh, shown } = await startOverWith(bot => listingOf("old", bot));
+    let expected = nothing;
+    for (let i = 0; i < 3; i++) {
+      const id = `routine-${i}`;
+      if (mask & (1 << i)) {
+        fresh(listingOf(id, botId));
+        expected = { routines: [id], runs: [`run-${id}`] };
+      } else {
+        late(listingOf(id, botId));
+      }
+      assert.deepEqual(shown(), expected, `fresh mask ${mask}, delivery ${i}`);
+    }
+  }
+});

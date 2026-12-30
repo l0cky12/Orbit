@@ -382,3 +382,22 @@ it('keeps the database and its write-ahead log private', ({ expect }) => {
   closeLater(openDatabase(path));
   checkFiles();
 });
+
+it('leaves every byte intact on repeated refusals of a newer database', ({ expect }) => {
+  for (const journal of ['DELETE', 'WAL']) {
+    for (const version of [CURRENT + 1, 2_147_483_647]) {
+      const path = makePath();
+      const future = new Database(path);
+      future.pragma('journal_mode = ' + journal);
+      future.exec("CREATE TABLE inbox (message TEXT); INSERT INTO inbox VALUES ('pending 🪐')");
+      future.pragma('user_version = ' + version);
+      future.close();
+      const before = readFileSync(path);
+      for (let retry = 0; retry < 2; retry++) {
+        expect(() => openDatabase(path)).toThrow('the database has version ' + version);
+        expect(readFileSync(path).equals(before), journal + ' v' + version).toBe(true);
+        expect(backupsOf(path)).toEqual([]);
+      }
+    }
+  }
+});

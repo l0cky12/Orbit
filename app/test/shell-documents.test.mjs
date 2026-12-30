@@ -15,10 +15,14 @@ test("one failed document is protected without disabling the others", async () =
   const storage = await openShellStorage((problem) => trouble.push(problem));
   assert.equal(storage.getItem("one"), "first");
   assert.equal(storage.getItem("two"), "second");
-  assert.throws(() => storage.getItem("bad"), /bad.*permission denied/);
-  assert.deepEqual(trouble, ["unreadable"]);
-  assert.throws(() => storage.setItem("bad", "default"));
-  assert.throws(() => storage.removeItem("bad"));
+  for (const readFirst of [true, false]) {
+    if (readFirst) assert.throws(() => storage.getItem("bad"), /bad.*permission denied/);
+    assert.throws(() => storage.setItem("bad", "default"));
+    assert.throws(() => storage.removeItem("bad"));
+    if (!readFirst) assert.throws(() => storage.getItem("bad"), /bad.*permission denied/);
+    await storage.refresh();
+  }
+  assert.deepEqual(trouble, Array(3).fill("unreadable"));
   storage.setItem("one", "new");
   storage.removeItem("two");
   assert.equal(await storage.settled("two"), true);
@@ -28,15 +32,25 @@ test("one failed document is protected without disabling the others", async () =
   assert.equal(storage.getItem("bad"), "recovered");
 });
 
-test("a failed recovery name lookup leaves the malformed original alone", async () => {
-  const disk = { orbit: "{", "orbit.unreadable": { error: "permission denied" } };
-  answers.load_documents = () => disk;
-  const storage = await openShellStorage(() => {});
-  const { openDocument } = await load("/src/lib/storage.ts");
-  const trouble = [];
-  const doc = openDocument({ storage: () => storage, key: "orbit", version: 1, parse: (x) => x, onTrouble: (problem) => trouble.push(problem) });
-  assert.equal(doc.read(), null);
-  assert.deepEqual(trouble, ["unsaved"]);
-  assert.equal(doc.write("defaults"), false);
-  assert.equal(storage.getItem("orbit"), "{");
-});
+for (const copies of [0, 1, 3]) {
+  test(`a failed recovery lookup after ${copies} backups leaves every copy intact`, async () => {
+    const disk = { orbit: "{" };
+    for (let n = 1; n <= copies + 1; n++) {
+      disk[n === 1 ? "orbit.unreadable" : `orbit.unreadable-${n}`] = n <= copies ? "old" : { error: "permission denied" };
+    }
+    const before = { ...disk };
+    answers.load_documents = () => disk;
+    answers.save_document = ({ key, text }) => void (disk[key] = text);
+    answers.remove_document = ({ key }) => void delete disk[key];
+    const storage = await openShellStorage(() => {});
+    const { openDocument } = await load("/src/lib/storage.ts");
+    const trouble = [];
+    const doc = openDocument({ storage: () => storage, key: "orbit", version: 1, parse: (x) => x, onTrouble: (problem) => trouble.push(problem) });
+    assert.equal(doc.read(), null);
+    assert.deepEqual(trouble, ["unsaved"]);
+    assert.equal(doc.write("defaults"), false);
+    assert.equal(storage.getItem("orbit"), "{");
+    assert.equal(await storage.settled("orbit"), false);
+    assert.deepEqual(disk, before);
+  });
+}

@@ -123,3 +123,14 @@ test('neither side of a routing notice offers Reply or an inferred Ask again', (
   expect(resend(state, 'Which request?')).toBeUndefined();
   expect(state.transcript.entries.map(replyQuoteOf)).toEqual(['A', 'Done', 'Follow up', null, null]);
 });
+
+test('Ask again follows the final reply across all three-turn completion orders', () => {
+  for (const order of ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']) {
+    const state = shown([
+      ...Array.from('abc', turnId => ({ ...asked('Ask ' + turnId), turnId })),
+      ...Array.from(order).flatMap(turnId => [{ ...replied('Done ' + turnId), turnId }, { ...ended, turnId }]),
+    ]);
+    const last = order.at(-1);
+    expect(resendTextOf(state, idOf(state, 'Done ' + last)), order).toBe('Ask ' + last);
+  }
+});

@@ -53,17 +53,20 @@ test("a due reminder uses a private desktop preview and stays quiet in the activ
   assert.equal(notices.length, 1);
 
   const { openRoom, closeRoom } = await load("/src/components/multi-agent/state.ts");
-  openRoom("room");
-  t.mock.timers.tick(12000);
-  await flush();
-  assert.equal(notices.length, 2);
-  assert.equal(currentBot().unread, true);
-  closeRoom();
-  core.updateBot({ botId: bot.id, patch: { unread: false } });
-  t.mock.timers.tick(12000);
-  await flush();
-  assert.equal(notices.length, 2);
-  assert.equal(!!currentBot().unread, false);
+  for (const inRoom of [true, false]) {
+    if (inRoom) openRoom("room");
+    else closeRoom();
+    for (const focused of [true, false]) {
+      page.focused = focused;
+      core.updateBot({ botId: bot.id, patch: { unread: false } });
+      const before = notices.length;
+      t.mock.timers.tick(12000);
+      await flush();
+      assert.equal(notices.length - before, Number(inRoom || !focused));
+      assert.equal(!!currentBot().unread, inRoom);
+    }
+  }
+  page.focused = true;
 });
 
 test("task wall time survives the spring gap for tomorrow and for an undated task", async (t) => {

@@ -648,10 +648,25 @@ check("text on every accent is readable in light and dark", async (t) => {
   equal(accents.length, 9, "accent swatches");
   equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
 });
+check("Boxes keeps the last scan when returning from host setup or bot assignments", async (t) => {
+  await t.evaluate('Orbit.openSettings("boxes")');
+  const status = ".box-platforms [role=status]";
+  await t.see(status, "Detected on this PC");
+  await t.act("scan");
+  await t.see(status, "Detected just now");
+  for (const action of ["add-host", "roster"]) {
+    await t.act(action);
+    await t.click(".box-bar button.box-text");
+    await t.see(status, "Detected");
+    equal(await t.evaluate(`document.querySelector(${js(status)}).innerText`), "Detected just now", action);
+  }
+});
 check("Permissions keeps a connected app block after reopening Settings", async (t) => {
   const open = async () => {
     await t.key(",", { ctrl: true });
     await t.click('.settings-nav [data-page="permissions"]');
+    await t.until('document.querySelector(".permissions")');
+    for (const key of ["reads", "writes"]) equal(await has(t, `.permissions [data-toggle="${key}"]`), false, key);
     await t.see(".permissions", "Never allow");
   };
   const rule = "Never create Calendar events";

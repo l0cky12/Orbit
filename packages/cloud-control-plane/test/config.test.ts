@@ -8,12 +8,15 @@ import { baseEnv } from './env.ts';
 
 describe('the configuration', () => {
   it('requires a positive multiple of 256 for Fly memory', () => {
-    for (const FLY_MEMORY_MB of ['0', '-256', '257']) {
-      expect(() => readConfig({ ...baseEnv, FLY_MEMORY_MB })).toThrow('FLY_MEMORY_MB');
-    }
     expect(readConfig(baseEnv)).toMatchObject({ FLY_MEMORY_MB: 2048 });
-    expect(readConfig({ ...baseEnv, FLY_MEMORY_MB: '2048' })).toMatchObject({ FLY_MEMORY_MB: 2048 });
-    expect(readConfig({ ...baseEnv, FLY_MEMORY_MB: '256' })).toMatchObject({ FLY_MEMORY_MB: 256 });
+    for (const blocks of [-1, 0, 1, 2, 4, 8, 16, 32]) {
+      for (const offset of [-1, 0, 1]) {
+        const memory = 256 * blocks + offset;
+        const read = () => readConfig({ ...baseEnv, FLY_MEMORY_MB: String(memory) });
+        if (blocks > 0 && offset === 0) expect(read()).toMatchObject({ FLY_MEMORY_MB: memory });
+        else expect(read).toThrow('FLY_MEMORY_MB');
+      }
+    }
   });
 
   it('has the documented quotas, and keeps old prices on their plan', () => {

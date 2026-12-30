@@ -169,7 +169,7 @@ test('drops a request for a missing Bot but waits for explicit discard of a refu
   expect([gone.left.size, large.left.size]).toEqual([0, 0]);
 });
 
-test.each([502, 429, 503])('keeps an image after transient status %i', async (refuseWith) => {
+test.each([408, 425, 429, 500, 502, 503, 504])('keeps an image after transient status %i', async (refuseWith) => {
   const { run, left, images, messages, allowUpload } = setup({ '1.json': { text: 'Caption', image: '1.jpg' } }, { refuse: '/v1/attachments', refuseWith });
   await expect(run()).rejects.toBeInstanceOf(DaemonError);
   expect(left.size).toBe(1);
@@ -212,9 +212,9 @@ test('a shortcut stays queued until the outbox accepts it and never posts twice'
   expect(left.size).toBe(0);
 });
 
-test('a crash after outbox acceptance does not start a second chat', async () => {
-  const { run, left, messages, unsent } = setup({ '1.json': { text: 'Go' } });
-  unsent.keep('created', { text: 'Go', turnId: 'inbox-1', problem: null });
+test.each(['1', 'request-2', 'a.b'])('a crash after outbox acceptance of %s does not start a second chat', async id => {
+  const { run, left, messages, unsent } = setup({ [id + '.json']: { text: 'Go' } });
+  unsent.keep('created', { text: 'Go', turnId: 'inbox-' + id, problem: null });
   expect(await run()).toMatchObject({ sent: 'created' });
   expect(left.size).toBe(0);
   expect(messages()).toEqual([]);

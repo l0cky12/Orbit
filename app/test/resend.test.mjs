@@ -154,3 +154,41 @@ test("simulated messages retain their turn association after saving", async t =>
   const answer = items.at(-1);
   assert.deepEqual(resendOf(items, answer.id), { label: "Ask again", text: "Which train?" });
 });
+
+test("copying emphasized prose preserves embedded literal operators", () => {
+  for (const code of ["x * y", "x ** 2", "**bold**", "# heading", "a | b", "\uE000"]) {
+    for (const emphasis of ["*", "**"]) {
+      const md = emphasis + "Use `" + code + "` now" + emphasis;
+      assert.equal(plainText(said("b1", "bot", md)), `Use ${code} now`, md);
+    }
+  }
+});
+
+test("copying fenced code preserves initial indentation and operators", () => {
+  for (const indent of [" ", "    ", "\t", "\t  "]) {
+    for (const expr of ["x ** 2", "a * b", "# comment"]) {
+      const code = indent + expr + "\n" + indent + "return x";
+      assert.equal(plainText(said("b1", "bot", "```python\n" + code + "\n```")), code);
+    }
+  }
+});
+
+test("copying multiple powers alongside bold prose keeps every exponent", () => {
+  for (let count = 2; count <= 8; count++) {
+    const powers = Array.from({ length: count }, (_, i) => `x ** ${i + 2}`).join("\n");
+    assert.equal(plainText(said("b1", "bot", powers + "\n**Important**")), powers + "\nImportant");
+  }
+});
+
+test("Ask again follows the original prompt for every completion order and replay split", () => {
+  const prompts = ["a", "b", "c"].map((id, i) => event(i + 1, "turn_started", id, { text: "Ask " + id }));
+  for (const order of ["abc", "acb", "bac", "bca", "cab", "cba"]) {
+    const events = [...prompts, ...Array.from(order, (id, i) => reply(i + 4, id))];
+    for (let split = 0; split <= events.length; split++) {
+      const first = addEvents(emptyChat, events.slice(0, split));
+      const { items } = addEvents(first, events.slice(split));
+      assert.deepEqual(resendOf(items, "t6"), { label: "Ask again", text: "Ask " + order.at(-1) }, `${order} split ${split}`);
+      assert.equal(resendOf(items, "t5"), null);
+    }
+  }
+});

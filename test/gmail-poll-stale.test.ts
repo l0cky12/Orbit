@@ -105,7 +105,7 @@ class FakeGoogle {
 }
 
 /** The real path of a Gmail trigger: Pollers, GoogleApps, GoogleAccounts, fetch and a database. Only Google is on loopback. */
-async function makeRig(google: FakeGoogle, { ended = null }: { ended?: 'missing' | null } = {}) {
+async function makeRig(google: Pick<FakeGoogle, 'origin'>, { ended = null }: { ended?: 'missing' | null } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
   const home = mkdtempSync(join(tmpdir(), 'orbit-stale-gmail-'));
@@ -314,6 +314,19 @@ describe('the access renewals of a Gmail read', () => {
     return { google, rig, first, tick: (seconds: number) => void (skew += seconds * 1000) };
   }
   const historyReads = (google: FakeGoogle) => google.requests.filter((name) => name === 'history').length;
+
+  it.for([-1, 0, 1])('shares one renewal across a history read and a 401 at threshold %i seconds', async (offset, { expect }) => {
+    const { google, rig, first, tick } = await ready();
+    tick(3600 - THRESHOLD_S + offset);
+    google.unauthorized = (name, nth) => name === 'history' && nth === 2;
+    await rig.poll(2);
+    expect(google.tokens - first.tokens).toBe(1);
+    expect(historyReads(google) - first.history).toBe(offset < 0 ? 2 : 1);
+    expect(rig.problem() === null).toBe(offset < 0);
+    await rig.poll(4);
+    expect(rig.problem()).toBeNull();
+    expect(rig.senders()).toEqual(ALL);
+  });
 
   it('counts the first token as an acquisition and a 401 on a cached token as one renewal', async ({ expect }) => {
     const { google, rig, first } = await ready();
@@ -578,4 +591,29 @@ describe('a Gmail read whose connection drops', () => {
       expect(rig.problem()).not.toBeNull();
     });
   });
+});
+
+it('allows one socket retry only for Gmail poll reads, even after token renewal', async ({ expect }) => {
+  const rig = await makeRig({ origin: 'https://gmail.example' });
+  const ask = rig.google();
+  let tokens = 0;
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  onTestFinished(() => fetch.mockRestore());
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET', 'ENOTFOUND', 'ETIMEDOUT']) {
+    for (const method of ['GET', 'POST'] as const) {
+      for (const renew of [false, true]) {
+        const before = tokens;
+        let attempts = 0;
+        fetch.mockImplementation(async url => {
+          if (String(url).endsWith('/token')) return Response.json({ access_token: 'test-access-' + ++tokens, expires_in: 3600 });
+          if (++attempts === 1 && renew) return new Response(null, { status: 401 });
+          throw new TypeError('fetch failed', { cause: { code } });
+        });
+        await expect(ask({ api: 'gmail', method, path: '/users/me/history' })).rejects.toThrow('fetch failed');
+        const repeat = method === 'GET' && (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET');
+        expect(attempts, [code, method, renew].join(' ')).toBe(1 + Number(renew) + Number(repeat));
+        expect(tokens - before).toBe(Number(!before) + Number(renew));
+      }
+    }
+  }
 });

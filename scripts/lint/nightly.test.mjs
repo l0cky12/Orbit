@@ -26,9 +26,13 @@ test('a missing nightly commit falls back to recent changes without claiming a c
   assert.deepEqual(changesSince('0'.repeat(40), 'HEAD'), recent);
   assert.deepEqual(changesSince('HEAD', 'HEAD'), { compared: true, changes: [] });
 
-  const text = page({ outcome: 'good', good: [build('20261231', 9)], changes: [change], compared: false });
-  assert.match(text, /latest changes in this build/);
-  assert.doesNotMatch(text, /Since the last good nightly|first nightly/);
+  for (const changes of [[], [change], [change, { ...change, number: 8, steps: [] }]]) {
+    const good = [build('20261231', 9)];
+    const text = page({ outcome: 'good', good, changes, compared: false });
+    assert.match(text, /latest changes in this build/);
+    assert.doesNotMatch(text, /Since the last good nightly|first nightly/);
+    assert.match(page({ outcome: 'good', good, changes, compared: true }), /Since the last good nightly/);
+  }
 });
 
 test('reads the steps under Try it and nothing else', () => {

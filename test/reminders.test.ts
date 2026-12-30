@@ -113,6 +113,33 @@ it('compares task dates, catches the local day, then closes on exact completion 
   expect(await step(now + 72 * hour)).toEqual([finished]);
 });
 
+it.for([0, 1, 30 * 60_000])('waits a full retry interval after a failed task check lasting %i ms', async (elapsed, { expect }) => {
+  const { save, service, sources, reopen } = setup();
+  await save({ kind: 'task', link, date: '2030-02-02' });
+  const due = now + 25 * hour;
+  const retry = due + elapsed + 30 * 60_000;
+  vi.useFakeTimers({ toFake: ['Date'], now: due });
+  try {
+    sources.check = async () => {
+      vi.setSystemTime(due + elapsed);
+      throw new Error('offline');
+    };
+    service.tick();
+    await service.settled();
+    const { step, service: restarted } = reopen();
+    const check = vi.fn(async () => ({ ended: false, date: '2030-02-02' }));
+    sources.check = check;
+    expect(await step(retry - 1)).toMatchObject([{ notice: 'unavailable' }]);
+    expect(check).not.toHaveBeenCalled();
+    expect(await step(retry)).toMatchObject([{ notice: 'due' }]);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(restarted.claim(retry).bots).toEqual(['pip']);
+    expect(restarted.claim(retry).bots).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('does not infer availability or completion from a failed read or race a stop', async ({ expect }) => {
   const { save, act, sources, service, step } = setup();
   await save({ kind: 'task', link, date: '2030-02-02', onlyChanges: true });
@@ -341,4 +368,25 @@ it('retains 02:30 independently of the day a dated or undated task is saved', as
   sources.check = async () => ({ ended: false, date: '2026-03-09' });
   const [, dated] = await act(action(undated!, 'check'), spring + hour);
   expect(dated?.due).toBe(tomorrow?.due);
+});
+
+it('keeps one undo deadline through any mix of failed and successful snooze checks', async ({ expect }) => {
+  for (let mask = 0; mask < 8; mask++) {
+    const { save, step, act, sources, reopen } = setup();
+    const online = sources.check;
+    await save({ kind: 'task', link, date: '2030-02-02' });
+    const due = now + 25 * hour;
+    const [item] = await step(due);
+    const [later] = await act({ ...action(item!, 'later'), until: due + hour }, due);
+    let current = later!;
+    for (const [i, elapsed] of [1, 30_000, 59_998].entries()) {
+      sources.check = mask & (1 << i) ? online : async () => { throw new Error('offline'); };
+      current = (await act(action(current, 'check'), due + elapsed))[0]!;
+      expect(current, 'mask ' + mask + ' step ' + i).toMatchObject({ undoUntil: due + 60_000, snooze: due + hour });
+    }
+    sources.check = online;
+    const restored = await reopen().act(action(current, 'undo'), due + 59_999);
+    expect(restored).toMatchObject([{ notice: 'due', undoUntil: 0 }]);
+    expect(restored[0]?.snooze).toBeUndefined();
+  }
 });

@@ -198,18 +198,25 @@ test("nothing is polled when no sign-in waits", async () => {
   assert.equal(polls, 0);
 });
 
-test("a retry clears the previous startup error while checking providers", async () => {
-  const answers = [() => Promise.reject(new Error("agentd is not running")), async () => sampleOverview];
-  const providers = createProviders({ providerOverview: () => answers.shift()() }, troubleOf);
-  await providers.load();
-  assert.equal(providers.get().trouble, "agentd is not running");
-
-  const retry = providers.load();
-  assert.equal(providers.get().checking, true);
-  assert.equal(providers.get().trouble, null);
-  await retry;
-  assert.equal(providers.get().checking, false);
-  assert.equal(providers.get().overview, sampleOverview);
+test("each startup retry clears the previous error until the provider check settles", async () => {
+  for (const failures of [1, 2, 5]) {
+    let attempts = 0;
+    const providers = createProviders({
+      providerOverview: async () => {
+        if (++attempts <= failures) throw new Error(`agentd is not running (${attempts})`);
+        return sampleOverview;
+      },
+    }, troubleOf);
+    for (let i = 1; i <= failures + 1; i++) {
+      const retry = providers.load();
+      assert.equal(providers.get().checking, true);
+      assert.equal(providers.get().trouble, null);
+      await retry;
+      assert.equal(providers.get().checking, false);
+      assert.equal(providers.get().trouble, i <= failures ? `agentd is not running (${i})` : null);
+    }
+    assert.equal(providers.get().overview, sampleOverview);
+  }
 });
 
 test("a failed check keeps the last overview and shows the trouble", async () => {

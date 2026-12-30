@@ -42,7 +42,12 @@ beforeAll(async () => {
   if (!existsSync(entry)) throw new Error('Build the daemon first: run `npm ci && npm run build` in the root of the repository.');
   writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
   writeFileSync(join(home, 'secrets.json'), '{}', { mode: 0o600 });
-  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home, DBUS_SESSION_BUS_ADDRESS: NO_KEYRING }, stdio: 'ignore' });
+  // The skill list must not depend on what the developer installed.
+  const env = {
+    ...process.env, AGENTD_HOME: home, DBUS_SESSION_BUS_ADDRESS: NO_KEYRING, HOME: home, USERPROFILE: home,
+    CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, GROK_HOME: undefined, OPENCODE_CONFIG_DIR: undefined, XDG_CONFIG_HOME: undefined,
+  };
+  daemon = spawn(process.execPath, [entry], { env, stdio: 'ignore' });
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
   await vi.waitFor(() => expect(existsSync(join(home, 'endpoint.json'))).toBe(true), wait);
@@ -124,8 +129,10 @@ test('memories list and delete, and adding one works', async () => {
   await chat.decide(callsOf(chat.store.get().transcript)[0]!.id, 'approve');
   await vi.waitFor(async () => expect((await client.memories()).map(({ text }) => text)).toContain('likes tea'), wait);
   chat.pause();
-  await client.addMemory('drinks coffee too');
-  expect((await client.memories()).map(({ text }) => text)).toContain('drinks coffee too');
+  for (const text of ['drinks coffee too', 'prefers café au lait', '好きな色は青']) {
+    const { id } = await client.addMemory(text);
+    expect(await client.memories()).toContainEqual(expect.objectContaining({ id, text }));
+  }
   for (const { id } of await client.memories()) await client.removeMemory(id);
   expect(await client.memories()).toEqual([]);
 });

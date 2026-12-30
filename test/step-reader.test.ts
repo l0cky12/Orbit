@@ -275,15 +275,15 @@ describe('stepReader', () => {
     expect(step()).toEqual(log.read('s'));
   });
 
-  it('keeps nothing from a transaction that rolls back, and does not skip rows that reuse its sequence numbers', ({ expect }) => {
+  it.for([1, 2, 4, 16])('drops %i rolled-back turns before their sequence numbers are reused', (turns, { expect }) => {
     const { writer, log, through } = setup();
     const step = log.stepReader('s');
-    const history = [created(), segment(null), ...finished('t0'), ...finished('t1')];
+    const history = [created(), segment(null), ...Array.from({ length: turns }, (_, i) => finished('t' + i)).flat()];
     let seen = 0;
     expect(() =>
       log.transaction(() => {
         writer.append('s', history);
-        writer.append('s', [segment({ text: 'so far', through: through('s', 't1') }), started('open')]);
+        writer.append('s', [segment({ text: 'so far', through: through('s', 't' + (turns - 1)) }), started('open')]);
         seen = step().length;
         throw new Error('roll back');
       }),
@@ -298,9 +298,9 @@ describe('stepReader', () => {
     expect(rebuilt).toHaveLength(4);
   });
 
-  it('does not retain newer rows from a transaction that rolls back', ({ expect }) => {
+  it.for([1, 2, 4, 16])('forgets rolled-back rows after %i summarized turns', (turns, { expect }) => {
     const { writer, log, summarized } = setup();
-    summarized('s', 4);
+    summarized('s', turns);
     const step = log.stepReader('s');
     step();
     expect(() =>

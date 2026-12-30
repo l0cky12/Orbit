@@ -717,6 +717,22 @@ describe('renewing tokens', () => {
     expect(accounts.get(ANA.sub)?.ended).toBeNull();
   });
 
+  it('selects the saved Gmail identity independently of migration order', async ({ expect }) => {
+    const { home, make } = await setUp();
+    const rows = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
+    for (const accounts of [rows, [...rows].reverse()]) {
+      for (const { id } of accounts) {
+        for (const choice of [{ gmailDefault: id }, { defaults: { gmail: id } }]) {
+          writeFileSync(join(home.path, 'google-accounts.json'), JSON.stringify({ accounts, ...choice }));
+          const loaded = make();
+          expect(loaded.select('gmail', 'default').id).toBe(id);
+          expect(loaded.setDefault('calendar', id)).toBe(true);
+          expect(make().select('gmail', 'DEFAULT').id).toBe(id);
+        }
+      }
+    }
+  });
+
   it('carries a legacy Gmail choice forward when saving a different service default', async ({ expect }) => {
     const { home, make } = await setUp();
     const boEmail = `bo@${'a'.repeat(62)}.example.com`;

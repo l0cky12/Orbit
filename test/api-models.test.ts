@@ -1,4 +1,5 @@
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
+import { listAnthropicModels } from '../src/anthropic.js';
 import type { ModelList } from '../src/api-models.js';
 import type { ApiClient } from '../src/client.js';
 import type { SessionView } from '../src/engine.js';
@@ -169,4 +170,21 @@ describe.concurrent('the model lists of the API providers', () => {
     expect(await session.reply()).toBe('hello from the list');
     expect(server.received[0]?.body.model).toBe('qwen2.5:0.5b');
   });
+});
+
+it('keeps saved Anthropic accounts independent of primary credentials and header order', async ({ expect, onTestFinished }) => {
+  const server = await startServer();
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  vi.stubEnv('ANTHROPIC_AUTH_TOKEN', KEY);
+  const api = 'X-Api-Key: ' + KEY;
+  const bearer = 'Authorization: Bearer ' + KEY;
+  for (const headers of [[], [api], [bearer], [api, bearer], [bearer, api]]) {
+    vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', headers.join('\n'));
+    for (const value of ['saved-one-0123456789', 'saved-two-0123456789']) {
+      await listAnthropicModels('http://' + server.host, { source: 'secrets.json', name: 'ANTHROPIC_API_KEY', value }, new AbortController().signal);
+      const sent = server.lists.at(-1)!.headers;
+      expect(sent.authorization).toBe('Bearer ' + value);
+      expect(sent['x-api-key']).toBeUndefined();
+    }
+  }
 });

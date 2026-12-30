@@ -364,16 +364,20 @@ test('a message that does not come from the message box, such as one from Siri, 
   expect(fake.events).not.toHaveBeenCalled();
 });
 
-test('a failed draft read merges edits on retry without overwriting other chats', async () => {
-  const vault = memoryVault({ 'orbit.drafts': JSON.stringify({ a: { text: 'A' }, b: { text: 'B' }, damaged: 7 }) });
-  const drafts = createDrafts(vault);
-  vi.spyOn(vault, 'read').mockRejectedValueOnce(new Error('locked'));
-  await drafts.restore();
-  expect(drafts.store.get().saving).toBe('failed');
-  drafts.keep('c', { text: 'C' });
-  await drafts.flush();
-  expect(drafts.store.get().byChat).toEqual({ a: { text: 'A' }, b: { text: 'B' }, c: { text: 'C' } });
-  expect(JSON.parse(vault.saved['orbit.drafts']!)).toEqual({ ...drafts.store.get().byChat, damaged: 7 });
+test.each(['a', 'b', 'c'])('a failed draft read merges changes to %s without overwriting other chats', async key => {
+  for (const damaged of [7, null, { text: 7 }]) {
+    const saved = { a: { text: 'A' }, b: { text: 'B' } };
+    const vault = memoryVault({ 'orbit.drafts': JSON.stringify({ ...saved, damaged }) });
+    const drafts = createDrafts(vault);
+    vi.spyOn(vault, 'read').mockRejectedValueOnce(new Error('locked'));
+    await drafts.restore();
+    expect(drafts.store.get().saving).toBe('failed');
+    drafts.keep(key, { text: 'C' });
+    await drafts.flush();
+    const expected = { ...saved, [key]: { text: 'C' } };
+    expect(drafts.store.get().byChat).toEqual(expected);
+    expect(JSON.parse(vault.saved['orbit.drafts']!)).toEqual({ ...expected, damaged });
+  }
 });
 
 test('a failed outbox write stops the post and leaves the draft on disk', async () => {
@@ -393,7 +397,7 @@ test('a failed outbox write stops the post and leaves the draft on disk', async 
   expect(next.unsent.store.get().byChat).toEqual({});
 });
 
-test('a newer draft and the original message survive a delayed outbox failure', async () => {
+test.each(['Second', 'First', '続き 🐋'])('a new draft (%s) and the original message survive a delayed outbox failure', async newer => {
   const { connection, vault, fetch } = await signedIn();
   const { chat, fake } = openChat(connection);
   const write = vault.write;
@@ -407,7 +411,7 @@ test('a newer draft and the original message survive a delayed outbox failure', 
   chat.type('First');
   const sending = chat.send('First');
   await vi.waitFor(() => expect(fail).toBeDefined());
-  chat.type('Second');
+  chat.type(newer);
   await connection.drafts.flush();
   vault.write = write;
   fail(new Error('locked'));
@@ -415,7 +419,7 @@ test('a newer draft and the original message survive a delayed outbox failure', 
   await connection.unsent.flush();
   expect(fake.post).not.toHaveBeenCalled();
   const reopened = openChat(await restart(vault, fetch)).chat;
-  expect(reopened.draft()).toBe('Second');
+  expect(reopened.draft()).toBe(newer);
   expect(reopened.store.get().outgoing).toMatchObject({ text: 'First', problem: expect.any(String) });
 });
 
@@ -443,15 +447,20 @@ test('a second chat queuing a write does not cancel an in-flight outbox handoff'
   expect(connection.unsent.store.get().byChat.s2?.text).toBe('Second');
 });
 
-test('a completed room send leaves a new sender’s draft intact', async () => {
+test.each([
+  { edits: ['A'], remaining: '' },
+  { edits: ['B'], remaining: 'B' },
+  { edits: ['🪐', 'A'], remaining: 'A' },
+])('a completed room send clears only its own draft after $edits', async ({ edits, remaining }) => {
   const drafts = createDrafts(memoryVault(), '', 0);
   const open = () => createRoomSend({ client: { postToRoom: async () => ({ result: 'started' }) }, roomId: 'r', drafts });
   const first = open();
   first.type('A');
   const sending = first.send();
-  open().type('B');
+  const second = open();
+  for (const text of edits) second.type(text);
   await sending;
-  expect(open().store.get().text).toBe('B');
+  expect(open().store.get().text).toBe(remaining);
 });
 
 test.each([false, true])('editing a failed reply checks earlier delivery and keeps its target (new quote %s)', async (changeQuote) => {

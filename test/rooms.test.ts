@@ -268,19 +268,22 @@ describe.concurrent('a group room', () => {
     await api.call('POST', `/v1/rooms/${room.id}/stop`, {});
   });
 
-  it('delivers concurrent posts once in room order to both busy Bots', async ({ expect }) => {
+  it.for([0, 1, 2, 3, 4])('delivers concurrent posts once in room order to both busy Bots with %i early replies', async (early, { expect }) => {
     const release = gate();
+    let replies = 0;
     const provider = new Cast(async ({ heard }) => {
-      if (heard.endsWith('hold')) await release.opened;
+      if (heard.endsWith('hold') || replies++ >= early) await release.opened;
       return 'ok';
     });
     const { api, room } = await openRoom(provider);
     await say(api, room, '@Quill @Pip hold');
     await until('both busy', () => provider.scenes.length === 2);
     await Promise.all(['one', 'two'].map((text) => say(api, room, '@Quill @Pip ' + text)));
-    // A busy Bot answers the next message in another session, so an answer can already be here.
-    const posted = (await readRoom(api, room.id)).messages.filter(({ kind }) => kind === 'user').map(({ text }) => text);
-    release.open();
+    const messages = await until('early replies', async () => {
+      const { messages } = await readRoom(api, room.id);
+      return messages.filter(({ kind }) => kind === 'agent').length === early && messages;
+    }).finally(release.open);
+    const posted = messages.filter(({ kind }) => kind === 'user').map(({ text }) => text);
     await quietRoom(api, room.id);
     for (const name of ['Quill', 'Pip']) {
       expect(provider.heardBy(name).map((heard) => heard.split('\n').at(-1))).toEqual(posted);

@@ -1056,16 +1056,22 @@ mod tests {
         let mine = socket(local, 7717, "0A", 1000, 11);
         let served = |sockets: &[&str]| is_served_by(1000, 7717, &(HEADER.to_owned() + &sockets.concat()));
 
-        assert!(served(&[&mine]));
-        assert!(served(&[&socket(local, 7718, "0A", 1001, 12), &mine, &socket(local, 7717, "01", 1000, 13)]));
-        assert!(served(&[&mine, &socket(local, 7717, "06", 0, 0)]), "a closed connection has no owner");
+        for user in [0, 1000, 1001] {
+            for state in ["0A", "01"] {
+                let other = socket(local, 7717, state, user, 12);
+                for pair in [[mine.as_str(), other.as_str()], [other.as_str(), mine.as_str()]] {
+                    assert_eq!(served(&pair), user == 1000, "{pair:?}");
+                }
+                assert!(served(&[&socket(local, 7718, state, user, 12), &mine, &socket(local, 7717, "06", user, 0)]));
+            }
+        }
 
         assert!(!served(&[]));
         assert!(!served(&[&socket(local, 7717, "0A", 1001, 11)]));
         assert!(!served(&[&socket(local, 7717, "0A", 0, 11)]));
         assert!(!served(&[&socket([0; 4], 7717, "0A", 1000, 11)]), "agentd listens on 127.0.0.1 only");
         assert!(!served(&[&socket(local, 7717, "01", 1000, 11)]), "an old connection is not a listener");
-        assert!(!served(&[&mine, &socket(local, 7717, "01", 1001, 12)]), "a fake daemon may still hold a connection");
+        assert!(served(&[&mine]));
     }
 
     #[tokio::test]

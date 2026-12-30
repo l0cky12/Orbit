@@ -289,20 +289,23 @@ test("silence, muted audio and device loss never send a transcript", (t) => {
   assert.deepEqual(failed, ["microphone disconnected"]);
 });
 
-test("a long silence of the Bot shows as work, and never ends the call", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { speak, update, answer, statuses, failed, voice } = fixture(t);
-  speak("Do deep research on this");
-  t.mock.timers.tick(89_000);
-  assert.equal(statuses.at(-1), "Thinking");
-  t.mock.timers.tick(1_000);
-  assert.equal(statuses.at(-1), "Still working");
-  t.mock.timers.tick(600_000);
-  update("acting");
-  assert.equal(statuses.at(-1), "Thinking");
-  answer("Bell Rock.");
-  assert.deepEqual([failed, voice.said], [[], ["Bell Rock."]]);
-});
+for (const extra of [0, 1, 600_000]) {
+  test(`a silence of ${90_000 + extra} ms shows as work and never ends the call`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { speak, update, answer, statuses, failed, voice } = fixture(t);
+    speak("Do deep research on this");
+    t.mock.timers.tick(89_999);
+    assert.equal(statuses.at(-1), "Thinking");
+    t.mock.timers.tick(1);
+    assert.equal(statuses.at(-1), "Still working");
+    t.mock.timers.tick(extra);
+    assert.equal(statuses.at(-1), "Still working");
+    update("acting");
+    assert.equal(statuses.at(-1), "Thinking");
+    answer("Bell Rock.");
+    assert.deepEqual([failed, voice.said], [[], ["Bell Rock."]]);
+  });
+}
 
 test("thanks and goodbye leave work alone, and only new wishes replace it", (t) => {
   const { speak, sent, voice, answer, end } = fixture(t);

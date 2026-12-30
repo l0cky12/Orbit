@@ -111,7 +111,8 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
     ['its sign-in gives no token', '/token', 200],
     ['the image is rate limited', '/v2/', 429],
     ['the image cannot be looked up', '/v2/', 500],
-    ['its sign-in gives an empty token', '/token', 200, { token: ' ' }],
+    ...['token', 'access_token'].flatMap(field =>
+      ['', ' ', '\t'].map(value => [`its sign-in gives blank ${field} ${JSON.stringify(value)}`, '/token', 200, { [field]: value }] as [string, string, number, object])),
   ])('says to try again, not that the image is private, when %s', async (_, path, status, body?: object) => {
     const { boxes, clouds } = await signedIn(cloud);
     clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname.startsWith(path) ? { status, body } : undefined);
@@ -121,9 +122,9 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
     expect(clouds.changes()).toEqual([]);
   });
 
-  it('is created when the registry calls its token access_token', async () => {
+  it.each(['token', 'access_token'])('is created when the registry calls its token %s', async field => {
     const { boxes, clouds } = await signedIn(cloud);
-    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname === '/token' ? { status: 200, body: { access_token: 'pull' } } : undefined);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname === '/token' ? { status: 200, body: { [field]: 'pull' } } : undefined);
     expect(await boxes.create(cloud, SPECS[cloud])).toMatchObject({ name: 'dev' });
   });
 
@@ -323,10 +324,10 @@ describe('Hetzner', () => {
       SecurityOpt: ['no-new-privileges'],
       ShmSize: 536870912,
       PidsLimit: 2048,
-      MaskedPaths: ['/proc/keys', '/sys/firmware', '/sys/new-mask'],
-      ReadonlyPaths: ['/proc/sys', '/sys/new-readonly'],
+      MaskedPaths: ['/sys/firmware', '/sys/new-mask'],
+      ReadonlyPaths: ['/sys/new-readonly', '/process/info'],
     };
-    const output = execFileSync('bash', ['-c', `
+    const run = `
       docker() {
         case "$1" in
           create) echo probe ;;
@@ -338,10 +339,15 @@ describe('Hetzner', () => {
       curl() { cat >&3; }
       exec 3>&1
       ${script.replace('/etc/orbit-box/env', '/dev/null')}
-    `], { input: JSON.stringify([{ HostConfig: defaults }]), encoding: 'utf8' });
-    expect(JSON.parse(output)).toMatchObject({
-      HostConfig: { ...defaults, MaskedPaths: ['/sys/firmware', '/sys/new-mask'], ReadonlyPaths: ['/sys/new-readonly'] },
-    });
+    `;
+    for (const at of [0, 1, 2]) {
+      const host = structuredClone(defaults);
+      host.MaskedPaths.splice(at, 0, '/proc/keys');
+      host.ReadonlyPaths.splice(at, 0, '/proc/sys');
+      const input = JSON.stringify([{ HostConfig: host }]);
+      const output = execFileSync('bash', ['-c', run], { input, encoding: 'utf8' });
+      expect(JSON.parse(output).HostConfig).toEqual(defaults);
+    }
   });
 
   it('reuses its firewall, and gives a box that is created again a new name in the tailnet', async () => {

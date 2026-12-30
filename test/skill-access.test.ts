@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
 import type { ModelReply, ModelRequest, Provider } from '../src/provider.js';
 import type { PulledSkills } from '../src/skills/pulled-skills.js';
 import { SkillAccess, type AccessChange } from '../src/skills/skill-access.js';
@@ -264,4 +265,20 @@ describe('Obsidian', () => {
     await connect(api, false);
     expect(await api.call('GET', '/v1/skills/knap')).toMatchObject({ provider: 'Claude Code' });
   });
+});
+
+it('preserves Bot access when sorting finishes after restricting Other', ({ onTestFinished }) => {
+  const db = openDatabase(':memory:');
+  onTestFinished(() => { db.close(); });
+  const access = new SkillAccess(db);
+  for (const bots of [[], [pip], [quill], [pip, quill]]) {
+    for (const category of ['work', 'personal'] as const) {
+      const slug = [category, ...bots].join('-');
+      access.change({ kind: 'group', group: 'other', bots }, () => true, [slug]);
+      const readers = () => [pip, quill].filter(id => access.allowed('provider', id)(slug));
+      expect(readers()).toEqual(bots);
+      access.file({ slug, description: 'Pending' }, { category, summary: 'Sorted' });
+      expect(readers()).toEqual(bots);
+    }
+  }
 });

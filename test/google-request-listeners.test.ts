@@ -68,12 +68,13 @@ describe('the abort listeners of Google requests', () => {
 
   it('sends nothing when the signal is already aborted, and keeps the reason', async ({ expect }) => {
     const { apps, google } = await signedIn();
-    const reason = new Error('stopped before it began');
-    const signal = AbortSignal.abort(reason);
-    const error = await apps.requestsFor('gmail', ANA.sub, signal)(LIST).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(GoogleSignInFailed);
-    expect((error as GoogleSignInFailed).cause).toBe(reason);
-    expect(listeners(signal)).toBe(0);
+    for (const reason of [new Error('stopped before it began'), new DOMException('Stopped', 'AbortError'), 'cancelled']) {
+      const signal = AbortSignal.abort(reason);
+      const error = await apps.requestsFor('gmail', ANA.sub, signal)(LIST).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(GoogleSignInFailed);
+      expect((error as GoogleSignInFailed).cause).toBe(reason);
+      expect(listeners(signal)).toBe(0);
+    }
     expect(google.requests).toEqual([]);
     expect(google.refreshes).toEqual([]);
   });
