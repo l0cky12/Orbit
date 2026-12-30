@@ -47,6 +47,7 @@ import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
+import { ATTACHED_FILE } from './session.js';
 import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import { AccessChange, type SkillAccess } from './skills/skill-access.js';
@@ -126,6 +127,8 @@ export class HttpError extends Error {
 
 export type ApiDeps = {
   tasks: import('./chat-tasks.js').ChatTasks;
+  /** The cloud computer that a chat runs on. */
+  placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
   cloud: OrbitCloud;
   engine: Engine;
@@ -290,7 +293,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -405,7 +408,11 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         await request.canStoreText();
         const id = param(request, 'id');
         if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
-        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+        const place = placeOf(id);
+        if (place && message.voiceCall) throw new HttpError(409, `This Bot is on ${place.box}, and voice calls do not reach a cloud computer yet.`);
+        if (place && ATTACHED_FILE.test(message.text)) throw new HttpError(409, `This Bot is on ${place.box}, and files do not reach a cloud computer yet. Send the text without the file.`);
+        if (place && skill.success) throw new HttpError(409, `This Bot is on ${place.box}, and the skills of this computer are not there. Send the text without the skill.`);
+        const result = !place && request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
           ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
           : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');

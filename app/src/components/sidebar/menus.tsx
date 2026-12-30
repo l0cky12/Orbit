@@ -7,7 +7,8 @@ import { copyText } from "../../ui/actions";
 import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { core, mode, view } from "../../ui/session";
+import { botComputers, core, mode, view } from "../../ui/session";
+import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
 import { openAbout } from "../dialogs/about";
 import { confirmDelete } from "../dialogs/bot-dialogs";
@@ -63,15 +64,18 @@ function download(botId: string, format: ExportFormat) {
 
 export function openBotMenu(anchor: Anchor, bot: Bot) {
   const primary = bot.primary === true;
+  const place = botComputers.get().places[bot.id];
   const loading = core.snapshot().conversations[bot.id]?.phase !== "ready";
   const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
   openMenu(
     anchor,
     [
+      { label: "Make default bot", icon: "star", disabled: primary, run: () => core.setDefaultBot(bot.id) },
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
       sectionEntry(botEntry(bot), primary),
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
+      ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
       { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",

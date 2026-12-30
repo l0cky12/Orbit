@@ -73,7 +73,9 @@ The host needs Tailscale, and so does the phone.
 2. In the Skydocked app on the iPhone, type the address and the token that the dialog shows.
 
 The phone connects to the box itself, so it works while your computer is off.
-The chat window of the desktop app still talks to the `agentd` on your own computer only. To chat with a Bot in a box, use the iPhone app, or `agentctl` in the terminal of the box.
+The chat window of the desktop app talks to the `agentd` on your own computer. To chat with a Bot in one of these boxes, use the iPhone app, or `agentctl` in the terminal of the box.
+
+A Bot of the desktop app can move to a box in your own cloud account, which **BYO Cloud** creates. Ask the Bot, for example "move to my cloud computer dev". These things do not move with it: your Vault, memories, skills, files and connected apps. Its rooms, voice calls and routines still run on your own computer.
 
 ## Build the image yourself
 

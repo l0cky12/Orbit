@@ -1,6 +1,7 @@
 import { cut } from './output.js';
 import { pageChanges } from './browser/page-text.js';
 import { asksQuestion } from './cards/question/card.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { AgentEvent, Decision, Persona, SessionOrigin, ToolStatus, TurnStatus } from './events.js';
 import { estimateTokens, isToolUse, MIN_CONTEXT_SAVING, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
 import type { Scope } from './memory.js';
@@ -17,12 +18,13 @@ export type Call = {
   access: 'safe' | 'needs_approval' | 'rejected';
   review?: import('./permissions.js').Review;
   approvalReason: string;
+  form?: AppForm;
   approval: Approval | null;
   started: boolean;
   finished: boolean;
   status?: ToolStatus;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -36,6 +38,7 @@ export type SessionState = {
   contextTokens: number;
   memory: string | null;
   persona: Persona | null;
+  readOutside: boolean;
 };
 
 export type Step =
@@ -50,8 +53,12 @@ export type Step =
   | { kind: 'record_denial'; call: Call; reason: string }
   | { kind: 'record_interruption'; call: Call };
 
+/* The user or Skydocked wrote everything that these tools answer. Text from any other tool can carry instructions of a stranger. */
+const OWN_ANSWERS = new Set(['read_settings', 'change_setting', 'request_setting_change', 'vault_list', 'request_secret_form', 'ask_question', 'list_teammates', 'create_bot', 'list_computers', 'connect_cloud', 'create_cloud_computer', 'use_cloud_computer', 'memory_write', 'memory_forget', 'remember']);
+export const ATTACHED_FILE = /^Attached file: attachments\//m;
+
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null, readOutside: false };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -74,6 +81,8 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'turn_started':
         state.memory = event.memory ?? state.memory;
         state.persona = event.persona ?? state.persona;
+        // `assisted` means that messages of other Bots came along with the words of the user.
+        if (event.from || event.assisted || event.isRemote || ATTACHED_FILE.test(event.text)) state.readOutside = true;
         state.turn = {
           turnId: event.turnId,
           calls: [],
@@ -85,6 +94,9 @@ export function fold(events: AgentEvent[]): SessionState {
           voiceCall: event.voiceCall,
           scope: state.persona?.id ?? null,
           origin: state.origin,
+          readOutside: state.readOutside,
+          isRemote: event.isRemote === true,
+          byUser: event.userStarted === true && !event.from,
         };
         break;
       case 'assistant_message':
@@ -108,6 +120,7 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'waiting_approval':
         call(event.callId).approvalReason = event.reason;
+        if (event.form) call(event.callId).form = event.form;
         break;
       case 'approval_decided':
         call(event.callId).approval = { decision: event.decision, note: event.note };
@@ -118,10 +131,18 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'tool_result':
         call(event.callId).finished = true;
         call(event.callId).status = event.status;
+        if (state.turn && !OWN_ANSWERS.has(call(event.callId).tool) && event.status !== 'denied' && event.status !== 'cancelled') state.turn.readOutside = state.readOutside = true;
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':
-        if (state.turn) state.turn.request = '';
+        if (state.turn) {
+          state.turn.request = '';
+          state.turn.readOutside = state.readOutside = true;
+        }
+        break;
+      case 'call_result':
+        // The Bot wrote it, but from pages and files that it read during the call.
+        if (event.text !== '') state.readOutside = true;
         break;
       case 'chat_pending':
       case 'chat_cancel':
@@ -129,7 +150,6 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'model_deferred':
       case 'call_ended':
       case 'call_task':
-      case 'call_result':
       case 'call_report':
       case 'call_closed':
         break;

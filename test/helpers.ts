@@ -150,6 +150,8 @@ export class Session {
   decide = (callId: string, decision: 'approve' | 'deny', note = '') =>
     this.#api.call<{ result: string }>('POST', `/v1/sessions/${this.id}/approvals/${callId}`, { decision, note });
 
+  stop = () => this.#api.stopTurn(this.id);
+
   settled = () =>
     until('the session to settle', async () => {
       const view = await this.view();
@@ -295,8 +297,8 @@ export function runningPids(directory: string): number[] {
 let naps = 0;
 export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;
 
-export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), override: Override = {}) {
-  const daemon = await startDaemon(home.path, { provider, openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
+export async function startInProcess(home: Home, provider: Provider | null = new FakeProvider(), override: Override = {}) {
+  const daemon = await startDaemon(home.path, { ...(provider && { provider }), openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
   stopWithTest(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

@@ -180,7 +180,8 @@ describe.concurrent('tool rules', () => {
     const { api } = await startInProcess(home);
     await runEverything(api);
     const session = await Session.create(api);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toEqual([]);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toHaveLength(1);
+    await session.approveAll();
     expect(home.read('b.txt')).toBe('demo-secret-value');
     await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. .*saved secret/);
     expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, default: 'ask', allowRefused: expect.stringContaining('saved secret') });

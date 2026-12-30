@@ -11,6 +11,7 @@ import { closeDialog, closeOverlays, toast, topDialog } from "../ui/overlay-stat
 import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
+import { watchAppSettings } from "./app-settings";
 import { watchRoster } from "./roster";
 import { placeOfRun } from "./routines";
 
@@ -160,7 +161,10 @@ function showProviderSettings() {
 
 export async function runMainWindow(started = Promise.resolve()) {
   syncDesktop();
-  if (mode.kind === "local") watchRoster(desktop);
+  if (mode.kind === "local") {
+    watchRoster(desktop);
+    watchAppSettings(desktop);
+  }
   const sync = home;
   if (sync) {
     const refresh = () => {

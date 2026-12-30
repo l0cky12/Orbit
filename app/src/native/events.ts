@@ -2,7 +2,7 @@ import { chatStatus, phraseFor, type ChatActivity } from "../lib/chat-status";
 import { describePageTool, endedPageCall } from "../core/pages";
 import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
-import { vaultFormFields } from "../core/cards/vault-form";
+import { appFormFields, vaultFormFields } from "../core/cards/vault-form";
 import { oneLine, visible } from "../core/text";
 import { draftCardIn } from "../core/cards/draft-send";
 import { placeQuestionCard } from "./question-card";
@@ -91,6 +91,19 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: "Read meeting notes", app: "calendar" };
     case "create_bot":
       return { title: `Create bot ${oneLine(fieldOf(input, "name"))}`, app: "bot" };
+    case "read_settings":
+      return { title: "Read the app settings", app: "gear" };
+    case "change_setting":
+    case "request_setting_change":
+      return { title: "Change an app setting", app: "gear" };
+    case "list_computers":
+      return { title: "List cloud computers", app: "terminal" };
+    case "connect_cloud":
+      return { title: "Connect a cloud account", app: "shield" };
+    case "use_cloud_computer":
+      return { title: `Move a Bot to ${oneLine(fieldOf(input, "computer"))}`, app: "terminal" };
+    case "create_cloud_computer":
+      return { title: `Create the computer ${oneLine(fieldOf(input, "name"))}`, app: "terminal" };
     case "list_teammates":
       return { title: "List teammates", app: "people" };
     case "send_to_agent": {
@@ -291,7 +304,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       }
       case "waiting_approval": {
-        edit(event.callId, "approval", (item) => ({ ...item, body: event.reason }));
+        edit(event.callId, "approval", (item) => ({ ...item, body: event.reason, ...appFormFields(event.form) }));
         break;
       }
       case "approval_decided": {
