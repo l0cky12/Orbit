@@ -2,6 +2,7 @@
   --chip: var(--surface);
   --field: var(--menu);
   --secondary: var(--text-soft);
+  --close-right: 24px;
   width: min(1352px, 94vw);
   height: 88vh;
   border-radius: 32px;
@@ -18,7 +19,7 @@
   color: #f5f5f5;
 }
 .dialog-apps::backdrop { background: rgb(0 0 0 / 80%); }
-.dialog-apps .dialog-close { top: 23px; right: 24px; color: var(--secondary); }
+.dialog-apps .dialog-close { top: 23px; right: var(--close-right); color: var(--secondary); }
 .dialog-apps .dialog-close svg { transform: scale(1.45); }
 .apps-market {
   --pad: clamp(20px, 3vw, 40px);
@@ -49,7 +50,8 @@
 .apps-heading, .apps-group header { justify-content: space-between; }
 .apps-heading h2 { font-size: 1.3em; font-weight: 500; letter-spacing: -0.02em; }
 .apps-heading button, .apps-group header button { font-size: .9em; color: var(--secondary); }
-.apps-heading button { padding-right: 15px; }
+/* Keep an 8px gap before the 32px close button, including both hit areas. */
+.apps-heading { padding-right: calc(var(--close-right) + 32px + 8px - var(--pad)); }
 .apps-heading button:hover, .apps-group header button:hover { color: inherit; }
 .apps-tools { margin-top: 16px; }
 .apps-tools label, .apps-tools .apps-templates {
@@ -108,12 +110,12 @@
   .apps-group header { margin-bottom: .65em; }
 }
 @media (max-width: 620px), (max-height: 600px) {
-  .dialog.dialog-apps { height: calc(100dvh - 24px); border-radius: 20px; top: 0; }
-  .dialog-apps .dialog-close { top: 10px; right: 10px; }
+  .dialog.dialog-apps { --close-right: 10px; height: calc(100dvh - 24px); border-radius: 20px; top: 0; }
+  .dialog-apps .dialog-close { top: 10px; }
   .apps-market { --pad: 16px; --tile: 38px; font-size: 15px; }
   .apps-browse { padding-top: 12px; }
-  .apps-heading { padding-right: 30px; min-height: 30px; }
-  .apps-heading button { padding-right: 0; gap: 2px; }
+  .apps-heading { min-height: 30px; }
+  .apps-heading button { gap: 2px; }
   .apps-grid .setting-row:not(:first-child):not(:has(.app-tile)) { flex-wrap: wrap; }
   .apps-grid .setting-row:has(.connector-badge) > span:first-of-type { flex-basis: 65%; }
   .apps-results { padding-top: 1.2em; }
