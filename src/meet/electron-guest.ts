@@ -13,14 +13,17 @@ b{display:grid;place-items:center;background:#b9dbff;color:#142d4b;font-size:17p
 div{min-width:0}strong,small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 small{color:#b6c6db;margin-top:3px;font-size:12px}label{margin-left:auto;cursor:pointer;flex:none}
 input{vertical-align:middle;accent-color:#91caff}
+button{background:#253549;color:inherit;border:1px solid #516780;border-radius:18px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+label[hidden]+button{margin-left:auto}
 </style>
 <body><b></b><div><strong></strong><small></small></div>
 <label hidden><input type="checkbox"> Allow local speech if CC is off
-<small>Only with everyone’s consent · No audio saved</small></label></body></html>`;
+<small>Only with everyone’s consent · No audio saved</small></label>
+<button hidden>Return to Skydocked</button></body></html>`;
 
-/** A fresh Electron process owns one visible private tab. Only the main
+/** A fresh Electron process owns one private tab. Only the main
  * process talks to the daemon. Neither document exposes an IPC bridge. */
-export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean, avatarVideo: boolean) {
+export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean, avatarVideo: boolean, integrated: boolean) {
   const main = join(profile, 'main.cjs');
   const preload = join(profile, 'reader.cjs');
   const header = join(profile, 'header.cjs');
@@ -33,6 +36,11 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       const status = ${JSON.stringify(avatarVideo ? 'Private tab · Avatar video · Mic off' : 'Private tab · Mic and camera off')};
       document.querySelector('small').textContent = status;
       document.querySelector('label').hidden = ${!speech};
+      const dock = document.querySelector('button');
+      dock.hidden = ${!integrated};
+      dock.addEventListener('click', event => {
+        if (event.isTrusted) ipcRenderer.send('dock');
+      });
       const input = document.querySelector('input');
       input.addEventListener('change', event => {
         if (event.isTrusted) ipcRenderer.send('consent', input.checked);
@@ -90,8 +98,11 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       guest.setUserAgent(guest.getUserAgent() + ' SkydockedMeetBot/1.0');
       guest.setDisplayMediaRequestHandler((_request, decide) => decide({}));
       guest.on('will-download', event => event.preventDefault());
+      const integrated = ${integrated};
+      // A WebContentsView defaults to no initial paint. Give the tab its
+      // own rendered surface even while the native window stays hidden.
       const view = new WebContentsView({
-        webPreferences: { ...isolated, session: guest, preload: ${JSON.stringify(preload)} },
+        webPreferences: { ...isolated, show: integrated, session: guest, preload: ${JSON.stringify(preload)} },
       });
       const tab = view.webContents;
       // Only the selected meeting in this isolated process may use the file
@@ -111,8 +122,19 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       };
       window.on('resize', resize);
       resize();
-      window.show();
-      tab.focus();
+      if (integrated) {
+        window.on('show', () => process.send({ visible: true }));
+        window.on('hide', () => process.send({ visible: false }));
+      }
+      const popOut = () => {
+        if (window.isMinimized()) window.restore();
+        window.show();
+        tab.focus();
+      };
+      if (!integrated) popOut();
+      bar.ipc.on('dock', event => {
+        if (integrated && event.senderFrame === bar.mainFrame) window.hide();
+      });
       tab.on('page-title-updated', (_event, title) => window.setTitle('Skydocked automatic guest · ' + title));
       tab.setAudioMuted(true);
       tab.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
@@ -193,7 +215,33 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
         }
         process.send(message);
       });
+      // Tauri displays the guest surface without giving the remote document
+      // a desktop bridge. Render only on demand and never capture the desktop.
+      let painting = false;
+      async function present({ id, action }) {
+        if (!integrated) return process.send({ id, failed: true });
+        if (action === 'popOut') popOut();
+        if (action === 'dock') window.hide();
+        const result = { visible: window.isVisible() };
+        if (action === 'preview' && ready && !painting && allowed(tab.getURL())) {
+          painting = true;
+          try {
+            const frame = await tab.capturePage();
+            if (!frame.isEmpty() && allowed(tab.getURL())) {
+              const { width, height } = frame.getSize();
+              const scale = Math.min(1, 800 / width, 600 / height);
+              const jpeg = frame.resize({ width: Math.max(1, Math.round(scale * width)) }).toJPEG(78);
+              if (jpeg.length <= 512_000) result.jpeg = jpeg.toString('base64');
+            }
+          } finally { painting = false; }
+        }
+        process.send({ id, result });
+      }
       process.on('message', message => {
+        if (['preview', 'popOut', 'dock'].includes(message.action)) {
+          present(message).catch(() => process.send({ id: message.id, failed: true }));
+          return;
+        }
         if (message.speechFailed) {
           speechFailed = true;
           if (ready) tab.send('speech-consent', false);

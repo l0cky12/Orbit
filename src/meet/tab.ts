@@ -5,7 +5,9 @@ import type { AvatarCamera, AvatarSource } from './avatar-video.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
-export type GuestEntry = 'assisted' | 'manual' | 'automatic' | 'automaticChrome';
+export type GuestEntry = 'assisted' | 'manual' | 'automatic' | 'automaticChrome' | 'integrated';
+export type TabAction = 'preview' | 'popOut' | 'dock';
+export type TabView = { visible: boolean; jpeg?: string };
 export type Join = { code: string; name: string; signedIn: boolean; replies: boolean; avatarFrame?: AvatarSource; entry?: GuestEntry };
 export type GuestPrompt = 'media' | 'guest' | 'name' | 'sign_in' | 'loading' | 'ready';
 export type Screen =
@@ -23,6 +25,10 @@ export type ChatOutline = Record<string, string | number | boolean>[];
 export type MeetTab = {
   /** Disconnect a refused guest and wait for the owner to close the visible window. */
   holdRefusal?(): Promise<void>;
+  privateTab?: {
+    readonly visible: boolean;
+    control(action: TabAction, signal: AbortSignal): Promise<TabView>;
+  };
   read(signal: AbortSignal): Promise<Screen>;
   reply(text: string, signal: AbortSignal): Promise<boolean>;
   outline(): Promise<ChatOutline>;

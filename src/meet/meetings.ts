@@ -48,14 +48,14 @@ export class Meetings {
   }
 
   view(bot: string) {
-    const { db, browser, secrets, guestEntry = 'automaticChrome' } = this.#options;
+    const { db, browser, secrets, guestEntry = browser.guestElectron ? 'integrated' : 'automaticChrome' } = this.#options;
     const history = db.prepare<[string], Row>(`
       SELECT id, started_at AS startedAt, finished_at AS finishedAt, notice, summary, notes <> '' AS hasNotes
       FROM meet_notes WHERE bot = ? AND finished_at IS NOT NULL ORDER BY started_at DESC, rowid DESC
     `).all(bot).map((entry) => ({ ...entry, summary: !!entry.summary, hasNotes: !!entry.hasNotes }));
     return {
       available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
-      ...(browser.guestWindow && { guestEntry, guestElectron: !!browser.guestElectron }),
+      ...(browser.guestWindow && { guestEntry, guestElectron: !!browser.guestElectron, integrated: !!browser.guestElectron }),
       ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true, supportsAvatarMotion: true, supportsAvatarHD: true }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
@@ -121,6 +121,7 @@ export class Meetings {
     if (entry && !windowInvite) throw new HttpError(409, 'Entry selection needs a local guest window invitation.');
     if (entry && entry !== 'manual' && guestEntry === 'manual') throw new HttpError(409, 'This desktop requires manual entry.');
     const method = windowInvite ? entry ?? guestEntry : 'manual';
+    if (method === 'integrated' && !browser.guestElectron) throw new HttpError(409, 'The integrated private browser needs Electron on this computer.');
     if (avatarFrame && (!browser.supportsAvatarVideo || signedIn)) {
       throw new HttpError(409, 'Avatar video needs a signed-out guest and Bubblewrap on Linux.');
     }

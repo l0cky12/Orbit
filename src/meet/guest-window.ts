@@ -16,7 +16,7 @@ import { installElectronGuest } from './electron-guest.js';
 import { LocalSpeech, transcribeLocal, type AudioChunk, type SpeechConfig } from './local-speech.js';
 import { MAX_TEXT } from './notes.js';
 import { MEET_PAGE } from './page.js';
-import { screenReader, type Join, type LeaveResult, type MeetTab, type Screen } from './tab.js';
+import { screenReader, type Join, type LeaveResult, type MeetTab, type Screen, type TabAction, type TabView } from './tab.js';
 
 const HOST = 'org.skydocked.meet';
 
@@ -125,7 +125,7 @@ peer.on('close', () => process.exit());
 }
 
 type Answer = { id: number; result: unknown; failed?: boolean } | { turn: number } | { voice: true };
-type Command = { id: number; action: 'read' | 'reply' | 'leave'; text?: string | undefined };
+type Command = { id: number; action: 'read' | 'reply' | 'leave' | TabAction; text?: string | undefined };
 type Channel = {
   closed(): boolean;
   listen(answer: (message: Answer) => void, end: () => void): void;
@@ -189,7 +189,7 @@ function connect(channel: Channel, camera?: AvatarCamera) {
     for (const finish of calls.values()) finish();
     calls.clear();
   });
-  return async <T>(action: 'read' | 'reply' | 'leave', signal?: AbortSignal, text?: string) => {
+  return async <T>(action: 'read' | 'reply' | 'leave' | TabAction, signal?: AbortSignal, text?: string) => {
     signal?.throwIfAborted();
     if (channel.closed()) throw new Error('Guest window closed');
     const id = ++serial;
@@ -223,10 +223,12 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     await rm(profile, { recursive: true, force: true, maxRetries: 5 });
   };
   try {
-    // Pick the browser before starting the guest. Both automatic choices
+    // Pick the browser before starting the guest. All automatic choices
     // use the same disclosed, single-submit reader and automation flag.
-    const electron = request.entry === 'automatic' && options.guestElectron;
-    const entry = request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
+    const integrated = request.entry === 'integrated';
+    const electron = (integrated || request.entry === 'automatic') && options.guestElectron;
+    if (integrated && !electron) throw new Error('Integrated guest requires Electron');
+    const entry = integrated || request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
     const pages = ['https://meet.google.com/' + request.code, 'https://meet.google.com/meet/' + request.code];
@@ -241,7 +243,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       // Only the public proxy resolves destinations. A direct connection
       // during Electron network startup must not resolve the meeting host.
       args = [...flags, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
-      main = installElectronGuest(profile, pages, script, request.name, !!speech, !!request.avatarFrame);
+      main = installElectronGuest(profile, pages, script, request.name, !!speech, !!request.avatarFrame, integrated);
     } else {
       const socketPath = join(profile, 'notes.sock');
       if (Buffer.byteLength(socketPath) >= 108) throw new Error('Guest folder path too long');
@@ -287,12 +289,14 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       } else {
         child.once('message', (message: { electron?: string }) => {
           if (typeof message?.electron !== 'string' || !/^\d+\.\d+\.\d+$/.test(message.electron)) return reject(new Error('Invalid guest runtime'));
-          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: 'automatic', privateTab: true, localSpeech: !!speech, avatarVideo: !!request.avatarFrame });
+          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: request.entry, privateTab: true, localSpeech: !!speech, avatarVideo: !!request.avatarFrame });
           resolve(electronChannel(child));
         });
       }
     });
-    if (electron) child.on('message', (event: { network?: string; status?: number; revoked?: boolean }) => {
+    let visible = false;
+    if (electron) child.on('message', (event: { network?: string; status?: number; revoked?: boolean; visible?: boolean }) => {
+      if (integrated && typeof event.visible === 'boolean') visible = event.visible;
       if (event.revoked) {
         speech?.reset();
         camera?.stopVoice();
@@ -316,6 +320,10 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     }, camera);
     let refused = false;
     return {
+      ...(integrated && { privateTab: {
+        get visible() { return visible; },
+        control: (action: TabAction, stop: AbortSignal) => call<TabView>(action, stop),
+      } }),
       async holdRefusal() {
         refused = true;
         proxy?.disconnect();

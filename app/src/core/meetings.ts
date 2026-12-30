@@ -17,7 +17,8 @@ export interface MeetingOffer {
   provider?: string;
 }
 
-export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome";
+export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome" | "integrated";
+export type TabAction = "preview" | "popOut" | "dock";
 
 export type MeetingDecision =
   | { mode: "cancel" }
@@ -25,12 +26,15 @@ export type MeetingDecision =
 
 export type MeetingAction =
   | { kind: "decide"; id: string; choice: MeetingDecision }
+  | { kind: "privateTab"; id: string; action: TabAction }
   | { kind: "overview" | "signIn" | "disconnect" }
   | { kind: "join"; options: JoinMeeting }
   | { kind: "mute"; id: string; muted: boolean }
   | { kind: "leave" | "skipSummary" | "remove" | "notes"; id: string };
 
 export interface LiveMeeting {
+  integrated?: boolean;
+  tabVisible?: boolean;
   avatarVideo?: boolean;
   assisted?: boolean;
   guestPrompt?: "loading" | "media" | "guest" | "sign_in" | "name" | "ready";
@@ -63,6 +67,7 @@ export interface Meetings {
   supportsAvatarHD?: boolean;
   guestWindow?: boolean;
   guestElectron?: boolean;
+  integrated?: boolean;
   guestEntry?: GuestEntry;
   offer?: MeetingOffer | null;
   available: boolean;

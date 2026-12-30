@@ -13,6 +13,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let choice = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t"});
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
     let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
+    let integrated = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"integrated"});
     let chrome = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automaticChrome","avatarFrame":"pixels"});
     let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic","avatarFrame":{"background":"scene","body":"bot","poses":[{"x":210,"y":38,"gazeX":-7,"gazeY":2,"eyeRows":60}],"eyes":{"pixels":"eyes","x":38,"y":75}}});
     let mut hd = automatic.clone();
@@ -32,6 +33,8 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
         (json!({"kind":"decide","id":"c/d","choice":assisted}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", assisted),
         (json!({"kind":"decide","id":"c/d","choice":chrome}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", chrome),
         (json!({"kind":"decide","id":"c/d","choice":automatic}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", automatic),
+        (json!({"kind":"decide","id":"c/d","choice":integrated}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", integrated),
+        (json!({"kind":"privateTab","id":"c/d","action":"popOut"}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/private-tab", json!({"action":"popOut"})),
         (json!({"kind":"leave","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/leave", json!({})),
         (json!({"kind":"mute","id":"call","muted":true}), "POST /v1/meetings/bots/a%2Fb/call/mute", json!({"muted": true})),
         (json!({"kind":"skipSummary","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/skip-summary", json!({})),
@@ -47,6 +50,8 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
 fn meeting_requests_need_an_explicit_choice_and_cannot_name_a_route() {
     for refused in [
         json!({"kind":"overview","method":"POST"}),
+        json!({"kind":"privateTab","id":"abc","action":"navigate"}),
+        json!({"kind":"privateTab","id":"abc","action":"preview","url":"https://example.com"}),
         json!({"kind":"join","options":{"link":"x","signedIn":true,"useModel":true,"replies":true}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"cancel","replies":true}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","account":"test@example.org"}}),

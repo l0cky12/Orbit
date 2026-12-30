@@ -57,6 +57,17 @@ export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster
       meetings.disconnect(id);
       return ok(view(id));
     }],
+    ['POST', '/v1/meetings/bots/:bot/:id/private-tab', async (request) => {
+      const { action } = await request.body(z.strictObject({ action: z.enum(['preview', 'popOut', 'dock']) }));
+      await request.canStoreText();
+      const meeting = meetings.active(bot(request).id, param(request, 'id'));
+      const tab = meeting.privateTab;
+      if (!tab) throw new HttpError(409, 'The private Meet tab is unavailable.');
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(3000)]);
+      const view = await tab.control(action, signal).catch(() => null);
+      if (!view || meeting.privateTab !== tab) throw new HttpError(409, 'The private Meet tab did not respond.');
+      return ok(view);
+    }],
     ['POST', '/v1/meetings/bots/:bot/:id/leave', async (request) => {
       await request.body(empty);
       const { id } = bot(request);

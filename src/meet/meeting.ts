@@ -112,13 +112,16 @@ export class Meeting {
     this.#notes = new MeetingNotes(options.secrets);
   }
 
+  privateTab: MeetTab['privateTab'];
+
   view() {
     const { join, model } = this.#options;
     const manualCaptions = this.#options.browser.guestWindow && !join.signedIn && this.#status === 'captions';
     return {
       id: this.id, startedAt: this.startedAt, name: join.name, signedIn: join.signedIn, code: join.code, status: this.#status,
-      ...((this.#status === 'guest_window' || (this.#status === 'opening' && (join.entry === 'automatic' || join.entry === 'automaticChrome'))) &&
+      ...((this.#status === 'guest_window' || (this.#status === 'opening' && (join.entry === 'automatic' || join.entry === 'automaticChrome' || join.entry === 'integrated'))) &&
         this.#guestPrompt && { guestPrompt: this.#guestPrompt }),
+      ...(join.entry === 'integrated' && { integrated: true, tabVisible: this.privateTab?.visible }),
       ...(join.avatarFrame && { avatarVideo: true }),
       ...(this.#status === 'guest_window' && join.entry === 'assisted' && { assisted: true }),
       chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model, muted: this.#isMuted,
@@ -130,6 +133,7 @@ export class Meeting {
         : manualCaptions && this.#speechStatus === 'failed' ? 'Local speech stopped. Turn on CC in the guest tab to keep taking notes.'
         : this.#speechStatus === 'active' && !this.#warning && (this.#status === 'listening' || this.#status === 'taking_notes')
           ? 'Using local speech recognition. Check the transcript for errors. Speakers are not identified.'
+        : manualCaptions && join.entry === 'integrated' ? 'If captions stay off, choose Pop out tab and turn on CC in Meet.'
         : manualCaptions ? 'If captions stay off, turn on CC in the guest window.' : this.#warning,
     };
   }
@@ -203,6 +207,7 @@ export class Meeting {
     try {
       const opening = AbortSignal.any([this.#capture.signal, AbortSignal.timeout(OPEN_MS)]);
       tab = await browser.open(bot, join, opening);
+      if (join.entry === 'integrated') this.privateTab = tab.privateTab;
       notice = await this.#follow(tab);
     } catch {
       if (!this.#capture.signal.aborted) {
@@ -210,12 +215,14 @@ export class Meeting {
         else this.#options.logger.info('Google Meet reader stopped', { stage: this.#status, failures: this.#readFailures });
         notice = tab
           ? 'Skydocked lost contact with Meet. Check the connection and the meeting window.'
+          : join.entry === 'integrated' ? 'Could not start the private Meet tab. Check Electron and, for avatar video, Bubblewrap. No other browser was opened.'
           : join.avatarFrame ? 'Could not open the isolated avatar window. Check Bubblewrap and Chrome, or turn off avatar video.'
           : browser.guestWindow && !join.signedIn
             ? 'Could not start the guest window. Check the desktop and the configured guest browser.'
             : 'Could not open Google Meet. Check that Chrome can start and that you are online.';
       }
     } finally {
+      this.privateTab = undefined;
       this.#capture.abort();
       this.#status = 'leaving';
       const final = await tab?.close().catch(() => {
