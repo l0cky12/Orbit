@@ -6,7 +6,7 @@ Allow or deny Sprocket's proposed pull request and see the decision in chat.
 
 - `once` records a single Allow or Deny decision.
 - `keyboard` confirms one action with Tab and Enter.
-- `reload` keeps a denied request settled.
+- `reload` keeps denied and stopped requests settled.
 
 ## How to get to it (user POV)
 
@@ -21,8 +21,7 @@ Run `app/.agents/skills/verify/run approvals`.
 - Click Allow by exact button name. Expect the card to disappear, an Allowed receipt for Pull requests in tidepool and a reply about the simulation.
 - Click Deny instead. Expect a Denied receipt and Sprocket's refusal to proceed. Reload the page. The receipt remains and the approval card stays absent.
 - Focus Deny and press Tab. Press Enter on Allow and check the receipt.
-
-The spec leaves out Stop. Click the stop button beside Waiting for your approval. Expect a Stopped receipt for Pull requests in tidepool that survives a reload.
+- Click Stop beside Waiting for your approval. Reload and check that the Stopped receipt remains and the card stays absent.
 
 ## Gotchas
 
