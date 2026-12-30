@@ -84,7 +84,7 @@ export function PendingFiles({ botId, files }: { botId: string; files: readonly 
           key={mode} id={PICKER_ID[mode]} type="file" multiple hidden
           accept={mode === "excerpts" ? ".docx,.xlsx,.pptx" : undefined}
           onChange={({ currentTarget }) => {
-            void attachFiles(botId, [...(currentTarget.files ?? [])], mode);
+            void attachFiles(botId, [...(currentTarget.files ?? [])], mode === "files" ? "picker" : mode);
             currentTarget.value = "";
           }}
         />

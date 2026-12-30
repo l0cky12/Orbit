@@ -223,10 +223,16 @@ export function loadOrCreateToken(home: string): string {
 
 const Endpoint = z.object({ url: z.url() });
 
-export function writeEndpoint(home: string, url: string) {
+export function writeEndpoint(home: string, url: string, workspace?: string) {
   const path = join(home, 'endpoint.json');
-  if (process.platform === 'win32') return writePrivateJson(path, { url });
-  writeFileSync(path, JSON.stringify({ url }), { mode: 0o600 });
+  const endpoint = { url };
+  let localFiles;
+  if ((process.platform === 'linux' || process.platform === 'win32') && workspace) {
+    const { dev, ino } = statSync(workspace, { bigint: true });
+    localFiles = { root: workspace, identity: `${dev}:${ino}` };
+  }
+  if (process.platform === 'win32') return writePrivateJson(path, { ...endpoint, localFiles });
+  writeFileSync(path, JSON.stringify({ ...endpoint, localFiles }), { mode: 0o600 });
   chmodSync(path, 0o600);
 }
 

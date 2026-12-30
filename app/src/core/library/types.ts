@@ -35,4 +35,5 @@ export interface LibraryService {
 /** A file in the workspace. Its path tells it apart, because two folders can hold the same name. */
 export interface WorkspaceItem extends LibraryItem {
   readonly path: string;
+  readonly modifiedAt: string;
 }

@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -45,6 +45,42 @@ it('lets managed boxes add API accounts but keeps local model and CLI setup off 
   const response = await add('openai');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ id: expect.any(String), login: null });
+});
+
+it('compresses opted-in text transfers without changing previews, downloads, or errors', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon } = await startInProcess(home);
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const read = (route: string, name: string, encoding = 'gzip') => fetch(url + '/v1/library/' + route + '?path=' + encodeURIComponent(name), {
+    headers: { ...auth(token), 'accept-encoding': encoding },
+  });
+  const html = '<p>é</p>'.repeat(5000);
+  writeFileSync(home.file('été.HTML'), html);
+  const saved = await read('content', 'été.HTML');
+  expect(saved.headers.get('content-encoding')).toBe('gzip');
+  expect(saved.headers.has('content-length')).toBe(false);
+  expect(await saved.text()).toBe(html);
+  const preview = await read('preview', 'été.HTML');
+  expect(preview.headers.get('content-encoding')).toBe('gzip');
+  expect(await preview.json()).toMatchObject({ preview: { kind: 'text', text: html } });
+  for (const encoding of ['identity', 'gzip, deflate']) {
+    const plain = await read('content', 'été.HTML', encoding);
+    expect(plain.headers.has('content-encoding')).toBe(false);
+    expect(plain.headers.get('content-length')).toBe(String(Buffer.byteLength(html)));
+    expect(await plain.text()).toBe(html);
+  }
+  for (const [name, size] of [['small.txt', 32767], ['large.md', 8 * 1024 * 1024 + 1], ['image.jpg', 65536]] as const) {
+    writeFileSync(home.file(name), Buffer.alloc(size, 42));
+    const plain = await read('content', name);
+    expect(plain.headers.has('content-encoding')).toBe(false);
+    expect(plain.headers.get('content-length')).toBe(String(size));
+    expect((await plain.arrayBuffer()).byteLength).toBe(size);
+  }
+  const missing = await read('preview', 'missing.txt');
+  expect(missing.status).toBe(404);
+  expect(missing.headers.has('content-encoding')).toBe(false);
 });
 
 it('keeps accounts separate and persists only expiring device hashes across restarts', async ({ expect }) => {
@@ -207,8 +243,14 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
     }
     seen.push(path);
     if (path === '/v1/sessions') return res.writeHead(307, { location: '/v1/cloud' }).end();
+    if (path === '/v1/library/content?path=cut.txt') {
+      return res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 65536 }).end(Buffer.alloc(32768));
+    }
     res.setHeader('set-cookie', 'should-not-pass=yes');
-    res.end(JSON.stringify({ authorized: req.headers.authorization === 'Bearer ' + secret, cookie: req.headers.cookie, forwarded: req.headers['x-forwarded-for'], cursor: req.headers['last-event-id'], length: (await text(req)).length }));
+    res.end(JSON.stringify({
+      authorized: req.headers.authorization === 'Bearer ' + secret, cookie: req.headers.cookie, forwarded: req.headers['x-forwarded-for'],
+      cursor: req.headers['last-event-id'], name: req.headers['x-attachment-name'], type: req.headers['content-type'], length: (await text(req)).length,
+    }));
   });
   const upstream = await listen(daemon, 0);
   onFileFinished(async () => daemon.close());
@@ -229,9 +271,17 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   expect(redirected.status).toBe(502);
   expect(redirected.headers.has('location')).toBe(false);
   expect(seen).toEqual(['/v1/sessions']);
+  const cut = fetch(url + '/v1/library/content?path=cut.txt', { headers: { ...auth(token), 'accept-encoding': 'gzip' } });
+  await expect(cut.then((response) => response.arrayBuffer())).rejects.toThrow();
   const body = JSON.stringify({ data: 'x'.repeat(2 ** 21) });
-  const imported = await fetch(url + '/v1/home/import', { method: 'POST', body, headers: { ...auth(token), cookie: 'private', 'x-forwarded-for': 'private', 'last-event-id': '17' } });
-  expect(await imported.json()).toEqual({ authorized: true, cursor: '17', length: body.length });
+  const imported = await fetch(url + '/v1/home/import', {
+    method: 'POST', body,
+    headers: {
+      ...auth(token), cookie: 'private', 'x-forwarded-for': 'private', 'last-event-id': '17',
+      'content-type': 'application/octet-stream', 'x-attachment-name': 'private',
+    },
+  });
+  expect(await imported.json()).toEqual({ authorized: true, cursor: '17', type: 'application/json', length: body.length });
   expect(imported.headers.has('set-cookie')).toBe(false);
   for (const [method, path] of [['GET', '/v1/home/revision'], ['GET', '/v1/home/profile'], ['PUT', '/v1/home/profile'], ['POST', '/v1/home/cancel'], ['GET', '/v1/agents']] as const) {
     expect((await call(url, token, path, method)).status).toBe(200);

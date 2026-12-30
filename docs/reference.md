@@ -570,9 +570,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/voice/sample` | `{provider, voice}` | One fixed line in the same format. The provider is asked once for each voice, and agentd keeps the sound in `voice-samples` in its home. |
 | `GET /v1/voice/voices` | | `{voices}`, with the `id` and `name` of each voice in your xAI and ElevenLabs accounts. A provider without a key or an answer is left out. |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
-| `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
+| `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. With `&image=binary`, a complete image can arrive as `application/octet-stream`. The first line is the UTF-8 JSON file metadata followed by LF, then the raw image bytes. Other previews stay JSON. |
+| `GET /v1/library/thumbnail?path=` | | `{data, duration}` for a video. `data` is a base64 JPEG. `duration` is in seconds or `null` if unknown. Both fields are `null` when a frame is unavailable. This includes systems without FFmpeg or where FFmpeg lacks `fd:` input support. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
 | `DELETE /v1/library?path=` | | `{removed}` |
+| `PUT /v1/attachments?name=` | Raw bytes up to 100 MB | 201 and `{path}` in the workspace |
 | `GET /v1/skills` | | `{skills, broken}` without instructions. Use `?botId=<id>` to include packs for that Bot. The desktop uses `?allBots=1` to get summaries with access lists. With no filter, only packs shared with every Bot appear. |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files`. Use `?botId=<id>` for packs limited to a Bot. |

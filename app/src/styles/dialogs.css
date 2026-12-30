@@ -85,7 +85,7 @@
 
 .dialog-computer { width: min(560px, calc(100vw - 48px)); }
 .computer-view { max-height: calc(100vh - 120px); padding: 0 17px 14px; overflow-y: auto; scrollbar-width: none; }
-.computer-view > * + * { margin-top: 18px; }
+.computer-view > :where(:not(:first-child)) { margin-top: 18px; }
 .computer-view .setting-row { min-height: 44px; }
 .computer-view .setting-row .fact { max-width: 60%; overflow-wrap: anywhere; text-align: right; }
 .computer-note { padding: 4px 6px 8px; color: var(--text-soft); }
@@ -142,7 +142,7 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
 .setting-card > .key-steps { margin: 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--hairline); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
-.memories > * + * { margin-top: 23.6px; }
+.memories > :where(:not(:first-child)) { margin-top: 23.6px; }
 .memories .memory-trouble { padding-block: 8px; color: var(--danger); }
 .memories .setting-row b { overflow-wrap: anywhere; }
 .setting-row .round:disabled { opacity: 0.4; }

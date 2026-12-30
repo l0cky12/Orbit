@@ -3,7 +3,7 @@ import type { LibraryItem } from "../../core/types";
 import type { Filter, Sort } from "../../ui/state";
 
 /** A sample item has no path, and its name is unique for its Bot. */
-export type Row = LibraryItem & Partial<Pick<WorkspaceItem, "path">>;
+export type Row = LibraryItem & Partial<Pick<WorkspaceItem, "path" | "modifiedAt">>;
 
 export interface Choice {
   readonly query: string;
@@ -12,6 +12,29 @@ export interface Choice {
 }
 
 export const idOf = ({ path, name }: Row) => path ?? name;
+
+export function folderLabels(items: readonly Row[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { path } of items) {
+    if (!path) continue;
+    for (let slash = path.lastIndexOf("/"); slash > 0;) {
+      slash = path.lastIndexOf("/", slash - 1);
+      const suffix = path.slice(slash + 1);
+      if (seen.has(suffix)) repeated.add(suffix);
+      seen.add(suffix);
+    }
+  }
+  return (item: Row) => {
+    const path = item.path;
+    if (!path) return "";
+    const end = path.lastIndexOf("/");
+    if (end < 0) return "";
+    let start = path.lastIndexOf("/", end - 1) + 1;
+    while (start > 0 && repeated.has(path.slice(start))) start = path.lastIndexOf("/", start - 2) + 1;
+    return path.slice(start, end);
+  };
+}
 
 function groupKey(item: Row, group: Sort["group"]) {
   switch (group) {

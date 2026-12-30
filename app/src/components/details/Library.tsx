@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactElement } from "react";
+import { flushSync } from "react-dom";
 import type { Bot, LibraryItem } from "../../core/types";
+import { paths } from "../../lib/icon-paths";
 import { useStore } from "../../lib/store";
 import { isNative } from "../../native/bridge";
 import { useDesktopStatus } from "../../native/desktop";
@@ -7,15 +9,24 @@ import { library } from "../../ui/library";
 import { onTurnEnded, useLayout, useView, useWorld, view } from "../../ui/session";
 import { openFile } from "../dialogs/file";
 import { openWorkspaceFile } from "../dialogs/workspace-file";
+import { cssVars } from "../Avatar";
 import { Icon } from "../Icon";
-import { FileThumb } from "../Picture";
+import { focusLibraryRow, GROUP_SIZE, LibraryRows } from "./LibraryRows";
+import { LibraryThumb, useThumbnail } from "./LibraryThumb";
 import { FILTERS } from "./filters";
-import { groupsOf, idOf, type Row } from "./groups";
+import { folderLabels, groupsOf, idOf, type Row } from "./groups";
 import { Empty, LibraryNotice } from "./LibraryNotice";
 import { openLibraryItemMenu, openSortMenu, openWorkspaceItemMenu } from "./menus";
 import { Section } from "./Section";
 
-const GROUP_SIZE = 6;
+/* Row icons are CSS masks: WebKit lays out every inline SVG on its own, and each row had three. */
+const mask = (viewBox: string, attributes: string, body: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="none" stroke="#000" ${attributes}>${body}</svg>`)}")`;
+const ROW_ICONS = cssVars({
+  "--library-folder": mask("0 0 16 16", 'stroke-width="1.4"', '<path d="M1.5 4Q1.5 3 2.5 3H6L8 5H13.5Q14.5 5 14.5 6V12Q14.5 13 13.5 13H2.5Q1.5 13 1.5 12Z"/>'),
+  "--library-doc": mask("0 0 28 33", 'stroke-opacity=".7"', '<path d="M5 1H17L26 10V28Q26 32 22 32H5Q2 32 2 29V4Q2 1 5 1Z" fill="#000" fill-opacity=".12"/><path d="M17 1V8Q17 10 19 10H26"/>'),
+  "--library-more": mask("0 0 24 24", 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"', paths.more),
+});
 const NO_ITEMS: readonly LibraryItem[] = [];
 
 interface Actions<T> {
@@ -23,45 +34,74 @@ interface Actions<T> {
   openMenu: (anchor: HTMLElement, item: T) => void;
 }
 
-function FileRow<T extends Row>({ item, open, openMenu }: Actions<T> & { item: T }) {
+const FileRow = memo(function FileRow<T extends Row>({ item, folder, hidden, open, openMenu }: Actions<T> & { item: T; folder: string; hidden: boolean }) {
   const id = idOf(item);
-  const folder = item.path?.slice(0, -item.name.length - 1);
+  const { ref, preview } = useThumbnail(item);
+  const fullFolder = item.path?.slice(0, -item.name.length - 1);
   return (
     <div className="library-row">
-      <button className="library-open" data-action="open-library-item" data-name={id} onClick={() => open(item)}>
-        <FileThumb {...item} />
-        <span>
+      <button
+        ref={ref}
+        className="library-open"
+        tabIndex={hidden ? -1 : undefined}
+        data-action="open-library-item"
+        data-name={id}
+        title={id}
+        aria-label={[id, item.type, item.size, preview?.duration].filter(Boolean).join(", ")}
+        onClick={() => open(item)}
+      >
+        <LibraryThumb item={item} src={preview?.src} />
+        <span className="library-label">
           <b>{item.name}</b>
-          <small>{[item.type, item.size, folder].filter(Boolean).join(" · ")}</small>
+          {item.size && <small className="library-size">{item.size}</small>}
+          {folder ? (
+            <small className="library-folder">
+              <span><bdi>{folder}</bdi></span>
+              {folder !== fullFolder && <bdi className="library-full-path">{fullFolder}</bdi>}
+            </small>
+          ) : (
+            <small className="library-kind">{item.type}</small>
+          )}
+          {preview?.duration && <small className="library-duration">{preview.duration}</small>}
         </span>
       </button>
       <button
         className="library-more"
+        tabIndex={hidden ? -1 : undefined}
         data-action="library-item-menu"
         data-name={id}
         aria-label={`More for ${id}`}
         aria-haspopup="menu"
         onClick={(event) => openMenu(event.currentTarget, item)}
-      >
-        <Icon name="more" size={16} />
-      </button>
+      />
     </div>
   );
+}) as <T extends Row>(props: Actions<T> & { item: T; folder: string; hidden: boolean }) => ReactElement;
+
+interface GroupProps<T extends Row> extends Actions<T> {
+  name: string;
+  items: readonly T[];
+  folderOf: (item: T) => string;
 }
 
-function Group<T extends Row>({ name, items, ...actions }: Actions<T> & { name: string; items: readonly T[] }) {
+function Group<T extends Row>({ name, items, folderOf, open, openMenu }: GroupProps<T>) {
   const expanded = useView((v) => v.expandedGroups[name] === true);
-  const shown = expanded ? items : items.slice(0, GROUP_SIZE);
-  const showAll = () => view.set({ expandedGroups: { ...view.get().expandedGroups, [name]: true } });
+  const limit = expanded ? items.length : Math.min(items.length, GROUP_SIZE);
+  const showAll = ({ currentTarget, detail }: MouseEvent<HTMLButtonElement>) => {
+    const card = currentTarget.parentElement!;
+    const fromKeyboard = detail === 0 && currentTarget.matches(":focus");
+    flushSync(() => view.set({ expandedGroups: { ...view.get().expandedGroups, [name]: true } }));
+    if (fromKeyboard) focusLibraryRow(card, GROUP_SIZE);
+  };
+  const renderRow = useCallback((item: T, _: number, hidden: boolean) => <FileRow item={item} folder={folderOf(item)} hidden={hidden} open={open} openMenu={openMenu} />, [folderOf, open, openMenu]);
+  const count = limit < items.length ? `${limit} of ${items.length}` : items.length;
   return (
-    <Section id={`library-${name}`} title={name || "Everything"}>
+    <Section id={`library-${name}`} title={name || "Everything"} aside={<span className="library-count">{count}</span>}>
       <div className="panel-card library-card">
-        {shown.map((item) => (
-          <FileRow key={idOf(item)} item={item} {...actions} />
-        ))}
-        {items.length > shown.length && (
+        <LibraryRows items={items} limit={limit} renderRow={renderRow} />
+        {limit < items.length && (
           <button className="show-more" data-action="library-more" data-group={name} onClick={showAll}>
-            Show more
+            Show all {items.length} files
           </button>
         )}
       </div>
@@ -73,9 +113,10 @@ function Results<T extends Row>({ items, ...actions }: Actions<T> & { items: rea
   const query = useView((v) => v.query);
   const filter = useView((v) => v.filter);
   const sort = useView((v) => v.sort);
-  const groups = groupsOf(items, { query, filter, sort });
+  const folderOf = useMemo(() => folderLabels(items), [items]);
+  const groups = useMemo(() => groupsOf(items, { query, filter, sort }), [items, query, filter, sort]);
   if (!groups.size) return <p className="library-none">{query ? "No matching results" : "Nothing of this type yet"}</p>;
-  return [...groups].map(([name, group]) => <Group key={name} name={name} items={group} {...actions} />);
+  return [...groups].map(([name, group]) => <Group key={name} name={name} items={group} folderOf={folderOf} {...actions} />);
 }
 
 function SampleFiles({ bot }: { bot: Bot }) {
@@ -100,8 +141,8 @@ function WorkspaceFiles() {
   /* Skydocked follows only the runs that it sees start, so a short one shows up in the list of runs alone. */
   useEffect(() => {
     if (!detailsOpen) return;
-    refresh();
-    return onTurnEnded(refresh);
+    library.requestRefresh();
+    return onTurnEnded(library.requestRefresh);
   }, [detailsOpen, runs, agentd]);
   return (
     <LibraryNotice {...state} onRetry={refresh}>
@@ -113,51 +154,77 @@ function WorkspaceFiles() {
 export function Library({ bot }: { bot: Bot }) {
   const query = useView((v) => v.query);
   const filter = useView((v) => v.filter);
+  const sort = useView((v) => v.sort);
+  const search = useRef<HTMLInputElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = tools.current!;
+    const files = list.current!;
+    const observer = new ResizeObserver(() => files.style.setProperty("--library-tools-height", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const bar = tools.current!;
+    const pane = document.getElementById("details-scroll")!;
+    const top = bar.parentElement!.offsetTop - parseFloat(getComputedStyle(bar).top);
+    if (pane.scrollTop > top) pane.scrollTop = Math.max(0, top);
+  }, [filter, query, sort]);
   return (
-    <div className="library">
-      <label className="library-search">
-        <Icon name="search" size={16} />
-        <input
-          id="library-search"
-          data-input="library"
-          placeholder="Search"
-          aria-label="Search the Library"
-          value={query}
-          onChange={(event) => view.set({ query: event.target.value })}
-        />
-        <button data-action="library-clear" aria-label="Clear search" hidden={!query} onClick={() => view.set({ query: "", filter: "all" })}>
-          <Icon name="close" size={16} />
-        </button>
-      </label>
-      <div className="filters" role="group" aria-label="Type">
-        {FILTERS.map(({ id, label }) => (
+    <div className="library" style={ROW_ICONS}>
+      <div className="library-tools" ref={tools}>
+        <label className="library-search">
+          <Icon name="search" size={16} />
+          <input
+            ref={search}
+            id="library-search"
+            data-input="library"
+            placeholder="Search files and folders"
+            aria-label="Search the Library"
+            value={query}
+            onChange={(event) => view.set({ query: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                focusLibraryRow(list.current!, 0);
+              }
+            }}
+          />
+          <button data-action="library-clear" aria-label="Clear search" hidden={!query} onClick={() => { view.set({ query: "" }); search.current?.focus(); }}>
+            <Icon name="close" size={16} />
+          </button>
+        </label>
+        <div className="filters" role="group" aria-label="Type">
+          {FILTERS.map(({ id, label }) => (
+            <button
+              key={id}
+              className="filter"
+              data-action="set-filter"
+              data-filter={id}
+              aria-pressed={id === filter}
+              onClick={() => view.set({ filter: id })}
+            >
+              {label}
+            </button>
+          ))}
+          {isNative && (
+            <button className="filter-sort" data-action="library-refresh" aria-label="Refresh the Library" onClick={refresh}>
+              <Icon name="refresh" size={16} />
+            </button>
+          )}
           <button
-            key={id}
-            className="filter"
-            data-action="set-filter"
-            data-filter={id}
-            aria-pressed={id === filter}
-            onClick={() => view.set({ filter: id })}
+            className="filter-sort"
+            data-action="sort-menu"
+            aria-label="Sort and filter"
+            aria-haspopup="menu"
+            onClick={(event) => openSortMenu(event.currentTarget)}
           >
-            {label}
+            <Icon name="filter" size={16} />
           </button>
-        ))}
-        {isNative && (
-          <button className="filter-sort" data-action="library-refresh" aria-label="Refresh the Library" onClick={refresh}>
-            <Icon name="refresh" size={16} />
-          </button>
-        )}
-        <button
-          className="filter-sort"
-          data-action="sort-menu"
-          aria-label="Sort and filter"
-          aria-haspopup="menu"
-          onClick={(event) => openSortMenu(event.currentTarget)}
-        >
-          <Icon name="filter" size={16} />
-        </button>
+        </div>
       </div>
-      <div id="library-list">
+      <div id="library-list" ref={list}>
         {isNative ? <WorkspaceFiles /> : <SampleFiles bot={bot} />}
       </div>
     </div>

@@ -57,18 +57,30 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(FOLDER))
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct LocalFiles {
+    pub root: PathBuf,
+    pub identity: String,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub url: String,
     local_port: Option<u16>,
+    #[cfg(any(windows, target_os = "linux"))]
+    local_files: Option<LocalFiles>,
     token: String,
 }
 
 impl Endpoint {
     fn read(home: &Path) -> io::Result<Self> {
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Published {
             url: String,
+            #[cfg(any(windows, target_os = "linux"))]
+            local_files: Option<LocalFiles>,
         }
         let published: Published = serde_json::from_slice(&fs::read(home.join("endpoint.json"))?)?;
         let port = url::Url::parse(&published.url)
@@ -77,11 +89,30 @@ impl Endpoint {
             .and_then(|url| url.port_or_known_default())
             .ok_or_else(|| io::Error::other("endpoint.json does not name an address on this computer"))?;
         let token = fs::read_to_string(home.join("token"))?.trim().to_owned();
-        Ok(Self { url: published.url, local_port: Some(port), token })
+        #[cfg(windows)]
+        let local_files = published.local_files;
+        #[cfg(target_os = "linux")]
+        let local_files = published.local_files.filter(|_| {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(home).is_ok_and(|dir| dir.uid() == geteuid().as_raw() && dir.mode() & 0o077 == 0)
+        });
+        Ok(Self {
+            url: published.url,
+            local_port: Some(port),
+            #[cfg(any(windows, target_os = "linux"))]
+            local_files,
+            token,
+        })
     }
 
     pub(crate) fn for_home(url: String, token: String) -> Self {
-        Self { url, local_port: None, token }
+        Self {
+            url,
+            local_port: None,
+            #[cfg(any(windows, target_os = "linux"))]
+            local_files: None,
+            token,
+        }
     }
 
     /// A stopped local agentd leaves its port to any user, so check the owner before sending its token.
@@ -527,6 +558,11 @@ impl Client {
         }
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn local_workspace(&self) -> Option<LocalFiles> {
+        self.endpoint().ok()?.local_files
+    }
+
     pub(crate) fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, ApiError> {
         self.endpoint()?.request(&self.http, method, path).map_err(ApiError::Unreachable)
     }
@@ -705,7 +741,9 @@ impl Client {
                 }
                 (Method::POST, path(None), Some(body))
             }
-            FollowUpAction::Edit { id, text, revision } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text, "revision": revision }))),
+            FollowUpAction::Edit { id, text, revision } => {
+                (Method::PATCH, path(Some(&id)), Some(json!({ "text": text, "revision": revision })))
+            }
             FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
             FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
         };
@@ -1033,7 +1071,7 @@ mod tests {
     async fn a_picked_skill_goes_in_the_query_and_not_in_the_body() {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = server.local_addr().unwrap();
-        let endpoint = Endpoint { url: format!("http://{addr}"), local_port: Some(addr.port()), token: "test".into() };
+        let endpoint = Endpoint { local_port: Some(addr.port()), ..Endpoint::for_home(format!("http://{addr}"), "test".into()) };
         let (_link, linked) = watch::channel(Link::Connected(endpoint));
         let home = tempfile::tempdir().unwrap();
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
@@ -1077,7 +1115,7 @@ mod tests {
     async fn routine_batches_follow_current_capabilities_and_recover_after_a_disconnect() {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = server.local_addr().unwrap();
-        let endpoint = Endpoint { url: format!("http://{addr}"), local_port: Some(addr.port()), token: "test".into() };
+        let endpoint = Endpoint { local_port: Some(addr.port()), ..Endpoint::for_home(format!("http://{addr}"), "test".into()) };
         let (_link, linked) = watch::channel(Link::Connected(endpoint));
         let home = tempfile::tempdir().unwrap();
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();

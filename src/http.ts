@@ -998,7 +998,11 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['GET', '/v1/library', async () => ok(await library.list())],
-    ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
+    ['GET', '/v1/library/preview', async (request) => {
+      const result = await library.preview(filePath(request), request.url.searchParams.get('image') === 'binary');
+      return 'content' in result ? result : ok(result);
+    }],
+    ['GET', '/v1/library/thumbnail', async (request) => ok(await library.thumbnail(filePath(request)))],
     ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],
     ['DELETE', '/v1/library', (request) => removedAfter(library.remove(filePath(request)))],
   ];

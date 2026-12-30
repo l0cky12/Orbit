@@ -1,5 +1,5 @@
 .vault { container-type: inline-size; }
-.vault > * + * { margin-top: 16px; }
+.vault > :where(:not(:first-child)) { margin-top: 16px; }
 .vault > p, .vault-aside, .vault-empty { padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 18px; }
 .vault .vault-trouble, .vault-form > .vault-trouble, .vault-import > .vault-trouble, .vault-code .vault-trouble, .vault-weak { color: var(--danger); overflow-wrap: anywhere; }
 .vault-toolbar, .vault-tabs, .vault-search { display: flex; align-items: center; }
@@ -81,7 +81,7 @@
 .dialog-vault { width: 440px; }
 .dialog-vault.is-wide { width: 580px; }
 .dialog-vault .vault-form { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: none; }
-.dialog-vault .vault-form > * + * { margin-top: 12px; }
+.dialog-vault .vault-form > :where(:not(:first-child)) { margin-top: 12px; }
 .dialog-vault .vault-form > p { font-size: var(--label-size); line-height: 18px; }
 .dialog-vault .vault-form > p a { color: var(--text); text-decoration: underline; }
 .vault-secret { position: relative; }
@@ -98,7 +98,7 @@
 .vault-file .pill { height: 30px; }
 
 .vault-import { padding: 0 17px 14px; }
-.vault-import > * + * { margin-top: 12px; }
+.vault-import > :where(:not(:first-child)) { margin-top: 12px; }
 .vault-import > p { padding: 0 6px; color: var(--text-soft); font-size: var(--label-size); line-height: 18px; }
 .vault-import textarea { font: 13px/19px var(--font-mono); }
 .vault-rows { max-height: min(380px, calc(100vh - 260px)); border: 1px solid var(--panel-border); border-radius: 13px; background: var(--menu); }
@@ -114,7 +114,7 @@
 .vault-rows tr:is([data-status="duplicate"], [data-status="skipped"]) b { color: var(--text-soft); font-weight: var(--weight-regular); }
 
 .vault-editor .vault-form { max-height: calc(100dvh - 90px); padding: 0 23px 16px; }
-.vault-editor .vault-form > * + *, .vault-editor .vault-form .field + .field { margin-top: 24px; }
+.vault-editor .vault-form > :where(:not(:first-child)), .vault-editor .vault-form .field + .field { margin-top: 24px; }
 .vault-editor .field > span { padding: 0 0 6px 4px; line-height: 18px; }
 .vault-editor .field > input { height: 32px; padding-left: 9px; border-radius: 10px; border-color: var(--panel-border); background: transparent; }
 .vault-editor .field > input:focus-visible { border-color: var(--accent); }

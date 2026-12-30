@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import { ApiClient } from '../client.js';
 import { isHomeEgress } from '../home-route.js';
 import { listen } from '../http.js';
@@ -54,6 +55,17 @@ async function credentials(request: IncomingMessage): Promise<unknown> {
   }
 }
 
+function gzipLibrary(request: IncomingMessage, upstream: IncomingMessage): boolean {
+  if (request.method !== 'GET' || request.headers['accept-encoding'] !== 'gzip' || upstream.statusCode !== 200) return false;
+  const url = new URL(request.url ?? '', 'http://localhost');
+  const path = url.searchParams.getAll('path').at(-1);
+  if (!path || !/\.(?:html?|md|txt|css|csv|json|js|svg)$/i.test(path)) return false;
+  const type = upstream.headers['content-type']?.split(';')[0];
+  if (url.pathname === '/v1/library/preview') return type === 'application/json';
+  const size = Number(upstream.headers['content-length']);
+  return url.pathname === '/v1/library/content' && type === 'application/octet-stream' && size >= 32 * 1024 && size <= 8 * 1024 * 1024;
+}
+
 export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
@@ -70,11 +82,21 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
     upstream.destroy();
     return answer(response, 502, { error: 'Unexpected redirect from the daemon.' });
   }
+  if (upstream.headers['content-encoding'] !== undefined && upstream.headers['content-encoding'] !== 'identity') {
+    upstream.destroy();
+    return answer(response, 502, { error: 'Unexpected encoding from the daemon.' });
+  }
   const type = upstream.headers['content-type']?.split(';')[0];
   const contentType = type === 'text/event-stream' || type === 'application/octet-stream' ? type : 'application/json';
+  const gzip = gzipLibrary(request, upstream);
+  if (gzip) response.setHeader('content-encoding', 'gzip');
+  else if (contentType === 'application/octet-stream' && upstream.headers['content-length'] !== undefined) {
+    response.setHeader('content-length', upstream.headers['content-length']);
+  }
   response.writeHead(status, { 'content-type': contentType, 'x-accel-buffering': 'no' });
   response.flushHeaders();
-  await pipeline(upstream, response);
+  if (gzip) await pipeline(upstream, createGzip({ level: 1 }), response);
+  else await pipeline(upstream, response);
 }
 
 export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
@@ -125,7 +147,8 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
   const server = createServer((request, response) => {
     response.setHeader('cache-control', 'no-store');
     response.setHeader('x-content-type-options', 'nosniff');
-    response.setHeader('connection', 'close');
+    // A transfer can reuse the previous connection. Every request still authenticates its device.
+    if (!request.url?.startsWith('/v1/library') && !request.url?.startsWith('/v1/attachments')) response.setHeader('connection', 'close');
     handle(request, response).catch(() => {
       if (response.headersSent || response.destroyed) response.destroy();
       else answer(response, 502, { error: 'Skydocked Home is unavailable.' });

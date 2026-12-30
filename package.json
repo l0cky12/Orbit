@@ -61,6 +61,7 @@
     "ignoreBinaries": [
       "bwrap",
       "certutil",
+      "ffmpeg",
       "icacls.exe",
       "go",
       "jq",

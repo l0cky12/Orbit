@@ -44,6 +44,7 @@ function itemOf({ path, type, size, modifiedAt }: LibraryFile, now: number): Wor
   const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
   return {
     path,
+    modifiedAt,
     name,
     ...kindOf(type, extension),
     size: sizeText(size),

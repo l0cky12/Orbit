@@ -199,6 +199,33 @@ agentd (src/)
 The interface never talks to `agentd`, the file system, or the desktop directly.
 The shell holds the token of `agentd`, and the page cannot read it.
 
+### Library transfers
+
+On Linux and Windows the local daemon publishes the workspace path and its filesystem identity in the private `endpoint.json`.
+On Windows the shell matches the volume and file index of the opened root, then opens each component relative to the checked parent handle. It rejects reparse points, alternate data streams and non-files.
+On Linux the shell checks the owner and permissions of the daemon home, matches the opened directory to that identity and uses `openat2` to read regular files beneath it without following symbolic links.
+For local previews it applies the same text and image limits as the API. Downloads copy at most the size seen at open into a temporary file, sync it and publish it under an unused name.
+If the local read is unavailable, the shell uses the authenticated API. A remote Home connection always uses the API.
+The desktop requests raw image previews over the API and still accepts JSON from older daemons. It checks the path, type, size and 8 MiB limit before handing the image to the page.
+Home can reuse a connection across transfers. It offers gzip for text previews and text downloads from 32 KiB through 8 MiB. The desktop verifies the compressed stream and limits the decoded size before saving it. Each request still requires a valid device token. Downloads stream into a temporary file and sync before publication.
+
+The composer prepares up to three attachments at a time and lists them in selection order.
+On Linux, a picker selection can use a copy-on-write clone when the source and workspace support it.
+The page sends the selection index with the checked bytes. Only the main window’s WebKit dialog supplies a source path.
+The shell checks the workspace identity and tries to clone a regular file into an unnamed file.
+It compares every byte of a clone against the checked upload. If the source is unavailable, differs or cannot be cloned, the shell writes the checked bytes to a fresh unnamed file instead.
+For two or three picker uploads started together, the composer sends a shared ID and an estimated file count.
+On Linux the shell starts writeback for each ordinary copy before linking the completed file under a fresh name.
+Copies in the same group wait up to 75 ms for one another before syncing. A different group releases the previous one.
+Single files and clones skip the wait. Missing files, cancellations or unsupported writeback can reduce the group size.
+Each of these Linux saves syncs both the file and its directory before reporting success.
+The shell uses the daemon for names that need cleaning, unverified workspaces and filesystems that cannot create or link unnamed files.
+The desktop uses the binary PUT route for uploads through the daemon.
+
+On Windows the daemon queues a JSON header and the exact number of raw bytes on the storage helper's pipe.
+The helper reads requests in order, writes within the workspace root, syncs the temporary file and renames it.
+A refused write consumes the rest of its payload so the next request starts at a header. A short payload ends the helper without publishing the partial file.
+
 ### First run
 
 The Chief of Staff of a new Skydocked asks for the name of the user, and then what the user wants to call it.

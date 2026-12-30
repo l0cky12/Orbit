@@ -1,9 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { describe, it, vi } from 'vitest';
-import { Library, type LibraryFile, type Preview } from '../src/library.js';
+import { Library, type LibraryFile, type Preview, type Thumbnail } from '../src/library.js';
 import { Workspace } from '../src/workspace.js';
 import { call, canLinkFiles, makeHome, onFileFinished, Session, startInProcess, type Home } from './helpers.js';
 
@@ -20,6 +20,7 @@ async function start(fill: (home: Home) => void = () => {}) {
     api,
     list: () => api.call<{ files: LibraryFile[]; truncated: boolean }>('GET', '/v1/library'),
     preview: (path: string) => api.call<{ file: LibraryFile; preview: Preview }>('GET', at('/preview', path)),
+    thumbnail: (path: string) => api.call<Thumbnail>('GET', at('/thumbnail', path)),
     remove: (path: string) => api.call('DELETE', at('', path)),
     raw: (method: string, route: string, headers: Record<string, string> = { authorization: `Bearer ${daemon.token}` }) => fetch(`${daemon.url}${route}`, { method, headers }),
     content: (path: string) => at('/content', path),
@@ -89,6 +90,29 @@ describe.concurrent('the library API', () => {
     expect(await preview('dot.png')).toMatchObject({ file: { type: 'image/png' }, preview: { kind: 'image', data: PIXEL.toString('base64') } });
   });
 
+  const protocols = spawnSync('ffmpeg', ['-hide_banner', '-protocols'], { encoding: 'utf8', timeout: 4_000 }).stdout;
+  it.skipIf(!protocols?.match(/^  fd$/m))('returns a JPEG and the duration for a video with a trailing index', async ({ expect }) => {
+    const { thumbnail } = await start((home) => {
+      execFileSync('ffmpeg', [
+        '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=144x90:r=1:d=2', '-c:v', 'mpeg4', home.file('my clip.MP4'),
+      ]);
+    });
+    const result = await thumbnail('my clip.MP4');
+    expect(result.duration).toBe(2);
+    const jpeg = Buffer.from(result.data ?? '', 'base64');
+    expect([...jpeg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect([...jpeg.subarray(-2)]).toEqual([0xff, 0xd9]);
+  });
+
+  it('leaves unsupported and damaged files without a video thumbnail', async ({ expect }) => {
+    const { thumbnail } = await start((home) => {
+      writeFileSync(home.file('text.txt'), 'plain text');
+      writeFileSync(home.file('damaged.mov'), 'not a video');
+    });
+    for (const name of ['text.txt', 'damaged.mov']) expect(await thumbnail(name)).toEqual({ data: null, duration: null });
+    await expect(thumbnail('gone.mp4')).rejects.toThrow('there is no file gone.mp4');
+  });
+
   it('bounds a preview and says why there is none', async ({ expect }) => {
     const { preview } = await start((home) => {
       writeFileSync(home.file('long.txt'), `x${'é'.repeat(200_000)}`);
@@ -100,6 +124,24 @@ describe.concurrent('the library API', () => {
     expect((await preview('long.txt')).preview).toEqual({ kind: 'text', text: `x${'é'.repeat(131_071)}`, truncated: true });
     for (const name of ['data.bin', 'latin.txt']) expect((await preview(name)).preview, name).toEqual({ kind: 'none', reason: 'not_supported' });
     expect((await preview('huge.png')).preview).toEqual({ kind: 'none', reason: 'too_large' });
+  });
+
+  it('sends raw image previews only when requested and within the same size limit', async ({ expect }) => {
+    const { raw, preview } = await start((home) => {
+      writeFileSync(home.file('été.png'), PIXEL);
+      writeFileSync(home.file('big.png'), Buffer.alloc(8_388_609));
+      writeFileSync(home.file('plain.txt'), 'hello');
+    });
+    const image = (path: string) => raw('GET', '/v1/library/preview?image=binary&path=' + encodeURIComponent(path));
+    const result = await image('été.png');
+    expect(result.headers.get('content-type')).toBe('application/octet-stream');
+    const { file } = await preview('été.png');
+    const expected = Buffer.concat([Buffer.from(JSON.stringify(file) + '\n'), PIXEL]);
+    expect(result.headers.get('content-length')).toBe(String(expected.length));
+    expect(Buffer.from(await result.arrayBuffer())).toEqual(expected);
+    expect(await (await image('big.png')).json()).toMatchObject({ preview: { kind: 'none', reason: 'too_large' } });
+    expect(await (await image('plain.txt')).json()).toEqual(await preview('plain.txt'));
+    expect((await image('../token')).status).toBe(400);
   });
 
   it('sends the whole content of a file that is too large to preview', async ({ expect }) => {
@@ -183,13 +225,14 @@ describe.concurrent('the library API', () => {
 
   it('refuses every path that leaves the workspace, goes through a link or is a folder', async ({ expect }) => {
     let outside = '';
-    const { home, preview, remove, raw, content } = await start((home) => {
+    const { home, preview, thumbnail, remove, raw, content } = await start((home) => {
       outside = fillWithEscapes(home);
     });
     const refused = ['../config.json', join(home.path, 'token'), 'folder/../../token', 'linked-dir/private.txt', 'dangling', ...(canLinkFiles ? ['linked-file', 'alias'] : []), 'folder', '.', 'a\0b'];
     for (const path of refused) {
       const reason = /outside the workspace|symbolic link|not a regular file|illegal operation|not permitted|null bytes/;
       await expect(preview(path), path).rejects.toThrow(reason);
+      await expect(thumbnail(path), path).rejects.toThrow(reason);
       await expect(remove(path), path).rejects.toThrow(reason);
       expect((await raw('GET', content(path))).status, path).toBe(400);
     }
@@ -204,6 +247,7 @@ describe.concurrent('the library API', () => {
     const routes = [
       ['GET', '/v1/library'],
       ['GET', '/v1/library/preview?path=a.txt'],
+      ['GET', '/v1/library/thumbnail?path=a.txt'],
       ['GET', content('a.txt')],
       ['DELETE', '/v1/library?path=a.txt'],
     ] as const;
@@ -212,7 +256,7 @@ describe.concurrent('the library API', () => {
       expect((await raw(method, route, { authorization: 'Bearer wrong' })).status, route).toBe(401);
     }
     expect(home.read('a.txt')).toBe('a');
-    for (const [method, route] of [['GET', '/v1/library/preview'], ['GET', '/v1/library/content?path='], ['DELETE', '/v1/library']] as const) {
+    for (const [method, route] of [['GET', '/v1/library/preview'], ['GET', '/v1/library/thumbnail'], ['GET', '/v1/library/content?path='], ['DELETE', '/v1/library']] as const) {
       expect((await raw(method, route)).status, route).toBe(400);
     }
   });

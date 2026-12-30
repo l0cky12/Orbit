@@ -6,7 +6,8 @@ import { load } from "./vite.mjs";
 
 const { itemsOf } = await load("/src/core/library/rows.ts");
 const { createLibrary } = await load("/src/core/library/store.ts");
-const { groupsOf } = await load("/src/components/details/groups.ts");
+const { folderLabels, groupsOf } = await load("/src/components/details/groups.ts");
+const { NO_SLOTS, slotsFor } = await load("/src/components/details/slots.ts");
 const { LibraryNotice } = await load("/src/components/details/LibraryNotice.tsx");
 const { FilePreview } = await load("/src/components/dialogs/FilePreview.tsx");
 
@@ -59,6 +60,14 @@ test("a search looks in the name and the folder, and works together with a filte
   assert.deepEqual(shown({ query: "plan", filter: "files" }), {});
 });
 
+test("duplicate filenames show exactly enough folders to tell them apart", () => {
+  const paths = ["one/docs/page.html", "two/docs/page.html", "two/blog/page.html", "one/docs/other.pdf", "notes.txt"];
+  const rows = itemsOf(paths.map((path) => file(path, "text/html", 200, 1)), NOW);
+  const label = folderLabels(rows);
+  assert.deepEqual(rows.map(label), ["one/docs", "two/docs", "blog", "docs", ""]);
+  assert.equal(label({ name: "Sample" }), "");
+});
+
 test("files are grouped by age or by type", () => {
   assert.deepEqual(Object.keys(shown({ sort: { ...sort, group: "Time" } })), ["Today", "Yesterday", "Last 7 days", "Older"]);
   assert.deepEqual(shown({ sort: { ...sort, group: "Type" } }).Page, ["archive/plan.md", "notes/plan.md"]);
@@ -95,6 +104,28 @@ test("a slow answer does not replace a later one", async () => {
   answers[0]({ files, truncated: true });
   await first;
   assert.equal(library.get().items.length, 1);
+  assert.equal(library.get().truncated, false);
+});
+
+test("automatic refresh bursts keep a trailing scan and manual refresh remains immediate", async () => {
+  const answers = [];
+  const library = createLibrary({ listLibraryFiles: () => new Promise((resolve) => answers.push(resolve)) }, troubleOf);
+  library.requestRefresh();
+  library.requestRefresh();
+  library.requestRefresh();
+  assert.equal(answers.length, 1);
+  answers[0]({ files: [], truncated: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answers.length, 2);
+  library.requestRefresh();
+  const manual = library.refresh();
+  assert.equal(answers.length, 3);
+  answers[2]({ files, truncated: false });
+  await manual;
+  answers[1]({ files: [], truncated: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answers.length, 3);
+  assert.equal(library.get().items.length, files.length);
   assert.equal(library.get().truncated, false);
 });
 
@@ -146,4 +177,36 @@ test("a preview shows the real text or image, and says when there is more or not
   assert.match(preview("image/png", { kind: "image", data: "AAAA" }), /src="data:image\/png;base64,AAAA" alt="b.x"/);
   assert.match(preview("image/png", { kind: "none", reason: "too_large" }), /too large/);
   assert.match(preview("application/zip", { kind: "none", reason: "not_supported" }), /cannot show this type/);
+});
+
+const keysOf = (...ranges) => ranges.flatMap(([from, to = from]) => Array.from({ length: to - from + 1 }, (_, i) => `file-${from + i}`));
+
+test("a jump to the end of a large group reuses every row's node in order", () => {
+  const top = slotsFor(NO_SLOTS, keysOf([0, 20], [999]));
+  const end = slotsFor(top, keysOf([0], [978, 999]));
+  assert.deepEqual(end.slots, [0, ...top.slots.slice(1, 21), 22, top.slots.at(-1)]);
+});
+
+test("a short scroll keeps the rows that stay and builds the rows that come into view", () => {
+  const first = slotsFor(NO_SLOTS, keysOf([10, 19]));
+  assert.deepEqual(slotsFor(first, keysOf([12, 21])).slots, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(slotsFor(first, keysOf([8, 17])).slots, [10, 11, 0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("rows keep their nodes and React never has to move one", () => {
+  let seed = 7;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  let previous = NO_SLOTS;
+  for (let round = 0; round < 2000; round++) {
+    const start = random(990), extra = [0, 999, random(1000)];
+    const keys = [...new Set([...extra, ...Array.from({ length: 5 + random(20) }, (_, i) => start + i)])].filter((i) => i < 1000).sort((a, b) => a - b).map((i) => `file-${i}`);
+    const next = slotsFor(previous, keys);
+    assert.equal(new Set(next.slots).size, keys.length);
+    const was = new Map(previous.keys.map((key, i) => [key, previous.slots[i]]));
+    for (const [i, key] of keys.entries()) if (was.has(key)) assert.equal(next.slots[i], was.get(key));
+    const place = new Map(previous.slots.map((slot, i) => [slot, i]));
+    const reused = next.slots.filter((slot) => place.has(slot)).map((slot) => place.get(slot));
+    assert.deepEqual(reused, [...reused].sort((a, b) => a - b));
+    previous = next;
+  }
 });

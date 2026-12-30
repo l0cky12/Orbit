@@ -47,7 +47,7 @@ export function openWindow(search) {
     __TAURI_INTERNALS__: {
       transformCallback: (run) => callbacks.push(run) - 1,
       unregisterCallback() {},
-      invoke: async (command, args) => answers[command]?.(args) ?? null,
+      invoke: async (command, args, options) => answers[command]?.(args, options) ?? null,
     },
   });
   globalThis.window = globalThis;
