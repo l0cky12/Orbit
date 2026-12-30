@@ -116,6 +116,32 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(data.history).toEqual([]);
 });
 
+test("changing the Bot’s avatar preserves the guest form and keeps the photo out of the join request", async ({ page }) => {
+  const { panel, open, field, consent, join, joins } = await setup(page);
+  await open.click();
+  await field.fill(link);
+  await consent.check();
+  const avatar = panel.getByRole("img", { name: "Pip’s Skydocked avatar" });
+  await expect(avatar.locator("svg")).toBeVisible();
+  await expect(panel).toContainText("Avatar only shown in Skydocked");
+  const png = await avatar.screenshot({ animations: "disabled" });
+  await panel.getByRole("button", { name: "Change avatar" }).click();
+  const editor = page.getByRole("dialog", { name: "Pip's avatar" });
+  await editor.getByLabel("Choose photo").setInputFiles({ name: "pip.png", mimeType: "image/png", buffer: png });
+  await expect(editor.locator(".create-face img")).toBeVisible();
+  await editor.getByRole("button", { name: "Save" }).click();
+  const photo = avatar.locator("img");
+  await expect(photo).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  const savedPhoto = await photo.getAttribute("src");
+  await expect(field).toHaveValue(link);
+  await expect(consent).toBeChecked();
+  expect(joins).toEqual([]);
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  await expect(photo).toHaveAttribute("src", savedPhoto!);
+  expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: false }]);
+});
+
 test("a refused guest can inspect the result and close the window without another join", async ({ page }) => {
   const { data, joins, panel } = await setup(page);
   data.active = { ...call, status: "refused", warning: "Google denied the meeting lookup (HTTP 403)." };
@@ -162,6 +188,7 @@ test("the manual form defaults to guest and keeps signed-in and model use opt-in
   await expect(profile).toBeVisible();
   await expect(profile).not.toBeChecked();
   await profile.check();
+  await expect(panel.getByRole("button", { name: "Change avatar" })).toHaveCount(0);
   await expect(panel.getByText(/Joining with the Google account you saved for Pip/)).toBeVisible();
   await profile.uncheck();
   await expect(panel.getByText(/Joining as a guest/)).toBeVisible();
@@ -452,7 +479,7 @@ test("a private link uses one guest card despite a saved profile, through admiss
   await expect(card).toContainText("Can people talk to me in this call?");
   await expect(card).not.toContainText(/sign.in|profile|account|email/i);
   await expect(card.locator("input")).toHaveCount(0);
-  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
   await expect(card.getByRole("button", { name: "Just take notes" })).toBeEnabled();
   const choice = card.getByRole("button", { name: "Let people talk to me" });
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
@@ -501,7 +528,7 @@ test("manual chat entry shows the guest choice and name before waiting for admis
   const card = page.locator(".meet-card");
   await expect(card).toContainText("You’ll finish joining");
   await expect(card).not.toContainText(/automatic|sign.in|profile|account|email/i);
-  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
   await card.getByRole("button", { name: "Just take notes" }).click();
   await expect(card).toContainText("Continue as guest");
   await expect(card).toContainText("Pip (AI Bot) - transcribing");
@@ -549,6 +576,15 @@ test("a single invitation can use manual guest entry with the same private recap
   const manual = card.getByRole("radio", { name: "Manual" });
   await expect(manual).not.toBeChecked();
   await manual.check();
+  await card.getByRole("button", { name: "Change avatar" }).click();
+  const editor = page.getByRole("dialog", { name: /'s avatar$/ });
+  const shape = editor.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { checked: false }).first();
+  const chosen = await shape.getAttribute("data-shape");
+  await shape.click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  const avatar = card.getByRole("img", { name: /Skydocked avatar/ });
+  await expect(avatar).toHaveAttribute("data-shape", chosen!);
+  await expect(manual).toBeChecked();
   await expect(card).toContainText("You’ll finish joining");
   await expect(card).not.toContainText("automatically");
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
@@ -558,6 +594,8 @@ test("a single invitation can use manual guest entry with the same private recap
   });
   await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await expect(card).toContainText("Taking notes");
+  await expect(avatar).toHaveAttribute("data-shape", chosen!);
   await card.getByRole("button", { name: "Leave meeting" }).click();
   await expect(page.locator(".meet-message").filter({ hasText: "Private recap. Friday." })).toBeVisible();
 });
@@ -573,7 +611,7 @@ test("the local guest window submits a chat invitation without an account or man
   await card.getByRole("radio", { name: "Automatic (experimental)" }).check();
   await expect(card).toContainText("automatically", { timeout: 3000 });
   await expect(card).not.toContainText(/sign.in|profile|account|email/i);
-  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
   await card.getByRole("button", { name: "Just take notes" }).click();
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
   await expect(card).toContainText("Continuing without microphone and camera");

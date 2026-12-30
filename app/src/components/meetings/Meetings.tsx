@@ -6,9 +6,11 @@ import { isNative, troubleOf } from "../../native/bridge";
 import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
-import { changingChat, chatChange } from "../../ui/session";
+import { changingChat, chatChange, useWorld } from "../../ui/session";
+import { Avatar } from "../Avatar";
 import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Field, ask } from "../dialogs/form";
+import { openEditAvatar } from "../dialogs/look-picker";
 import { Icon } from "../Icon";
 import { openReminder } from "../reminders/Editor";
 import { enabled as remindersEnabled, refreshReminders } from "../reminders/client";
@@ -85,7 +87,7 @@ function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
       {!data && !error && <p role="status">Checking meeting settings…</p>}
       {data?.error && <p role="alert" className="meet-warning">{data.error}</p>}
       {data && (data.active
-        ? <Live meeting={data.active} tracker={tracker} busy={busy} />
+        ? <Live botId={bot.id} meeting={data.active} tracker={tracker} busy={busy} />
         : <Join bot={bot} tracker={tracker} data={data} busy={busy} />)}
       {data && data.history.length > 0 && (
         <section className="meet-history">
@@ -109,6 +111,29 @@ const when = (time: string) => new Date(time).toLocaleString(undefined, { dateSt
 const kind = (entry: PastMeeting) => entry.summary ? "Meeting summary" : entry.hasNotes ? "Caption excerpts" : "No notes";
 
 const guestName = (name: string) => name + " (AI Bot) - transcribing";
+
+// The avatar follows edits in Skydocked. The name for this call comes from the invitation or meeting.
+function MeetingIdentity({ botId, children, editable }: { botId: string; children: ReactNode; editable?: boolean }) {
+  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
+  return (
+    <div className="meet-identity">
+      {bot && <Avatar bot={bot} size="40px" label={`${bot.name}’s Skydocked avatar`} />}
+      <div>
+        {children}
+        {bot && editable && <div className="meet-links">
+          <button type="button" onClick={() => openEditAvatar(botId)}>Change avatar</button>
+          <span>Avatar only shown in Skydocked</span>
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+function GuestIdentity({ botId, name }: { botId: string; name: string }) {
+  return <MeetingIdentity botId={botId} editable>
+    <p>Joining as a guest, <b>{guestName(name)}</b>.</p>
+  </MeetingIdentity>;
+}
 
 function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: Meetings; busy: boolean }) {
   const [link, setLink] = useState("");
@@ -139,9 +164,9 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
       <Field label="Google Meet link" name="meeting" placeholder="https://meet.google.com/abc-defg-hij" type="url" autoFocus
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
       <div className="meet-account">
-        <p>{signedIn
-          ? <>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</>
-          : <>Joining as a guest, <b>{guestName(name)}</b>.</>}</p>
+        {signedIn
+          ? <p>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</p>
+          : <GuestIdentity botId={bot.id} name={name} />}
         {data.guestWindow && !signedIn && <p>You’ll enter this name and click Join in a separate guest window. Keep it open during the call.</p>}
         {(data.canSignIn || data.hasProfile || data.signingIn) && <details>
           <summary>Profile options</summary>
@@ -225,7 +250,7 @@ function GuestSteps({ name, guestPrompt, assisted }: LiveMeeting) {
   </>;
 }
 
-function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Tracker; busy: boolean }) {
+function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveMeeting; tracker: Tracker; busy: boolean }) {
   const { status, code, name, chat, warning, recent, count } = meeting;
   if (status === "refused") return (
     <section className="meet-live">
@@ -245,8 +270,10 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
   const finish = (kind: "leave" | "skipSummary") => void tracker.refresh({ kind, id: meeting.id });
   return (
     <section className="meet-live">
-      <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : automatic ? automaticProgress[automatic] : progress[status]}</p>
-      <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
+      <MeetingIdentity botId={botId}>
+        <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : automatic ? automaticProgress[automatic] : progress[status]}</p>
+        <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
+      </MeetingIdentity>
       {automatic && <p>Keep the guest window open. The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
       {status === "guest_window" && <GuestSteps {...meeting} />}
       {status === "requesting" && <p>Meet hasn’t confirmed entry yet. The host may not see a request.</p>}
@@ -367,14 +394,14 @@ function MeetingRecord({ tracker, id, botId, card }: { tracker: Tracker; id: str
     <h3><Icon name="calendar" size={16} /> Google Meet</h3>
     {error && <p role="alert" className="meet-warning">{error} <button disabled={busy} onClick={() => void tracker.refresh()}>Refresh</button></p>}
     {data?.active?.id === id
-      ? <Live meeting={data.active} tracker={tracker} busy={busy} />
+      ? <Live botId={botId} meeting={data.active} tracker={tracker} busy={busy} />
       : data?.offer?.id === id
-        ? <Invitation key={data.offer.token} offer={data.offer} data={data} tracker={tracker} busy={busy} />
+        ? <Invitation key={data.offer.token} botId={botId} offer={data.offer} data={data} tracker={tracker} busy={busy} />
         : !error && <p role="status">Checking meeting…</p>}
   </div>;
 }
 
-function Invitation({ offer, data, tracker, busy }: { offer: MeetingOffer; data: Meetings; tracker: Tracker; busy: boolean }) {
+function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offer: MeetingOffer; data: Meetings; tracker: Tracker; busy: boolean }) {
   const { codes, name, id, token } = offer;
   const [code, setCode] = useState(codes.length === 1 ? codes[0]! : "");
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
@@ -393,6 +420,7 @@ function Invitation({ offer, data, tracker, busy }: { offer: MeetingOffer; data:
       </fieldset>
     )}
     {!data.available ? <BrowserSetup onReady={tracker.sync} /> : <>
+      <GuestIdentity botId={botId} name={name} />
       {canChoose && <fieldset disabled={busy}>
         <legend>How should I join?</legend>
         {(["assisted", "manual", "automatic"] as const).map(method => (
@@ -408,7 +436,7 @@ function Invitation({ offer, data, tracker, busy }: { offer: MeetingOffer; data:
           ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
           : "I’ll request entry automatically. Google may refuse the request. Keep the guest window open."}</p>}
       <b>Can people talk to me in this call?</b>
-      <p>I’ll join as <b>{guestName(name)}</b>, a guest with mic and camera off. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
+      <p>My mic and camera stay off. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
       <p>I save notes and captions here. I send captions to {offer.provider || "my model provider"} for your recap, plus questions if enabled. Get everyone’s permission first.</p>
       {data.signingIn && <p role="status">Waiting for the other browser window to close…</p>}
       <button className="pill is-solid" disabled={disabled} onClick={() => choose("notes")}>Just take notes</button>

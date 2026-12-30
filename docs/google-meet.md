@@ -24,6 +24,12 @@ The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete t
 6. With replies on, wait for the Bot’s introduction. Say or type “Pip, what did we decide?” to get a public text answer. **Stop replying** cancels pending replies and keeps notes running. The Bot can flag a request such as scheduling an event for private review. It cannot act on meeting requests.
 7. Ask “What have I missed so far?” for live excerpts. Say “Done, give me a rundown” in the private chat or choose **Leave meeting** to finish. The Bot posts one private recap when the call ends. Open **View saved notes** to check the final captions. If no words arrived, the card explains why no notes were saved.
 
+### Change the Bot’s avatar
+
+On the invitation or in **Add meeting**, choose **Change avatar** next to the guest name. Pick a shape and colour or choose **Upload photo**, then **Save**. This updates the Bot throughout Skydocked, including the live meeting card. You can change the avatar without losing your meeting choices.
+
+Other participants see the guest name in Meet. [Google’s signed-out guest form](https://support.google.com/meet/answer/9303069?hl=en) has no documented photo option. Skydocked keeps the camera off and sends no avatar to Meet. If you use a [saved Google profile](#google-sign-in), Google manages its [profile picture](https://support.google.com/accounts/answer/27442?hl=en) separately.
+
 ### Local guest window
 
 The signed-out window opens on the Linux desktop running Skydocked. Keep it open on that meeting.

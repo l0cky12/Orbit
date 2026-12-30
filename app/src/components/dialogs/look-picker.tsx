@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { COLORS, SHAPES, type Look } from "../../core/types";
+import { COLORS, SHAPES, type Bot, type Look } from "../../core/types";
 import { Avatar, cssVars } from "../Avatar";
 import { agentdCall } from "../../native/agentd-call";
 import { decodeChunk, isNative, isSimulated, shell, troubleOf } from "../../native/bridge";
+import { openDialog } from "../../ui/overlay-state";
+import { core } from "../../ui/session";
+import { FormButtons } from "./form";
 import { shapes } from "../avatar-shapes";
 
 export type Face = Pick<Look, "shape" | "color" | "photo">;
@@ -148,4 +151,22 @@ export function LookPicker({ look, onChoose, busy, setBusy }: {
       {!ai && !look.photo && <Shapes look={look} onChoose={onChoose} />}
     </div>
   );
+}
+
+function EditAvatar({ bot }: { bot: Bot }) {
+  const { look, choices, choose, busy, setBusy } = useDraftLook({ shape: bot.shape, color: bot.color, ...(bot.photo && { photo: bot.photo }) });
+  return (
+    <form method="dialog" onSubmit={() => core.updateBot({ botId: bot.id, patch: look })}>
+      <DraftFace id={bot.id} look={look} choices={choices} />
+      <div className="field">
+        <LookPicker look={look} onChoose={choose} busy={busy} setBusy={setBusy} />
+      </div>
+      <FormButtons confirm="Save" disabled={busy} />
+    </form>
+  );
+}
+
+export function openEditAvatar(botId: string) {
+  const bot = core.snapshot().bots.find(({ id }) => id === botId);
+  if (bot) openDialog({ className: "dialog-create is-avatar", title: `${bot.name}'s avatar`, body: <EditAvatar bot={bot} /> });
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { core, useMood } from "../../ui/session";
 import { Avatar } from "../Avatar";
-import { openEditAvatar } from "../dialogs/bot-dialogs";
+import { openEditAvatar } from "../dialogs/look-picker";
 
 function saveName(el: HTMLElement, bot: Bot) {
   const name = el.textContent.trim() || bot.name;

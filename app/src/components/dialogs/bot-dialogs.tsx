@@ -69,24 +69,6 @@ export function openBotReview(design: BotDesign) {
   openDialog({ className: "dialog-manage", title: "Review bot", body: <CreateBot first={freeFace()} preset={design} /> });
 }
 
-function EditAvatar({ bot }: { bot: Bot }) {
-  const { look, choices, choose, busy, setBusy } = useDraftLook({ shape: bot.shape, color: bot.color, ...(bot.photo && { photo: bot.photo }) });
-  return (
-    <form method="dialog" onSubmit={() => core.updateBot({ botId: bot.id, patch: look })}>
-      <DraftFace id={bot.id} look={look} choices={choices} />
-      <div className="field">
-        <LookPicker look={look} onChoose={choose} busy={busy} setBusy={setBusy} />
-      </div>
-      <FormButtons confirm="Save" disabled={busy} />
-    </form>
-  );
-}
-
-export function openEditAvatar(botId: string) {
-  const bot = findBot(botId);
-  if (bot) openDialog({ className: "dialog-create is-avatar", title: `${bot.name}'s avatar`, body: <EditAvatar bot={bot} /> });
-}
-
 type ModelId = Pick<Selection, "provider" | "model">;
 const SELECT = {
   display: "block", width: "100%", height: 37, padding: "0 10px", marginBottom: 6,
