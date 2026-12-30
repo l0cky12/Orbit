@@ -77,6 +77,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         back_up_vault,
         box_overview,
         box_placement,
+        browser_setup,
         bug_report_status,
         bug_reporting_enabled,
         byo_clouds,
@@ -414,6 +415,7 @@ macro_rules! client_commands {
 client_commands! {
     act_in_browser(bot_id: String, page: Option<String>, action: BrowserAction) -> Answer =>
         act_in_browser(&bot_id, page.as_deref(), &action);
+    browser_setup(install: bool) -> Answer<Value> => browser_setup(install);
     list_site_logins() -> Answer<SiteLogins> => site_logins();
     save_site_login(site: String, username: String, password: String) -> Answer => save_site_login(&site, &username, &password);
     delete_site_login(site: String) -> Answer => delete_site_login(&site);
@@ -1087,8 +1089,13 @@ async fn start_voice_call(
     engine: Engine,
     microphones: Vec<String>,
     events: Channel<CallEvent>,
+    levels: Channel<f32>,
 ) -> Answer<bool> {
-    shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
+    let send = move |event| events.send(event).is_ok();
+    let show = move |level| {
+        let _ = levels.send(level);
+    };
+    shell.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
 
 client_commands! {

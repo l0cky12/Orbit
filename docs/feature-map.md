@@ -64,6 +64,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Check for conflicts and confirm a Google Calendar event or time change | `POST /v1/sessions/:id/calendar/:callId` | `npx vitest run test/google.test.ts -t "can keep an overlap once"` |
 | Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
+| An event without guests is saved without a question when the time is free | `mcp__orbit-calendar__create_event` | `npx vitest run test/google.test.ts -t "is saved without a question when the time is free"` |
+| Auto-review judges a routine by its saved instructions | `POST /v1/routines` | `npx vitest run test/unattended-approvals.test.ts -t "shows the reviewer the saved prompt of a routine"` |
+| Deleting, paying, sharing and publishing always ask in Auto-review | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "asks before a tool that deletes, pays, shares or publishes"` |
+| A routine proposes a Bot, and the user decides | `create_bot` | `npx vitest run test/unattended-approvals.test.ts -t "lets a routine propose a bot but never create one alone"` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
 | An approval survives a restart | `agentd` | `npx vitest run test/crash-recovery.test.ts -t "keeps waiting for an approval it was waiting for, and runs the call once"` |
@@ -116,6 +120,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **Add meeting**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
 | Review connected reads even when marked safe | `safeTools` | `npx vitest run test/connectors.test.ts -t "reviews a connected read even if the user marked it safe"` |
@@ -184,6 +190,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
+| Join from the Bot’s chat, answer when someone says its name, and post the notes there | `join_meeting`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
+| Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |
+| Leave when everyone else left, nobody came or nobody spoke | Automatic | `npx vitest run test/meetings.test.ts -t "leaves when it is alone"` |
+| Take part in a call without a browser window | Automatic | `npx vitest run test/meet-browser.test.ts -t "without a window"` |
 | Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
 | Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
 | Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |
@@ -342,9 +352,11 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Register an iPhone, also without APNs | `GET /v1/notifications`, `PUT /v1/notifications/devices/:id`, `DELETE /v1/notifications/devices/:id` | `npx vitest run test/notifications.test.ts -t "survives a restart, and never gives the APNs token back"` |
-| Replies, routines and cards reach the phone | `orbit://chat/<id>`, `orbit://card/<id>`, `GET /v1/notifications/cards/:id` | `npx vitest run test/notifications.test.ts -t "sends a reply, a routine wake and an approval to the webhook"` |
+| Replies, routines and cards reach the phone | `orbit://chat/<id>`, `orbit://card/<id>`, `GET /v1/notifications/cards/:id` | `npx vitest run test/notifications.test.ts -t "sends a reply and an approval to the webhook, but not the start of a routine"` |
 | Mute a Bot | `mutedBots` | `npx vitest run test/notifications.test.ts -t "is silent for a muted Bot"` |
 | Quiet hours | `quietHours` | `npx vitest run test/notifications.test.ts -t "delivers nothing inside them, and everything outside them"` |
+| Get one message about what quiet hours held back | `quietHours` | `npx vitest run test/notifications.test.ts -t "holds everything back and gives it as one message when they end, also after a restart"` |
+| A routine with nothing to report stays silent | `agentd` | `npx vitest run test/notifications.test.ts -t "a scheduled run"` |
 | APNs first, then ntfy, then the phone collects | `apns.json`, `POST /v1/notifications/devices/:id/collect` | `npx vitest run test/notifications.test.ts -t "falls back from APNs to the webhook"` |
 | Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
 | The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots`, `GET /v1/notifications/bots/:id` | `npx vitest run test/notifications.test.ts -t "still finds a Bot after many newer routine runs"` |
@@ -544,6 +556,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Call a Bot, interrupt it and open the report | Voice button, then **Open** on the call | `node --test app/test/voice-call.test.mjs` |
+| Open a call over the chat, fold it, and take it to other chats and Settings | The island at the top during a call | `npm --prefix e2e test -- voice-call.spec.ts` |
 | Voice chat, simulated in the browser | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
 | Read a reply aloud with a hosted voice, in the desktop app | Play, on a Bot with a voice from xAI, Gemini, ElevenLabs or Deepgram | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |

@@ -136,7 +136,7 @@
   --bot-grey-fill: #5c5c5c;
 }
 
-:root[data-theme="dark"] {
+.on-black, :root[data-theme="dark"] {
   color-scheme: dark;
   --bg-sidebar: #0e0e0e;
   --bg-center: #121212;

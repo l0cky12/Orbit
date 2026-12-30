@@ -16,6 +16,8 @@ export const paths = {
   chevronDown: '<path d="m5 9 7 7 7-7"/>',
   chevronUp: '<path d="m5 15 7-7 7 7"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  micOff: '<path d="M9 5.6V11a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.4-1.8M5.5 11.5a6.5 6.5 0 0 0 10.2 5.3M18.5 11.5a6.5 6.5 0 0 1-.6 2.7M12 18v3M4 3.5l16 17"/>',
+  shrink: '<path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/>',
   voice: '<path d="M3.4 9.5v5M7.7 3v18M12 7v10M16.3 3v18M20.6 9.5v5" stroke-width="2.7"/>',
   arrowUp: '<path d="M12 20V4.5M5 11.5l7-7 7 7" stroke-width="2.2"/>',
   play: '<path d="M8.5 6.2v11.6a.7.7 0 0 0 1.07.6l9.1-5.8a.7.7 0 0 0 0-1.2l-9.1-5.8a.7.7 0 0 0-1.07.6z" fill="currentColor"/>',

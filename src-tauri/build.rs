@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "back_up_vault",
     "box_overview",
     "box_placement",
+    "browser_setup",
     "bug_report_status",
     "bug_reporting_enabled",
     "byo_clouds",

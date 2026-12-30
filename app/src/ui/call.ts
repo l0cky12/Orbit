@@ -4,7 +4,7 @@ import { stopReading } from "../components/chat/reading";
 import { ask } from "../components/dialogs/form";
 import { selectionOf } from "../core/providers/catalog";
 import type { Bot } from "../core/types";
-import { checkRoute, conversation, type CallMode } from "../core/voice/call";
+import { checkRoute, conversation, type CallMode, type CallStatus } from "../core/voice/call";
 import { CLOUD_NAMES, speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { instructionsOf } from "../native/core";
@@ -12,9 +12,11 @@ import { cancelActiveRecording, newRecordingId } from "../native/dictation";
 import { liveVoice } from "../native/live-speaking";
 import { hasSystemVoice, NO_VOICES } from "../native/speaking";
 import { refusalInCall, stopSample, troubleOfBot, voiceOfBot } from "./bot-voices";
+import { followVoice, heard } from "./call-sound";
 import { currentChoice, providers } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, native, view } from "./session";
+import { NO_CALL } from "./state";
 import { voiceOf } from "./voice";
 
 let active: { cancel(): void; mute(value: boolean): void } | null = null;
@@ -66,7 +68,7 @@ export function offerCall(bot: Bot) {
       if (missingPack || error === NO_VOICES) return askForVoice(bot, troubleOf(error));
       void voiceFailed(bot, troubleOf(error));
     };
-    const status = (callStatus: string) => {
+    const status = (callStatus: CallStatus) => {
       if (!closed) view.set({ callStatus });
     };
     const caller = () => core.snapshot().bots.find(({ id }) => id === bot.id);
@@ -83,6 +85,7 @@ export function offerCall(bot: Bot) {
     };
     // The sound output opens with the click that starts the call, and stays open until it ends.
     const speaker = liveVoice(voiceNow, { onChange: () => call.spoke(), onTrouble: fail });
+    followVoice(speaker.level);
     const call = conversation({
       voice: speaker,
       send: async (turn) => {
@@ -100,9 +103,10 @@ export function offerCall(bot: Bot) {
       window.removeEventListener("pagehide", cancel);
       call.close();
       speaker.close();
+      followVoice(null);
       if (opening) void stop();
       endCall();
-      view.set({ voiceChat: null, voiceMuted: false, callStatus: "" });
+      view.set(NO_CALL);
     }
     function endCall() {
       const ended = callId;
@@ -148,9 +152,10 @@ export function offerCall(bot: Bot) {
       await shell.followVoiceCall(callId, call.update);
       if (closed) return;
       opening = true;
-      const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
+      const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input, heard);
       if (closed) return stop();
       ready = true;
+      view.set({ callSince: Date.now() });
       status("Listening");
       if (!echoCancelled) toast("Echo cancellation is unavailable. Use headphones for this call.");
     }
@@ -159,7 +164,7 @@ export function offerCall(bot: Bot) {
     stopSample();
     cancelActiveRecording();
     active = { cancel, mute };
-    view.set({ voiceChat: { botId: bot.id, mode, speech }, voiceMuted: false, callStatus: "Connecting" });
+    view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode, speech }, callStatus: "Connecting" });
     const leaveCore = core.subscribe(() => { if (!caller()) cancel(); });
     window.addEventListener("pagehide", cancel);
     void connect().catch(fail);

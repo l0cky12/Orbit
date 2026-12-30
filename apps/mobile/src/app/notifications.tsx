@@ -82,7 +82,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
     <Screen title="Notifications" lead={<BackButton fallback="/settings" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : !data && <ActivityIndicator />}
       {data && !data.device && (
-        <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine starts, or a card needs your approval.">
+        <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine finishes, or a card needs your approval.">
           <Button label="Turn on notifications" isBusy={isBusy} onPress={() => void turnOn()} />
         </Notice>
       )}

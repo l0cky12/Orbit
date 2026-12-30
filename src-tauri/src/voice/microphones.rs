@@ -387,14 +387,19 @@ impl Recording {
     }
 }
 
+/// The RMS of 16-bit samples, from 0 to 1.
+pub(super) fn loudness(frame: &[u8]) -> f32 {
+    let samples = frame.as_chunks::<2>().0;
+    let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
+    (squares / samples.len() as f64).sqrt() as f32
+}
+
 async fn collect_sound(mut stdout: impl AsyncRead + Unpin, mut sound: Vec<u8>, levels: Option<Levels>) -> io::Result<Vec<u8>> {
     if let Some(mut levels) = levels {
         let mut measured = 0;
         loop {
             for frame in sound[measured..].chunks_exact(LEVEL_BYTES) {
-                let samples = frame.as_chunks::<2>().0;
-                let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
-                levels((squares / samples.len() as f64).sqrt() as f32);
+                levels(loudness(frame));
                 measured += LEVEL_BYTES;
             }
             if stdout.read_buf(&mut sound).await? == 0 {

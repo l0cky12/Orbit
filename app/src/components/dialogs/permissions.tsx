@@ -87,7 +87,8 @@ function ExceptionRules({ title, rules, ask, busy, save, children }: {
 }
 
 type Reviewer = PermissionSettings["reviewer"];
-function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Exclude<Reviewer, undefined>): void }) {
+/** `undefined` leaves the choice to agentd, and `null` always takes the model of the chat. */
+function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Reviewer): void }) {
   const { overview } = useProviders();
   const disabled = useDisabledModels();
   useEffect(() => void providers.load(), []);
@@ -97,10 +98,12 @@ function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Exclude<Rev
   if (model && !choices.some(choice => choice.value === keyOf(model.provider, model.model))) {
     choices.push({ value: keyOf(model.provider, model.model), label: model.model });
   }
-  return <PickRow label="Reviewer model" name="reviewer-model" choices={[{value:"",label:"Same as the chat"}, ...choices]}
-    value={model ? keyOf(model.provider, model.model) : ""} onPick={key => {
+  return <PickRow label="Reviewer model" name="reviewer-model" choices={[{value:"auto",label:"Automatic"}, {value:"",label:"Same as the chat"}, ...choices]}
+    {...(model === undefined && { note: "Uses the model of the chat, or Sonnet for a Bot on Haiku." })}
+    value={model ? keyOf(model.provider, model.model) : model === null ? "" : "auto"} onPick={key => {
       const selected = models.find(m => m.key === key)?.selection;
-      if (!key) pick(null);
+      if (key === "auto") pick(undefined);
+      else if (!key) pick(null);
       else if (selected) pick({ provider: selected.provider, model: selected.model });
     }} />;
 }

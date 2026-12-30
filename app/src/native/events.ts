@@ -81,6 +81,14 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Sign in to ${oneLine(fieldOf(input, "site"))} with your saved login`, app: "globe" };
     case "browser_screenshot":
       return { title: "Take a picture of the open web page", app: "globe" };
+    case "join_meeting":
+      return { title: `Join ${oneLine(fieldOf(input, "link"))}`, app: "calendar" };
+    case "control_meeting": {
+      const action = fieldOf(input, "action");
+      return { title: action === "leave" ? "Leave the meeting" : action === "mute" ? "Stop answering in the meeting" : "Answer in the meeting again", app: "calendar" };
+    }
+    case "read_meeting_notes":
+      return { title: "Read meeting notes", app: "calendar" };
     case "create_bot":
       return { title: `Create bot ${oneLine(fieldOf(input, "name"))}`, app: "bot" };
     case "list_teammates":
@@ -122,6 +130,7 @@ const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: 
 function turnText({ seq, text, from, turnId }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
   if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
   if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
+  if (from?.kind === "meeting") return { id: `t${seq}`, kind: "text", from: "bot", md: text };
   return userMessage(seq, text, turnId);
 }
 
