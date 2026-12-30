@@ -236,7 +236,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "chat_pending": {
         const message = userMessage(event.seq, event.text, event.turnId);
         if (event.notice !== undefined) {
-          items.push({ ...message, replyable: false }, { kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice, replyable: false });
+          const { prompt, labels } = event.clarify ?? {};
+          items.push({ ...message, replyable: false }, {
+            kind: "text", id: `notice${event.seq}`, from: "bot", md: event.notice, replyable: false,
+            ...(prompt && labels?.length && { clarification: { prompt, labels } }),
+          });
         } else {
           items.push(message);
           track(event.turnId, event.text, event.seq, true);

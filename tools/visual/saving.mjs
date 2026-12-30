@@ -2262,6 +2262,30 @@ function standInSearch() {
     finder.start = (turn) => tell({ index: 2, message: { kind: "events", events: [{ at, seq: 61, ...turn }] } });
   };
 }
+check("request clarification offers lettered choices and preserves the draft", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.click('#sidebar [data-bot="juno"]');
+  await t.until(junoIsOpen);
+  const prompt = "Which request should I continue?";
+  const labels = ["Put this in terms of a non-drummer", "How good is Danny Carey at drums", "Join this meeting on meet.google.com"];
+  const event = { kind: "chat_pending", turnId: "ask", text: "all of it", notice: prompt, clarify: { prompt, labels } };
+  await t.evaluate(`finder.arrive({60: ${js(event)}})`);
+  await t.see(".clarification", prompt);
+  await t.until('document.querySelector("#composer-input").placeholder === "Type your answer, or talk about something else"');
+  await t.resize(390, 800);
+  await t.until('[...document.querySelectorAll(".clarification .option-label")].every(el => el.scrollWidth <= el.clientWidth)');
+  equal(await t.evaluate(`[...document.querySelectorAll(".clarification .option")].map(el => el.textContent)`),
+    labels.map((label, i) => "ABC"[i] + label), "request options");
+  await t.click("#composer-input");
+  await t.type("Later");
+  await t.click(".clarification button:nth-child(2)");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].text"), "2", "selected request");
+  equal(await composer(t), "Later", "unsent draft");
+  await t.evaluate('finder.start({kind: "turn_started", turnId: "answer", text: "2"})');
+  await t.gone(".clarification button:enabled");
+});
+
 const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
 const FOUND_ROW = ["The harbor opens at six\nJuno"];
 const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;

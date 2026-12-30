@@ -20,7 +20,7 @@ type TurnSource =
 type ShownEvent =
   | (EventBase & { readonly kind: "assistant_draft"; readonly turnId: string; readonly text: string })
   | (EventBase & { readonly kind: "review_started"; readonly turnId: string })
-  | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string })
+  | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string; readonly clarify?: { readonly prompt?: string; readonly labels?: readonly string[] } })
   | (EventBase & { readonly kind: "chat_cancel"; readonly turnId: string })
   | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly voiceCall?: "standard" | "offline"; readonly assisted?: boolean; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })

@@ -173,6 +173,7 @@ export interface EventItem extends ItemBase<"event"> {
 export interface TextItem extends ItemBase<"text"> {
   readonly turnId?: string;
   readonly replyable?: boolean;
+  readonly clarification?: { readonly prompt: string; readonly labels: readonly string[] };
   readonly from: Sender;
   readonly md: string;
   readonly reaction?: string;

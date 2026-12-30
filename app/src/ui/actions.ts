@@ -19,7 +19,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, pendingClarification, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, NO_CALL, type View } from "./state";
 import { Visits } from "./visits";
@@ -235,6 +235,12 @@ function chatReady(botId: string) {
 
 export function canSendAgain(botId: string) {
   return !core.snapshot().status[botId] && chatReady(botId);
+}
+
+export function chooseRequest(botId: string, id: string, index: number) {
+  onceModelIsKnown(botId, () => {
+    if (isReady(botId) && pendingClarification(itemsOf(botId)) === id) send({ botId, text: String(index + 1) });
+  });
 }
 
 export function sendAgain(botId: string, text: string) {

@@ -8,7 +8,7 @@ import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, finishDictation, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
-import { useItems, useView, view } from "../../ui/session";
+import { pendingClarification, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
 import { PickerTrigger } from "../models/PickerTrigger";
@@ -87,7 +87,8 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
 function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
   dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
 }) {
-  const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
+  const items = useItems(bot.id);
+  const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
     if (dictating) return;

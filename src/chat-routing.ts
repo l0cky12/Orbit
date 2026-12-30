@@ -1,6 +1,6 @@
 /** Only user requests and short, visible result excerpts are candidates. No tool arguments. */
 export type Topic = { session: string; turnId: string; request: string; answer: string; active: boolean };
-export type Clarification = { text: string; stop: boolean; choices: string[] };
+export type Clarification = { text: string; stop: boolean; choices: string[]; prompt?: string; labels?: string[] };
 export type Route = { stop: boolean; target?: Topic; notice?: string; clarify?: Clarification; instruction?: string };
 
 const ignored = new Set(
@@ -18,6 +18,8 @@ const words = (text: string) =>
   );
 
 function resolveChoice(text: string, topics: Topic[], question: Clarification) {
+  const letter = /^([abc])[.!]?$/i.exec(text)?.[1]?.toLowerCase();
+  if (letter) return topics.find((t) => t.turnId === question.choices['abc'.indexOf(letter)]);
   const ordinal = /^(?:the )?(first|second|third|1|2|3)(?: one)?[.!]?$/i.exec(text)?.[1]?.toLowerCase();
   if (ordinal) {
     const index = ['first', 'second', 'third'].indexOf(ordinal);
@@ -60,10 +62,11 @@ export function routeChat(text: string, getTopics: () => Topic[], explicit?: Top
     return { target: best.t, stop };
   if (!sorted.length) return stop ? { stop, notice: 'There is no matching task running.' } : { stop: false };
   const choices = sorted.slice(0, 3).map(({ t }) => t);
-  const labels = choices.map((t, i) => i + 1 + '. ' + t.request.split('\n').at(-1)?.slice(0, 52));
+  const prompt = 'Which request should I ' + (stop ? 'stop' : 'continue') + '?';
+  const labels = choices.map((t) => t.request.trim().split('\n').at(-1)!.slice(0, 52));
   return {
     stop,
-    notice: 'Which request should I ' + (stop ? 'stop' : 'continue') + '? ' + labels.join(' · '),
-    clarify: { text, stop, choices: choices.map((t) => t.turnId) },
+    notice: prompt + ' ' + labels.map((label, i) => i + 1 + '. ' + label).join(' · '),
+    clarify: { text, stop, prompt, labels, choices: choices.map((t) => t.turnId) },
   };
 }
