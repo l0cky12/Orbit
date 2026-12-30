@@ -1,6 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { delimiter } from 'node:path';
 import { z } from 'zod';
+import { isComputerTool } from './boxes/bot-call.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Config } from './config.js';
 import { Category, FactText, Subject } from './facts.js';
@@ -42,11 +43,13 @@ export type Tool = {
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };
 
-export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean };
+/** `local` is false when this computer cannot run the tool. `boxSpec` describes it for the computer of a Bot, which always runs Debian. */
+export type BuiltInTool = Tool & { spec: ToolSpec; boxSpec: ToolSpec; isOffered: boolean; local: boolean; validate(input: unknown): void };
 
 export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
   description: string;
+  boxDescription?: string;
   schema: Schema;
   access: Tool['access'];
   approvalReason?: string;
@@ -55,6 +58,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   form?(input: z.infer<Schema>): AppForm | null;
   reasonFor?(input: z.infer<Schema>, scope: Scope): string;
   isOffered?: boolean;
+  isLocal?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
   run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
 }): BuiltInTool {
@@ -62,6 +66,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
     spec: { name: definition.name, description: definition.description, inputSchema },
+    boxSpec: { name: definition.name, description: definition.boxDescription ?? definition.description, inputSchema },
     isOffered: definition.isOffered ?? true,
     access: definition.access,
     approvalReason: definition.approvalReason ?? '',
@@ -73,6 +78,8 @@ export function defineTool<Schema extends z.ZodType>(definition: {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);
     },
+    local: definition.isLocal ?? true,
+    validate: (input) => void schema.parse(input),
     run: (input, context) => definition.run(schema.parse(input), context),
   };
 }
@@ -95,9 +102,10 @@ const COMMAND_TOOLS = [
   },
 ];
 
+const SEEN_ON_LINUX = 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
 const WHAT_A_COMMAND_SEES = WINDOWS
   ? `The program sees the workspace as the drive ${WINDOWS_WORKSPACE}, the programs of Windows and most of those in Program Files, and an empty TEMP folder that is deleted afterwards. It can write only to the workspace and TEMP. For a batch file or a command of the shell, run cmd.exe with /d /c, or powershell.exe with -NoProfile -Command. cmd.exe starts a program by its name, not by its full path. Git Bash does not work.`
-  : 'The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp.';
+  : SEEN_ON_LINUX;
 
 const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
 
@@ -130,17 +138,25 @@ export class ToolRegistry {
   }
 
   find(name: string): Tool | null {
-    return this.#builtIn.get(name) ?? this.#mcp.find(name);
+    const tool = this.#builtIn.get(name);
+    return tool ? (tool.local ? tool : null) : this.#mcp.find(name);
   }
 
-  /** What a call in this session has to pass. */
-  gate(name: string, origin: SessionOrigin): Gated {
-    return gateFor(origin, { tool: this.find(name), rule: this.ruleFor(name) }, this.#builtIn.get(name)?.spec.name);
+  /** What the model may call on the computer of a Bot. */
+  boxSpecs(): ToolSpec[] {
+    return [...this.#builtIn.values()].filter(({ spec, isOffered }) => isOffered && isComputerTool(spec.name)).map((tool) => tool.boxSpec);
+  }
+
+  /** What a call in this session has to pass. For a box only the form of the input is checked here, because its files are over there. */
+  gate(name: string, origin: SessionOrigin, isInBox = false): Gated {
+    const builtIn = this.#builtIn.get(name);
+    const tool = isInBox && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
+    return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
   }
 
   async specs(): Promise<ToolSpec[]> {
     await this.settled;
-    return [...[...this.#builtIn.values()].filter((tool) => tool.isOffered).map((tool) => tool.spec), ...(await this.#mcp.listTools())];
+    return [...[...this.#builtIn.values()].filter((tool) => tool.local && tool.isOffered).map((tool) => tool.spec), ...(await this.#mcp.listTools())];
   }
 }
 
@@ -181,14 +197,15 @@ const outputOf = ({ outputLimitBytes }: Config, secrets: Secrets) => ({
   show: (captured: Captured) => render(captured, outputLimitBytes, secrets),
 });
 
-/** Only for a daemon whose sandbox passed its check. */
-export function commandTools({ config, workspace, secrets, commandProxy }: { config: Config; workspace: Workspace; secrets: Secrets; commandProxy?: string }): BuiltInTool[] {
+/** `isLocal` only once the sandbox of this computer passed its check. A Bot on another computer has these tools either way. */
+export function commandTools({ config, workspace, secrets, isLocal, commandProxy }: { config: Config; workspace: Workspace; secrets: Secrets; isLocal: boolean; commandProxy?: string }): BuiltInTool[] {
   const { captureBytes, show } = outputOf(config, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
   return COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
     defineTool({
       name,
       description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+      boxDescription: `Run one program in the workspace. There is no shell: pass each argument separately. ${SEEN_ON_LINUX} ${network ? 'It can reach the internet. If the program does not need the network, call run_command instead.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
       schema: z.strictObject({
         program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
         args: z.array(z.string()).default([]),
@@ -199,6 +216,7 @@ export function commandTools({ config, workspace, secrets, commandProxy }: { con
       access: 'needs_approval',
       approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
       check: (input) => checkCommand(workspace, input),
+      isLocal,
       run: async (input, context) => {
         const { cwd, program } = checkCommand(workspace, input);
         const result = await runCommand({
@@ -231,11 +249,11 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
   const { captureBytes, show } = outputOf(config, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
   // Mark only results that include a pack so access changes leave other tools alone.
-  const skillOutput = (text: string, includesPack: boolean, scope: Scope, before: string | undefined): ToolOutput => {
+  const skillOutput = (text: string | Captured, includesPack: boolean, scope: Scope, before: string | undefined): ToolOutput => {
     if (includesPack && (!before || before !== availableSkills.packRevision?.(scope))) {
       return { status: 'error', output: 'Skill access changed. Check skill_list again.' };
     }
-    return { status: 'ok', output: renderText(text, config.outputLimitBytes, secrets), ...(includesPack && before && { packRevision: before }) };
+    return { status: 'ok', output: typeof text === 'string' ? renderText(text, config.outputLimitBytes, secrets) : show(text), ...(includesPack && before && { packRevision: before }) };
   };
 
   return [
@@ -373,8 +391,11 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       schema: z.strictObject({ slug: SkillSlug, file: z.string().min(1).optional().describe('Path of a helper file, relative to the skill folder') }),
       access: 'safe',
       run: async ({ slug, file }, { scope: fallback, skillScope: scope = fallback }) => {
-        if (file !== undefined) return { status: 'ok', output: show(await availableSkills.readFile(slug, file, captureBytes(), scope)) };
         const before = availableSkills.packRevision?.(scope);
+        if (file !== undefined) {
+          const result = await availableSkills.readFile(slug, file, captureBytes(), scope);
+          return skillOutput(result, !!result.pack, scope, before);
+        }
         const { skill, source } = await availableSkills.load(slug, scope);
         const helpers = skill.files.length > 0 ? `Helper files, which skill_load can read: ${skill.files.join(', ')}\n` : '';
         const note = skill.provider === undefined || skill.pack ? '' : providerNote(skill.provider);

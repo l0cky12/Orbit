@@ -80,6 +80,13 @@ export function fileVersion(workspace: Workspace, input: unknown) {
   }
 }
 
+/** Work on two computers does not wait for each other. In a box each Bot has a screen of its own, and the files are shared. */
+export function resourceOf(call: Call, bot: string | null) {
+  const key = exclusiveKey(call);
+  if (!key || !call.computer || (key !== 'device' && key !== 'workspace')) return key;
+  return [key, call.computer.host, call.computer.box, ...(key === 'device' ? [bot] : [])].join('/');
+}
+
 export function exclusiveKey(call: Pick<Call, 'tool' | 'access'>) {
   if (call.tool.startsWith('browser_') || call.tool.startsWith('computer_')) return 'device';
   if (call.tool.startsWith('mcp__') && call.access !== 'safe') return 'mcp:' + call.tool.split('__')[1];

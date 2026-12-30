@@ -726,7 +726,7 @@ check("the search in Apps filters Google and the connectors", async (t) => {
 check("the search in Apps finds Gmail by its connected account", async (t) => {
   await t.act("open-apps");
   await connectGmail(t);
-  await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [data-account-state="connected"]')`, 10_000);
+  await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [aria-label="Manage Gmail"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
   await t.type("ana@example.com");
   await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
@@ -756,7 +756,7 @@ check("a Google account signs in and is removed in Apps", async (t) => {
   await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
   await t.key("Enter");
   await connectGmail(t);
-  await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [data-account-state="connected"]')`, 10_000);
+  await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [aria-label="Manage Gmail"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="View Gmail details"]`);
   await t.click(`${OPEN_DIALOG} [data-google-remove="1001"]`);
   await t.click(`dialog[open] form .is-danger`);

@@ -7,29 +7,18 @@ set -euo pipefail
 mkdir -p "$AGENTD_HOME"
 (umask 077 && printf '%s' "$ORBIT_BOX_TOKEN" >"$AGENTD_HOME/token")
 unset ORBIT_BOX_TOKEN
-[[ -e $AGENTD_HOME/config.json ]] || echo '{ "workspace": "/workspace" }' >"$AGENTD_HOME/config.json"
+# After a power cut the file can be there but empty, and agentd does not start with that.
+if [[ ! -s $AGENTD_HOME/config.json ]]; then
+  echo '{ "workspace": "/workspace" }' >"$AGENTD_HOME/config.json"
+  sync "$AGENTD_HOME/config.json" "$AGENTD_HOME"
+fi
 
 services=()
 # A managed workspace has no interactive desktop or VNC socket.
 if [[ ! -v ORBIT_HOME_ACCOUNT_ID ]]; then
   # A killed container leaves these behind, and each program refuses to start while its own exists.
-  rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 "${ORBIT_RUN:?}/vnc.sock" "${HOME:?}"/.config/chromium/Singleton*
-
-  touch "$XAUTHORITY"
-  xauth -q add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-  # A command that a Bot runs with network access shares the loopback interface and abstract sockets, so the screen listens on neither.
-  Xvfb "$DISPLAY" -screen 0 1440x900x24 -auth "$XAUTHORITY" -nolisten tcp -nolisten local &
-  services=($!)
-  until [[ -S /tmp/.X11-unix/X0 ]]; do
-    kill -0 "${services[0]}"
-    sleep 0.02
-  done
-
-  x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -rfbport 0 -rfbportv6 0 -unixsock "$ORBIT_RUN/vnc.sock" -forever -shared -nopw -quiet &
-  services+=($!)
-  openbox --config-file /opt/orbit/docker/orbit-box-debian13/desktop/openbox.xml &
-  services+=($!)
-  tint2 -c /opt/orbit/docker/orbit-box-debian13/desktop/tint2rc &
+  rm -f /tmp/.X{0,{10..25}}-lock /tmp/.X11-unix/X{0,{10..25}} "${HOME:?}"/.config/chromium/Singleton*
+  VNC_SOCKET="${ORBIT_RUN:?}/vnc.sock" "$(dirname "$0")/desktop.sh" &
   services+=($!)
 fi
 

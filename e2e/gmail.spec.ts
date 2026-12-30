@@ -13,9 +13,9 @@ test("Gmail lets people cancel, connect two accounts, change the default and rem
   await card.getByRole("button", { name: "Cancel" }).click();
   await expect(connect).toBeEnabled();
   await connect.click();
-  await expect(card.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(card).not.toContainText("@");
-  await card.getByRole("button", { name: "View Gmail details" }).click();
+  await expect(card.getByRole("button", { name: "Manage Gmail" })).toBeVisible();
+  await expect(card).not.toContainText(/@|Connected/);
+  await card.getByRole("button", { name: "Manage Gmail" }).click();
   const gmail = page.getByRole("region", { name: "Gmail" });
   await expect(gmail.getByText("an*******@example.com · Default")).toBeVisible();
   await expect(gmail.getByText("default", { exact: true })).toHaveCount(0);

@@ -89,13 +89,14 @@ test("connect and remove a simulated account, then open the templates website", 
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
-  await dialog.getByRole("button", { name: "1 connected" }).click();
+  await expect(dialog.getByRole("button", { name: "Manage Gmail" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Your apps" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
   await dialog.getByRole("button", { name: "View Gmail details" }).click();
   await dialog.getByRole("button", { name: "Remove an*******@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await dialog.getByRole("button", { name: "Back to apps" }).click();
-  await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
+  await expect(dialog.getByText("No apps added yet.")).toBeVisible();
   await page.context().route("https://www.skydocked.com/bots", (route) => route.fulfill({ body: "Catalog" }));
   const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Bot templates" }).click();
@@ -468,7 +469,8 @@ test("every app opens its own detail page from the catalog and search", async ({
     await expect(search).toHaveValue(name);
     await search.clear();
   }
-  await expect(dialog.getByRole("button", { name: "0 connected" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Your apps" }).click();
+  await expect(dialog.getByText("No apps added yet.")).toBeVisible();
 });
 
 test("GitHub shows capabilities before setup and reflects a new connection", async ({ page }) => {
@@ -598,10 +600,10 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
 test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
-  await expect(apps.locator('[data-google-service="gmail"] [data-account-state="connected"]')).toBeVisible();
+  await expect(apps.locator('[data-google-service="gmail"] [aria-label="Manage Gmail"]')).toBeVisible();
   await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Use ana@example.com" }).click();
-  await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
+  await expect(apps.locator('[data-google-service="calendar"] [aria-label="Manage Google Calendar"]')).toHaveCount(1);
   await apps.getByRole("button", { name: "View Gmail details" }).click();
   const gmail = details(page, "Gmail");
   await expect(gmail.getByText("Tool permissions")).toHaveCount(0);
@@ -682,4 +684,39 @@ for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and kee
   await page.getByRole("button", { name: "Back to apps" }).click();
   await expect(row).toHaveCount(1);
   expect(opened).toHaveLength(1);
+});
+
+test("Docker shows all eleven skills, installs in one click and can be removed", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 980 });
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("combobox");
+  await search.fill("docker-compose-patterns");
+  await dialog.getByRole("option", { name: /Docker/ }).click();
+  const docker = details(page, "Docker");
+  await expect(docker.getByRole("heading", { name: "Skills 11" })).toBeVisible();
+  await expect(docker.locator("[data-pack-skill]")).toHaveCount(11);
+  await expect(docker.locator("[data-pack-skill]").first()).toContainText("docker-agent-config");
+  await expect(docker.locator("[data-pack-skill]").last()).toContainText("docker-sandboxes-network-credentials");
+  await expect(docker.getByText("docker-sandboxes-env", { exact: true })).toBeVisible();
+  await info.attach("Docker", { body: await docker.screenshot(), contentType: "image/png" });
+  await docker.getByText("Availability").scrollIntoViewIfNeeded();
+  await expect(docker.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
+  for (const name of ["Capabilities", "11 skills", "Developer", "Developer tools", "Public"]) {
+    await expect(docker.getByText(name, { exact: true })).toBeInViewport();
+  }
+  await expect(docker.getByRole("link", { name: "docker.com" })).toHaveAttribute("href", "https://docker.com/");
+  await info.attach("Docker information", { body: await docker.screenshot(), contentType: "image/png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => docker.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1600, height: 980 });
+  await docker.getByRole("button", { name: "Read docker-compose-patterns" }).click();
+  await expect(docker.getByRole("region", { name: "Skill instructions" })).toContainText("docker-compose-patterns");
+  await docker.getByRole("button", { name: "Add", exact: true }).click();
+  await closed(page);
+  await dialog.getByRole("button", { name: "Manage Docker" }).click();
+  await expect(docker.getByText("Connected for all Bots.")).toBeVisible();
+  await docker.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await page.getByRole("dialog", { name: "Uninstall Docker?" }).getByRole("button", { name: "Uninstall" }).click();
+  await closed(page);
+  await expect(dialog.locator('[data-pack="docker"]')).toBeVisible();
 });

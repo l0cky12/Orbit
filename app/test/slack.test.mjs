@@ -23,16 +23,17 @@ const render = (component, props) => renderToStaticMarkup(createElement(componen
 const details = (more) => render(SlackDetails, { overview: overview(more) });
 const count = (text, part) => text.split(part).length - 1;
 
-test("the Slack row offers Connect first, then shows status without workspace names", () => {
+test("the Slack row offers Connect first, then Manage without workspace names or health", () => {
   const empty = render(SlackRow, { overview: overview({ workspaces: [] }) });
   assert.match(empty, /<svg[^>]*viewBox="0 0 122.8 122.8"/);
   assert.match(empty, /aria-label="Connect Slack"/);
   assert.doesNotMatch(empty, /connector-badge/);
   const both = render(SlackRow, { overview: overview() });
   assert.doesNotMatch(both, /Acme|Beta/);
-  assert.match(both, /data-health="connected"/);
+  assert.match(both, /aria-label="Manage Slack"/);
   const broken = render(SlackRow, { overview: overview({ workspaces: [workspace(), { ...beta, state: "problem", problem: "This token was revoked in Slack." }] }) });
-  assert.match(broken, /data-health="error"/);
+  assert.match(broken, /aria-label="Manage Slack"/);
+  assert.doesNotMatch(both + broken, /connector-badge|data-health/);
   assert.doesNotMatch(broken, /Beta|revoked/);
 });
 

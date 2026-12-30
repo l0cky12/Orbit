@@ -2,7 +2,7 @@ import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
+import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
 import type { BrowserRequest, BrowserSetup, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
 import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
@@ -578,7 +578,13 @@ export const shell = {
   boxOverview: () => invoke<readonly BoxHost[]>("box_overview"),
   attachBoxHost: (host: NewHost) => invoke<void>("attach_box_host", { host }),
   detachBoxHost: (name: string) => invoke<void>("detach_box_host", { name }),
-  createBox: (host: string, name: string) => invoke<void>("create_box", { host, name }),
+  discoverBoxHosts: () => invoke<readonly Detection[]>("discover_box_hosts"),
+  checkBoxHost: (host: NewHost) => invoke<string | null>("check_box_host", { host }),
+  boxPlacement: () => invoke<Placement>("box_placement"),
+  setDefaultBox: (target: Target | null) => invoke<void>("set_default_box", { target }),
+  assignBox: (bot: string, target: Target | null) => invoke<void>("assign_box", { bot, target }),
+  connectBotScreen: (bot: string) => invoke<BoxConnection>("connect_bot_screen", { bot }),
+  provisionBox: (host: string, name: string, bot: string | null, isPrivate: boolean) => invoke<void>("provision_box", { host, name, bot, isPrivate }),
   startBox: (host: string, name: string) => invoke<void>("start_box", { host, name }),
   stopBox: (host: string, name: string) => invoke<void>("stop_box", { host, name }),
   destroyBox: (host: string, name: string) => invoke<void>("destroy_box", { host, name }),

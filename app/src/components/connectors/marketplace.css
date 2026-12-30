@@ -2,6 +2,7 @@
   --chip: var(--surface);
   --field: var(--menu);
   --secondary: var(--text-soft);
+  --close-right: 24px;
   width: min(1352px, 94vw);
   height: 88vh;
   border-radius: 32px;
@@ -18,7 +19,7 @@
   color: #f5f5f5;
 }
 .dialog-apps::backdrop { background: rgb(0 0 0 / 80%); }
-.dialog-apps .dialog-close { top: 23px; right: 24px; color: var(--secondary); }
+.dialog-apps .dialog-close { top: 23px; right: var(--close-right); color: var(--secondary); }
 .dialog-apps .dialog-close svg { transform: scale(1.45); }
 .apps-market {
   --pad: clamp(20px, 3vw, 40px);
@@ -40,7 +41,7 @@
 }
 .apps-browse[inert] { visibility: hidden; }
 .apps-heading, .apps-tools, .apps-categories, .apps-group header, .apps-heading button,
-.apps-tools label, .apps-tools .apps-templates, .apps-categories button, .apps-stack {
+.apps-tools label, .apps-tools .apps-templates, .apps-categories button {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -49,11 +50,9 @@
 .apps-heading, .apps-group header { justify-content: space-between; }
 .apps-heading h2 { font-size: 1.3em; font-weight: 500; letter-spacing: -0.02em; }
 .apps-heading button, .apps-group header button { font-size: .9em; color: var(--secondary); }
-.apps-heading button { padding-right: 15px; }
+/* Keep an 8px gap before the 32px close button, including both hit areas. */
+.apps-heading { padding-right: calc(var(--close-right) + 32px + 8px - var(--pad)); }
 .apps-heading button:hover, .apps-group header button:hover { color: inherit; }
-.apps-stack { gap: 0; }
-.apps-stack .app-tile { width: 28px; height: 28px; margin-left: -7px; border-radius: 7px; box-shadow: 0 0 0 2px var(--dialog); }
-.apps-stack svg { width: 18px; height: 18px; }
 .apps-tools { margin-top: 16px; }
 .apps-tools label, .apps-tools .apps-templates {
   height: 2.4em;
@@ -93,7 +92,7 @@
 .apps-group header { margin-bottom: .8em; flex-wrap: wrap; }
 .apps-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8em var(--pad); align-items: start; }
 .apps-market .apps-grid .google-service { border: 0; margin: 0; background: none; min-width: 0; }
-.apps-grid .connector-note, .apps-grid > .connector-trouble, .apps-grid > .setting-row:has([data-connector]) { grid-column: 1 / -1; }
+.apps-grid .connector-note, .apps-grid > .connector-trouble { grid-column: 1 / -1; }
 .apps-market .apps-grid > .setting-row { border-top: 0; }
 .apps-market .apps-grid .setting-row { min-width: 0; min-height: var(--tile); padding: 0; margin: 0; gap: .75em; }
 .apps-grid .setting-row b { font-weight: 500; }
@@ -111,14 +110,13 @@
   .apps-group header { margin-bottom: .65em; }
 }
 @media (max-width: 620px), (max-height: 600px) {
-  .dialog.dialog-apps { height: calc(100dvh - 24px); border-radius: 20px; top: 0; }
-  .dialog-apps .dialog-close { top: 10px; right: 10px; }
+  .dialog.dialog-apps { --close-right: 10px; height: calc(100dvh - 24px); border-radius: 20px; top: 0; }
+  .dialog-apps .dialog-close { top: 10px; }
   .apps-market { --pad: 16px; --tile: 38px; font-size: 15px; }
   .apps-browse { padding-top: 12px; }
-  .apps-heading { padding-right: 30px; min-height: 30px; }
-  .apps-heading button { padding-right: 0; gap: 2px; }
-  .apps-stack { display: none; }
-  .apps-grid .setting-row:has(.connector-badge), .apps-grid .setting-row:not(:first-child):not(:has(.app-tile)) { flex-wrap: wrap; }
+  .apps-heading { min-height: 30px; }
+  .apps-heading button { gap: 2px; }
+  .apps-grid .setting-row:not(:first-child):not(:has(.app-tile)) { flex-wrap: wrap; }
   .apps-grid .setting-row:has(.connector-badge) > span:first-of-type { flex-basis: 65%; }
   .apps-results { padding-top: 1.2em; }
 }
@@ -191,7 +189,6 @@
   .app-detail > .setting-row > span:first-of-type { min-width: 55%; }
   .app-detail > .setting-row .pill { width: 100%; }
   .app-detail .setting-card .setting-row { flex-wrap: wrap; }
-  .apps-grid .setting-row:has(.connector-badge) .app-summary { flex-basis: 100%; }
 }
 
 

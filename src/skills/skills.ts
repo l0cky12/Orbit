@@ -25,7 +25,7 @@ export type SkillSource = {
   installedRevision?(scope: Scope): Promise<string | undefined>;
   list(scope?: Scope | typeof ALL_SCOPES): Promise<SkillList>;
   load(slug: string, scope?: Scope): Promise<{ skill: Skill; source: string }>;
-  readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean }>;
+  readFile(slug: string, file: string, limit: number, scope?: Scope): Promise<{ bytes: Buffer; truncated: boolean; pack?: boolean }>;
 };
 
 export const shorten = (description: string) => cut(description, MAX_SUMMARY_BYTES, '…');

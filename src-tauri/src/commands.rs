@@ -14,7 +14,7 @@ use tauri::{
 use crate::{
     Shell,
     agentd::{self, ApiError, Decision, Link, Message},
-    boxes::{BoxConnection, BoxHost},
+    boxes::{BoxConnection, BoxHost, Detection, Placement, Target},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
@@ -72,9 +72,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         adopt_model,
         answer_vault_form,
         ask_about_screen,
+        assign_box,
         attach_box_host,
         back_up_vault,
         box_overview,
+        box_placement,
         browser_setup,
         bug_report_status,
         bug_reporting_enabled,
@@ -103,7 +105,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         connect_slack,
         connector_cli_login,
         connector_overview,
-        create_box,
         create_cloud_box,
         create_routine,
         create_suggested_routine,
@@ -274,7 +275,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         take_call_turn,
         end_voice_call,
         call_report,
+        check_box_host,
+        connect_bot_screen,
+        discover_box_hosts,
         follow_voice_call,
+        provision_box,
+        set_default_box,
         stream_speech,
         weekly_usage,
     ]
@@ -600,7 +606,13 @@ client_commands! {
     box_overview() -> Answer<Vec<BoxHost>> => box_hosts();
     attach_box_host(host: Value) -> Answer => attach_box_host(host);
     detach_box_host(name: String) -> Answer => detach_box_host(&name);
-    create_box(host: String, name: String) -> Answer => create_box(&host, &name);
+    check_box_host(host: Value) -> Answer<Option<String>> => check_box_host(host);
+    discover_box_hosts() -> Answer<Vec<Detection>> => discover_box_hosts();
+    box_placement() -> Answer<Placement> => box_placement();
+    set_default_box(target: Option<Target>) -> Answer => set_default_box(target);
+    assign_box(bot: String, target: Option<Target>) -> Answer => assign_box(&bot, target);
+    connect_bot_screen(bot: String) -> Answer<BoxConnection> => connect_bot_screen(&bot);
+    provision_box(host: String, name: String, bot: Option<String>, is_private: bool) -> Answer => provision_box(&host, &name, bot.as_deref(), is_private);
     start_box(host: String, name: String) -> Answer => start_box(&host, &name);
     stop_box(host: String, name: String) -> Answer => stop_box(&host, &name);
     destroy_box(host: String, name: String) -> Answer => destroy_box(&host, &name);

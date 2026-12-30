@@ -12,7 +12,9 @@ COPY scripts/build-go.mjs ./scripts/
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY scripts/package-gmail.mjs scripts/package-github.mjs ./scripts/
-RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
+RUN npm run build && chmod +x dist/cli.js
+# npm prune renames each folder it deletes, and Docker copies a folder of an earlier layer to rename it. That took nine minutes, and this takes seconds.
+RUN npm ci --omit=dev
 COPY apps/mobile/relay ./apps/mobile/relay
 COPY packages/cloud-control-plane/src/connect-token.ts ./packages/cloud-control-plane/src/
 COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13
@@ -32,6 +34,8 @@ RUN apt-get update \
   && ln -s /opt/orbit/dist/cli.js /usr/local/bin/agentctl
 COPY --from=build /opt/novnc /opt/novnc
 COPY --from=build /opt/orbit /opt/orbit
+# An image without this label cannot work for a Bot of another computer, so Skydocked replaces it before it makes a new box.
+LABEL orbit.tools=1
 ENV AGENTD_HOME=/home/orbit/.agentd DISPLAY=:0 LANG=C.UTF-8 ORBIT_RUN=/run/orbit XAUTHORITY=/run/orbit/xauthority
 USER orbit
 WORKDIR /workspace

@@ -28,9 +28,14 @@ const SHORT_LINES = /[^\n]{1,1000}(?= |$)|[^\n]{1,1000}/gmu;
 
 const ownerOf = ({ scope, sessionId }: ToolContext): Owner => ({ profile: scope === null ? `chat:${sessionId}` : profileOf(scope), chat: sessionId });
 
-type BrowserToolsDeps = { browser: Browser; logins: Pick<SiteLogins, 'find'>; attachments: Attachments; config: Config; secrets: Secrets };
+/** Without a browser the tools are known but do nothing here, because the computer of a Bot can have one. */
+type BrowserToolsDeps = { browser: Pick<Browser, 'open' | 'use' | 'screenshot'> | null; logins: Pick<SiteLogins, 'find'>; attachments: Pick<Attachments, 'save'>; config: Config; secrets: Secrets };
 
-export function browserTools({ browser, logins, attachments, config, secrets }: BrowserToolsDeps): BuiltInTool[] {
+const noBrowser = () => Promise.reject(new Error('this computer has no Chromium'));
+
+export function browserTools({ browser: found, logins, attachments, config, secrets }: BrowserToolsDeps): BuiltInTool[] {
+  const { open, use, screenshot } = found ?? { open: noBrowser, use: noBrowser, screenshot: noBrowser };
+  const isLocal = found !== null;
   const show = (page: PageText | null, from = 1): ToolOutput => ({ status: 'ok', output: page ? renderPage(page, from, config.outputLimitBytes, secrets) : PAGE_GONE });
 
   return [
@@ -40,31 +45,35 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
         `Open a web page in your own browser and read it. ${FOR_READING} The user can watch the page and use it too. Each chat has one page, and opening another address replaces it and the pages that it opened. A site keeps you logged in until the browser closes, which it does when it is not used for a while. It reaches only sites on the public internet. It does not download files.`,
       schema: z.strictObject({ url: WebAddress }),
       access: 'needs_approval',
+      isLocal,
       approvalReason: 'opens a web page, and the site receives everything in the address',
-      run: async ({ url }, context) => show(await browser.open(ownerOf(context), context.signal, (page, signal) => page.open(url, signal))),
+      run: async ({ url }, context) => show(await open(ownerOf(context), context.signal, (page, signal) => page.open(url, signal))),
     }),
     defineTool({
       name: 'browser_read',
       description: 'Read the open page of this chat again: its address, its text, and its controls, each written as [role number "label"].',
       schema: z.strictObject({ from: z.number().int().positive().default(1).describe('First line for pagination. Set to 1 for a full read instead of changes.') }),
       access: 'safe',
-      run: async ({ from }, context) => show(await browser.use(ownerOf(context), context.signal, async () => {}), from),
+      isLocal,
+      run: async ({ from }, context) => show(await use(ownerOf(context), context.signal, async () => {}), from),
     }),
     defineTool({
       name: 'browser_click',
       description: `Click one control of the open page, then read the page again. ${FOR_READING} The user sees the site and the label when they are asked, so the click is refused if the page no longer matches them.`,
       schema: z.strictObject(control),
       access: 'needs_approval',
+      isLocal,
       approvalReason: 'clicks in a web page, which can send a form, buy something or change an account',
-      run: async (target, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.click(target, signal))),
+      run: async (target, context) => show(await use(ownerOf(context), context.signal, (page, signal) => page.click(target, signal))),
     }),
     defineTool({
       name: 'browser_type',
       description: 'Replace the text of one field of the open page, or choose the option with this text in a list, then read the page again.',
       schema: z.strictObject({ ...control, text: z.string().max(10_000), submit: z.boolean().default(false).describe('Press Enter afterwards') }),
       access: 'needs_approval',
+      isLocal,
       approvalReason: 'types into a web page, and the site can read the text at once',
-      run: async ({ text, submit, ...target }, context) => show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.type(target, text, submit, signal))),
+      run: async ({ text, submit, ...target }, context) => show(await use(ownerOf(context), context.signal, (page, signal) => page.type(target, text, submit, signal))),
     }),
     defineTool({
       name: 'browser_sign_in',
@@ -74,6 +83,7 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
         .strictObject({ site, username: field.describe('The field for the user name'), password: field.describe('The field for the password') })
         .refine(({ username, password }) => username ?? password, 'give username, password, or both'),
       access: 'needs_approval',
+      isLocal,
       approvalReason: 'signs in to this site with the login that you saved for it',
       run: async ({ site: asked, username, password }, context) => {
         const login = await logins.find(LoginSite.parse(asked));
@@ -82,7 +92,7 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
           ...(username ? [{ control: username, value: login.username, isPassword: false }] : []),
           ...(password ? [{ control: password, value: login.password, isPassword: true }] : []),
         ];
-        return show(await browser.use(ownerOf(context), context.signal, (page, signal) => page.signIn({ site: asked, fields }, signal)));
+        return show(await use(ownerOf(context), context.signal, (page, signal) => page.signIn({ site: asked, fields }, signal)));
       },
     }),
     defineTool({
@@ -90,8 +100,9 @@ export function browserTools({ browser, logins, attachments, config, secrets }: 
       description: 'Take a picture of the part of the open page that is in view, for what the text does not say, such as a chart. You see the picture, and it stays in the workspace as a file.',
       schema: z.strictObject({}),
       access: 'safe',
+      isLocal,
       run: async (_, context) => {
-        const { url, site: from, text, picture } = await browser.screenshot(ownerOf(context), context.signal);
+        const { url, site: from, text, picture } = await screenshot(ownerOf(context), context.signal);
         if (text.includes(SAVED_LOGIN) || secrets.redact(text) !== text) throw new Error('the page shows a secret, so no picture was taken. Call browser_read, which hides it.');
         const path = await attachments.save(`${from.replace(/[^\w.-]/g, '-') || 'page'}.jpg`, picture);
         return { status: 'ok', output: `Address: ${addressOf(url, secrets)}\nAttached file: ${path} (image/jpeg, ${Math.ceil(picture.length / 1_000)} KB)` };

@@ -23,7 +23,6 @@ export const RECOMMENDED = "Recommended for you";
 export interface CatalogItem {
   category: string;
   recommended?: boolean;
-  connected?: boolean;
   managed?: boolean;
   pack?: boolean;
   matches: (query: string) => boolean;

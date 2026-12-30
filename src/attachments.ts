@@ -26,6 +26,9 @@ function imagesNamedIn(text: string): { path: string; mediaType: ImageBlock['med
   });
 }
 
+/** Every file that a message of the user brings along. */
+export const filesNamedIn = (text: string) => text.split('\n').flatMap((line) => FILE_LINE.exec(line)?.[1] ?? []);
+
 type NamedImage = { path: string; image: ImageBlock | null };
 
 const notShown = (path: string): UserBlock => ({ type: 'text', text: `The image ${path} could not be shown to you.` });

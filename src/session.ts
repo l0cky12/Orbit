@@ -1,3 +1,4 @@
+import type { Target } from './boxes/types.js';
 import { cut } from './output.js';
 import { pageChanges } from './browser/page-text.js';
 import { asksQuestion } from './cards/question/card.js';
@@ -13,6 +14,8 @@ type Approval = { decision: Decision; note: string };
 export type Call = {
   callId: string;
   tool: string;
+  /** The computer that the call was checked and approved for. Absent for the one that agentd runs on. */
+  computer?: Target;
   revision?: string;
   input: unknown;
   access: 'safe' | 'needs_approval' | 'rejected';
@@ -109,6 +112,7 @@ export function fold(events: AgentEvent[]): SessionState {
           callId: event.callId,
           tool: event.tool,
           input: event.input,
+          ...(event.computer && { computer: event.computer }),
           ...(event.revision && { revision: event.revision }),
           ...(event.review && { review: event.review }),
           access: event.access,

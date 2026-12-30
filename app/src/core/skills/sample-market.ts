@@ -1,3 +1,4 @@
+import docker from "./sample-docker.json";
 import type { Download, Market, MarketService, Pack } from "./packs";
 
 const repository = "l0cky12/Orbal-market";
@@ -33,7 +34,9 @@ const packs: Pack[] = [
 export function createSampleMarket(): MarketService {
   const downloads = new Map<string, Download>();
   let revision = 0;
+  const find = (repo: string, id: string) => (repo === docker.repository ? docker.packs : packs).find((pack) => pack.id === id);
   const overview = (): Market => ({
+    builtIn: [docker],
     catalogs: [{
       repository, packs,
       templates: [
@@ -49,15 +52,15 @@ export function createSampleMarket(): MarketService {
   return {
     listSkillPacks: async () => overview(),
     refreshSkillPacks: async () => overview(),
-    async previewSkill({ packId, skillId }) {
-      const item = packs.find(({ id }) => id === packId)?.skills.find(({ id }) => id === skillId);
+    async previewSkill({ repository, packId, skillId }) {
+      const item = find(repository, packId)?.skills.find(({ id }) => id === skillId);
       if (!item) throw new Error("This skill is no longer available.");
       return { source: `---\nname: ${item.name}\ndescription: ${item.description}\n---\n\nSample instructions for ${item.name}.` };
     },
     async changeSkillPack(request) {
-      const { packId, previous } = request;
+      const { repository, packId, previous } = request;
       const old = downloads.get(packId);
-      const pack = packs.find(({ id }) => id === packId);
+      const pack = find(repository, packId);
       if (!pack || (old?.revision ?? null) !== previous) throw new Error("Open this pack again to see the latest version.");
       if (request.kind === "remove") downloads.delete(packId);
       else downloads.set(packId, { repository, pack, revision: String(++revision), skills: request.skills, bots: request.bots });
