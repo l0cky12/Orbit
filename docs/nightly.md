@@ -1,5 +1,31 @@
 # Use nightly builds
 
+## Choose a build
+
+Use [Stable](https://github.com/l0cky12/Skydocked/releases/latest) for regular work once the first full release is published. Use Nightly to try changes early. On Linux both channels use your regular profile. If you switch back to Stable, the app waits for a newer full release.
+
+| What you want to test | Build | Which chats it uses |
+| --- | --- | --- |
+| Daily changes on Windows 11 | [Windows Nightly](#install-a-nightly) | Separate Nightly chats |
+| Latest tested changes on Linux x86_64 | [Linux Nightly](#test-on-linux) | Your regular chats |
+| A specific branch on Arch Linux | [Package](#test-a-branch-on-arch-linux) | A fresh test profile |
+
+## Test on Linux
+
+Nightly checks for new tested changes on `main` each morning. Back up your regular profile first. Choose **Download for Linux x86_64** on the [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly), allow it to run as a program in your file manager and open it.
+
+In **Settings → General → Updates**, choose **Nightly** and enable **Download updates automatically**. When you're ready to test, finish any active work and choose **Restart to update**. Reopen **Updates** for the changes and suggested tests. See [Linux Nightly](install.md#linux-appimage-updates) for backup and recovery details.
+
+## Test a branch on Arch Linux
+
+For changes that haven't reached `main`, open [Actions → Package](https://github.com/l0cky12/Skydocked/actions/workflows/release.yml), choose **Run workflow**, select the trusted branch and leave both release boxes unchecked. Once the run succeeds, [open the orbit-desktop artifact with the included script](install.md#try-a-build-without-installing-it). Keep the resume command it prints to return to that test profile.
+
+## Record a test
+
+Save the version or GitHub run link. Try one change with disposable data, then restart and check that your work is still there. If something breaks, include the steps, what you expected and what happened. Remove private details from screenshots.
+
+## Windows Nightly
+
 Skydocked Nightly is a second app for Windows 11 with the newest changes. It has a purple icon and its own chats, so your normal Skydocked stays as it is. You can run both at once.
 
 ## Install a nightly
@@ -12,7 +38,7 @@ Skydocked Nightly is a second app for Windows 11 with the newest changes. It has
 
 The next nightly installs over this one and keeps the Nightly chats.
 
-## Each morning
+## Each morning on Windows
 
 GitHub builds a nightly at about 3 AM US Central and comments on the page, which also sends you an email if you watch the repository.
 
@@ -49,7 +75,7 @@ Open **Actions > Nightly**, open the **…** menu, and choose **Disable workflow
 
 - Links from the Bot template site open the normal Skydocked.
 - The Quick Chat and Point & Chat shortcuts work only in the normal Skydocked.
-- Nightly never updates itself, and the normal Skydocked is never offered a nightly.
+- Each Windows app downloads updates for its own channel. Choose **Restart to update** when ready. Older builds without a verification key need a one-time manual installation.
 
 ## Write the steps for a change
 

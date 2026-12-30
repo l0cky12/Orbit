@@ -15,8 +15,8 @@ const service = (change) => ({
   installUpdate: () => new Promise(() => {}),
   ...change,
 });
-const open = (change, storage = memory()) =>
-  createUpdates({ service: service(change), storage: () => storage, onTrouble: () => {}, troubleOf: (error) => error.message });
+const open = (change, storage = memory(), staged = Boolean(change.cachedUpdate)) =>
+  createUpdates({ staged, service: service(change), storage: () => storage, onTrouble: () => {}, troubleOf: (error) => error.message });
 
 test("the channel starts on Stable and the choice survives a restart", () => {
   const storage = memory();
@@ -115,7 +115,7 @@ test("there is nothing to install before a check offers a release", async () => 
   assert.deepEqual(requests, []);
 });
 
-test("Preview downloads once, keeps a ready version pinned, and only installs on request", async () => {
+test("Nightly downloads once, keeps a ready version pinned, and only installs on request", async () => {
   const downloads = [];
   const installs = [];
   let latest = OFFER;
@@ -131,9 +131,7 @@ test("Preview downloads once, keeps a ready version pinned, and only installs on
     },
     installUpdate: async (_, version) => void installs.push(version),
   });
-  await updates.check("auto");
-  assert.equal(updates.get().step.step, "idle");
-  updates.choose("preview");
+  updates.choose("nightly");
   await Promise.all([updates.check("auto"), updates.check("auto")]);
   latest = { ...OFFER, version: "0.3.1" };
   await updates.check("auto");
@@ -156,7 +154,7 @@ test("a saved download survives offline launch and failed replacement", async ()
     },
     downloadUpdate: async () => { throw { kind: "signature", message: "wrong key" }; },
   });
-  updates.choose("preview");
+  updates.choose("nightly");
   await updates.check("auto");
   assert.equal(updates.get().step.warning.kind, "offline");
   offline = false;
@@ -166,7 +164,7 @@ test("a saved download survives offline launch and failed replacement", async ()
   assert.equal(updates.get().step.offer.version, OFFER.version);
 });
 
-test("manual Preview checks and cache restoration never start a download or install", async () => {
+test("manual Nightly checks and cache restoration never start a download or install", async () => {
   const calls = [];
   const updates = open({
     cachedUpdate: async () => (calls.push("cache"), null),
@@ -174,7 +172,7 @@ test("manual Preview checks and cache restoration never start a download or inst
     downloadUpdate: async () => (calls.push("download"), OFFER),
     installUpdate: async () => void calls.push("install"),
   });
-  updates.choose("preview");
+  updates.choose("nightly");
   await updates.check("restore");
   assert.deepEqual(calls, ["cache"]);
   await updates.check();
@@ -197,4 +195,34 @@ test("the change guide covers skipped builds, persists across reopens and labels
   assert.equal(again.fresh, false);
   assert.deepEqual(again.changes, next.changes);
   assert.equal(openBuild("unrelated").complete, false);
+});
+
+test("Preview preferences migrate to Nightly and each channel restores only its own download", async () => {
+  const storage = memory();
+  storage.setItem("update_channel", JSON.stringify({ version: 1, value: "preview" }));
+  const calls = [];
+  const updates = open({
+    cachedUpdate: async (channel) => (calls.push(channel), channel === "nightly" ? OFFER : null),
+    checkForUpdate: async () => OFFER,
+    downloadUpdate: async (_, __, channel) => (calls.push(channel), OFFER),
+  }, storage);
+  assert.equal(updates.get().channel, "nightly");
+  await updates.check("restore");
+  assert.equal(updates.get().step.step, "ready");
+  updates.choose("stable");
+  assert.equal(updates.get().step.step, "idle");
+  await updates.check("auto");
+  assert.deepEqual(calls, ["nightly", "stable", "stable"]);
+  assert.equal(updates.get().step.step, "ready");
+});
+
+test("the two Windows installers keep separate channels even with an old preference", () => {
+  for (const defaultChannel of ["stable", "nightly"]) {
+    const storage = memory();
+    const other = defaultChannel === "stable" ? "nightly" : "stable";
+    open({}, storage).choose(other);
+    const updates = createUpdates({ service: service({}), storage: () => storage, defaultChannel, fixedChannel: true });
+    updates.choose(other);
+    assert.equal(updates.get().channel, defaultChannel);
+  }
 });

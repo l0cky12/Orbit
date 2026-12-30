@@ -950,28 +950,25 @@ async fn check_for_update(app: AppHandle, channel: ReleaseChannel) -> Result<Opt
 static UPDATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tauri::command]
-async fn cached_update(app: AppHandle) -> Result<Option<Offer>, Problem> {
+async fn cached_update(app: AppHandle, channel: ReleaseChannel) -> Result<Option<Offer>, Problem> {
     let _guard = UPDATE_LOCK.lock().await;
-    updater::cached(&updater::for_channel(&app, ReleaseChannel::Preview)?, &updater::cache(&app)?)
+    updater::cached(&updater::for_channel(&app, channel)?, &updater::cache(&app, channel)?)
 }
 
 #[tauri::command]
-async fn download_update(app: AppHandle, version: String, progress: Channel<Progress>) -> Result<Offer, Problem> {
+async fn download_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<Offer, Problem> {
     let _guard = UPDATE_LOCK.lock().await;
-    updater::stage(&updater::for_channel(&app, ReleaseChannel::Preview)?, &updater::cache(&app)?, &version, |step| {
-        drop(progress.send(step))
-    })
-    .await
+    updater::stage(&updater::for_channel(&app, channel)?, &updater::cache(&app, channel)?, &version, |step| drop(progress.send(step))).await
 }
 
 #[tauri::command]
 async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
     let _guard = UPDATE_LOCK.lock().await;
     let source = updater::for_channel(&app, channel)?;
-    if channel == ReleaseChannel::Preview {
+    if cfg!(target_os = "linux") {
         let database = app.state::<Arc<Connection>>().local_daemon.as_ref().map(|home| home.join("agentd.sqlite"));
         let key = app.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
-        updater::activate(&source, &updater::cache(&app)?, &updater::image(&app)?, &version, async |candidate| {
+        updater::activate(&source, &updater::cache(&app, channel)?, &updater::image(&app)?, &version, async |candidate| {
             let mut command = tokio::process::Command::new(candidate);
             command.arg("--verify-preview").args(database).kill_on_drop(true);
             let check = tokio::time::timeout(std::time::Duration::from_secs(120), command.output()).await;
@@ -985,6 +982,12 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
         })
         .await?;
     } else {
+        #[cfg(windows)]
+        {
+            drop(progress);
+            updater::install_windows(&source, &updater::cache(&app, channel)?, &version)?;
+        }
+        #[cfg(not(windows))]
         updater::install(&source, &version, |step| drop(progress.send(step))).await?;
     }
     app.restart()

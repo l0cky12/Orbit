@@ -224,6 +224,8 @@ async fn a_signature_that_names_no_version_is_refused() {
 #[tokio::test]
 async fn only_a_newer_version_is_offered() {
     for (installed, released, offered) in [
+        ("0.2.1-preview.99.1", "0.2.1-rolling.nightly.100.1", true),
+        ("0.2.1-rolling.nightly.100.1", "0.2.1", true),
         ("1.1.9", "1.2.0", true),
         ("1.9.0", "1.10.0", true),
         ("1.1.0", "v1.2.0", true),
@@ -281,6 +283,9 @@ fn the_shipped_configuration_requires_a_trusted_https_connection() {
 fn each_channel_reads_its_own_manifest() {
     let config: Config = serde_json::from_value(shipped_config()).unwrap();
     assert_eq!(config.endpoints, [ReleaseChannel::Stable.endpoint()]);
+    #[cfg(windows)]
+    assert_eq!(ReleaseChannel::Nightly.endpoint().as_str(), "https://github.com/l0cky12/Skydocked/releases/download/nightly/windows.json");
+    #[cfg(not(windows))]
     assert_eq!(ReleaseChannel::Nightly.endpoint().as_str(), "https://github.com/l0cky12/Skydocked/releases/download/nightly/latest.json");
 }
 
@@ -292,7 +297,15 @@ fn a_build_without_a_real_public_key_checks_no_channel() {
         let unsigned = app("1.1.0", shipped_config());
         let problem = updater::for_channel(unsigned.handle(), channel).err().expect("a build without a real key must refuse");
         assert_eq!(problem.kind, Trouble::Unconfigured);
-        assert!(updater::for_channel(app("1.1.0", signed.clone()).handle(), channel).is_ok());
+        let configured = updater::for_channel(app("1.1.0", signed.clone()).handle(), channel);
+        if cfg!(target_os = "linux") {
+            // The mock runs outside an AppImage. A configured build reaches the package check.
+            assert!(configured.err().unwrap().message.contains("AppImage"));
+        } else if cfg!(windows) && (channel == ReleaseChannel::Nightly) != cfg!(feature = "nightly") {
+            assert_eq!(configured.err().unwrap().kind, Trouble::Changed);
+        } else {
+            assert!(configured.is_ok());
+        }
     }
 }
 
@@ -366,7 +379,6 @@ async fn an_install_refuses_a_release_other_than_the_one_the_user_read() {
 
 #[tokio::test]
 async fn preview_stages_then_activates_offline_and_keeps_the_old_image() {
-    assert_eq!(ReleaseChannel::Preview.endpoint().as_str(), "https://github.com/l0cky12/Skydocked/releases/download/preview/latest.json");
     let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
     let path = orbit.program.with_extension("pending");
     let mut done = 0;

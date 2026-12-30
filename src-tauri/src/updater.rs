@@ -18,7 +18,6 @@ const PLACEHOLDER_KEY: &str = "REPLACE_WITH_THE_UPDATER_PUBLIC_KEY";
 pub enum ReleaseChannel {
     Stable,
     Nightly,
-    Preview,
 }
 
 impl ReleaseChannel {
@@ -26,7 +25,7 @@ impl ReleaseChannel {
     pub fn endpoint(self) -> Url {
         let path = match self {
             Self::Stable => "latest/download/latest.json",
-            Self::Preview => "download/preview/latest.json",
+            Self::Nightly if cfg!(windows) => "download/nightly/windows.json",
             Self::Nightly => "download/nightly/latest.json",
         };
         format!("{RELEASES}/{path}").parse().expect("the release address is a URL")
@@ -90,7 +89,10 @@ pub fn for_channel<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> R
         return Err(Problem { kind: Trouble::Unconfigured, message });
     }
     let mut builder = app.updater_builder().endpoints(vec![channel.endpoint()])?.timeout(std::time::Duration::from_secs(300));
-    if channel == ReleaseChannel::Preview {
+    if cfg!(windows) && (channel == ReleaseChannel::Nightly) != crate::NIGHTLY {
+        return Err(changed());
+    }
+    if cfg!(target_os = "linux") {
         builder = builder.executable_path(image(app)?).target("linux-x86_64-appimage");
     }
     Ok(builder.build()?)
@@ -135,7 +137,7 @@ impl From<io::Error> for Problem {
 }
 
 fn changed() -> Problem {
-    Problem { kind: Trouble::Changed, message: "Preview is no longer available at that version".into() }
+    Problem { kind: Trouble::Changed, message: "The update is no longer available at that version".into() }
 }
 
 pub fn image<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
@@ -153,19 +155,26 @@ pub fn image<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
         }
     }
     let _ = app;
-    Err(Problem { kind: Trouble::Failed, message: "Preview needs the Linux x86_64 AppImage in a writable folder.".into() })
+    Err(Problem { kind: Trouble::Failed, message: "Updating needs the Linux x86_64 AppImage in a writable folder.".into() })
 }
 
-pub fn cache<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
+pub fn cache<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> Result<PathBuf, Problem> {
     let folder = app.path().app_cache_dir().map_err(io::Error::other)?;
     fs::create_dir_all(&folder)?;
-    Ok(folder.join("preview.pending"))
+    Ok(folder.join(match channel {
+        ReleaseChannel::Stable => "stable.pending",
+        ReleaseChannel::Nightly => "preview.pending",
+    }))
 }
 
 // One rename commits the manifest and the already verified bytes together. A failed
 // refresh leaves the previous download usable, even if the process was killed.
 const MANIFEST_LIMIT: usize = 1024 * 1024;
 const IMAGE_LIMIT: usize = 512 * 1024 * 1024;
+
+fn is_package(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x7fELF") || (cfg!(windows) && bytes.starts_with(b"MZ"))
+}
 
 pub async fn stage(updater: &Updater, path: &Path, version: &str, mut on_progress: impl FnMut(Progress)) -> Result<Offer, Problem> {
     let update = updater.check().await?.filter(|update| update.version == version).ok_or_else(changed)?;
@@ -183,7 +192,7 @@ pub async fn stage(updater: &Updater, path: &Path, version: &str, mut on_progres
             || {},
         )
         .await?;
-    if bytes.len() > IMAGE_LIMIT || !bytes.starts_with(b"\x7fELF") {
+    if bytes.len() > IMAGE_LIMIT || !is_package(&bytes) {
         return Err(changed());
     }
     let mut file = NamedTempFile::new_in(path.parent().unwrap())?;
@@ -215,10 +224,18 @@ fn read_pending(updater: &Updater, path: &Path) -> Result<Option<(Update, Vec<u8
     let mut bytes = Vec::new();
     file.take(IMAGE_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
     update.verify(&bytes)?;
-    if bytes.len() > IMAGE_LIMIT || !bytes.starts_with(b"\x7fELF") {
+    if bytes.len() > IMAGE_LIMIT || !is_package(&bytes) {
         return Err(changed());
     }
     Ok(Some((update, bytes)))
+}
+
+#[cfg(windows)]
+pub fn install_windows(updater: &Updater, path: &Path, version: &str) -> Result<(), Problem> {
+    let (update, bytes) =
+        read_pending(updater, path)?.filter(|(update, bytes)| update.version == version && bytes.starts_with(b"MZ")).ok_or_else(changed)?;
+    update.install(bytes)?;
+    Ok(())
 }
 
 pub fn cached(updater: &Updater, path: &Path) -> Result<Option<Offer>, Problem> {

@@ -139,7 +139,9 @@ pub fn run() {
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-preview")) {
         let version = &context.package_info().version;
         let key = context.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
-        if !version.pre.as_str().starts_with("preview.") || !updater::rehearse(env::args_os().nth(2)) {
+        if !(version.pre.is_empty() || version.pre.as_str().starts_with("rolling.nightly.") || version.pre.as_str().starts_with("nightly."))
+            || !updater::rehearse(env::args_os().nth(2))
+        {
             std::process::exit(1);
         }
         println!("{version} {key}");

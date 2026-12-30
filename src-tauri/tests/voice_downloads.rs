@@ -32,11 +32,18 @@ fn content(bytes: &[u8]) -> serde_json::Value {
 }
 
 type Entry<'a> = (&'a str, &'a [u8], u32);
+const RUNTIME: &str = if cfg!(windows) { "windows-x86_64" } else { ARCH };
+#[cfg(windows)]
+const PROGRAM: Entry = ("release/lib/sherpa-onnx-c-api.dll", b"api", 0o644);
+#[cfg(not(windows))]
 const PROGRAM: Entry = ("release/bin/sherpa-onnx-offline", b"#!/bin/sh\n", 0o755);
 /// It has more programs than the one that Skydocked needs.
 const RELEASE: &[Entry] = &[
     ("release/bin/another-program", b"no", 0o755),
     PROGRAM,
+    #[cfg(windows)]
+    ("release/lib/onnxruntime.dll", b"library", 0o644),
+    #[cfg(not(windows))]
     ("release/lib/libonnxruntime.so", b"library", 0o644),
     ("release/README.md", b"words", 0o644),
 ];
@@ -73,7 +80,7 @@ impl Store {
         let host = format!("http://{}", listener.local_addr().unwrap());
         let catalog = json!({
             "host": host,
-            "runtimes": { ARCH: { "url": format!("{host}/release.tar.bz2"), "bytes": release.len(), "sha256": sum(&release) } },
+            "runtimes": { RUNTIME: { "url": format!("{host}/release.tar.bz2"), "bytes": release.len(), "sha256": sum(&release) } },
             "models": { "small": {
                 "kind": "moonshine", "folder": "small-model", "repo": "maker/small", "commit": "c0",
                 "files": { "model.ort": content(WEIGHTS), "tokens.txt": content(TOKENS) },
@@ -160,7 +167,15 @@ async fn use_downloads_the_program_and_the_model_with_progress() {
     assert_eq!(store.downloads.installed(), ["small"]);
     assert_eq!(store.names(""), ["sherpa-onnx", "small-model"]);
     assert_eq!(store.names("small-model"), ["model.ort", "tokens.txt"]);
+    #[cfg(windows)]
+    {
+        assert_eq!(store.names("sherpa-onnx/bin"), [""; 0]);
+        assert_eq!(store.read("sherpa-onnx/lib/sherpa-onnx-c-api.dll"), "api");
+        assert_eq!(store.read("sherpa-onnx/lib/onnxruntime.dll"), "library");
+    }
+    #[cfg(not(windows))]
     assert_eq!(store.names("sherpa-onnx/bin"), ["sherpa-onnx-offline"]);
+    #[cfg(not(windows))]
     assert_eq!(store.read("sherpa-onnx/lib/libonnxruntime.so"), "library");
 
     store.asked();
@@ -258,7 +273,11 @@ async fn a_cancelled_download_holds_its_place_until_it_stops_writing() {
         noise.to_be_bytes()[0]
     });
     let library: Vec<_> = bytes.take(4_000_000).collect();
-    let store = Store::holding(release(&[PROGRAM, ("release/lib/large.so", &library, 0o644)])).await;
+    let store = Store::holding(release(&[
+        PROGRAM,
+        (if cfg!(windows) { "release/lib/onnxruntime.dll" } else { "release/lib/large.so" }, &library, 0o644),
+    ]))
+    .await;
     let has_archive = || store.home.path().join("models/sherpa-onnx.tar.bz2").exists();
     let first = tokio::spawn({
         let downloads = store.downloads.clone();

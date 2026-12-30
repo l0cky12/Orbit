@@ -150,17 +150,17 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Skydocked
 
-Open **Settings → General → Updates** to see the installed version and choose a channel. Standard builds default to **Stable**, which tracks the latest full release. **Nightly** tracks the rolling `nightly` tag. On either channel, click **Check** to look for updates. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
+Open **Settings → General → Updates** to see the installed version and choose a channel. Standard builds default to **Stable**, which tracks the latest full release. **Nightly** tracks the rolling `nightly` tag. On either channel, click **Check** to look for updates. On Windows, each installer follows its own channel.
 
-- **Skydocked is up to date** means the selected channel has no newer version. For a Stable or Nightly update, read the notes and choose **Update and restart** when ready.
+- **Skydocked is up to date** means the selected channel has no newer version. For a Stable or Nightly update, review the notes, choose **Download** if needed, then **Restart to update**.
 - **This build cannot check for updates** means the build lacks a verification key. [Install an update manually](#install-an-update-manually).
 - **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Check again later or install a package manually when available.
 
-### Linux Preview
+### Linux AppImage updates
 
-The signed [Preview AppImage](https://github.com/l0cky12/Skydocked/releases/tag/preview) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
+The signed [Nightly AppImage](https://github.com/l0cky12/Skydocked/releases/tag/nightly) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
 
-Preview builds default to Preview unless you saved a channel choice. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
+Each AppImage defaults to its own channel. An existing Preview preference becomes Nightly. Switching channels never downgrades the app. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
 
 - **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first.
 - If another build appears, **Get latest** replaces the pending download only after verification. Leaving it alone keeps your original download.
@@ -203,7 +203,7 @@ The updater reads the selected channel’s `latest.json` from GitHub over HTTPS.
 
 If a check fails, the updater installs nothing, and the installed version stays. Skydocked has no setting that turns these checks off.
 
-The source configuration contains a placeholder. The Preview workflow supplies its own public key at build time. Other packagers must [set up signing](#set-up-signing).
+The source configuration contains a placeholder. The Stable and Nightly workflows supply the verification key at build time. Other packagers must [set up signing](#set-up-signing).
 
 ## Remove Skydocked
 
@@ -234,13 +234,17 @@ Delete these directories only if you no longer want that data. You cannot undo i
 
 This section is for maintainers. The `Package` workflow builds the three packages when you push a `v*` tag. You can also start it from the Actions tab.
 
-### Publish Linux Preview
+### Publish Stable and Nightly
 
 Use a GitHub environment named `preview` restricted to the `main` branch. Store the dedicated Tauri private key in the environment secret `SKYDOCKED_PREVIEW_KEY` and its base64 public key in the repository variable `SKYDOCKED_PREVIEW_PUBLIC_KEY`. The workflow uses a key without a password. Protect and back up the original separately. Configure both desktop sign-in clients before enabling releases.
 
-Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `true` to allow public prereleases. The Package workflow looks for a new commit when CI or Desktop finishes on main. An hourly schedule and a manual run with Preview selected are backups, because GitHub can start schedules hours late. Changes that merge during a build go into the next one together. Set it to `false` to pause future publication.
+Set `SKYDOCKED_PREVIEW_ENABLED` to `true` for the Package workflow. The existing secret and variable names keep older Preview installations on the same signing key.
 
-The workflow selects the newest first-parent commit with successful main CI and no pending or failed Desktop run, then tests the updater and packaged startup on that commit. It publishes nothing when there is no new tested commit. It uses the next patch number with a Preview suffix and the workflow run and attempt numbers. The signing job verifies the signature before uploading the versioned file and signature, then replaces `latest.json` on the Preview prerelease. It retains 64 builds.
+- **Linux Nightly** runs at 3:17 AM Central. Under **Actions → Package**, select **Nightly** on `main` for an extra run. It selects the newest tested first-parent commit with successful CI and no pending or failed Desktop run. It skips unchanged revisions.
+- **Windows Nightly** runs at 3:07 AM Central or through **Actions → Nightly**. It checks both installers together before signing the separate Nightly installer.
+- **Stable** requires a new full version in `src-tauri/Cargo.toml`. Under **Actions → Package**, choose `main` and select only **Stable**. The workflow checks that exact revision, tests both packages and creates a draft with the signed AppImage, Windows installer and combined `latest.json`. Verify the draft before publishing it as the latest full release. A scheduled run cannot publish Stable.
+
+The [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly) links to the newest download for each platform. Each job uploads verified files before updating its own manifest (`latest.json` for Linux and `windows.json` for Windows). The release keeps 64 builds per platform. Keep the legacy Preview prerelease so older clients can find the Linux Nightly manifest.
 
 Fill out **What changes**, **Try it**, **Expected result** and optionally **Test prompt** in each pull request. The guide includes up to 500 first-parent changes and uses commit titles when matching instructions are unavailable. Write **Internal only** under **What changes** to hide maintenance entries.
 
@@ -272,4 +276,4 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 ### Release a version
 
-Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. For a version tag, the workflow builds the packages. The maintainer signs the checksum list and publishes the release. Only [Linux Preview](#publish-linux-preview) publishes automatically.
+Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. For a version tag, the workflow builds the packages. The maintainer signs the checksum list and publishes the release. Only [Nightly](#publish-stable-and-nightly) publishes automatically.
