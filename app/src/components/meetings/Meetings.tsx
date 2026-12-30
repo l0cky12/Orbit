@@ -10,7 +10,6 @@ import { changingChat, chatChange, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Field, ask } from "../dialogs/form";
-import { openEditAvatar } from "../dialogs/look-picker";
 import { Icon } from "../Icon";
 import { openReminder } from "../reminders/Editor";
 import { enabled as remindersEnabled, refreshReminders } from "../reminders/client";
@@ -56,11 +55,11 @@ export function MeetingButton({ bot }: { bot: Bot }) {
 function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void }) {
   useEffect(tracker.watch, [tracker]);
   const active = useStore(tracker.state, (state) => !!state.data?.active);
-  const label = active ? "View meeting" : "Add meeting";
+  if (!active) return null;
   return (
-    <button className="pill meet-open" data-active={active} aria-label={label} title={label} onClick={open}>
+    <button className="pill meet-open" title="View meeting" aria-label="View meeting" onClick={open}>
       <Icon name="calendar" size={16} />
-      <span>{label}</span>
+      <span>View meeting</span>
     </button>
   );
 }
@@ -114,37 +113,79 @@ const kind = (entry: PastMeeting) => entry.summary ? "Meeting summary" : entry.h
 const guestName = (name: string) => name + " (AI Bot) - transcribing";
 
 // The avatar follows edits in Skydocked. The name for this call comes from the invitation or meeting.
-function MeetingIdentity({ botId, children, editable }: { botId: string; children: ReactNode; editable?: boolean }) {
+function MeetingIdentity({ botId, children }: { botId: string; children: ReactNode }) {
   const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
   return (
     <div className="meet-identity">
       {bot && <Avatar bot={bot} size="40px" label={`${bot.name}’s Skydocked avatar`} />}
-      <div>
-        {children}
-        {bot && editable && <div className="meet-links">
-          <button type="button" onClick={() => openEditAvatar(botId)}>Change avatar</button>
-          <span>Shown in Skydocked</span>
-        </div>}
-      </div>
+      <div>{children}</div>
     </div>
   );
 }
 
-function GuestIdentity({ botId, name }: { botId: string; name: string }) {
-  return <MeetingIdentity botId={botId} editable>
+function GuestIdentity({ name, video }: { name: string; video: ReturnType<typeof useAvatarVideo> }) {
+  return <>
     <p>Joining as a guest, <b>{guestName(name)}</b>.</p>
-  </MeetingIdentity>;
+    <p>{(video.blocked || video.options.avatarFrame) && "Meet can show my avatar as video. "}Your camera and mic stay off.</p>
+    {video.failed && <p role="alert">I couldn’t prepare my avatar. I’ll join without video.</p>}
+  </>;
+}
+
+function JoinForm({ name, offer, code, signedIn, busy, disabled, onJoin, children }: {
+  name: string;
+  offer?: MeetingOffer;
+  code?: string;
+  signedIn?: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onJoin: (options: { replies: boolean; useModel: boolean; consent: boolean }) => void;
+  children: ReactNode;
+}) {
+  const [consent, setConsent] = useState(false);
+  const [previousCode, setPreviousCode] = useState(code);
+  if (code !== previousCode) {
+    setPreviousCode(code);
+    setConsent(false);
+  }
+  const [replies, setReplies] = useState(false);
+  const [useModel, setUseModel] = useState(!!offer);
+  return (
+    <form className="meet-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (!busy && !disabled && consent) onJoin({ replies, useModel, consent });
+    }}>
+      {children}
+      <div className="setting-card">
+        <div className="setting-row">
+          <span><b>Reply in Meet chat</b><small>Anyone in the call can say or type “{name}, …” to ask a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
+          <Switch type="button" label="Reply in Meet chat" on={replies} disabled={busy} onToggle={() => setReplies(!replies)} />
+        </div>
+        <div className="setting-row">
+          <span>
+            <b>Use the Bot’s model</b>
+            <small>{useModel
+              ? `Sends captions${replies ? " and questions" : ""} to ${offer?.provider || "the Bot’s model provider"} for a ${offer ? "recap in this chat" : "summary"}${replies ? " and replies" : ""}.`
+              : offer ? "I’ll post caption excerpts in this chat without using the model."
+              : "Skydocked groups captions into notes on this computer. It saves no audio or video."}</small>
+          </span>
+          <Switch type="button" label="Use the Bot’s model" on={useModel} disabled={busy || (!!offer && !offer.supportsLocalNotes)} onToggle={() => setUseModel(!useModel)} />
+        </div>
+      </div>
+      <label className="meet-choice">
+        <input type="checkbox" required disabled={busy} checked={consent} onChange={() => setConsent(!consent)} />
+        I have permission to save captions and notes on this computer.
+      </label>
+      <button className="pill is-solid" type="submit" disabled={disabled || !consent || busy}>Join meeting</button>
+    </form>
+  );
 }
 
 function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: Meetings; busy: boolean }) {
   const [link, setLink] = useState("");
-  const [consent, setConsent] = useState(false);
-  const [replies, setReplies] = useState(false);
-  const [useModel, setUseModel] = useState(false);
   const [useProfile, setUseProfile] = useState(false);
   if (useProfile && !data.hasProfile) setUseProfile(false);
   const signedIn = data.hasProfile && useProfile;
-  const video = useAvatarVideo(bot.id, !!data.supportsAvatarVideo && !signedIn && data.available && !!link.trim(), busy, data.supportsAvatarMotion, data.supportsAvatarHD);
+  const video = useAvatarVideo(bot.id, !!data.supportsAvatarVideo && !signedIn && data.available && !!link.trim(), data.supportsAvatarMotion, data.supportsAvatarHD);
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
@@ -158,18 +199,14 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
     {remove && <div className="meet-links">{remove}</div>}
   </>;
   return (
-    <form className="meet-form" onSubmit={(event) => {
-      event.preventDefault();
-      if (!consent || !link.trim() || data.signingIn || busy || video.blocked) return;
-      void tracker.refresh({ kind: "join", options: { link: link.trim(), signedIn, consent, replies, useModel, ...video.options } });
-    }}>
+    <JoinForm name={name} signedIn={signedIn} busy={busy} disabled={!link.trim() || data.signingIn || video.blocked}
+      onJoin={options => void tracker.refresh({ kind: "join", options: { link: link.trim(), signedIn, ...options, ...video.options } })}>
       <Field label="Google Meet link" name="meeting" placeholder="https://meet.google.com/abc-defg-hij" type="url" autoFocus
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
       <div className="meet-account">
         {signedIn
           ? <p>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</p>
-          : <GuestIdentity botId={bot.id} name={name} />}
-        {video.control}
+          : <GuestIdentity name={name} video={video} />}
         {data.guestWindow && !signedIn && <p>You’ll enter this name and click Join in a separate guest window. Keep it open during the call.</p>}
         {(data.canSignIn || data.hasProfile || data.signingIn) && <details>
           <summary>Profile options</summary>
@@ -191,27 +228,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
           )}
         </details>}
       </div>
-      <div className="setting-card">
-        <div className="setting-row">
-          <span><b>Reply in Meet chat</b><small>Anyone in the call can say or type “{name}, …” to ask a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
-          <Switch type="button" label="Reply in Meet chat" on={replies} onToggle={() => setReplies(!replies)} />
-        </div>
-        <div className="setting-row">
-          <span>
-            <b>Use the Bot’s model</b>
-            <small>{useModel
-              ? `Sends captions${replies ? " and questions" : ""} to the Bot’s model provider for a summary${replies ? " and replies" : ""}.`
-              : "Skydocked groups captions into notes on this computer. It saves no audio or video."}</small>
-          </span>
-          <Switch type="button" label="Use the Bot’s model" on={useModel} onToggle={() => setUseModel(!useModel)} />
-        </div>
-      </div>
-      <label className="meet-choice">
-        <input type="checkbox" required checked={consent} onChange={() => setConsent(!consent)} />
-        I have permission to save captions and notes on this computer.
-      </label>
-      <button className="pill is-solid" type="submit" disabled={!link.trim() || !consent || busy || data.signingIn || video.blocked}>Join meeting</button>
-    </form>
+    </JoinForm>
   );
 }
 
@@ -337,7 +354,7 @@ function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveM
       </MeetingIdentity>
       {meeting.avatarVideo && !ending && <p>{status === "guest_window"
         ? "I’ll start avatar video if Meet allows it. Continue without the microphone and check for the avatar before joining."
-        : "Avatar video is selected. Meet controls whether other participants see it."}</p>}
+        : "Meet controls whether other participants see my avatar video."}</p>}
       {!ending && tab}
       {automatic && <p>{!meeting.integrated && "Keep the guest window open. "}The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
       {status === "guest_window" && <GuestSteps {...meeting} />}
@@ -455,13 +472,20 @@ function MeetingRecord({ tracker, id, botId, card }: { tracker: Tracker; id: str
   </>;
   if (!card) return null;
   if (data && data.active?.id !== id && data.offer?.id !== id && revision !== initial) return <p>This invitation is closed.</p>;
-  return <div className="meet-card setting-card">
-    <h3><Icon name="calendar" size={16} /> Google Meet</h3>
+  const offer = data?.offer?.id === id ? data.offer : null;
+  return <div className={offer ? "meet-card meet-invite" : "meet-card setting-card"}>
+    {offer ? <header className="dialog-head">
+      <Icon name="calendar" size={20} /><h2>Google Meet</h2>
+      <button type="button" className="dialog-close" aria-label="Cancel invitation" title="Cancel invitation"
+        disabled={busy} onClick={() => void tracker.refresh({ kind: "decide", id, choice: { mode: "cancel" } })}>
+        <Icon name="close" size={18} />
+      </button>
+    </header> : <h3><Icon name="calendar" size={16} /> Google Meet</h3>}
     {error && <p role="alert" className="meet-warning">{error} <button disabled={busy} onClick={() => void tracker.refresh()}>Refresh</button></p>}
     {data?.active?.id === id
       ? <Live botId={botId} meeting={data.active} tracker={tracker} busy={busy} />
-      : data?.offer?.id === id
-        ? <Invitation key={data.offer.token} botId={botId} offer={data.offer} data={data} tracker={tracker} busy={busy} />
+      : data && offer
+        ? <Invitation key={offer.token} botId={botId} offer={offer} data={data} tracker={tracker} busy={busy} />
         : !error && <p role="status">Checking meeting…</p>}
   </div>;
 }
@@ -481,46 +505,43 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
     if (data.guestElectron) methods.push(["automatic", "Automatic in Electron (experimental)"]);
   }
   methods.push(["assisted", "Assisted"], ["manual", "Manual"]);
-  const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, busy, data.supportsAvatarMotion, data.supportsAvatarHD);
-  const disabled = busy || !code || data.signingIn || video.blocked;
-  const choose = (mode: "notes" | "replies") => void tracker.refresh({
-    kind: "decide", id, choice: { mode, token, code, useModel: true, ...(canChoose && { entry }), ...video.options },
-  });
+  const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, data.supportsAvatarMotion, data.supportsAvatarHD);
+  if (!data.available) return <BrowserSetup onReady={tracker.sync} />;
   return <>
-    {codes.length === 1 ? <span>{code}</span> : (
-      <fieldset>
-        <legend>Which meeting should I join?</legend>
-        {codes.map((value) => <label className="meet-choice" key={value}>
-          <input type="radio" name={id} checked={value === code} onChange={() => setCode(value)} />{value}
-        </label>)}
-      </fieldset>
-    )}
-    {!data.available ? <BrowserSetup onReady={tracker.sync} /> : <>
-      <GuestIdentity botId={botId} name={name} />
-      {canChoose && <fieldset disabled={busy}>
-        <legend>How should I join?</legend>
-        {methods.map(([method, label]) => (
-          <label key={method} className="meet-choice">
-            <input type="radio" name={"entry-" + id} checked={entry === method} onChange={() => setEntry(method)} />
-            {label}
-          </label>
-        ))}
-      </fieldset>}
-      {video.control}
-      {data.guestWindow && <p>{!canChoose || entry === "manual"
-        ? "You’ll finish joining in a guest window on this computer. Keep it open during the call."
-        : entry === "integrated"
-          ? <>I’ll open a private tab in Skydocked, fill in my name and request entry once. The host may need to admit me. You can preview the tab here.</>
-        : entry === "assisted"
-          ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
-          : <>I’ll fill in my name and click <b>Ask to join</b> or <b>Join now</b> automatically, once. Keep the guest window open. The host may need to admit me.</>}</p>}
-      <b>Can people talk to me in this call?</b>
-      <p>The microphone and physical camera stay blocked. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
-      <p>I save notes and captions here. I send captions to {offer.provider || "my model provider"} for your recap, plus questions if enabled. Get everyone’s permission first.</p>
-      {data.signingIn && <p role="status">Waiting for the other browser window to close…</p>}
-      <button className="pill is-solid" disabled={disabled} onClick={() => choose("notes")}>Just take notes</button>
-      <button className="pill" disabled={disabled} onClick={() => choose("replies")}>Let people talk to me</button>
-    </>}
-    <div className="meet-links"><button disabled={busy} onClick={() => void tracker.refresh({ kind: "decide", id, choice: { mode: "cancel" } })}>Cancel</button></div>
+    {codes.length > 1 && <fieldset disabled={busy}>
+      <legend>Which meeting should I join?</legend>
+      {codes.map(value => <label className="meet-choice" key={value}>
+        <input type="radio" name={id} checked={value === code} onChange={() => setCode(value)} />{value}
+      </label>)}
+    </fieldset>}
+    <JoinForm code={code} name={name} offer={offer} busy={busy} disabled={!code || data.signingIn || video.blocked}
+      onJoin={({ replies, useModel }) => void tracker.refresh({
+        kind: "decide", id, choice: { mode: replies ? "replies" : "notes", token, code, useModel, ...(canChoose && { entry }), ...video.options },
+      })}>
+      {codes.length === 1 && <Field label="Google Meet link" type="url" readOnly value={"https://meet.google.com/" + code} />}
+      <div className="meet-account">
+        <GuestIdentity name={name} video={video} />
+        {data.guestWindow && <p>{!canChoose || entry === "manual"
+          ? "You’ll finish joining in a guest window. Keep it open during the call."
+          : entry === "integrated"
+            ? "I’ll request entry once in a private tab. The host may need to admit me."
+          : entry === "assisted"
+            ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
+            : <>I’ll click <b>Ask to join</b> or <b>Join now</b> automatically, once. Keep the guest window open. The host may need to admit me.</>}</p>}
+        {canChoose && <details>
+          <summary>Join options · {methods.find(([method]) => method === entry)?.[1]}</summary>
+          <fieldset disabled={busy}>
+            <legend>How should I join?</legend>
+            {methods.map(([method, label]) => (
+              <label key={method} className="meet-choice">
+                <input type="radio" name={"entry-" + id} checked={entry === method} onChange={() => setEntry(method)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        </details>}
+        {data.signingIn && <p role="status">Waiting for the other browser window to close…</p>}
+      </div>
+    </JoinForm>
   </>;
 }

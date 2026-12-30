@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  poses, bodySize, eyeHeight, eyeWidth, fps, hdFps, idle, previewPose, reactionPoses, videoHeight, videoWidth, type AvatarSource,
+  poses, bodySize, eyeHeight, eyeWidth, idle, reaction, videoHeight, videoWidth, type AvatarSource,
 } from "../../core/avatar-motion";
 import { toBase64 } from "../../core/attachments/files";
 import type { Bot } from "../../core/types";
@@ -48,7 +48,7 @@ async function i420(ctx: CanvasRenderingContext2D, hd: boolean, overlay = false)
   return toBase64(new Uint8Array(await new Response(compressed).arrayBuffer()));
 }
 
-async function renderFrame(bot: Bot, animate: boolean, hd: boolean, dance: boolean, speed: number) {
+async function renderFrame(bot: Bot, animate: boolean, hd: boolean): Promise<AvatarSource> {
   const factor = hd ? 2 : 1;
   const width = videoWidth * factor;
   const height = videoHeight * factor;
@@ -109,107 +109,43 @@ async function renderFrame(bot: Bot, animate: boolean, hd: boolean, dance: boole
     }
   }
   const sequence = hd ? idle : poses;
-  const reaction = hd && animate ? reactionPoses(dance, speed) : [];
-  function draw(ctx: CanvasRenderingContext2D, frame: number) {
-    // Demonstrate one speech response during the preview.
-    const tick = frame % sequence.length;
-    const pose = hd ? previewPose(tick, reaction) : sequence[tick]!;
-    const left = hd && !animate ? (width - body.canvas.width) / 2 : pose.x;
-    ctx.drawImage(scene.canvas, 0, 0);
-    ctx.drawImage(body.canvas, left, pose.y);
-    if (!photo) ctx.drawImage(eyes.canvas, left + x + pose.gazeX,
-      pose.y + y + pose.gazeY + Math.round((eyes.canvas.height - pose.eyeRows) / 2), eyes.canvas.width, pose.eyeRows);
-  }
-  let avatarFrame: AvatarSource;
   if (animate) {
     const layers = {
       poses: sequence, background: await i420(scene, hd), body: await i420(body, hd, true),
       ...(!photo && { eyes: { x, y, pixels: await i420(eyes, hd, true) } }),
     };
-    avatarFrame = hd ? { ...layers, hd: true, reaction } : layers;
-  } else {
-    const still = layer(width, height);
-    draw(still, 0);
-    avatarFrame = hd ? { hd: true, still: await i420(still, true) } : await i420(still, false);
+    return hd ? { ...layers, hd: true, reaction } : layers;
   }
-  return { draw, avatarFrame, animate, width, height, rate: hd ? hdFps : fps };
+
+  const pose = sequence[0]!;
+  const left = (width - body.canvas.width) / 2;
+  scene.resetTransform();
+  scene.drawImage(body.canvas, left, pose.y);
+  if (!photo) scene.drawImage(eyes.canvas, left + x, pose.y + y);
+  const still = await i420(scene, hd);
+  return hd ? { hd: true, still } : still;
 }
 
-type Frame = Awaited<ReturnType<typeof renderFrame>>;
-
-function Preview({ frame }: { frame: Frame }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = canvas.current!.getContext("2d")!;
-    frame.draw(ctx, 0);
-    if (!frame.animate) return;
-    const start = performance.now();
-    let last = 0;
-    let timer: number;
-    function tick() {
-      const index = Math.floor((performance.now() - start) * frame.rate / 1000);
-      if (index !== last) frame.draw(ctx, index);
-      last = index;
-      timer = requestAnimationFrame(tick);
-    }
-    timer = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(timer);
-  }, [frame]);
-  return <canvas ref={canvas} width={frame.width} height={frame.height} role="img" aria-label="Avatar video preview" />;
-}
-
-// Each new invitation or Add meeting form starts with video on. Keep an
-// explicit opt-out across edits, mode changes and failed submissions.
-export function useAvatarVideo(botId: string, enabled: boolean, busy: boolean, motion = false, supportsHD = false) {
+export function useAvatarVideo(botId: string, enabled: boolean, motion = false, supportsHD = false) {
   const bot = useWorld(world => world.bots.find(each => each.id === botId));
-  const [share, setShare] = useState(true);
-  const [move, setMove] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [dance, setDance] = useState(true);
-  const [speed, setSpeed] = useState(1);
   const hd = supportsHD && typeof CompressionStream !== "undefined";
-  const animate = motion && move;
-  const [result, setResult] = useState<{ key: string; frame?: Frame } | null>(null);
-  const key = enabled && share && bot ? JSON.stringify([botId, bot.shape, bot.color, bot.photo, bot.templateId, animate, hd, dance, speed]) : "";
+  const animate = motion && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [result, setResult] = useState<{ key: string; frame?: AvatarSource } | null>(null);
+  const key = enabled && bot ? JSON.stringify([botId, bot.shape, bot.color, bot.photo, bot.templateId, animate, hd]) : "";
   // Discard stale renders immediately, including while a replacement JPEG decodes.
   const current = key && result?.key === key ? result : null;
   useEffect(() => {
     if (!bot || !key || current) return;
     let cancelled = false;
-    void renderFrame(bot, animate, hd, dance, speed).then(
+    void renderFrame(bot, animate, hd).then(
       frame => { if (!cancelled) setResult({ key, frame }); },
       () => { if (!cancelled) setResult({ key }); },
     );
     return () => { cancelled = true; };
-  }, [bot, key, current, animate, hd, dance, speed]);
+  }, [bot, key, current, animate, hd]);
   return {
-    options: current?.frame ? { avatarFrame: current.frame.avatarFrame } : {},
-    blocked: !!key && !current?.frame,
-    control: enabled && bot && <div className="meet-video">
-      <label className="meet-choice">
-        <input type="checkbox" disabled={busy} checked={share} onChange={() => setShare(!share)} />
-        Share avatar as video in Meet
-      </label>
-      {share && <>
-        {motion && <label className="meet-choice">
-          <input type="checkbox" disabled={busy} checked={move} onChange={() => setMove(!move)} />
-          Animate avatar
-        </label>}
-        {hd && animate && <label className="meet-choice">
-          <input type="checkbox" disabled={busy} checked={dance} onChange={() => setDance(!dance)} />
-          Dance when people speak
-        </label>}
-        {hd && animate && dance && <label className="meet-choice meet-tempo">
-          Dance speed
-          <select disabled={busy} value={speed} onChange={event => setSpeed(Number(event.target.value))}>
-            {[1, 1.25, 1.5].map(value => <option key={value} value={value}>{value}×</option>)}
-          </select>
-        </label>}
-        {!current && <p role="status">Preparing avatar…</p>}
-        {current && !current.frame && <p role="alert">Couldn’t prepare the avatar. Change it or turn off avatar video.</p>}
-        {current?.frame && <Preview frame={current.frame} />}
-        {hd && animate && <p>The preview simulates speech. New captions trigger {dance ? "a short dance" : "a gentle nod"}.</p>}
-        <p>Meet and other participants can see this video. Your webcam and mic stay blocked.</p>
-      </>}
-    </div>,
+    options: current?.frame ? { avatarFrame: current.frame } : {},
+    blocked: !!key && !current,
+    failed: !!current && !current.frame,
   };
 }

@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openApp } from "./helpers";
 
 const link = "https://meet.google.com/abc-defg-hij";
@@ -9,6 +9,22 @@ const call = {
   chat: "unavailable", count: 0, recent: [] as string[], warning: "",
 };
 const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasNotes: true, summary: false, notice: "" };
+
+async function openMeetings(page: Page) {
+  const manager = page.getByRole("dialog", { name: /^Manage / });
+  if (!await manager.isVisible()) {
+    const details = page.locator("#identity");
+    if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+    await page.getByRole("button", { name: "Manage Bot", exact: true }).click();
+  }
+  await manager.getByRole("button", { name: "Google Meet" }).click();
+}
+
+async function approve(card: Locator, replies = false) {
+  if (replies) await card.getByRole("switch", { name: "Reply in Meet chat" }).click();
+  await card.getByRole("checkbox", { name: /I have permission/ }).check();
+  await card.getByRole("button", { name: "Join meeting" }).click();
+}
 
 async function setup(page: Page) {
   const data = {
@@ -60,7 +76,7 @@ async function setup(page: Page) {
   const panel = page.getByRole("dialog", { name: "Google Meet" }).and(page.locator(":not(.is-closing)"));
   return {
     data, joins, panel,
-    open: page.getByRole("button", { name: "Add meeting", exact: true }),
+    open: () => openMeetings(page),
     field: panel.getByLabel("Google Meet link"),
     consent: panel.getByRole("checkbox", { name: /I have permission/ }),
     join: panel.getByRole("button", { name: "Join meeting" }),
@@ -69,7 +85,7 @@ async function setup(page: Page) {
 
 test("start a local meeting, reopen it, leave and read or delete plain-text notes", async ({ page }, info) => {
   const { data, joins, panel, open, field, consent, join } = await setup(page);
-  await open.click();
+  await open();
   await expect(panel.getByText("Pip (AI Bot) - transcribing")).toBeVisible();
   await field.fill(link);
   await expect(join).toBeDisabled();
@@ -84,6 +100,7 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: true }]);
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);
+  await page.keyboard.press("Escape");
   data.active = { ...call, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: We agreed to release on Friday."] };
   await page.getByRole("button", { name: "View meeting" }).click();
   await expect(panel.getByText(/say or type “Pip, what did we decide/)).toBeVisible();
@@ -117,47 +134,29 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(data.history).toEqual([]);
 });
 
-test("changing the Bot’s avatar preserves the guest form and keeps the photo out of the join request", async ({ page }) => {
+async function expectNoAvatarControls(form: Locator) {
+  await expect(form.getByRole("button", { name: "Change avatar" })).toHaveCount(0);
+  await expect(form.getByRole("checkbox", { name: /avatar|dance/i })).toHaveCount(0);
+  await expect(form.locator("canvas, select, .meet-identity")).toHaveCount(0);
+  await expect(form.getByRole("img", { name: /avatar/i })).toHaveCount(0);
+  await expect(form).not.toContainText(/Shown in Skydocked|Dance speed|preview simulates speech/);
+}
+
+test("unsupported guests join without video and keep their identity in the live view", async ({ page }) => {
   const { panel, open, field, consent, join, joins } = await setup(page);
-  await open.click();
+  await open();
   await field.fill(link);
+  await expect(panel).toContainText("Pip (AI Bot) - transcribing");
+  await expectNoAvatarControls(panel);
+  await expect(panel).not.toContainText("show my avatar");
   await consent.check();
-  const avatar = panel.getByRole("img", { name: "Pip’s Skydocked avatar" });
-  await expect(avatar.locator("svg")).toBeVisible();
-  await expect(panel).toContainText("Shown in Skydocked");
-  const png = await avatar.screenshot({ animations: "disabled" });
-  await panel.getByRole("button", { name: "Change avatar" }).click();
-  const editor = page.getByRole("dialog", { name: "Pip's avatar" });
-  await editor.getByLabel("Choose photo").setInputFiles({ name: "pip.png", mimeType: "image/png", buffer: png });
-  await expect(editor.locator(".create-face img")).toBeVisible();
-  await editor.getByRole("button", { name: "Save" }).click();
-  const photo = avatar.locator("img");
-  await expect(photo).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
-  const savedPhoto = await photo.getAttribute("src");
-  await expect(field).toHaveValue(link);
-  await expect(consent).toBeChecked();
-  expect(joins).toEqual([]);
   await join.click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
-  await expect(photo).toHaveAttribute("src", savedPhoto!);
+  await expect(panel.getByRole("img", { name: "Pip’s Skydocked avatar" })).toBeVisible();
   expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: false }]);
 });
 
-test("Add meeting shares the updated photo by default for a background guest", async ({ page }) => {
-  const { panel, open, data, field, consent, join, joins } = await setup(page);
-  data.supportsAvatarHD = data.supportsAvatarMotion = data.supportsAvatarVideo = data.hasProfile = true;
-  await open.click();
-  await field.fill(link);
-  const share = panel.getByRole("checkbox", { name: "Share avatar as video in Meet" });
-  await field.fill("https://meet.google.com/aaa-bbbb-ccc");
-  await expect(share).toBeChecked();
-  await field.fill(link);
-  await panel.getByText("Profile options").click();
-  const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
-  await profile.check();
-  await expect(share).toHaveCount(0);
-  await profile.uncheck();
-  await expect(share).toBeChecked();
+async function saveRedPhoto(page: Page) {
   const red = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 80;
@@ -166,12 +165,26 @@ test("Add meeting shares the updated photo by default for a background guest", a
     ctx.fillRect(0, 0, 80, 80);
     return canvas.toDataURL().split(",")[1]!;
   });
-  await panel.getByRole("button", { name: "Change avatar" }).click();
-  const editor = page.getByRole("dialog", { name: "Pip's avatar" });
+  await page.getByRole("button", { name: "Change avatar" }).click();
+  const editor = page.getByRole("dialog", { name: /'s avatar$/ });
   await editor.getByLabel("Choose photo").setInputFiles({ name: "red.png", mimeType: "image/png", buffer: Buffer.from(red, "base64") });
   await expect(editor.locator(".create-face img")).toBeVisible();
   await editor.getByRole("button", { name: "Save" }).click();
-  await expect(panel.getByRole("img", { name: "Avatar video preview" })).toBeVisible();
+}
+
+test("Add meeting automatically uses the photo saved in Bot details for a background guest", async ({ page }) => {
+  const { panel, open, data, field, consent, join, joins } = await setup(page);
+  data.supportsAvatarHD = data.supportsAvatarMotion = data.supportsAvatarVideo = data.hasProfile = true;
+  await saveRedPhoto(page);
+  await open();
+  await field.fill(link);
+  await panel.getByText("Profile options").click();
+  const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
+  await profile.check();
+  await expect(panel).not.toContainText("show my avatar");
+  await profile.uncheck();
+  await expect(panel).toContainText("show my avatar");
+  await expectNoAvatarControls(panel);
   await consent.check();
   await join.click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
@@ -188,17 +201,13 @@ test("Add meeting shares the updated photo by default for a background guest", a
   expect(frame[area * 5 / 4 + center]).toBeCloseTo(240, -1);
 });
 
-test("reduced motion starts with a still and animation can be switched off independently", async ({ page }) => {
+test("legacy video respects reduced motion without an animation prompt", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { panel, open, data, field, consent, join, joins } = await setup(page);
   data.supportsAvatarMotion = data.supportsAvatarVideo = true;
-  await open.click();
+  await open();
   await field.fill(link);
-  const motion = panel.getByRole("checkbox", { name: "Animate avatar" });
-  await expect(motion).not.toBeChecked();
-  await motion.check();
-  await expect(panel.getByRole("img", { name: "Avatar video preview" })).toBeVisible();
-  await motion.uncheck();
+  await expectNoAvatarControls(panel);
   await consent.check();
   await join.click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
@@ -206,19 +215,16 @@ test("reduced motion starts with a still and animation can be switched off indep
 });
 
 for (const still of [true, false]) {
-  test(still ? "HD respects reduced motion" : "turning dance off keeps a gentle speech response", async ({ page }) => {
+  test(still ? "HD respects reduced motion" : "Add meeting automatically includes the HD dance", async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion: still ? "reduce" : "no-preference" });
     const { panel, open, data, field, consent, join, joins } = await setup(page);
     data.supportsAvatarHD = data.supportsAvatarMotion = data.supportsAvatarVideo = true;
-    await open.click();
+    await open();
     await field.fill(link);
-    const dance = panel.getByRole("checkbox", { name: "Dance when people speak" });
-    if (still) await expect(dance).toHaveCount(0);
-    else {
-      await dance.uncheck();
-      await expect(panel).toContainText("a gentle nod");
-    }
     await consent.check();
+    await expect(join).toBeEnabled();
+    await expectNoAvatarControls(panel);
+    if (!still) await panel.screenshot({ path: info.outputPath("automatic-avatar.png"), animations: "disabled" });
     await join.click();
     await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
     const { avatarFrame } = joins[0] as { avatarFrame: { hd: boolean; still?: string; reaction?: { x: number }[] } };
@@ -228,31 +234,40 @@ for (const still of [true, false]) {
       expect(inflateSync(Buffer.from(avatarFrame.still!, "base64")).length).toBe(1280 * 720 * 3 / 2);
     } else {
       const steps = avatarFrame.reaction!.map(p => p.x);
-      expect(Math.max(...steps) - Math.min(...steps)).toBe(10);
+      expect(steps).toHaveLength(60);
+      expect(Math.max(...steps) - Math.min(...steps)).toBe(92);
     }
   });
 }
 
-test("avatar opt-out survives a failed join and link edits, then resets for the next meeting", async ({ page }) => {
+test("a failed join and link correction retain automatic video", async ({ page }) => {
   const { panel, open, data, field, consent, join, joins } = await setup(page);
   data.supportsAvatarVideo = true;
-  await open.click();
+  await open();
   await field.fill("https://example.com/wrong");
-  const share = panel.getByRole("checkbox", { name: /Share avatar/ });
-  await expect(share).toBeChecked();
-  await share.uncheck();
   await consent.check();
   await join.click();
   await expect(panel.getByRole("alert")).toContainText("Paste a Google Meet link");
   await field.fill(link);
-  await expect(share).not.toBeChecked();
   await join.click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
-  expect(joins.map(request => Object.hasOwn(request as object, "avatarFrame"))).toEqual([false, false]);
-  await panel.getByRole("button", { name: "Cancel join" }).click();
+  expect(joins.map(request => (request as { avatarFrame: string }).avatarFrame.length)).toEqual([460800, 460800]);
+});
+
+test("a rendering failure warns the guest and allows a join without video", async ({ page }) => {
+  const { panel, open, data, field, consent, join, joins } = await setup(page);
+  data.supportsAvatarVideo = true;
+  await open();
+  await page.evaluate(() => {
+    CanvasRenderingContext2D.prototype.getImageData = () => { throw new Error("Canvas unavailable"); };
+  });
   await field.fill(link);
-  await expect(share).toBeChecked();
-  await expect(panel.getByRole("img", { name: "Avatar video preview" })).toBeVisible();
+  await expect(panel.getByRole("alert")).toContainText("join without video");
+  await expectNoAvatarControls(panel);
+  await consent.check();
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: false }]);
 });
 
 test("a refused guest can inspect the result and close the window without another join", async ({ page }) => {
@@ -286,7 +301,7 @@ test("an active meeting reopens with its captions after a page reload and a coll
 
 test("the manual form defaults to guest and keeps signed-in and model use opt-in", async ({ page }) => {
   const { panel, data, joins, open, field, join, consent } = await setup(page);
-  await open.click();
+  await open();
   const options = panel.getByText("Profile options");
   await expect(panel.getByRole("button", { name: "Sign in with Google" })).toHaveCount(0);
   await options.click();
@@ -300,7 +315,7 @@ test("the manual form defaults to guest and keeps signed-in and model use opt-in
   const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
   await expect(profile).toBeVisible();
   await expect(profile).not.toBeChecked();
-  await expect(panel.getByRole("checkbox", { name: /Share avatar/ })).toBeChecked();
+  await expect(panel).toContainText("show my avatar");
   await profile.check();
   await expect(panel.getByRole("button", { name: "Change avatar" })).toHaveCount(0);
   await expect(panel.getByText(/Joining with the Google account you saved for Pip/)).toBeVisible();
@@ -331,7 +346,7 @@ test("the manual form defaults to guest and keeps signed-in and model use opt-in
   data.hasProfile = true;
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);
-  await open.click();
+  await open();
   await expect(panel.getByText(/Joining as a guest/)).toBeVisible();
   await options.click();
   await expect(profile).not.toBeChecked();
@@ -340,7 +355,7 @@ test("the manual form defaults to guest and keeps signed-in and model use opt-in
 test("a bad link is editable and the panel fits a small window", async ({ page }, info) => {
   const { open, field, consent, join, panel, data } = await setup(page);
   await page.setViewportSize({ width: 360, height: 570 });
-  await open.click();
+  await open();
   await field.fill("https://example.com/wrong");
   await consent.check();
   await join.click();
@@ -361,7 +376,7 @@ test("a bad link is editable and the panel fits a small window", async ({ page }
 test("use excerpts without waiting for a slow summary once the Bot has left", async ({ page }) => {
   const { panel, data } = await setup(page);
   data.active = { ...call, status: "finishing", count: 1, useModel: true };
-  await page.getByRole("button", { name: /^(Add|View) meeting$/ }).click();
+  await openMeetings(page);
   await expect(panel.getByText(/Bot has left/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Leave meeting" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Use saved excerpts" }).click();
@@ -382,7 +397,7 @@ test("the existing calendar suggestion opens Meet without sending a chat message
 test("removing a Google profile is still possible without a browser installed", async ({ page }) => {
   const { panel, data, open } = await setup(page);
   Object.assign(data, { available: false, canSignIn: false, hasProfile: true });
-  await open.click();
+  await open();
   await expect(panel.getByText(/Install Chrome/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
   const remove = panel.getByRole("button", { name: "Remove profile" });
@@ -392,9 +407,11 @@ test("removing a Google profile is still possible without a browser installed", 
   expect(data.hasProfile).toBe(false);
 });
 
-test("the meeting button leaves space for a long Bot name beside the drawer button", async ({ page }) => {
-  const { open } = await setup(page);
-  await expect(open).toBeVisible();
+test("a live meeting leaves room for a long Bot name and the drawer", async ({ page }) => {
+  const { data } = await setup(page);
+  data.active = { ...call };
+  await page.reload();
+  await expect(page.getByRole("button", { name: "View meeting" })).toBeVisible();
   await page.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
   for (const width of [360, 540, 619, 620, 1100]) {
     await page.setViewportSize({ width, height: 720 });
@@ -412,7 +429,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
   await page.addInitScript(({ userAgent, call, saved, guestWindow, guestEntry }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
     let active: (typeof call & { guestPrompt?: string; assisted?: boolean; avatarVideo?: boolean; integrated?: boolean; tabVisible?: boolean }) | null = null;
-    let offer: { id: string; codes: string[]; name: string; token: string } | null = null;
+    let offer: { id: string; codes: string[]; name: string; token: string; supportsLocalNotes: boolean } | null = null;
     let emit: (event: object) => void;
     let history: typeof saved[] = [];
     const hasProfile = true;
@@ -445,8 +462,8 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
         emit = (event) => callback?.({ index: index++, message: { kind: "events", events: [{ ...event, seq: index, at: "2026-01-01T00:00:00Z" }] } });
       },
       send_message: ({ text, turnId }: { text: string; turnId: string }) => {
-        offer = { id: call.id, codes: [call.code], name: "Pip", token: "once" };
-        emit({ kind: "chat_pending", text, turnId, notice: "Can people talk to me in this call?", meetingText: true, meetingId: call.id });
+        offer = { id: call.id, codes: text.includes("xyz-abcd-efg") ? [call.code, "xyz-abcd-efg"] : [call.code], name: "Pip", token: "once", supportsLocalNotes: true };
+        emit({ kind: "chat_pending", text, turnId, notice: "Review the Google Meet invitation.", meetingText: true, meetingId: call.id });
       },
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
@@ -514,10 +531,10 @@ test("Skydocked for Windows leaves out the meeting button", async ({ page }) => 
 });
 
 test("an open meeting dialog waits while its Bot starts over", async ({ page }) => {
-  const header = await openDesktop(page, "X11; Linux x86_64");
+  await openDesktop(page, "X11; Linux x86_64");
   const send = (name: string) => page.evaluate((type) => window.dispatchEvent(new Event(type)), name);
   await send("register-test-bots");
-  await header.getByRole("button", { name: "Add meeting" }).click();
+  await openMeetings(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
   await panel.getByLabel("Google Meet link").fill(link);
   await send("hold-test-bots");
@@ -531,7 +548,7 @@ test("an open meeting dialog waits while its Bot starts over", async ({ page }) 
 test("the header follows a call that starts from an open dialog after Start over is refused", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await header.getByRole("button", { name: "Add meeting" }).click();
+  await openMeetings(page);
   await page.evaluate(() => Object.assign(window, { refuseReset: true }));
   await startOver(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
@@ -540,15 +557,16 @@ test("the header follows a call that starts from an open dialog after Start over
   await panel.getByRole("button", { name: "Join meeting" }).click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
+  await page.keyboard.press("Escape");
   await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
 });
 
-test("desktop meeting controls wait for registration and fit beside Share", async ({ page }) => {
+test("the idle chat header has no meeting button before or after registration", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   const open = header.getByRole("button", { name: "Add meeting" });
   await expect(open).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(open).toBeVisible();
+  await expect(open).toHaveCount(0);
   await header.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
   for (const width of [1280, 620, 540, 460, 360, 320]) {
     await page.setViewportSize({ width, height: 720 });
@@ -558,7 +576,7 @@ test("desktop meeting controls wait for registration and fit beside Share", asyn
       return boxes.every((box, i) => !i || box.left >= boxes[i - 1].right);
     })).toBe(true);
   }
-  await open.click();
+  await openMeetings(page);
   await expect(page.getByLabel("Google Meet link")).toBeVisible();
 });
 
@@ -576,7 +594,7 @@ test("set up the browser from the meeting dialog, retry a failure and go on to j
     }
     return route.fulfill({ json: state });
   });
-  await open.click();
+  await open();
   await expect(panel.getByText("separate from the browser you use")).toBeVisible();
   expect(starts).toEqual([]);
   await panel.getByRole("button", { name: "Set up browser" }).click();
@@ -592,26 +610,30 @@ test("set up the browser from the meeting dialog, retry a failure and go on to j
 test("a private link uses one guest card despite a saved profile, through admission, mute and saved recap", async ({ page }, info) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill("join thtis metting " + link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
-  await expect(card).toContainText("abc-defg-hij");
+  await expect(card.getByLabel("Google Meet link")).toHaveValue(link);
+  await expect(card.getByLabel("Google Meet link")).not.toBeEditable();
   await expect(card).toContainText("model provider");
   await expect(card).toContainText("Pip (AI Bot) - transcribing");
-  await expect(card).toContainText("Can people talk to me in this call?");
   await expect(card).not.toContainText(/sign.in|profile|account|email/i);
-  await expect(card.locator("input")).toHaveCount(0);
-  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
-  await expect(card.getByRole("button", { name: "Just take notes" })).toBeEnabled();
-  const choice = card.getByRole("button", { name: "Let people talk to me" });
+  await expect(card.getByRole("switch", { name: "Use the Bot’s model" })).toBeChecked();
+  const replies = card.getByRole("switch", { name: "Reply in Meet chat" });
+  await expect(replies).not.toBeChecked();
+  await replies.click();
+  const choice = card.getByRole("button", { name: "Join meeting" });
+  await expect(choice).toBeDisabled();
+  await card.getByRole("checkbox", { name: /I have permission/ }).check();
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
   await page.setViewportSize({ width: 360, height: 760 });
   await expect(choice).toBeEnabled();
   expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(page.locator(".app.is-single")).toBeVisible();
   await expect(page.locator(".details")).toBeHidden();
+  await page.mouse.move(0, 0);
   await card.screenshot({ path: info.outputPath("meeting-invitation.png"), animations: "disabled" });
   await choice.click();
   await expect(card).toContainText("Waiting for the host");
@@ -629,10 +651,43 @@ test("a private link uses one guest card despite a saved profile, through admiss
   await expect(page.getByRole("dialog", { name: "Google Meet" })).toContainText("Decision from this meeting");
 });
 
-test("Add meeting still lets the owner complete the local guest form manually", async ({ page }) => {
-  const header = await openDesktop(page, "X11; Linux x86_64", true);
+test("cancel dismisses an invitation without approval or a join", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64", true);
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await header.getByRole("button", { name: "Add meeting" }).click();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  await page.getByRole("button", { name: "Cancel invitation" }).click();
+  await expect(page.getByText("This invitation is closed.")).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice)).toEqual({ mode: "cancel" });
+});
+
+test("selecting another offered link resets consent and allows notes without the model", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link + " https://meet.google.com/xyz-abcd-efg");
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await card.getByRole("radio", { name: call.code }).check();
+  const model = card.getByRole("switch", { name: "Use the Bot’s model" });
+  await model.click();
+  const consent = card.getByRole("checkbox", { name: /I have permission/ });
+  await consent.check();
+  await card.getByRole("radio", { name: "xyz-abcd-efg" }).check();
+  await expect(consent).not.toBeChecked();
+  await expect(model).not.toBeChecked();
+  await expect(card).toContainText("without using the model");
+  await approve(card);
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice)).toEqual({
+    mode: "notes", code: "xyz-abcd-efg", token: "once", useModel: false,
+  });
+});
+
+test("Add meeting still lets the owner complete the local guest form manually", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await openMeetings(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
   await panel.getByLabel("Google Meet link").fill(link);
   await panel.getByRole("checkbox", { name: /I have permission/ }).check();
@@ -645,15 +700,15 @@ test("Add meeting still lets the owner complete the local guest form manually", 
 test("manual chat entry shows the guest choice and name before waiting for admission", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64", true, "manual");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
   await expect(card).toContainText("You’ll finish joining");
   await expect(card).not.toContainText(/automatic|sign.in|profile|account|email/i);
-  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
-  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card.getByRole("button", { name: "Cancel invitation" })).toBeVisible();
+  await approve(card);
   await expect(card).toContainText("Continue as guest");
   await expect(card).toContainText("Pip (AI Bot) - transcribing");
   await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
@@ -668,52 +723,20 @@ test("manual chat entry shows the guest choice and name before waiting for admis
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
 });
 
-test("avatar video stays on across entry modes and refreshes when the avatar changes", async ({ page }, info) => {
+test("automatic avatar video stays on across entry modes without a preview or setup", async ({ page }) => {
   await openDesktop(page, "X11; Linux x86_64", true);
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
-  const share = card.getByRole("checkbox", { name: "Share avatar as video in Meet" });
-  const preview = card.getByRole("img", { name: "Avatar video preview" });
-  await expect(share).toBeChecked();
-  await expect(preview).toBeVisible();
-  const motion = card.getByRole("checkbox", { name: "Animate avatar" });
-  await expect(motion).toBeChecked();
-  const dance = card.getByRole("checkbox", { name: "Dance when people speak" });
-  await expect(dance).toBeChecked();
-  const speed = card.getByRole("combobox", { name: "Dance speed" });
-  await expect(speed).toHaveValue("1");
-  await speed.selectOption("1.25");
-  await dance.uncheck();
-  await expect(speed).toHaveCount(0);
-  await dance.check();
-  await expect(speed).toHaveValue("1.25");
-  await speed.selectOption("1.5");
-  await expect(preview).toHaveAttribute("width", "1280");
-  await expect(preview).toHaveAttribute("height", "720");
-  const pixels = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-  const first = await pixels();
-  await expect.poll(async () => (await pixels()) !== first).toBe(true);
-  await motion.uncheck();
-  await expect(dance).toHaveCount(0);
-  const before = await pixels();
+  await card.getByText(/^Join options/).click();
+  await expect(card).toContainText("show my avatar");
+  await expectNoAvatarControls(card);
   await card.getByRole("radio", { name: /Automatic in Electron/ }).check();
-  await expect(share).toBeChecked();
   await card.getByRole("radio", { name: /Assisted/ }).check();
-  await expect(share).toBeChecked();
-  await card.getByRole("button", { name: "Change avatar" }).click();
-  const editor = page.getByRole("dialog", { name: /'s avatar$/ });
-  await editor.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { checked: false }).first().click();
-  await editor.getByRole("button", { name: "Save" }).click();
-  await expect(share).toBeChecked();
-  await expect(preview).toBeVisible();
-  await expect(motion).not.toBeChecked();
-  await expect.poll(async () => (await pixels()) !== before).toBe(true);
-  await motion.check();
-  await card.screenshot({ path: info.outputPath("avatar-video.png"), animations: "disabled" });
-  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expectNoAvatarControls(card);
+  await approve(card);
   const choice = await page.evaluate(() => Reflect.get(window, "decision").choice);
   expect(choice.entry).toBe("assisted");
   const { background, body, eyes, poses } = choice.avatarFrame;
@@ -726,8 +749,9 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   expect(repeats.length).toBeLessThan(5);
   const steps = choice.avatarFrame.reaction.map((pose: { x: number }) => pose.x);
   expect(steps).toHaveLength(60);
-  expect(steps[5]).toBe(478); // At 1.5× the first peak arrives after five frames.
-  expect(steps[15]).toBe(386);
+  expect(steps[7]).toBe(478); // Normal tempo repeats after one second at 30 fps.
+  expect(steps[22]).toBe(386);
+  expect(steps.slice(30)).toEqual(steps.slice(0, 30));
   expect(Math.max(...steps) - Math.min(...steps)).toBeGreaterThan(85);
   expect(Math.min(...poses.map((p: { y: number }) => p.y))).toBeLessThan(50);
   expect(poses.some((p: { eyeRows: number }) => p.eyeRows < 25)).toBe(true);
@@ -744,9 +768,10 @@ test("an explicit assisted default waits for a user click, then waits for the ho
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
+  await card.getByText(/^Join options/).click();
   await expect(card.getByRole("radio", { name: "Assisted" })).toBeChecked();
   await expect(card).toContainText("You click Ask to join");
-  await card.getByRole("button", { name: "Let people talk to me" }).click();
+  await approve(card, true);
   expect(await page.evaluate(() => Reflect.get(window, "decision"))).toMatchObject({
     kind: "decide", choice: { mode: "replies", entry: "assisted", useModel: true },
   });
@@ -766,50 +791,55 @@ test("a single invitation can use manual guest entry with the same private recap
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
+  await card.getByText(/^Join options/).click();
   const manual = card.getByRole("radio", { name: "Manual" });
   await expect(manual).not.toBeChecked();
-  const share = card.getByRole("checkbox", { name: /Share avatar/ });
-  await expect(share).toBeChecked();
-  await share.uncheck();
   await manual.check();
-  await card.getByRole("button", { name: "Change avatar" }).click();
-  const editor = page.getByRole("dialog", { name: /'s avatar$/ });
-  const shape = editor.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { checked: false }).first();
-  const chosen = await shape.getAttribute("data-shape");
-  await shape.click();
-  await editor.getByRole("button", { name: "Save" }).click();
-  const avatar = card.getByRole("img", { name: /Skydocked avatar/ });
-  await expect(avatar).toHaveAttribute("data-shape", chosen!);
+  // Changing the Bot in its details pane must replace the pending video, even with no preview.
+  await expect(card.getByRole("button", { name: "Join meeting" })).toBeDisabled();
+  await saveRedPhoto(page);
   await expect(manual).toBeChecked();
-  await expect(share).not.toBeChecked();
+  await expectNoAvatarControls(card);
   await expect(card).toContainText("You’ll finish joining");
   await expect(card).not.toContainText("automatically");
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
-  await card.getByRole("button", { name: "Just take notes" }).click();
-  expect(await page.evaluate(() => Reflect.get(window, "decision"))).toEqual({
-    kind: "decide", id: call.id, choice: { mode: "notes", code: call.code, token: "once", useModel: true, entry: "manual" },
+  await approve(card);
+  const decision = await page.evaluate(() => Reflect.get(window, "decision"));
+  expect(decision).toEqual({
+    kind: "decide", id: call.id,
+    choice: { mode: "notes", code: call.code, token: "once", useModel: true, entry: "manual", avatarFrame: expect.objectContaining({ hd: true }) },
   });
+  expect(decision.choice.avatarFrame.eyes).toBeUndefined();
+  expect(inflateSync(Buffer.from(decision.choice.avatarFrame.body, "base64"))[220 * 440 + 220]).toBeCloseTo(81, -1);
   await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
   await expect(card).toContainText("Taking notes");
-  await expect(avatar).toHaveAttribute("data-shape", chosen!);
+  await expect(card.getByRole("img", { name: /Skydocked avatar/ }).locator("img")).toBeVisible();
   await card.getByRole("button", { name: "Leave meeting" }).click();
   await expect(page.locator(".meet-message").filter({ hasText: "Private recap. Friday." })).toBeVisible();
 });
 
-test("the integrated private browser waits for approval and keeps one tab through preview, pop out and docking", async ({ page }) => {
+test("the integrated private browser waits for approval and keeps one tab through preview, pop out and docking", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1080 });
   const header = await openDesktop(page, "X11; Linux x86_64", true, "integrated");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
+  await card.getByText(/^Join options/).click();
   await expect(card.getByRole("radio", { name: "Integrated private browser (Electron)" })).toBeChecked();
   await expect(card.getByRole("radio", { name: "Automatic in Chrome" })).not.toBeChecked();
   await expect(card).toContainText("request entry once");
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
-  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card.getByRole("button", { name: "Join meeting" })).toBeDisabled();
+  await expectNoAvatarControls(card);
+  await card.screenshot({ path: info.outputPath("join-options.png"), animations: "disabled" });
+  await card.getByText(/^Join options/).click();
+  await page.screenshot({ path: info.outputPath("chat-context.png"), animations: "disabled" });
+  await card.screenshot({ path: info.outputPath("automatic-invitation.png"), animations: "disabled" });
+  await approve(card);
   await expect(card).toContainText("Waiting for the host");
   expect(await page.evaluate(() => Reflect.get(window, "decision").choice.entry)).toBe("integrated");
   expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.hd)).toBe(true);
@@ -831,22 +861,23 @@ test("the integrated private browser waits for approval and keeps one tab throug
 test("the local guest window submits a chat invitation without an account or manual join step", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64", true);
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
+  await card.getByText(/^Join options/).click();
   await expect(card.getByRole("radio", { name: "Automatic in Chrome" })).toBeChecked();
   await expect(card.getByRole("radio", { name: /Automatic in Electron/ })).not.toBeChecked();
   await expect(card).toContainText("click Ask to join");
   expect(await page.evaluate(() => "decision" in window)).toBe(false);
   await expect(card).toContainText("automatically", { timeout: 3000 });
   await expect(card).not.toContainText(/sign.in|profile|account|email/i);
-  await expect(card.getByRole("button")).toHaveText(["Change avatar", "Just take notes", "Let people talk to me", "Cancel"]);
-  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card.getByRole("button", { name: "Cancel invitation" })).toBeVisible();
+  await approve(card);
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
   await expect(card).toContainText("Preparing meeting controls");
-  await expect(card).toContainText("Avatar video is selected");
+  await expect(card).toContainText("Meet controls whether other participants see my avatar video");
   expect(await page.evaluate(() => Reflect.get(window, "decision").choice.entry)).toBe("automaticChrome");
   expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.poses.length)).toBe(180);
   await expect(card).not.toContainText(/Waiting for the host|Ask to join|Taking notes/);

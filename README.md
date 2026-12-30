@@ -122,9 +122,9 @@ For hosted speech, [check the provider options and costs](prototypes/orbit-voice
 
 ## Send a Bot to Google Meet
 
-Paste a Google Meet link into a local Bot’s private chat. Get permission from everyone, then choose **Just take notes** or **Let people talk to me**. The Bot joins as a guest with its mic and camera off. If a [guest window](docs/google-meet.md#local-guest-window) opens, leave it open. In **Assisted** mode the Bot fills in the disclosed name and waits for you to click **Ask to join** or **Join now**. Choose **Manual** to enter the name yourself or **Automatic** to let the Bot request entry once. Google may block guest requests before the host sees them. Keep Skydocked running and your computer awake.
+Paste a Google Meet link into a local Bot’s private chat. Get permission from everyone. Turn on **Reply in Meet chat** if you want public replies, confirm permission and choose **Join meeting**. The Bot joins as a guest with its mic and camera off. If a [guest window](docs/google-meet.md#local-guest-window) opens, leave it open. In **Assisted** mode the Bot fills in the disclosed name and waits for you to click **Ask to join** or **Join now**. Choose **Manual** to enter the name yourself or **Automatic** to let the Bot request entry once. Google may block guest requests before the host sees them. Keep Skydocked running and your computer awake.
 
-A chat invitation sends captions to the Bot’s model provider and returns a private recap with a link to the saved notes. For local-only notes, open **Add meeting** and leave the model off. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
+Chat invitations use the Bot’s model provider for a private recap by default. Turn **Use the Bot’s model** off for caption excerpts. To keep notes out of the conversation, open **Manage Bot → Google Meet** and join there. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Manage Bot → Google Meet** to read, copy or delete saved notes and captions.
 
 [Google Meet setup](docs/google-meet.md) covers Chrome, guest admission, what stays on your computer and how to test a call.
 

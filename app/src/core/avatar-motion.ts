@@ -1,11 +1,11 @@
-// The preview and virtual camera use the same six-second sequence of poses.
+// The virtual camera loops a six-second sequence of poses.
 // Eye movement follows Skydocked's eye-wander and eye-blink keyframes.
 export const videoWidth = 640;
 export const videoHeight = 360;
 export const bodySize = 220;
 export const eyeWidth = 144;
 export const eyeHeight = 60;
-export const fps = 20;
+const fps = 20;
 export const frames = fps * 6;
 
 type LegacySource = string | {
@@ -41,7 +41,7 @@ function avatarPose(frame: number, scale = 1) {
 
 export const poses = Array.from({ length: frames }, (_, i) => avatarPose(i));
 
-export const hdFps = 30;
+const hdFps = 30;
 type Pose = ReturnType<typeof avatarPose>;
 type Layers = Exclude<LegacySource, string>;
 export type AvatarSource = LegacySource | { hd: true; still: string } | (Layers & { hd: true; reaction: Pose[] });
@@ -57,31 +57,15 @@ export const idle = Array.from({ length: 6 * hdFps }, (_, i) => {
 
 // One two-second phrase per turn. The camera mirrors the gesture on a
 // speaker change. It never mirrors the label or the Bot's artwork.
-export function reactionPoses(dance: boolean, speed = 1): Pose[] {
-  return Array.from({ length: 2 * hdFps }, (_, i) => {
-    const beat = i / hdFps * turn * (dance ? speed : 1);
-    const sway = Math.sin(beat);
-    const hop = Math.sin(beat * 2);
-    return {
-      x: 420 + Math.round(12 + (dance ? 46 : 5) * sway),
-      y: 76 - Math.round((dance ? 38 : 10) * sway ** 2 + (dance ? 7 : 3) * hop),
-      gazeX: 22 + Math.round(5 * Math.cos(beat)),
-      gazeY: -9 + Math.round(7 * hop),
-      eyeRows: 120,
-    };
-  });
-}
-
-// Show a sample turn in the pre-join preview, with the camera’s 100 ms entry and 200 ms exit.
-export function previewPose(index: number, reaction: Pose[]) {
-  const a = idle[index]!;
-  const tick = index - 2 * hdFps;
-  const b = reaction[tick];
-  if (!b) return a;
-  const weight = ease(Math.min(tick / 3, (reaction.length - tick) / 6));
-  const mix = (start: number, end: number) => Math.round(start + (end - start) * weight);
+export const reaction = Array.from({ length: 2 * hdFps }, (_, i) => {
+  const beat = i / hdFps * turn;
+  const sway = Math.sin(beat);
+  const hop = Math.sin(beat * 2);
   return {
-    x: mix(a.x, b.x), y: mix(a.y, b.y), gazeX: mix(a.gazeX, b.gazeX),
-    gazeY: mix(a.gazeY, b.gazeY), eyeRows: a.eyeRows,
+    x: 432 + Math.round(46 * sway),
+    y: 76 - Math.round(38 * sway ** 2 + 7 * hop),
+    gazeX: 22 + Math.round(5 * Math.cos(beat)),
+    gazeY: -9 + Math.round(7 * hop),
+    eyeRows: 120,
   };
-}
+});

@@ -206,6 +206,20 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(room.opened).toEqual([]);
     });
 
+    it('can post caption excerpts in private chat with the model switched off', async ({ expect }) => {
+      const { api, bots, room, model, view, decide, finish } = await joining();
+      const sam = bots.Sam!;
+      await api.call('POST', '/v1/sessions/' + sam.id + '/messages?concurrent=1', { text: link, turnId: 'local-notes' });
+      const offer = (await view()).offer!;
+      expect(offer).toMatchObject({ supportsLocalNotes: true });
+      room.screens.push(live('We agreed on Friday.'), { state: 'ended' });
+      await decide(offer, { useModel: false });
+      expect(await finish()).toMatchObject({ id: offer.id, summary: false });
+      await until('private excerpts', async () => (await saidIn(sam)).length);
+      expect((await saidIn(sam))[0]).toContain('Jo: We agreed on Friday.');
+      expect(model.scenes).toEqual([]);
+    });
+
     it('requires one owner choice even in Run everything and joins once as a guest despite a saved profile', async ({ expect }) => {
       const { api, bots, room, model, view, decide } = await joining();
       const sam = bots.Sam!;
@@ -220,7 +234,8 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect((await sam.events()).at(-1)).toMatchObject({ kind: 'chat_pending', meetingId: offer.id, meetingText: true });
       expect((await sam.view()).approvals).toEqual([]);
       expect(model.scenes).toEqual([]);
-      await expect(decide(offer, { useModel: false })).rejects.toThrow();
+      await expect(decide(offer, { useModel: undefined })).rejects.toThrow();
+      await expect(decide(offer, { useModel: "false" })).rejects.toThrow();
       await expect(decide(offer, { code: 'xxx-yyyy-zzz' })).rejects.toThrow();
       await expect(decide(offer, {}, other)).rejects.toThrow();
       expect(room.opened).toEqual([]);

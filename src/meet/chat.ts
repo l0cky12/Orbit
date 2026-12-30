@@ -15,7 +15,7 @@ export const Decision = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('cancel') }),
   z.strictObject({
     mode: z.enum(['notes', 'replies']), token: z.uuid(), code: z.string(),
-    useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome', 'integrated']).optional(),
+    useModel: z.boolean(), entry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome', 'integrated']).optional(),
     // Previous desktops send manual:true for a single manual invitation.
     manual: z.literal(true).optional(),
     avatarFrame: AvatarFrame.optional(),
@@ -57,7 +57,7 @@ export class MeetChat {
       Object.assign(pending, { token: randomUUID(), name: nameOf(current), selection });
     }
     const { id, token, codes, name } = pending;
-    return { id, token, codes, name,
+    return { id, token, codes, name, supportsLocalNotes: true,
       provider: current.selection?.provider ?? this.options.providers.configured };
   }
 
@@ -81,7 +81,7 @@ export class MeetChat {
         id, token: randomUUID(), session: bot.sessionId, codes, name: nameOf(bot), selection: JSON.stringify(bot.selection),
         expires: Date.now() + 30 * 60_000,
       });
-      return { notice: codes.length > 1 ? 'Which Google Meet should I join?' : 'Can people talk to me in this call?', meetingId: id };
+      return { notice: codes.length > 1 ? 'Which Google Meet should I join?' : 'Review the Google Meet invitation.', meetingId: id };
     }
     if (!active) {
       // The host can end the call just before the owner asks to finish it. Reuse the saved record.

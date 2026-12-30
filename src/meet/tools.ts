@@ -26,7 +26,7 @@ export function meetingTools({ meetings, botOf, secrets, outputLimitBytes }: Dep
       schema: z.strictObject({}),
       access: 'safe',
       userOnly: true,
-      run: async () => ok('Ask the user to paste the Meet link on its own in this chat and choose Just take notes or Let people talk to me. If the card says to finish joining, the user enters the displayed guest name and submits the form. Otherwise Skydocked requests entry once. Keep any guest window open. Never request sign-in or email. Do not use a browser or another tool to join.'),
+      run: async () => ok('Ask the user to paste the Meet link on its own in this chat, review the reply and model settings, confirm permission and choose Join meeting. If the card says to finish joining, the user enters the displayed guest name and submits the form. Otherwise Skydocked requests entry once. Keep any guest window open. Never request sign-in or email. Do not use a browser or another tool to join.'),
     }),
     defineTool({
       name: 'control_meeting',

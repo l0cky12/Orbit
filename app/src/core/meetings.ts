@@ -15,6 +15,7 @@ export interface MeetingOffer {
   codes: string[];
   name: string;
   provider?: string;
+  supportsLocalNotes?: boolean;
 }
 
 export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome" | "integrated";
@@ -22,7 +23,7 @@ export type TabAction = "preview" | "popOut" | "dock";
 
 export type MeetingDecision =
   | { mode: "cancel" }
-  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; avatarFrame?: AvatarSource; entry?: GuestEntry };
+  | { mode: "notes" | "replies"; token: string; code: string; useModel: boolean; avatarFrame?: AvatarSource; entry?: GuestEntry };
 
 export type MeetingAction =
   | { kind: "decide"; id: string; choice: MeetingDecision }

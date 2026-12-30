@@ -4,11 +4,12 @@
   position: absolute;
   top: var(--header-inset);
   left: var(--meet-left);
+  color: var(--bot-green);
+  border-color: currentColor;
   gap: 7px;
   padding: 0 12px;
   font-size: var(--label-size);
 }
-.chat-head .meet-open[data-active="true"] { color: var(--bot-green); border-color: currentColor; }
 @container chat (min-width: 540px) {
   .chat-head:has(.meet-open) { --meet-space: calc(var(--meet-left) + 142px); }
 }
@@ -34,9 +35,6 @@
 .meet-account { font-size: var(--label-size); }
 .meet-identity { display: flex; align-items: center; gap: 12px; }
 .meet-identity > div { min-width: 0; }
-.meet-identity .meet-links { gap: 2px 10px; margin-top: 3px; }
-.meet-video { display: grid; gap: 7px; }
-.meet-video canvas { height: auto; width: min(240px, 100%); border-radius: 12px; }
 .meet-account summary { cursor: pointer; color: var(--accent); }
 .meet-account > :where(:not(:first-child)), .meet-account details > :where(:not(:first-child)) { margin-top: 6px; }
 .meet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--label-size); }
@@ -44,8 +42,6 @@
 .meet-links button:hover, .meet-warning button:hover { text-decoration: underline; }
 .meet-links button:disabled { opacity: 0.5; }
 .meet-choice { display: flex; align-items: flex-start; gap: 9px; color: var(--text); font-size: var(--label-size); }
-.meet-choice.meet-tempo { align-items: center; }
-.meet-tempo select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--panel-border); border-radius: 6px; padding: 3px 6px; }
 .meet-choice input { appearance: auto; margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent-fill); }
 .meet-form > .pill, .meet-live > .pill { height: 36px; }
 .meet-body .meet-warning { color: var(--danger); }
@@ -76,10 +72,27 @@
 .meet-card h3 { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: var(--weight-medium); }
 .meet-card b, .meet-card legend { color: var(--text); font-weight: var(--weight-medium); }
 .meet-card fieldset { min-width: 0; padding: 0; border: 0; }
-.meet-card .meet-choice { margin-top: 8px; }
+.meet-card fieldset .meet-choice { margin-top: 8px; }
 .meet-card .meet-warning { color: var(--danger); }
 .meet-card .pill { height: auto; min-height: 36px; white-space: normal; padding: 6px 12px; }
-.meet-card > .meet-links:last-child { justify-content: center; }
+.meet-invite {
+  position: relative;
+  width: min(458px, 100%);
+  padding: 0 22px 20px;
+  gap: 0;
+  background: var(--dialog);
+  border: 1px solid var(--dialog-border);
+  border-radius: var(--dialog-radius);
+  font-size: var(--ui-size);
+  letter-spacing: normal;
+}
+.meet-invite .dialog-head { color: var(--text); padding: 0 34px 0 1px; }
+.meet-invite > :not(.dialog-head, .meet-form) { margin-bottom: 14px; }
+.meet-invite .field input { min-width: 0; }
+.meet-invite .meet-form > .pill { padding: 0 12px; }
+@container chat (max-width: 400px) {
+  .meet-invite .field input { font-size: var(--label-size); padding-inline: 10px; }
+}
 
 .meet-private { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--hairline); border-radius: 12px; font-size: var(--label-size); }
 .meet-private img { display: block; width: 100%; max-height: 310px; object-fit: contain; border-radius: 7px; }

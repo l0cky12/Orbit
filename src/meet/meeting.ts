@@ -216,7 +216,7 @@ export class Meeting {
         notice = tab
           ? 'Skydocked lost contact with Meet. Check the connection and the meeting window.'
           : join.entry === 'integrated' ? 'Could not start the private Meet tab. Check Electron and, for avatar video, Bubblewrap. No other browser was opened.'
-          : join.avatarFrame ? 'Could not open the isolated avatar window. Check Bubblewrap and Chrome, or turn off avatar video.'
+          : join.avatarFrame ? 'Could not open the isolated avatar window. Check Bubblewrap and Chrome.'
           : browser.guestWindow && !join.signedIn
             ? 'Could not start the guest window. Check the desktop and the configured guest browser.'
             : 'Could not open Google Meet. Check that Chrome can start and that you are online.';

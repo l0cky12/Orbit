@@ -121,7 +121,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
-| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **Add meeting**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **Manage Bot → Google Meet**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
 | Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
@@ -196,7 +196,7 @@ The offline guest-window check runs on Linux. Set `ORBIT_CHROMIUM` to a Chrome f
 | Join as a guest from the Bot’s chat, optionally answer direct questions in Meet chat, and return a private recap | `src/meet/chat.ts`, `POST /v1/meetings/bots/:bot/:id/decide`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
 | Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |
 | Leave when everyone else left, nobody came or nobody spoke | Automatic | `npx vitest run test/meetings.test.ts -t "leaves when it is alone"` |
-| Choose assisted, manual or automatic guest entry from private chat. Add meeting keeps guest entry manual. Check admission, corrected captions and private recaps offline. | `browser.meetGuestWindow`, `browser.meetGuestEntry`, `browser.meetGuestElectron`, `src/meet/guest-window.ts`, `src/meet/electron-guest.ts` | `npm run verify:meet` |
+| Choose assisted, manual or automatic guest entry from private chat. The meeting window keeps guest entry manual. Check admission, corrected captions and private recaps offline. | `browser.meetGuestWindow`, `browser.meetGuestEntry`, `browser.meetGuestElectron`, `src/meet/guest-window.ts`, `src/meet/electron-guest.ts` | `npm run verify:meet` |
 | Preview, pop out or dock a signed-out Electron tab during the approved call | `POST /v1/meetings/bots/:bot/:id/private-tab` | `npx vitest run test/meetings.test.ts -t "scopes browser controls"`, `npm run verify:meet` |
 | Take part in a call without a browser window | Default when the guest window is disabled | `npx vitest run test/meet-browser.test.ts -t "without a window"` |
 | Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
@@ -534,7 +534,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
-| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
+| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Manage Bot → Google Meet or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
