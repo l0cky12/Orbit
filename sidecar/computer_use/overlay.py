@@ -7,8 +7,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 DEFAULT_COLOR = "#8a42ff"
 PILL = (208, 38)
-QUIET_SECONDS = 1.0  # Hands-free waits this long after your last click or key before it looks again.
+QUIET_SECONDS = 1.0  # Hands-free waits this long after you last clicked, typed or held a button before it looks again.
+BORDER_FADE_SECONDS = 0.5
 FADE_SECONDS = 0.35
+HOLD_SECONDS = {"Done": 1.4, "Stopped": 0.7}  # How long the pill shows its last word.
 DARK = (23, 24, 28)
 WHITE = (255, 255, 255)
 SMOOTH = 4  # Shapes are drawn this much larger, then reduced.

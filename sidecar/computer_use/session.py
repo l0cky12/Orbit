@@ -266,13 +266,13 @@ class Monitor:
         self.mark.set_from_pixbuf(picture(overlay.mark(self.color, done=word == "Done")))
         self.label.set_text(word)
         self.status.set_visible_child_name("active")
-        hold = 1.4 if word == "Done" else 0.7
+        hold = overlay.HOLD_SECONDS[word]
         animate = Gtk.Settings.get_default().get_property("gtk-enable-animations")
         start = time.monotonic()
         faded = False
         while (passed := time.monotonic() - start) < hold + overlay.FADE_SECONDS:
             if not faded and hasattr(self.backend, "fade"):
-                left = 1 - overlay.ease(passed / 0.5) if animate else 0
+                left = 1 - overlay.ease(passed / overlay.BORDER_FADE_SECONDS) if animate else 0
                 self.backend.fade(left)
                 faded = left == 0
             if animate and passed > hold:
@@ -389,12 +389,14 @@ class Monitor:
         window.add(box)
         window.show_all()
         visible_by = time.monotonic() + 0.2
-        while self.state == "review":
-            self.tick()
-            if self.state == "review" and time.monotonic() >= visible_by:
-                self.require_visible(window)
-                visible_by = time.monotonic() + 0.5
-        window.destroy()
+        try:
+            while self.state == "review":
+                self.tick()
+                if self.state == "review" and time.monotonic() >= visible_by:
+                    self.require_visible(window)
+                    visible_by = time.monotonic() + 0.5
+        finally:
+            window.destroy()
         if self.state == "stop":
             raise Stopped()
         if self.state != "approved":

@@ -25,13 +25,17 @@ class OverlayTest(unittest.TestCase):
     def test_marks_stay_visible_on_very_light_colors(self):
         self.assertNotEqual(overlay.ink("#ffffff"), overlay.ink("#8a42ff"))
 
-    def test_buttons_do_not_overlap_the_text(self):
+    def test_buttons_fit_in_the_pill_and_long_names_are_cut_before_them(self):
         for names in (("Stop",), ("Pause", "Resume", "Stop")):
             boxes = overlay.button_boxes(names)
             edges = [edge for name in names for edge in (boxes[name][0], boxes[name][2])]
             self.assertEqual(edges, sorted(edges))
             self.assertLess(edges[-1], overlay.PILL[0])
-        self.assertEqual(overlay.pill("A very long application name " * 5, "#8a42ff", ("Stop",)).size, overlay.PILL)
+        left = overlay.button_boxes(("Stop",))["Stop"][0]
+        long, blank = (overlay.pill(text, "#8a42ff", ("Stop",)) for text in ("A very long application name " * 5, ""))
+        stop = (left, 0, *overlay.PILL)
+        self.assertEqual(long.crop(stop).tobytes(), blank.crop(stop).tobytes())
+        self.assertNotEqual(long.tobytes(), blank.tobytes())
 
     def test_pointer_path_ends_exactly_on_the_target(self):
         for end in ((900, 40), (10, 10), (11, 10)):

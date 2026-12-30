@@ -46,6 +46,8 @@ Interruption
     "stop": the global Ctrl+Alt+Escape, always. Sticky for the life of the object.
     "pause": the first real pointer movement, button press or key press that this backend did
     not inject, even while the model is thinking. Only reset() clears it.
+    With ignore_motion (hands-free), moving the pointer does not count. Holding a
+    mouse button, Shift, Ctrl, Alt or Super does, and so does letting go, even after reset().
     Events come from XInput2 raw events, so nothing is grabbed and no other client is
     disturbed. The XTEST device is shared by every injector, so input from another XTEST client
     counts as an intervention too: a key or button that this backend did not inject, or the
@@ -481,6 +483,7 @@ class X11:
         self.color = overlay.DEFAULT_COLOR
         # Hands-free: the bot has its own pointer, so moving the user's mouse changes nothing.
         self.ignore_motion = False
+        self._user_held = False
         self.controls = None  # The window id of the pill, which stays above the border.
         self._fingerprint: Optional[tuple] = None
         self._expect_xy: Optional[tuple[int, int]] = None
@@ -678,6 +681,10 @@ class X11:
         try:
             self._pump()
             self._check_pointer()
+            if self.ignore_motion:
+                # Raw events miss the end of a drag while an app grabs the pointer. A drop counts too.
+                held, self._user_held = self._user_held, self._user_holds()
+                self._pause |= held or self._user_held
             if self._pause and not self._stop and self._partial_stop_chord():
                 # The first keys of Ctrl+Alt+Escape look like an ordinary
                 # intervention; give the chord a moment to complete so stop wins.
@@ -688,6 +695,12 @@ class X11:
         except (xerror.XError, X11Error):
             pass
         return "stop" if self._stop else ("pause" if self._pause else None)
+
+    def _user_holds(self) -> bool:
+        """A button or modifier is down. Caps Lock and Num Lock stay in the mask, so they do not count."""
+        mask = self.root.query_pointer().mask
+        keys = 0 if self._held_keys else X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask
+        return bool(mask & (keys | X.Button1Mask | X.Button2Mask | X.Button3Mask))
 
     def _partial_stop_chord(self) -> bool:
         names = {self._keysym_name(kc) for kc in self._down_keys}
@@ -803,10 +816,15 @@ class X11:
         """Keep the border over every app and under the pill, so its fade never tints the text."""
         if self.controls is None:
             self._border.raise_window()
-        else:
+            return self._sync()
+        for _ in range(10):
             pill = self._top_of(self.d.create_resource_object("window", self.controls))
-            self._border.configure(sibling=pill, stack_mode=X.Below)
-        self._sync()
+            catch = xerror.CatchError(xerror.BadMatch, xerror.BadWindow)
+            self._border.configure(sibling=pill, stack_mode=X.Below, onerror=catch)
+            self._sync()
+            if not catch.get_error():
+                return
+            time.sleep(0.02)  # The window manager was putting the pill in a frame.
 
     def _resize_border(self, w: int, h: int) -> None:
         width = min(overlay.border_reach((w, h)) if self._glow else 6, w // 2, h // 2)
@@ -1137,9 +1155,10 @@ class X11:
         for i in range(1, steps + 1):
             self._check()
             t = i / steps
-            e = t * t * (3 - 2 * t)
-            nx, ny = round(sx + (x - sx) * e), round(sy + (y - sy) * e)
-            if not drag:
+            if drag:
+                e = overlay.ease(t)
+                nx, ny = round(sx + (x - sx) * e), round(sy + (y - sy) * e)
+            else:
                 nx, ny = overlay.path((sx, sy), (x, y), t)
                 nx, ny = max(0, min(width - 1, nx)), max(0, min(height - 1, ny))
             self._xtest(X.MotionNotify, 0, nx, ny)

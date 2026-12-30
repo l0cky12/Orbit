@@ -72,6 +72,13 @@ def exercise(server, python, stop):
     send(action=dict(kind="type", text="Discard this"))
     assert not select.select([session.stdout], [], [], .5)[0]
     assert "User took over" in receive()["history"][-1]
+    # A long drag: the bot waits for the drop.
+    mouse("mousedown", "1")
+    time.sleep(.3)
+    send(action=dict(kind="type", text="Discard this"))
+    assert not select.select([session.stdout], [], [], 1.6)[0], "The bot resumed during a drag"
+    mouse("mouseup", "1")
+    assert "User took over" in receive()["history"][-1]
     if stop == "button":
         mouse("mousemove", str(1280 // 2 + 85), str(800 - 58 - 19), "click", "1")
     else:

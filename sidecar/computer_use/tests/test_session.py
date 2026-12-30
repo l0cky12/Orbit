@@ -88,6 +88,11 @@ if __name__ == "__main__":
         ui.wait(0.2)
         assert ui.touched is not None, "A click must be noticed"
         assert ui.checkpoint() and not ui.checkpoint()
+        # A long drag: the bot waits for the drop and one quiet second.
+        subprocess.Popen(["xdotool", "mousedown", "1", "sleep", "1.6", "mouseup", "1"])
+        start = time.monotonic()
+        ui.wait(0.3)
+        assert ui.checkpoint() and time.monotonic() - start > 2.4, "The bot resumed during a drag"
     actions = iter([dict(kind="click", x=0.355, y=0.432), dict(kind="key", keys=["space"])])
     def plan(observation):
         if len(observation['history']) == 2:

@@ -29,7 +29,7 @@ On X11, the composer action and the **Start hands-free** option in Settings both
 
 An arrow in the chosen color appears on the first pointer action. Skydocked creates a second XInput2 master pointer, so your mouse stays where you left it. Keyboard focus is shared. The bot can bring a different app to the front. Chrome can change the shape of your stationary pointer while the bot hovers over a link. If X11 cannot create or keep the separate pointer, pointer input fails without taking over yours. Stop removes the extra pointer.
 
-You can move your mouse while the bot works. If you click, scroll or press a key, the bot waits until you have been quiet for one second, takes a new screenshot and continues from there. An action it had planned before that is discarded. When the task is done, the border fades, the pill shows **Done** and both leave the screen. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
+You can move your mouse while the bot works. If you click, drag, scroll or press a key, the bot waits until you have let go and been quiet for one second, takes a new screenshot and continues from there. An action it had planned before that is discarded. When the task is done, the border fades, the pill shows **Done** and both leave the screen. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
 
 [Watch the direct start in Chrome](directory/hands-free.mp4) which was recorded with the older control strip, or inspect [the composer action](directory/start.png), [the enabled account](directory/hands-free.png), [paused controls](directory/paused.png) and [the result after reload](directory/verified.png).
 
@@ -41,7 +41,7 @@ Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@ex
 
 On X11 and Windows a colored outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It fades to transparent over 16% of the shorter side of the screen, up to 220 pixels. Without transparency, X11 uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
-The outline, the pointer and the mark in the pill share one color. It is purple at first. Change it in **Settings → Computer Use → Color**, or pick your own shade under **Any color**. The next session uses it.
+The outline, the pointer and the mark in the pill share one color. It is purple at first. Change it in **Settings → Computer Use → Color**, or pick your own shade under **Any color**. The next session uses it. See [a session](overlay/session.png) and [the setting](overlay/settings.png).
 
 [Watch the earlier Chromium test with per-input review](directory/session.mp4) or inspect the [approval](directory/approval-2.png), [account change](directory/enabled.png) and [result after stopping and reloading](directory/reloaded.png).
 

@@ -313,6 +313,18 @@ def test_hands_free_ignores_mouse_motion_but_not_clicks_or_keys(stage):
         for event in (("click", "1"), ("click", "4"), ("key", "a")):
             stage.run("xdotool", *event, check=True)
             S.Server._wait(lambda: x.interrupted() == "pause")
+            time.sleep(0.1)
+            x.reset()
+            assert x.interrupted() is None
+        for down, up in ((("mousedown", "1"), ("mouseup", "1")), (("keydown", "Control_L"), ("keyup", "Control_L"))):
+            stage.run("xdotool", *down, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")
+            x.reset()
+            assert x.interrupted() == "pause", f"{down} is still held"
+            x.reset()
+            stage.run("xdotool", *up, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")  # A drop can change the screen.
+            time.sleep(0.1)
             x.reset()
             assert x.interrupted() is None
 

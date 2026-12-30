@@ -76,7 +76,7 @@ Additional API keys are stored in the private, unencrypted `secrets.json` in the
 
 ## Control a local desktop
 
-Choose a vision model, close private content on every monitor and type a task in chat. On Linux X11 and [experimental Windows](docs/windows.md#computer-use), **Start Computer Use** in the composer menu immediately gives the bot hands-free control of the full desktop for one session. Its purple pointer moves independently of yours. Moving your mouse pauses the session. The model receives screenshots of all monitors and open window titles so it can switch between apps. Use **Pause** or **Stop** at any time.
+Choose a vision model, close private content on every monitor and type a task in chat. On Linux X11 and [experimental Windows](docs/windows.md#computer-use), **Start Computer Use** in the composer menu immediately gives the bot hands-free control of the full desktop for one session. Its own pointer moves independently of yours, and the session ends when the task is done. If you click or type, the bot waits until you stop and looks at the screen again. The model receives screenshots of all monitors and open window titles so it can switch between apps. Press **Stop** at any time. Change the color of the border and the pointer in **Settings → Computer Use**.
 
 For per-input review or, on Linux, a single Chrome tab or X11 window, use **Settings → Computer Use → Open Computer Use**. [Setup, privacy and test recording](docs/computer-use/README.md)
 

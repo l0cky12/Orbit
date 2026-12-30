@@ -37,6 +37,7 @@ PANEL = 0x08000088  # WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
 LAYERED = PANEL | 0x80000
 SPRITE = LAYERED | 0x20  # mouse-transparent
 RIPPLE_SECONDS = 0.5
+HOLDABLE = (1, 2, 4, 5, 6, 16, 17, 18, 91, 92)  # Mouse buttons, Shift, Ctrl, Alt and the Windows keys
 KEYS = {"control": 17, "ctrl": 17, "shift": 16, "alt": 18, "return": 13, "enter": 13,
         "space": 32, "tab": 9, "escape": 27, "backspace": 8, "delete": 46, "home": 36,
         "end": 35, "left": 37, "up": 38, "right": 39, "down": 40, "pageup": 33, "pagedown": 34}
@@ -124,6 +125,16 @@ def keyboard_target():
     return info.active, info.focus
 
 
+def on_controls(point):
+    owner = w.DWORD()  # Stays 0 if the window has just closed.
+    user.GetWindowThreadProcessId(user.WindowFromPoint(point), c.byref(owner))
+    return owner.value == os.getpid()
+
+
+def user_holds():
+    return any(user.GetAsyncKeyState(key) & 0x8000 for key in HOLDABLE)
+
+
 def human_input(handle, reviewing, hands_free, point):
     # Win64 RAWINPUTHEADER is 24 bytes. Check only activity and our shortcut tag.
     packet = (w.DWORD * 12)()
@@ -134,11 +145,11 @@ def human_input(handle, reviewing, hands_free, point):
     if read == 48 and packet[0] == 0:  # Ignore empty motion packets.
         if hands_free:
             # The bot has its own pointer. Only a button or the wheel can change an app.
-            return bool(packet[7]) and pid(user.WindowFromPoint(point)) != os.getpid()
+            return bool(packet[7]) and not on_controls(point)
         if reviewing:
             # Let the reviewer reach Allow once. Any activity outside the panel
             # that can change an app invalidates the pending proposal.
-            if not packet[7] or pid(user.WindowFromPoint(point)) == os.getpid():
+            if not packet[7] or on_controls(point):
                 return False
         return any(packet[6:12])
     return True
@@ -206,7 +217,7 @@ class Desktop:
         for hwnd in (self.edge, self.panel):
             user.ShowWindow(hwnd, 4)
         self.animated = animations()
-        self.fade_to(1, 0.3 if self.animated else 0, self.edge, self.panel)
+        self.fade_to(1, 0.3 if self.animated else 0, self.edge, self.panel, tick=self.pump)
 
     def read_replies(self):
         try:
@@ -247,31 +258,31 @@ class Desktop:
     def front(self):
         return title(user.GetForegroundWindow() or 0)
 
-    def fade_to(self, target, seconds, *windows):
+    def fade_to(self, target, seconds, *windows, tick):
         start = time.monotonic()
         t = 0
         while t < 1:
             t = min(1, (time.monotonic() - start) / seconds) if seconds else 1
             for hwnd in windows:
                 fade(hwnd, overlay.ease(t) if target else 1 - overlay.ease(t))
-            self.drain()
+            tick()
             time.sleep(1/60)
 
     def finish(self, word):
         """Show how the session ended, then leave the screen."""
-        hold = time.monotonic() + (1.4 if word == "Done" else 0.7)
+        hold = time.monotonic() + overlay.HOLD_SECONDS[word]
         self.text, self.hover = word, None
         self.repaint(ended=True)
         for hwnd in (self.cursor, self.ring, self.review):
             user.ShowWindow(hwnd, 0)
-        self.fade_to(0, 0.5 if self.animated else 0, self.edge)
+        self.fade_to(0, overlay.BORDER_FADE_SECONDS if self.animated else 0, self.edge, tick=self.drain)
         while time.monotonic() < hold:
             self.drain()
             time.sleep(1/60)
-        self.fade_to(0, overlay.FADE_SECONDS if self.animated else 0, self.panel)
+        self.fade_to(0, overlay.FADE_SECONDS if self.animated else 0, self.panel, tick=self.drain)
 
     def drain(self):
-        """Keep the windows responsive while nothing listens to them."""
+        """Keep the windows responsive after the session has ended."""
         msg = w.MSG()
         while user.PeekMessageW(c.byref(msg), None, 0, 0, 1):
             user.DispatchMessageW(c.byref(msg))
@@ -343,6 +354,8 @@ class Desktop:
                 continue
             user.TranslateMessage(c.byref(msg))
             user.DispatchMessageW(c.byref(msg))
+        if self.hands_free and user_holds():
+            self.touched, self.interrupted = time.monotonic(), True
         if geometry() != self.bounds or not all(user.IsWindowVisible(h) for h in (self.panel, self.edge)):
             raise RuntimeError("Display or controls changed. Restart Computer Use.")
         if self.closed.is_set():

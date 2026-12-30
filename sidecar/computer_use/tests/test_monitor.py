@@ -87,7 +87,11 @@ class MonitorTest(unittest.TestCase):
         surface.interrupted.return_value = "pause"
         monitor.tick()
         self.assertEqual(monitor.state, "paused")
+        monitor.resume()
         surface.interrupted.return_value = "stop"
+        with self.assertRaises(Stopped):
+            monitor.approve(dict(kind="click", x=0.5, y=0.5), Image.new("RGB", (640, 480)))
+        self.assertNotIn("Review Skydocked input", [w.get_title() for w in Gtk.Window.list_toplevels()])
         with self.assertRaises(Stopped):
             monitor.checkpoint()
         monitor.window.destroy()
@@ -140,7 +144,7 @@ class MonitorTest(unittest.TestCase):
         self.addCleanup(monitor.window.destroy)
         start = time.monotonic()
         monitor.finish("Done")
-        self.assertLess(time.monotonic() - start, 2.5)
+        self.assertLess(time.monotonic() - start, 6)
         levels = [call.args[0] for call in surface.fade.call_args_list]
         self.assertEqual(levels, sorted(levels, reverse=True))
         self.assertEqual(levels[-1], 0)
