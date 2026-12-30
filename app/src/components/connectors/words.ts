@@ -53,17 +53,6 @@ export function statusOf({ status, toolCount, server }: Connector): string {
 
 export const summaryOf = (connector: Connector) => [statusOf(connector), connector.error].filter(Boolean).join(": ");
 
-const BADGES: Readonly<Record<Connector["status"], string>> = {
-  connected: "Connected",
-  connecting: "Connecting",
-  needs_sign_in: "Needs sign-in",
-  error: "Error",
-  disabled: "Disabled",
-};
-
-export const badgeOf = ({ status, health }: Connector) =>
-  status === "connected" && health.latencyMs !== null ? `${BADGES[status]}, ${health.latencyMs} ms` : BADGES[status];
-
 export const clockOf = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export function noteOf(connector: Connector): string {

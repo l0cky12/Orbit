@@ -26,11 +26,15 @@ const cardsOf = ({ configured, services, login }, detail = false) => Object.from
 ]));
 const count = (text, part) => text.split(part).length - 1;
 
-test("overview shows one service status without account details or controls", () => {
-  const { gmail, docs } = cardsOf(overview());
-  assert.match(gmail, /Needs attention/);
-  assert.match(docs, /data-account-state="connected">Connected/);
-  assert.doesNotMatch(gmail + docs, /@example|default|data-google-(rename|add|remove|reconnect)/i);
+test("added Google services keep their description and Manage, even during a failed or pending reconnect", () => {
+  for (const state of [null, "failed", "pending"]) {
+    const login = state && { service: "gmail", account: bo.id, state, error: "Login error", url: null };
+    const { gmail, docs } = cardsOf(overview({ login }));
+    assert.match(gmail, /About Gmail/);
+    assert.match(gmail, /aria-label="Manage Gmail">Manage<\/button>/);
+    assert.match(docs, /aria-label="Manage Google Docs">Manage<\/button>/);
+    assert.doesNotMatch(gmail + docs, /@example|default|data-google-(rename|add|remove|reconnect|cancel)|connector-badge|Login error|Try again|Finish signing in/i);
+  }
 });
 
 test("details mask text and action labels, preserve custom names and distinguish matching prefixes", () => {
@@ -120,11 +124,12 @@ test("only an account that Google signed out shows Reconnect, and nothing calls 
 
 test("a sign-in that waits or failed shows in its own service", () => {
   const login = { service: "docs", account: null, state: "pending", url: "https://accounts.google.com/x", error: null };
-  const waiting = cardsOf(overview({ login }));
+  const view = { services: [service("docs", "Google Docs"), service("gmail", "Gmail")] };
+  const waiting = cardsOf(overview({ ...view, login }));
   assert.match(waiting.docs, /Finish signing in with Google in your browser/);
   assert.match(waiting.docs, /href="https:\/\/accounts\.google\.com\/x"/);
   assert.doesNotMatch(waiting.gmail, /Finish signing in/);
-  const failed = cardsOf(overview({ login: { ...login, state: "failed", url: null, error: "The sign-in was cancelled" } }));
+  const failed = cardsOf(overview({ ...view, login: { ...login, state: "failed", url: null, error: "The sign-in was cancelled" } }));
   assert.match(failed.docs, /role="alert">The sign-in was cancelled/);
 });
 
@@ -175,7 +180,7 @@ test("a blocked browser still leaves the sign-in link available for retry or can
   t.mock.method(window, "open", () => null);
   const client = agentdGoogle(async (path) => Response.json(path.endsWith("/cancel") ? overview() : pending));
   await assert.rejects(client.startLogin("gmail", "blocked"), /Could not open your browser/);
-  const { gmail } = cardsOf(await client.overview());
+  const { gmail } = cardsOf(await client.overview(), true);
   assert.match(gmail, /href="https:\/\/accounts\.google\.com\/oauth"/);
   assert.match(gmail, /data-google-cancel/);
   assert.equal((await client.cancelLogin("blocked")).login, null);

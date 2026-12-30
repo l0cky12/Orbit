@@ -16,19 +16,17 @@ import { openPack, PackMark } from "../skills/PackDetail";
 import { Group } from "./AppsGroup";
 import obsidianLogo from "../../assets/obsidian.svg";
 import slackLogo from "../../assets/slack/slack.svg?raw";
-import type { Connector, Preset } from "../../core/connectors/types";
+import type { Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row } from "../dialogs/setting-rows";
 import { openConnector } from "./ConnectorDialog";
-import { EnableSwitch } from "./EnableSwitch";
 import { openPreset } from "./ConnectorForm";
 import { AI_ACCESS, GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
 import { useGoogle } from "./google/state";
-import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { LEGACY_WORKSPACE, noteOf, TAILNET, titleOf } from "./words";
+import { LEGACY_WORKSPACE, titleOf } from "./words";
 import { APP_CATEGORIES, catalogCategories, filterCatalog, RECOMMENDED, type CatalogItem } from "./app-search";
 import "./connectors.css";
 import "./marketplace.css";
@@ -46,22 +44,6 @@ const presetCategory = (preset?: Preset) => {
 
 const appMatches = (query: string, ...words: string[]) =>
   /^apps?$/i.test(query.trim()) || matchesCatalog(query, ...words);
-
-function ConnectorRow({ connector, label, icon, open }: {
-  connector: Connector; label: string; icon: ReactNode; open: () => void;
-}) {
-  const { name, status } = connector;
-  return (
-    <AppRow open={open} label={label} note={noteOf(connector)} lead={icon}>
-      <HealthBadge connector={connector} />
-      {status === "error" && <ReconnectButton name={name} />}
-      <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
-        Manage
-      </button>
-      <EnableSwitch connector={connector} />
-    </AppRow>
-  );
-}
 
 function BotTemplates() {
   return (
@@ -130,7 +112,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       key: `google:${id}`, label,
       category: id === "gmail" ? "Communication" : "Productivity",
       recommended: !managed && ["gmail", "calendar", "drive", "docs"].includes(id),
-      connected: accounts.some(({ problem }) => !problem), managed,
+      managed,
       icon: <GoogleTile id={id} />,
       matches: value => appMatches(value, "Google", label, description, ...accounts.map(({ email }) => email)),
       open: () => openGoogleDetail(id, label, openAppDetail),
@@ -140,7 +122,6 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   if (slack.overview) items.push({
     key: "slack", label: "Slack", category: "Communication",
     recommended: !workspaces.length, managed: workspaces.length > 0,
-    connected: workspaces.some(({ state }) => state === "connected"),
     icon: <i className="app-tile slack-logo" dangerouslySetInnerHTML={{ __html: slackLogo }} />,
     matches: value => appMatches(value, "Slack", ...workspaces.flatMap(({ name, host }) => [name, host])),
     open: () => openSlack(openAppDetail),
@@ -150,29 +131,34 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const { name, preset } = connector;
     const definition = presets.find(({ id }) => id === preset);
     const label = titleOf(connector, presets);
+    const description = definition?.description ?? "Custom MCP server";
     const icon = <Tile preset={preset} name={name} />;
     const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} openCustom={openCustom} />);
     items.push({
       key: `connection:${name}`, label, icon, open, category: presetCategory(definition),
-      connected: connector.status === "connected", managed: true, hint: name,
-      matches: value => appMatches(value, name, label, definition?.label ?? ""),
-      row: <ConnectorRow connector={connector} label={label} icon={icon} open={open} />,
+      managed: true, hint: name,
+      matches: value => appMatches(value, name, label, definition?.label ?? "", description),
+      row: (
+        <AppRow open={open} label={label} note={description} lead={icon}>
+          <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${label}`} onClick={() => openConnector(name)}>
+            Manage
+          </button>
+        </AppRow>
+      ),
     });
   }
   for (const preset of presets) {
     const { id, label, description } = preset;
-    if (id === LEGACY_WORKSPACE) continue;
-    const linked = connectors.some(({ preset: key }) => key === id);
-    if (linked && (id === TAILNET || !preset.fields.length && !preset.cli)) continue;
+    if (id === LEGACY_WORKSPACE || connectors.some(item => item.preset === id)) continue;
     const icon = <Tile preset={id} />;
     const open = () => openAppDetail(label, <ConnectorDetail presetId={id} openCustom={openCustom} />);
     items.push({
-      key: `preset:${id}`, label, icon, open, category: presetCategory(preset), recommended: id === "github" && !linked,
+      key: `preset:${id}`, label, icon, open, category: presetCategory(preset), recommended: id === "github",
       matches: value => appMatches(value, label, description),
       row: (
         <AppRow open={open} label={label} note={description} lead={icon}>
-          <button className="pill is-quiet" data-preset={id} aria-label={preset.githubApp && !linked ? "Sign in with GitHub" : `Connect ${label}`} onClick={() => openPreset(preset)}>
-            {linked ? "Set up again" : preset.githubApp ? "Sign in with GitHub" : "Connect"}
+          <button className="pill is-quiet" data-preset={id} aria-label={preset.githubApp ? "Sign in with GitHub" : `Connect ${label}`} onClick={() => openPreset(preset)}>
+            {preset.githubApp ? "Sign in with GitHub" : "Connect"}
           </button>
         </AppRow>
       ),
@@ -182,7 +168,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const showObsidian = () => openObsidian(openAppDetail);
   items.push({
     key: "obsidian", label: "Obsidian", category: "Productivity", icon: obsidian, open: showObsidian,
-    connected: !!library.list?.obsidian, managed: !!library.list?.obsidian,
+    managed: !!library.list?.obsidian,
     matches: value => /^apps?$/i.test(value.trim()) || matchesObsidian(value),
     row: <AppRow open={showObsidian} label="Obsidian" note="7 skills for notes, Bases and Canvas" lead={obsidian}>
       <ObsidianButton openDetail={openAppDetail} />
@@ -225,7 +211,8 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const connected = category === "Connected";
   const personal = category === "Skills";
   const visible = filterCatalog(items, category, query);
-  const pending = !personal && login?.state === "pending"
+  const signingUp = login?.state === "pending" && services.some(service => service.id === login.service && !service.accounts.length);
+  const pending = !personal && signingUp
     ? items.find(item => item.key === `google:${login.service}` && !visible.includes(item))
     : undefined;
   const categories = catalogCategories(items);
@@ -236,7 +223,6 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const sections = all && !searched ? [
     ...(hasRecommended ? [RECOMMENDED] : []), ...categories,
   ] : [category];
-  const icons = items.filter(item => item.connected);
   const showCustom = all && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
   const showsGoogle = visible.some(item => item.key.startsWith("google:"));
   const hasResults = visible.length > 0 || showCustom || personal;
@@ -249,10 +235,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
         <header className="apps-heading">
           <h2>Apps</h2>
           <button aria-pressed={connected} onClick={() => select(connected ? "All" : "Connected")}>
-            <span className="apps-stack" aria-hidden="true">
-              {icons.slice(0, 4).map(({ key, icon }) => <span key={key}>{icon}</span>)}
-            </span>
-            {icons.length} connected <Icon name="chevronRight" size={19} />
+            Your apps <Icon name="chevronRight" size={19} />
           </button>
         </header>
         <div className="apps-tools">
@@ -308,7 +291,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
             </div>
           )}
           {!hasResults && hasLoaded && <p className="apps-none" role="status">
-            {searched ? "No apps match that search." : connected ? "No connected apps yet." : "No apps in this category."}
+            {searched ? "No apps match that search." : connected ? "No apps added yet." : "No apps in this category."}
           </p>}
           {!hasResults && !hasLoaded && !trouble && !google.trouble && !slack.trouble && <p role="status">Loading apps…</p>}
         </div>

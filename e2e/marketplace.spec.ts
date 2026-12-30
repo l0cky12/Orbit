@@ -89,13 +89,14 @@ test("connect and remove a simulated account, then open the templates website", 
   const dialog = await marketplace(page);
   await dialog.getByRole("button", { name: "Connect Gmail" }).click();
   await expect(dialog.getByText("Finish signing in with Google in your browser")).toBeVisible();
-  await dialog.getByRole("button", { name: "1 connected" }).click();
+  await expect(dialog.getByRole("button", { name: "Manage Gmail" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Your apps" }).click();
   await expect(dialog.locator("[data-google-service]")).toHaveCount(1);
   await dialog.getByRole("button", { name: "View Gmail details" }).click();
   await dialog.getByRole("button", { name: "Remove an*******@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await dialog.getByRole("button", { name: "Back to apps" }).click();
-  await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
+  await expect(dialog.getByText("No apps added yet.")).toBeVisible();
   await page.context().route("https://www.skydocked.com/bots", (route) => route.fulfill({ body: "Catalog" }));
   const opened = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Bot templates" }).click();
@@ -468,7 +469,8 @@ test("every app opens its own detail page from the catalog and search", async ({
     await expect(search).toHaveValue(name);
     await search.clear();
   }
-  await expect(dialog.getByRole("button", { name: "0 connected" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Your apps" }).click();
+  await expect(dialog.getByText("No apps added yet.")).toBeVisible();
 });
 
 test("GitHub shows capabilities before setup and reflects a new connection", async ({ page }) => {
@@ -598,10 +600,10 @@ test("Tailscale uninstall clears both tailnet accounts", async ({ page }) => {
 test("shows Gmail access and confirms uninstall without removing Calendar", async ({ page }, info) => {
   const apps = await marketplace(page);
   await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
-  await expect(apps.locator('[data-google-service="gmail"] [data-account-state="connected"]')).toBeVisible();
+  await expect(apps.locator('[data-google-service="gmail"] [aria-label="Manage Gmail"]')).toBeVisible();
   await apps.getByRole("button", { name: "Connect Google Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Use ana@example.com" }).click();
-  await expect(apps.locator('[data-google-service="calendar"] [data-account-state="connected"]')).toHaveCount(1);
+  await expect(apps.locator('[data-google-service="calendar"] [aria-label="Manage Google Calendar"]')).toHaveCount(1);
   await apps.getByRole("button", { name: "View Gmail details" }).click();
   const gmail = details(page, "Gmail");
   await expect(gmail.getByText("Tool permissions")).toHaveCount(0);
