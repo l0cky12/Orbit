@@ -546,6 +546,7 @@ try {
               '<textarea aria-label="Send a message"></textarea><button id="send">Send a message</button>';
             document.querySelector('#send').onclick = () => {
               const draft = document.querySelector('textarea');
+              if (draft.value === 'navigate') return location.replace('/outside');
               fetch('/reply-' + draft.value);
               draft.value = '';
             };
@@ -588,6 +589,12 @@ try {
     assert.equal(live.captions[0]?.text, 'Friday.');
     assert.equal(live.chat, replies);
     assert.equal(await tab.reply('hello', AbortSignal.timeout(2000)), replies);
+    if (assisted && replies) {
+      // The old document disappears before it can confirm this send.
+      assert.equal(await tab.reply('navigate', AbortSignal.timeout(3000)), false);
+      await wait('window_closed');
+      assert(events.includes('/outside'));
+    }
     await close();
     assert.deepEqual(events.filter(url => url.startsWith('/knock')), ['/knock-true']);
     assert.deepEqual(events.filter(url => url.startsWith('/reply')), replies ? ['/reply-hello'] : []);

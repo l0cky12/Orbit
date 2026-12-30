@@ -66,14 +66,28 @@ function install(profile: string, socketPath: string, pages: string[], reader: s
   }));
   writeFileSync(join(extension, 'worker.js'), `
     let target, page, local, closed = false;
+    const pending = new Map();
+    function unavailable(id, action) {
+      local.postMessage({ id, result: action === 'read'
+        ? { state: closed ? 'window_closed' : 'opening' } : false });
+    }
+    function disconnect() {
+      // A navigation can discard the document after a command was sent.
+      // Settle every caller without forwarding anything to a new page.
+      closed = true;
+      for (const [id, action] of pending) unavailable(id, action);
+      pending.clear();
+    }
     chrome.runtime.onConnect.addListener(port => {
       const sender = port.sender;
       const url = new URL(sender.url);
       if (page || !local || sender.tab?.id !== target || sender.frameId !== 0 ||
           !${JSON.stringify(pages)}.includes(url.origin + url.pathname)) return port.disconnect();
       page = port;
-      page.onMessage.addListener(value => local.postMessage(value));
-      page.onDisconnect.addListener(() => { closed = true; });
+      page.onMessage.addListener(value => {
+        if (pending.delete(value.id)) local.postMessage(value);
+      });
+      page.onDisconnect.addListener(disconnect);
     });
     chrome.runtime.onInstalled.addListener(async () => {
       const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
@@ -81,9 +95,10 @@ function install(profile: string, socketPath: string, pages: string[], reader: s
       local = chrome.runtime.connectNative('${HOST}');
       local.onDisconnect.addListener(() => chrome.tabs.remove(target));
       local.onMessage.addListener(command => {
-        if (page && !closed) page.postMessage(command);
-        else local.postMessage({ id: command.id, result: command.action === 'read'
-          ? { state: closed ? 'window_closed' : 'opening' } : false });
+        if (!page || closed) return unavailable(command.id, command.action);
+        pending.set(command.id, command.action);
+        try { page.postMessage(command); }
+        catch { disconnect(); }
       });
       await chrome.tabs.update(target, {url: ${JSON.stringify(pages[0] + '?hl=en')}});
     });
