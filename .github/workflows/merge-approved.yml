@@ -1,0 +1,32 @@
+name: Merge approved changes
+
+on:
+  workflow_run:
+    workflows: [CI, Desktop, Nightly]
+    types: [completed]
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+
+concurrency: merge-approved
+permissions:
+  actions: write
+  checks: read
+  contents: write
+  pull-requests: write
+  statuses: read
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'l0cky12/Skydocked' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/merge-approved.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -41,14 +41,15 @@ test('publish keeps both Nightly downloads, bridges Preview and leaves Stable in
       },
     });
   };
-  publish('0.3.1-nightly.30.1');
-  publish('0.3.0-nightly.20261231.30', { NIGHTLY_NUMBER: '20261231.30' });
+  publish('0.3.1-nightly.20261231.30');
+  assert.equal(read('latest.json'), read('windows.json'));
   assert.throws(() => publish('0.3.1-nightly.29.1', { GITHUB_RUN_NUMBER: '29' }), /newer run/);
   publish('0.3.0', { STABLE: 'true' });
   const calls = read('calls').trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(calls.slice(0, 3).map(call => call.slice(0, 3)), [
-    ['upload', 'nightly', 'updater/Skydocked-0.3.1-nightly.30.1-x86_64.AppImage'],
+  assert.deepEqual(calls.slice(0, 4).map(call => call.slice(0, 3)), [
+    ['upload', 'nightly', 'updater/Skydocked-0.3.1-nightly.20261231.30-x86_64.AppImage'],
     ['upload', 'nightly', 'updater/latest.json'],
+    ['upload', 'nightly', 'updater/windows.json'],
     ['upload', 'preview', 'updater/latest.json'],
   ]);
   const notes = calls.filter(([action]) => action === 'edit').at(-1)[3];
@@ -57,4 +58,46 @@ test('publish keeps both Nightly downloads, bridges Preview and leaves Stable in
   assert.deepEqual(calls.at(-1).slice(0, 2), ['create', 'v0.3.0']);
   assert.ok(calls.at(-1).includes('--draft'));
   assert.deepEqual(Object.keys(JSON.parse(read('updater/latest.json')).platforms), ['linux-x86_64-appimage', 'windows-x86_64']);
+});
+
+test('release planning waits for both checks, skips repeats and promotes the tested revision even after main moves', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'skydocked-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const previous = 'a'.repeat(40);
+  const head = 'b'.repeat(40);
+  const output = join(dir, 'output');
+  writeFileSync(join(dir, 'git'), `#!${process.execPath}
+    if (process.argv[2] === 'rev-list') console.log('${head}\\n${previous}');
+    else if (process.argv[2] === 'show') console.log('version = "0.2.0"');
+    else process.exit(1);
+  `, { mode: 0o700 });
+  writeFileSync(join(dir, 'mock.mjs'), `
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/tags/nightly')) return Response.json({ prerelease: true, assets: [{ name: 'latest.json', url: 'manifest' }] });
+      if (url === 'manifest') return Response.json({
+        revision: process.env.PREVIOUS, version: '0.2.2-nightly.20261231.101',
+        platforms: { 'linux-x86_64-appimage': { signature: 'linux' }, 'windows-x86_64': { signature: 'windows' } },
+      });
+      if (url.includes('/runs?')) return Response.json({ workflow_runs: [{
+        head_sha: '${head}', event: 'push', conclusion: url.includes('desktop.yml') ? process.env.DESKTOP : 'success',
+      }] });
+      return new Response(null, { status: 404 });
+    };
+    Date.prototype.toISOString = () => '2026-12-31T12:00:00Z';
+  `);
+  const plan = (extra = {}) => {
+    writeFileSync(output, '');
+    execFileSync(process.execPath, ['--import', './mock.mjs', fileURLToPath(new URL('../preview.mjs', import.meta.url)), 'plan'], {
+      cwd: dir, stdio: 'pipe', env: {
+        PATH: dir, GITHUB_REPOSITORY: 'l0cky12/Skydocked', GITHUB_REF: 'refs/heads/main', GITHUB_RUN_NUMBER: '102',
+        GITHUB_OUTPUT: output, PREVIOUS: previous, DESKTOP: 'success', ...extra,
+      },
+    });
+    return readFileSync(output, 'utf8');
+  };
+  assert.equal(plan({ DESKTOP: 'failure' }), '');
+  assert.equal(plan({ PREVIOUS: head }), '');
+  assert.equal(plan(), `stamp=20261231.102\nsha=${head}\nversion=0.2.2-nightly.20261231.102\nprevious=${previous}\n`);
+  assert.equal(plan({ STABLE: 'true' }), `stamp=\nsha=${previous}\nversion=0.2.2\nprevious=${previous}\n`);
+  assert.throws(() => plan({ STABLE: 'true', NIGHTLY: 'true' }), /Choose just one/);
 });

@@ -7,10 +7,9 @@ import { readChanges, stepsIn } from './nightly.mjs';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim();
 const repo = 'l0cky12/Skydocked';
 const stable = process.env.STABLE === 'true';
-const windows = Boolean(process.env.NIGHTLY_NUMBER);
-const manifestName = windows ? 'windows.json' : 'latest.json';
+const manifestName = 'latest.json';
 const gh = (...args) => execFileSync('gh', ['release', ...args, '--repo', repo], { stdio: 'inherit' });
-const { GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, GH_TOKEN } = process.env;
+const { GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GH_TOKEN } = process.env;
 
 async function api(path, optional = false) {
   const result = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
@@ -33,12 +32,33 @@ export function selectRevision(history, previous, ci, desktop) {
   return null;
 }
 
-export function previewVersion(cargo, run, attempt) {
-  const match = /^version = "(\d+)\.(\d+)\.(\d+)"$/m.exec(cargo);
-  if (!match || ![run, attempt].every((n) => /^[1-9]\d*$/.test(n))) throw new Error('Missing release version or run number');
-  // "nightly" sorts below "preview" in SemVer. Keep existing 0.2.1 previews upgradeable.
-  const suffix = match[0] === 'version = "0.2.0"' ? 'rolling.nightly' : 'nightly';
-  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}-${suffix}.${run}.${attempt}`;
+// Old Linux builds used 0.2.1-preview and 0.2.1-rolling.nightly. A plain
+// 0.2.1-nightly would sort below both, so start the shared series at 0.2.2.
+export function nextVersion(cargo, published, previous, date, run) {
+  const source = /^version = "(\d+\.\d+\.\d+)"$/m.exec(cargo)?.[1];
+  if (!source || !/^\d{8}$/.test(date) || !/^[1-9]\d*$/.test(run)) throw new Error('Invalid release inputs');
+  let base = source;
+  if (published) {
+    if (!/^v\d+\.\d+\.\d+$/.test(published)) throw new Error('Invalid Stable tag');
+    if (newerStable(published.slice(1), base)) base = published.slice(1);
+  }
+  const [major, minor, patch] = base.split('.').map(Number);
+  let target = `${major}.${minor}.${patch + 1}`;
+  if (newerStable('0.2.2', target)) target = '0.2.2';
+  const last = /^(\d+\.\d+\.\d+)-nightly\.(\d{8})\.(\d+)$/.exec(previous ?? '');
+  if (last && newerStable(last[1], target)) throw new Error('Version would go backwards');
+  if (last && last[1] === target && (date < last[2] || (date === last[2] && Number(run) <= Number(last[3])))) {
+    throw new Error('Nightly number would go backwards');
+  }
+  return `${target}-nightly.${date}.${run}`;
+}
+
+export function promotion(current) {
+  const version = /^(\d+\.\d+\.\d+)-nightly\.\d{8}\.\d+$/.exec(current?.version)?.[1];
+  if (!version || !current.platforms?.['linux-x86_64-appimage']?.signature || !current.platforms?.['windows-x86_64']?.signature) {
+    throw new Error('Publish a tested two-platform Nightly before promoting it');
+  }
+  return version;
 }
 
 export function changeGuide(change, pr) {
@@ -72,19 +92,26 @@ async function previousRelease(file = manifestName) {
 
 async function plan() {
   if (stable && process.env.NIGHTLY === 'true') throw new Error('Choose just one release channel');
-  const runs = async (workflow) => (await api(`actions/workflows/${workflow}.yml/runs?event=push&branch=main&per_page=100`)).workflow_runs;
-  const [ci, desktop, previous] = await Promise.all([runs('ci'), runs('desktop'), stable ? null : previousRelease()]);
+  const previous = await previousRelease();
   const history = git('rev-list', '--first-parent', 'HEAD').split('\n');
   if (previous && !history.includes(previous.revision)) throw new Error('Nightly history diverged from main');
-  const sha = selectRevision(history, previous?.revision, ci, desktop);
-  if (stable && sha !== history[0]) throw new Error('Stable requires passing checks on the exact main revision');
-  if (!sha) return console.log('No new tested revision.');
-  if (!git('ls-tree', '--name-only', sha, 'scripts/sign-updates.sh')) return console.log('Waiting for the first tested release workflow commit.');
-  const cargo = git('show', `${sha}:src-tauri/Cargo.toml`);
-  const version = stable ? /^version = "(\d+\.\d+\.\d+)"$/m.exec(cargo)?.[1] : previewVersion(cargo, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT);
-  if (!version) throw new Error('Missing release version');
-  if (stable) await checkStable(version);
-  if (previous && previous.run >= Number(GITHUB_RUN_NUMBER)) throw new Error('A newer run has already published');
+  const sha = stable ? previous?.revision : history[0];
+  let version;
+  if (stable) {
+    version = promotion(previous);
+    await checkStable(version);
+  } else {
+    if (previous?.revision === sha) return console.log('Already published this revision.');
+    const runs = async (workflow) => (await api(`actions/workflows/${workflow}.yml/runs?branch=main&head_sha=${sha}&per_page=100`))
+      .workflow_runs.filter(run => ['push', 'workflow_dispatch'].includes(run.event));
+    const [ci, desktop] = await Promise.all([runs('ci'), runs('desktop')]);
+    if (!desktop.length || !selectRevision([sha], null, ci, desktop)) return console.log('Waiting for CI and Desktop on this exact revision.');
+    const published = await api('releases/latest', true);
+    const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+    version = nextVersion(git('show', `${sha}:src-tauri/Cargo.toml`), published?.tag_name, previous?.version, date, GITHUB_RUN_NUMBER);
+  }
+  const stamp = stable ? '' : version.split('-nightly.')[1];
+  appendFileSync(GITHUB_OUTPUT, `stamp=${stamp}\n`);
   appendFileSync(GITHUB_OUTPUT, `sha=${sha}\nversion=${version}\nprevious=${previous?.revision ?? ''}\n`);
 }
 
@@ -97,7 +124,10 @@ async function guide() {
     if (batch.length < 100) break;
   }
   const entries = changes.map((change) => changeGuide(change, pulls.get(change.number)));
-  const end = entries.findIndex(({ sha }) => sha === process.env.PREVIOUS);
+  const priorStable = process.env.PREVIOUS === 'stable' ? await api('releases/latest', true) : null;
+  const previous = priorStable && /^v\d+\.\d+\.\d+$/.test(priorStable.tag_name) && git('tag', '--list', priorStable.tag_name)
+    ? git('rev-list', '-1', priorStable.tag_name) : process.env.PREVIOUS;
+  const end = entries.findIndex(({ sha }) => sha === previous);
   const recent = entries.slice(0, end < 0 ? 10 : end).filter((entry) => !entry.internal);
   console.log(`${recent.length} changes, ${recent.filter((entry) => !entry.steps.length).length} without test steps.`);
   writeFileSync('app/src/native/preview-guide.json', JSON.stringify({ revision: changes[0].sha, changes: entries }));
@@ -115,17 +145,17 @@ async function checkStable(version) {
   if (await api(`git/ref/tags/v${version}`, true)) throw new Error('Stable tag already exists');
 }
 
-export function packagesFor(version, channel, platform) {
-  const files = {};
-  if (platform === 'linux' || channel === 'stable') files['linux-x86_64-appimage'] = `Skydocked-${version}-x86_64.AppImage`;
-  if (platform === 'windows' || channel === 'stable') files['windows-x86_64'] = `Skydocked-${version}-x64-setup.exe`;
-  return files;
+export function packagesFor(version) {
+  return {
+    'linux-x86_64-appimage': `Skydocked-${version}-x86_64.AppImage`,
+    'windows-x86_64': `Skydocked-${version}-x64-setup.exe`,
+  };
 }
 
 async function publish() {
   const { VERSION: version, REVISION: revision, PREVIOUS } = process.env;
   const tag = stable ? `v${version}` : 'nightly';
-  const files = packagesFor(version, stable ? 'stable' : 'nightly', windows ? 'windows' : 'linux');
+  const files = packagesFor(version);
   const assets = [];
   const platforms = {};
   for (const [target, name] of Object.entries(files)) {
@@ -135,7 +165,7 @@ async function publish() {
     platforms[target] = { url: `https://github.com/${repo}/releases/download/${tag}/${name}`, signature };
   }
   const manifest = `updater/${manifestName}`;
-  const notes = windows ? `Windows Nightly ${process.env.NIGHTLY_NUMBER}` : readFileSync('updater/notes.txt', 'utf8');
+  const notes = readFileSync('updater/notes.txt', 'utf8');
   writeFileSync(manifest, JSON.stringify({
     version, revision, run: Number(GITHUB_RUN_NUMBER), pub_date: new Date().toISOString(), notes, platforms,
   }, null, 2));
@@ -146,20 +176,17 @@ async function publish() {
   }
   const current = await previousRelease();
   if (current?.run >= Number(GITHUB_RUN_NUMBER)) throw new Error('A newer run has already published');
-  if (!windows && (current?.revision ?? '') !== PREVIOUS) throw new Error('Nightly changed while building');
+  if ((current?.revision ?? '') !== PREVIOUS) throw new Error('Nightly changed while building');
   if (!await api('releases/tags/nightly', true)) {
-    try {
-      gh('create', tag, '--target', revision, '--prerelease', '--latest=false', '--title', 'Skydocked Nightly',
-        '--notes', 'Early builds for Linux and Windows. See latest.json for the Linux AppImage and windows.json for the Windows installer.');
-    } catch (error) {
-      // The other platform may have created the shared release concurrently.
-      if (!(await api('releases/tags/nightly', true))?.prerelease) throw error;
-    }
+    gh('create', tag, '--target', revision, '--prerelease', '--latest=false', '--title', 'Skydocked Nightly',
+      '--notes', 'Early builds for Linux and Windows. Downloads appear after both packages have been verified.');
   }
   gh('upload', tag, ...assets);
   gh('upload', tag, manifest, '--clobber');
+  writeFileSync('updater/windows.json', readFileSync(manifest));
+  gh('upload', tag, 'updater/windows.json', '--clobber');
   // Older Preview clients still check this URL. Point them at the signed Nightly image.
-  if (!windows && (await api('releases/tags/preview', true))?.prerelease) gh('upload', 'preview', manifest, '--clobber');
+  if ((await api('releases/tags/preview', true))?.prerelease) gh('upload', 'preview', manifest, '--clobber');
   const notesLines = ['Early builds can have bugs. Back up your chats before testing.', ''];
   for (const [file, target, label] of [
     ['latest.json', 'linux-x86_64-appimage', 'Download for Linux x86_64 (AppImage)'],
@@ -171,6 +198,7 @@ async function publish() {
     if (!url.startsWith(`https://github.com/${repo}/releases/download/nightly/Skydocked-`)) throw new Error('Unexpected download address');
     notesLines.push(`- [${label}](${url}) · ${latest.version}`);
   }
+  notesLines.push('', '## What changed', '', notes.replaceAll('@', '@\u200b'));
   gh('edit', tag, '--notes', notesLines.join('\n'));
   await prune();
 }
@@ -181,11 +209,11 @@ async function prune() {
   const latest = await previousRelease();
   if (latest?.version !== process.env.VERSION) throw new Error('Published manifest did not match the new build');
   const release = await api('releases/tags/nightly');
-  const pattern = windows ? /^Skydocked-\d+\.\d+\.\d+-nightly\.\d+\.\d+-x64-setup\.exe$/
-    : /^Skydocked-\d+\.\d+\.\d+-(rolling\.)?nightly\.\d+\.\d+-x86_64\.AppImage$/;
-  const packages = release.assets.filter(({ name }) => pattern.test(name))
-    .sort((a, b) => b.id - a.id);
-  for (const { name } of packages.slice(64)) {
+  const patterns = [/^Skydocked-\d+\.\d+\.\d+-nightly\.\d+\.\d+-x64-setup\.exe$/,
+    /^Skydocked-\d+\.\d+\.\d+-(rolling\.)?nightly\.\d+\.\d+-x86_64\.AppImage$/];
+  const packages = patterns.flatMap(pattern => release.assets.filter(({ name }) => pattern.test(name))
+    .sort((a, b) => b.id - a.id).slice(64));
+  for (const { name } of packages) {
     if (name.includes(latest.version)) continue;
     for (const asset of release.assets.filter((file) => file.name === name || file.name === name + '.sig')) {
       const result = await fetch(`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, {

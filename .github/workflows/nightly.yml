@@ -1,10 +1,6 @@
 name: Nightly
 
 on:
-  schedule:
-    - cron: '7 3 * * *'
-      timezone: America/Chicago
-  workflow_dispatch:
   # Builds and checks a nightly, and shows its page in the run. Only main changes the real page.
   pull_request:
     paths:
@@ -74,85 +70,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  signed-windows:
-    concurrency: skydocked-release-assets
-    needs: [plan, offer]
-    if: github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked'
-    environment: preview
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      NIGHTLY_NUMBER: ${{ needs.plan.outputs.version }}
-      REVISION: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.24.0
-      - run: npm --prefix app ci --ignore-scripts && sudo apt-get update && sudo apt-get install -y minisign
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: Skydocked-Nightly-${{ needs.plan.outputs.version }}.exe
-          path: updater
-      - name: Sign the checked Windows Nightly
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.SKYDOCKED_PREVIEW_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
-          PUBLIC_KEY: ${{ vars.SKYDOCKED_PREVIEW_PUBLIC_KEY }}
-        run: |
-          release=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
-          export VERSION="$release-nightly.$NIGHTLY_NUMBER"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          mv "updater/Skydocked-Nightly-$NIGHTLY_NUMBER.exe" "updater/Skydocked-$VERSION-x64-setup.exe"
-          bash scripts/sign-updates.sh
-      - run: node scripts/preview.mjs publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # A pull request never reaches the website.
-  publish:
-    name: Publish
-    needs: [plan, offer]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && (needs.offer.result == 'success' || needs.plan.outputs.retry != '') }}
-    permissions:
-      actions: read
-      contents: read
-    env:
-      VERSION: ${{ needs.plan.outputs.version }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: Skydocked-Nightly-${{ needs.plan.outputs.version }}.exe
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.plan.outputs.retry || github.run_id }}
-          path: built
-      # Restore the website filename from the same commit and the original build number.
-      - run: |
-          release=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
-          mv "built/Skydocked-Nightly-$VERSION.exe" "built/Skydocked Nightly_$release-nightly.${VERSION}_x64-setup.exe"
-          node scripts/publish-nightly.mjs built
-          printf '%s\n' "$VERSION" > published.txt
-        env:
-          GH_TOKEN: ${{ secrets.SITE_RELEASE_TOKEN }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: website-${{ needs.plan.outputs.version }}
-          path: published.txt
-          if-no-files-found: error
-          retention-days: 90
-
   report:
     name: Report
-    needs: [plan, windows, offer, publish]
+    needs: [plan, windows, offer]
     if: ${{ !cancelled() && (needs.plan.outputs.build != 'false' || needs.plan.outputs.retry != '') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -173,5 +93,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           OUTCOME: ${{ (needs.offer.result == 'success' || needs.plan.outputs.retry != '') && 'good' || 'failed' }}
-          WEBSITE: ${{ needs.publish.result }}
           SINCE: ${{ needs.plan.outputs.since }}

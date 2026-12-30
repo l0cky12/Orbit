@@ -12,7 +12,7 @@ Use [Stable](https://github.com/l0cky12/Skydocked/releases/latest) for regular w
 
 ## Test on Linux
 
-Nightly checks for new tested changes on `main` each morning. Back up your regular profile first. Choose **Download for Linux x86_64** on the [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly), allow it to run as a program in your file manager and open it.
+Nightly builds after both checks pass on `main`. Linux and Windows share one version number. Back up your regular profile first. Choose **Download for Linux x86_64** on the [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly), allow it to run as a program in your file manager and open it.
 
 In **Settings → General → Updates**, choose **Nightly** and enable **Download updates automatically**. When you're ready to test, finish any active work and choose **Restart to update**. Reopen **Updates** for the changes and suggested tests. See [Linux Nightly](install.md#linux-appimage-updates) for backup and recovery details.
 
@@ -40,14 +40,14 @@ The next nightly installs over this one and keeps the Nightly chats.
 
 ## Each morning on Windows
 
-GitHub builds a nightly at about 3 AM US Central and comments on the page, which also sends you an email if you watch the repository.
+GitHub posts results on the nightly issue after each build. Subscribe to the issue for notifications. A daily check at 3:17 AM US Central catches missed builds.
 
 - **There is a download.** Install it and follow **What to try**. If something is wrong, tell the thread that made that change what you clicked, what you expected, and what you got.
 - **The build failed.** There is nothing to install. Keep the nightly you have. The page says what broke and which changes could have caused it.
 - **The website upload failed.** The checked installer is still available on GitHub. Use the link in the comment. The website may still list an older build.
 - **There is no comment.** An unchanged build with a successful website upload needs no work.
 
-To build one now, open **Actions > Nightly**, choose **Run workflow**, and wait for the comment.
+To check for an unpublished build, open **Actions → Package → Run workflow** on `main` and select only **Nightly**. See [release automation](install.md#publish-stable-and-nightly) to promote a tested build.
 
 ## Go back to an older nightly
 
@@ -57,19 +57,19 @@ Choose a date under **Older good nightlies** on the page and install it over the
 
 Each good nightly of `main` goes to the `nightly` release of the public [website repository](https://github.com/l0cky12/Skydocked-site/releases/tag/nightly), and the download page offers it a few minutes later. Anyone can download it there. That release keeps the newest installer and the one before it.
 
-The upload needs a token. Without one, the nightly still builds and the **Publish** job fails with **Not on the website**. The report shows the GitHub download and website status separately.
+The upload needs a token. Without one, the nightly still builds and the **website** job fails with **Not on the website**. The report shows the GitHub download and website status separately.
 
 1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new). Give it access to only `Skydocked-site`, with the repository permission **Contents: Read and write**. The token can also change the website's code, so do not use it anywhere else.
 
 2. Run `gh secret set SITE_RELEASE_TOKEN --repo l0cky12/Skydocked` and paste the token.
 
-3. When the token expires, the **Publish** job fails. Make a new one and repeat step 2. The next scheduled run on unchanged `main` retries the retained GitHub installer with its original version. A successful upload records a `website-<version>` artifact so later runs skip it. If the installer has expired or `main` has changed, the workflow builds a new one.
+3. When the token expires, the **website** job fails. Make a new one and repeat step 2. The next scheduled run on unchanged `main` retries the retained GitHub installer with its original version. A successful upload records a `website-<version>` artifact so later runs skip it. If the installer has expired or `main` has changed, the workflow builds a new one.
 
 To take the nightly off the website, run `gh release delete nightly --repo l0cky12/Skydocked-site`.
 
 ## Turn nightlies off
 
-Open **Actions > Nightly**, open the **…** menu, and choose **Disable workflow**. To remove the app, uninstall **Skydocked Nightly** in the Windows settings.
+Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `false` to pause Nightly builds and Stable drafts. To remove the app, uninstall **Skydocked Nightly** in the Windows settings.
 
 ## What Nightly leaves to Skydocked
 
