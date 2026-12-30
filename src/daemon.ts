@@ -100,6 +100,7 @@ import { sortSkills } from './skills/sorter.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, commandTools, ToolRegistry } from './tools.js';
 import { initializeTrustedCAs } from './trusted-ca.js';
+import { weather } from './weather.js';
 import { webSearch } from './web-search.js';
 import { addVaultRoutes } from './vault/routes.js';
 import { vaultListTool } from './vault/tool.js';
@@ -240,7 +241,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
-  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
   releases.push(() => stopping.abort());
   const checkedCommandTools = async () => {

@@ -161,6 +161,7 @@ test.describe("Routine setup in chat", () => {
     await input.press("Enter");
     const editor = page.getByRole("dialog", { name: "Edit routine" });
     await expect(editor.locator('[name="prompt"]')).toHaveValue(/New York.*What to wear/);
+    await expect(editor.locator('[name="prompt"]')).toHaveValue(/weather_forecast.*local date/);
     await editor.getByRole("button", { name: "Cancel" }).click();
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Delete" }).click();

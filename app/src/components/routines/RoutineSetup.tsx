@@ -112,7 +112,7 @@ function SetupCard({ botId, setup, request }: { botId: string; setup: RoutineSet
     const name = weather ? `Daily ${subject} Weather${details.includes("What to wear") ? " & What to Wear" : ""}` : subject;
     const title = Array.from(name).slice(0, 60).join("");
     const when = `${weather ? "Every day" : details} around ${time}`;
-    const prompt = weather ? `${task}\nCheck the weather for ${subject}. Include: ${details}.` : subject;
+    const prompt = weather ? `${task}\nCheck the weather for ${subject}. Include: ${details}.\nUse weather_forecast and its local date for the heading. Cite Open-Meteo. If unavailable, report that instead of running a command or opening a browser.` : subject;
     if (view.get().routineSetups?.[botId] !== setup || setup.saving || setup.saved) return;
     updateSetup(botId, { ...setup, saving: true });
     try {

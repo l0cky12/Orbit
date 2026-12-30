@@ -11,6 +11,10 @@ import { defineTool } from './tools.js';
 async function search(query: string, signal: AbortSignal, route?: ProxyRoute): Promise<string> {
   const url = new URL('https://www.bing.com/search');
   url.search = new URLSearchParams({ format: 'rss', q: query }).toString();
+  return publicLookup(url, signal, route);
+}
+
+export async function publicLookup(url: URL, signal: AbortSignal, route?: ProxyRoute): Promise<string> {
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
     const tunnel = route?.({ host: url.hostname, port: 443 });
     const agent = tunnel ? new Agent({ keepAlive: false }) : false;
@@ -19,12 +23,12 @@ async function search(query: string, signal: AbortSignal, route?: ProxyRoute): P
   });
   if (response.statusCode !== 200) {
     response.destroy();
-    throw new Error(`Search returned HTTP ${response.statusCode}`);
+    throw new Error(`Lookup returned HTTP ${response.statusCode}`);
   }
   let body = '';
   for await (const chunk of response.setEncoding('utf8') as AsyncIterable<string>) {
     body += chunk;
-    if (body.length > 512_000) throw new Error('Search response too large');
+    if (body.length > 512_000) throw new Error('Lookup response too large');
   }
   return body;
 }

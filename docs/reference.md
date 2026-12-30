@@ -219,6 +219,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 
 | Tool | Access | Input |
 |---|---|---|
+| `weather_forecast` | safe | Public `city`, optional two-letter `country` code and `region` name. Open-Meteo supplies the location, current conditions and local daily forecast. |
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
