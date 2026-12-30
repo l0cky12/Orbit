@@ -36,7 +36,7 @@
 .meet-identity > div { min-width: 0; }
 .meet-identity .meet-links { gap: 2px 10px; margin-top: 3px; }
 .meet-video { display: grid; gap: 7px; }
-.meet-video img { width: min(240px, 100%); border-radius: 12px; }
+.meet-video canvas { height: auto; width: min(240px, 100%); border-radius: 12px; }
 .meet-account summary { cursor: pointer; color: var(--accent); }
 .meet-account > :where(:not(:first-child)), .meet-account details > :where(:not(:first-child)) { margin-top: 6px; }
 .meet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--label-size); }

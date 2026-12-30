@@ -244,8 +244,9 @@ export async function guestWindow(options: GuestOptions, guests: string, request
         '--disable-extensions-except=' + extension, '--load-extension=' + extension];
     }
     signal.throwIfAborted();
-    const launch = request.avatarFrame ? avatarBrowser(profile, electron || options.program, args, request.avatarFrame)
+    const launch = request.avatarFrame ? await avatarBrowser(profile, electron || options.program, args, request.avatarFrame)
       : { program: electron || options.program, args, env: {} };
+    signal.throwIfAborted();
     launch.args.push(main ?? 'about:blank');
     const child = spawn(launch.program, launch.args, {
       stdio: electron ? ['ignore', 'ignore', 'ignore', 'ipc'] : 'ignore', cwd: profile, detached: true,

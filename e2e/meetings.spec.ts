@@ -11,7 +11,7 @@ const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasN
 
 async function setup(page: Page) {
   const data = {
-    available: true, guestWindow: false, supportsAvatarVideo: false, canSignIn: true, signingIn: false, hasProfile: false, error: "",
+    available: true, guestWindow: false, supportsAvatarVideo: false, supportsAvatarMotion: false, canSignIn: true, signingIn: false, hasProfile: false, error: "",
     active: null as typeof call | null, history: [] as typeof saved[],
   };
   const joins: unknown[] = [];
@@ -144,7 +144,7 @@ test("changing the Bot’s avatar preserves the guest form and keeps the photo o
 
 test("Add meeting shares the updated photo by default for a background guest", async ({ page }) => {
   const { panel, open, data, field, consent, join, joins } = await setup(page);
-  data.supportsAvatarVideo = data.hasProfile = true;
+  data.supportsAvatarMotion = data.supportsAvatarVideo = data.hasProfile = true;
   await open.click();
   await field.fill(link);
   const share = panel.getByRole("checkbox", { name: "Share avatar as video in Meet" });
@@ -175,13 +175,33 @@ test("Add meeting shares the updated photo by default for a background guest", a
   await join.click();
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
   expect(joins).toHaveLength(1);
-  const frame = Buffer.from((joins[0] as { avatarFrame: string }).avatarFrame, "base64");
-  const area = 640 * 360;
-  expect(frame.length).toBe(area * 3 / 2);
-  const center = 74 * 320 + 160;
-  expect(frame[148 * 640 + 320]).toBeCloseTo(81, -1);
+  const source = (joins[0] as { avatarFrame: { body: string; eyes?: unknown; poses: unknown[] } }).avatarFrame;
+  expect(source.eyes).toBeUndefined();
+  expect(source.poses).toHaveLength(120);
+  const frame = Buffer.from(source.body, "base64");
+  const area = 220 * 220;
+  expect(frame.length).toBe(area * 3);
+  const center = 55 * 110 + 55;
+  expect(frame[110 * 220 + 110]).toBeCloseTo(81, -1);
   expect(frame[area + center]).toBeCloseTo(90, -1);
   expect(frame[area * 5 / 4 + center]).toBeCloseTo(240, -1);
+});
+
+test("reduced motion starts with a still and animation can be switched off independently", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { panel, open, data, field, consent, join, joins } = await setup(page);
+  data.supportsAvatarMotion = data.supportsAvatarVideo = true;
+  await open.click();
+  await field.fill(link);
+  const motion = panel.getByRole("checkbox", { name: "Animate avatar" });
+  await expect(motion).not.toBeChecked();
+  await motion.check();
+  await expect(panel.getByRole("img", { name: "Avatar video preview" })).toBeVisible();
+  await motion.uncheck();
+  await consent.check();
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  expect((joins[0] as { avatarFrame: string }).avatarFrame.length).toBe(460800);
 });
 
 test("avatar opt-out survives a failed join and link edits, then resets for the next meeting", async ({ page }) => {
@@ -401,7 +421,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
       },
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
-      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string; avatarFrame?: string }; muted?: boolean } }) => {
+      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string; avatarFrame?: unknown }; muted?: boolean } }) => {
         if (action.kind === "join") active = guestWindow ? { ...call, status: "guest_window" } : call;
         if (action.kind === "signIn") throw new Error("Unexpected sign-in");
         if (action.kind === "decide") {
@@ -421,7 +441,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
         }
         if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
-        return { available: true, supportsAvatarVideo: guestWindow, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
+        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -620,7 +640,13 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   const preview = card.getByRole("img", { name: "Avatar video preview" });
   await expect(share).toBeChecked();
   await expect(preview).toBeVisible();
-  const before = await preview.getAttribute("src");
+  const motion = card.getByRole("checkbox", { name: "Animate avatar" });
+  await expect(motion).toBeChecked();
+  const pixels = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const first = await pixels();
+  await expect.poll(async () => (await pixels()) !== first).toBe(true);
+  await motion.uncheck();
+  const before = await pixels();
   await card.getByRole("radio", { name: /Automatic/ }).check();
   await expect(share).toBeChecked();
   await card.getByRole("radio", { name: /Assisted/ }).check();
@@ -631,13 +657,23 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(share).toBeChecked();
   await expect(preview).toBeVisible();
-  await expect.poll(async () => (await preview.getAttribute("src")) !== before).toBe(true);
+  await expect(motion).not.toBeChecked();
+  await expect.poll(async () => (await pixels()) !== before).toBe(true);
+  await motion.check();
   await card.screenshot({ path: info.outputPath("avatar-video.png"), animations: "disabled" });
   await card.getByRole("button", { name: "Just take notes" }).click();
   const choice = await page.evaluate(() => Reflect.get(window, "decision").choice);
   expect(choice.entry).toBe("assisted");
-  expect(choice.avatarFrame.length).toBe(460800);
-  expect(Buffer.from(choice.avatarFrame, "base64")[148 * 640 + 320]).toBeGreaterThan(80);
+  const { background, body, eyes, poses } = choice.avatarFrame;
+  expect(background.length).toBe(460800);
+  expect(Buffer.from(body, "base64")[110 * 220 + 110]).toBeGreaterThan(80);
+  expect(eyes.pixels.length).toBe(144 * 60 * 4);
+  expect(poses).toHaveLength(120);
+  expect(Math.min(...poses.map((p: { y: number }) => p.y))).toBeLessThan(25);
+  expect(poses.some((p: { eyeRows: number }) => p.eyeRows < 15)).toBe(true);
+  expect(poses.some((p: { gazeX: number }) => p.gazeX > 8)).toBe(true);
+  expect(poses.some((p: { gazeX: number }) => p.gazeX < -8)).toBe(true);
+  expect(JSON.stringify(choice).length).toBeLessThan(1048576);
   await expect(card).toContainText("check for the avatar before joining");
 });
 
@@ -717,7 +753,7 @@ test("the local guest window submits a chat invitation without an account or man
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
   await expect(card).toContainText("Preparing meeting controls");
   await expect(card).toContainText("Avatar video is selected");
-  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.length)).toBe(460800);
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.poses.length)).toBe(120);
   await expect(card).not.toContainText(/Waiting for the host|Ask to join|Taking notes/);
   await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));
   await expect(card).toContainText("Entering the guest name");

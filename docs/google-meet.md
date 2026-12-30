@@ -32,11 +32,12 @@ Other participants see the guest name in Meet. [Google’s signed-out guest form
 
 ### Share the avatar as video
 
-**Share avatar as video in Meet** starts checked for every supported signed-out meeting on Linux. This includes Assisted, Manual and Automatic entry, background guests and **Add meeting**. The Bot uses a still image labelled **AI note taker** in its video tile. Meet and the host control whether participants see it.
+**Share avatar as video in Meet** starts checked for every supported signed-out meeting on Linux. This includes Assisted, Manual and Automatic entry, background guests and **Add meeting**. The video tile shows the Bot above a fixed **AI note taker** label. Meet and the host control whether participants see it.
 
 1. Review the preview before you approve the invitation or choose **Join meeting**. Only use an image you have permission to share. Google can receive the image as soon as the guest browser opens, before admission.
-2. To join without video, uncheck **Share avatar as video in Meet**. This choice lasts for this invitation or form, even if you edit the avatar, switch entry modes or correct the link.
-3. With video selected, Skydocked tries to start the avatar once on the guest form. In a visible guest window, continue without the microphone and check the preview. You can turn video off in that window. Skydocked leaves it off. The image stays fixed during the call.
+2. Leave **Animate avatar** checked for gentle hops, glances and blinks. Uploaded photos bob without added eyes. The six-second animation loops independently of the desktop window and does not track participants or respond to speech. Uncheck it for a still image. If your system requests reduced motion, the preview starts still.
+3. To join without video, uncheck **Share avatar as video in Meet**. This choice lasts for this invitation or form, even if you edit the avatar, switch entry modes or correct the link.
+4. With video selected, Skydocked tries to start the avatar once on the guest form. In a visible guest window, continue without the microphone and check the preview. You can turn video off in that window. Skydocked leaves it off. Changes to the Bot’s appearance apply to the next call.
 
 The physical camera and microphone stay blocked. Avatar video requires a compatible browser and Bubblewrap at `/usr/bin/bwrap` with user namespaces. If isolation fails, the attempt stops. You can start a new attempt with avatar video unchecked. Saved Google profiles and desktops without Bubblewrap keep video off.
 
@@ -160,7 +161,7 @@ ORBIT_MEET_ELECTRON=/absolute/path/to/electron ORBIT_CHROMIUM=/absolute/path/to/
 
 The Electron check uses an in-page audio stream and a simulated recognizer. To test real local recognition on synthetic English speech, install `espeak-ng` and `/usr/bin/whisper-cli` and add `ORBIT_MEET_WHISPER_MODEL=/absolute/path/to/ggml-base.en.bin` to the command.
 
-The check builds the daemon and runs a private virtual display in a network namespace with only loopback. The browser connects to a local HTTPS fixture. Set `ORBIT_MEET_STARTUP_CHECKS=40` with Electron to check the local proxy on 40 fresh sessions before running the rest of the suite. A disposable profile trusts the fixture certificate. No Google account, meeting link or model key is needed. It checks all three guest entry options, denied device permissions, looping avatar pixels in all three modes with microphone capture denied, respecting a manual video stop, a simulated lookup refusal, waiting, caption corrections, reply consent, the private recap and cleanup. The last checks use the compiled daemon, a temporary database and a simulated model. A pass cannot establish that Google will deliver a request or admit the Bot.
+The check builds the daemon and runs a private virtual display in a network namespace with only loopback. The browser connects to a local HTTPS fixture. Set `ORBIT_MEET_STARTUP_CHECKS=40` with Electron to check the local proxy on 40 fresh sessions before running the rest of the suite. A disposable profile trusts the fixture certificate. No Google account, meeting link or model key is needed. It checks all three guest entry options, denied device permissions, avatar hops and independent eye movement in all three modes with microphone capture denied, respecting a manual video stop, a simulated lookup refusal, waiting, caption corrections, reply consent, the private recap and cleanup. The last checks use the compiled daemon, a temporary database and a simulated model. A pass cannot establish that Google will deliver a request or admit the Bot.
 
 ## Test guest access
 
@@ -192,7 +193,9 @@ Skydocked asks Meet for its English web controls. Google can change the layout o
 
 When `active.status` is `refused`, the guest window is disconnected and `active.warning` explains the refusal. No request is pending. Use `/:id/leave` to close the window and save the original reason in history. No captions or summary are generated.
 
-When the overview includes `supportsAvatarVideo: true`, the desktop sends an optional `avatarFrame` with a signed-out join or invitation decision. This is a single base64-encoded 640×360 I420 frame. Omitting it keeps video off. The response includes `active.avatarVideo: true` when selected. This indicates the requested source and cannot confirm what other participants see.
+When the overview includes `supportsAvatarVideo: true`, the desktop sends an optional `avatarFrame` with a signed-out join or invitation decision. Omitting it keeps video off. A still image uses a single base64-encoded 640×360 I420 frame. With `supportsAvatarMotion: true`, the desktop can instead send a 640×360 background, a 220×220 body, optional 144×60 eyes and 120 bounded poses. The daemon composites these layers at 20 frames per second into a temporary video of about 40 MiB in the disposable guest profile.
+
+The response includes `active.avatarVideo: true` when selected. This indicates the requested source and cannot confirm what other participants see.
 
 The overview includes `guestWindow`. When true, `guestEntry` is the default for approved chat invitations. It can be `assisted`, `manual` or `automatic`. A guest call started with `/join` uses manual entry there. During `active.status = "guest_window"`, the owner completes the form. During automatic entry the status stays `opening` until submission. The optional `active.guestPrompt` indicates the current step, one of `loading`, `media`, `guest`, `name`, `ready` or `sign_in`. During assisted entry, `active.assisted` is true on the guest form. The `ready` prompt means the name matches and the owner still needs to submit. The daemon rejects an entry selection without a guest window or a non-manual selection on a manual-only desktop.
 

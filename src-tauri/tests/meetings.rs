@@ -13,7 +13,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let choice = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t"});
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
     let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
-    let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic"});
+    let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic","avatarFrame":{"background":"scene","body":"bot","poses":[{"x":210,"y":38,"gazeX":-7,"gazeY":2,"eyeRows":60}],"eyes":{"pixels":"eyes","x":38,"y":75}}});
     for (action, expected, body) in [
         (json!({"kind":"overview"}), "GET /v1/meetings/bots/a%2Fb", json!(null)),
         (json!({"kind":"signIn"}), "POST /v1/meetings/bots/a%2Fb/sign-in", json!({})),
@@ -46,6 +46,7 @@ fn meeting_requests_need_an_explicit_choice_and_cannot_name_a_route() {
         json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"account"}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"cancel","avatarFrame":"pixels"}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","avatarFrame":true}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","avatarFrame":{"background":"a","body":"b","poses":[],"file":"bad"}}}),
         json!({"kind":"signIn","url":"https://example.com"}),
         json!({"kind":"notes","id":"r","bot":"other"}),
     ] {

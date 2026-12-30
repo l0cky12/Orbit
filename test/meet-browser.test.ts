@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
-import { avatarBrowser, bubblewrap } from '../src/meet/avatar-video.js';
+import { avatarBrowser, AvatarFrame, bubblewrap } from '../src/meet/avatar-video.js';
 import { launchForMeet } from '../src/meet/browser.js';
 import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
@@ -148,11 +148,11 @@ it.runIf(process.platform === 'linux')('does not start a second browser if the a
   expect(readdirSync(guests)).toEqual([]);
 });
 
-it.runIf(process.platform === 'linux')('mounts just the temporary avatar as the guest video source in a private device tree', ({ expect }) => {
+it.runIf(process.platform === 'linux')('mounts just the temporary avatar as the guest video source in a private device tree', async ({ expect }) => {
   const folder = makeHome().path;
   const file = join(folder, 'avatar.y4m');
   const frame = Buffer.alloc(640 * 360 * 3 / 2, 96);
-  const launch = avatarBrowser(folder, '/usr/bin/chromium', ['--lang=en-US'], frame.toString('base64'));
+  const launch = await avatarBrowser(folder, '/usr/bin/chromium', ['--lang=en-US'], frame.toString('base64'));
   expect(launch.program).toBe('/usr/bin/bwrap');
   expect(launch.args.join(' ')).toContain('--dev /dev --ro-bind ' + file + ' /dev/skydocked-avatar.y4m -- /usr/bin/chromium');
   expect(launch.args).toContain('--use-file-for-fake-video-capture=/dev/skydocked-avatar.y4m');
@@ -161,6 +161,42 @@ it.runIf(process.platform === 'linux')('mounts just the temporary avatar as the 
   const contents = readFileSync(file);
   expect(contents.subarray(0, -frame.length).toString()).toBe('YUV4MPEG2 W640 H360 F5:1 Ip A1:1 C420jpeg\nFRAME\n');
   expect(contents.subarray(-frame.length).equals(frame)).toBe(true);
+});
+
+it('composes a bounded six-second avatar loop with a fixed background, moving body and blinking eyes', async ({ expect }) => {
+  const folder = makeHome().path;
+  const size = 640 * 360 * 3 / 2;
+  const body = Buffer.alloc(220 * 220 * 3, 255);
+  body.fill(90, 0, body.length / 2);
+  body[body.length / 2] = 0;
+  const rest = { x: 210, y: 40, gazeX: 0, gazeY: 0, eyeRows: 60 };
+  const eyes = { x: 38, y: 80, pixels: Buffer.alloc(144 * 60 * 3, 255).toString('base64') };
+  const poses = Array.from({ length: 120 }, () => rest);
+  poses[1] = { ...rest, y: 20, gazeX: 10, eyeRows: 4 };
+  const source = { background: Buffer.alloc(size, 16).toString('base64'), body: body.toString('base64'), eyes, poses };
+  for (const invalid of [
+    { file: '/tmp/other' }, { body: source.body.slice(4) }, { eyes: { ...eyes, x: 77 } },
+    { poses: poses.slice(1) }, { poses: [...poses, rest] },
+    ...[{ x: 300 }, { y: -1 }, { eyeRows: 0 }, { gazeX: 13 }].map(change => ({
+      poses: [{ ...rest, ...change }, ...poses.slice(1)],
+    })),
+  ]) expect(AvatarFrame.safeParse({ ...source, ...invalid }).success).toBe(false);
+  await avatarBrowser(folder, 'chromium', [], source);
+  const header = 'YUV4MPEG2 W640 H360 F20:1 Ip A1:1 C420jpeg\n';
+  const bytes = readFileSync(join(folder, 'avatar.y4m'));
+  expect(bytes.length).toBe(header.length + 120 * (size + 6));
+  expect(bytes.subarray(0, header.length).toString()).toBe(header);
+  for (let i = 0; i < 120; i++) {
+    const start = header.length + i * (size + 6);
+    expect(bytes.subarray(start, start + 6).toString()).toBe('FRAME\n');
+    const pixel = (x: number, y: number) => bytes[start + 6 + y * 640 + x];
+    expect(pixel(320, 300)).toBe(16);
+    expect(pixel(210, poses[i]!.y)).toBe(16);
+    expect(pixel(320, 30)).toBe(i === 1 ? 90 : 16);
+    expect(pixel(250, 130)).toBe(i === 1 ? 90 : 255);
+    expect(pixel(260, 130)).toBe(255);
+    expect(pixel(260, 132)).toBe(i === 1 ? 90 : 255);
+  }
 });
 
 it.runIf(process.platform === 'linux')('cleans up the frame when the avatar browser cannot start', async ({ expect }) => {

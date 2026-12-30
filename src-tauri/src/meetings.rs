@@ -5,6 +5,37 @@ use serde_json::{Value, json};
 use crate::agentd::{ApiError, Client, path_of};
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Eyes {
+    pixels: String,
+    x: u8,
+    y: u8,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AvatarPose {
+    x: u8,
+    y: u8,
+    gaze_x: i8,
+    gaze_y: i8,
+    eye_rows: u8,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum AvatarFrame {
+    Still(String),
+    Animated {
+        background: String,
+        body: String,
+        poses: Vec<AvatarPose>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        eyes: Option<Eyes>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Join {
     link: String,
@@ -13,7 +44,7 @@ pub struct Join {
     use_model: bool,
     replies: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    avatar_frame: Option<String>,
+    avatar_frame: Option<AvatarFrame>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -38,7 +69,7 @@ pub enum Decision {
         #[serde(skip_serializing_if = "Option::is_none")]
         entry: Option<GuestEntry>,
         #[serde(rename = "avatarFrame", skip_serializing_if = "Option::is_none")]
-        avatar_frame: Option<String>,
+        avatar_frame: Option<AvatarFrame>,
     },
     Replies {
         token: String,
@@ -50,7 +81,7 @@ pub enum Decision {
         #[serde(skip_serializing_if = "Option::is_none")]
         entry: Option<GuestEntry>,
         #[serde(rename = "avatarFrame", skip_serializing_if = "Option::is_none")]
-        avatar_frame: Option<String>,
+        avatar_frame: Option<AvatarFrame>,
     },
 }
 

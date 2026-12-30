@@ -1,11 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { untilAborted } from '../abort.js';
 import type { Chromium } from '../browser/chromium.js';
+import type { AvatarSource } from './avatar-video.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
 export type GuestEntry = 'assisted' | 'manual' | 'automatic';
-export type Join = { code: string; name: string; signedIn: boolean; replies: boolean; avatarFrame?: string; entry?: GuestEntry };
+export type Join = { code: string; name: string; signedIn: boolean; replies: boolean; avatarFrame?: AvatarSource; entry?: GuestEntry };
 export type GuestPrompt = 'media' | 'guest' | 'name' | 'sign_in' | 'loading' | 'ready';
 export type Screen =
   | { state: 'guest_window'; prompt: GuestPrompt }

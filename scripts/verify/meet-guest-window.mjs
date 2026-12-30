@@ -138,7 +138,24 @@ try {
   pixels.fill(90, 640 * 360, 640 * 360 * 5 / 4);
   pixels.fill(240, 640 * 360 * 5 / 4);
   const avatarFrame = pixels.toString('base64');
-  const capture = `
+  // Black background, red body and a white eye patch. Exercise all three
+  // planes through getUserMedia and observe a hop plus an independent glance.
+  const layer = (area, y, u, v) => {
+    const data = Buffer.alloc(area * 3, 255);
+    data.fill(y, 0, area);
+    data.fill(u, area, area * 5 / 4);
+    data.fill(v, area * 5 / 4, area * 3 / 2);
+    return data.toString('base64');
+  };
+  const animation = {
+    background: Buffer.alloc(640 * 360 * 3 / 2, 128).fill(16, 0, 640 * 360).toString('base64'),
+    body: layer(220 * 220, 81, 90, 240),
+    eyes: { x: 38, y: 80, pixels: layer(144 * 60, 235, 128, 128) },
+    poses: Array.from({ length: 120 }, (_, i) => ({
+      x: 210, y: i % 16 < 8 ? 20 : 40, gazeX: i % 24 < 12 ? -10 : 10, gazeY: 0, eyeRows: 60,
+    })),
+  };
+  const capture = entry => `
     <video muted autoplay></video>
     <script>
       (async () => {
@@ -154,13 +171,23 @@ try {
         const video = document.querySelector('video');
         video.srcObject = stream;
         await video.play();
-        const ctx = document.createElement('canvas').getContext('2d');
-        for (let i = 0; i < 4; i++) {
+        // Sample beyond the first six seconds too. A frozen last frame
+        // or a stopped file source must fail the camera check.
+        if (${entry === 'automatic'}) await new Promise(resolve => setTimeout(resolve, 6250));
+        const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        ctx.canvas.width = 640;
+        ctx.canvas.height = 360;
+        const positions = new Set();
+        const glances = new Set();
+        for (let i = 0; i < 80 && (positions.size < 2 || glances.size < 2); i++) {
           await new Promise(resolve => video.requestVideoFrameCallback(resolve));
-          ctx.drawImage(video, 0, 0, 1, 1);
-          const [r,g,b] = ctx.getImageData(0, 0, 1, 1).data;
+          ctx.drawImage(video, 0, 0, 640, 360);
+          const [r,g,b] = ctx.getImageData(320, 70, 1, 1).data;
           if (r < 220 || g > 30 || b > 30) return fetch('/wrong-pixel-' + [r,g,b].join('-'));
+          positions.add(ctx.getImageData(320, 30, 1, 1).data[0] > 200);
+          glances.add(ctx.getImageData(248, 140, 1, 1).data[1] > 200);
         }
+        if (positions.size !== 2 || glances.size !== 2) return fetch('/frozen-avatar');
         stream.getTracks().forEach(track => track.stop());
         await fetch('/avatar-frames');
       })().catch(error => fetch('/avatar-error-' + error.name));
@@ -174,11 +201,11 @@ try {
         setTimeout(() => this.ariaLabel = 'Turn on camera', 50);
       "></button>
       <button onclick="fetch('/mic-click')">Turn on microphone</button>
-      ${capture}`, false, entry, avatarFrame);
+      ${capture(entry)}`, false, entry, animation);
     const state = entry === 'automatic' ? 'requesting' : 'guest_window';
     const prompt = entry === 'automatic' ? undefined : entry === 'manual' ? 'name' : 'ready';
     await wait(state, prompt);
-    for (let i = 0; i < 60 && !events.includes('/avatar-frames'); i++) await delay(100);
+    for (let i = 0; i < 130 && !events.includes('/avatar-frames'); i++) await delay(100);
     await wait(state, prompt);
     assert(events.includes('/access-denied-granted') && events.includes('/mic-NotAllowedError') &&
       events.includes('/avatar-frames') && !events.includes('/mic-click'), events.join(', '));
@@ -208,7 +235,7 @@ try {
   await wait('guest_window', 'name');
   assert.equal(events.filter(event => event === '/toggle').length, 1);
   await close();
-  console.info('Isolated avatar video frames and denied microphone verified');
+  console.info('Isolated avatar bounce, gaze and denied microphone verified');
   // A user can interact with a visible automatic window between two reads.
   // Neither that nor a second press on an unchanged form may send a second knock.
   for (const submit of ['auto', 'click', 'enter', 'enter-again', 'disabled']) {
@@ -677,7 +704,7 @@ try {
     assert.deepEqual(events.filter(url => url.startsWith('/reply')), replies ? ['/reply-hello'] : []);
     assert(!events.includes('/unsafe'));
   }
-  await verifyInvitations(browser, avatarFrame, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
+  await verifyInvitations(browser, animation, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
     const win = focusWindow();
     x('mousemove', '--window', win, '180', '450', 'click', '1');
     x('type', '--delay', '5', 'Pip (AI Bot) - transcribing');

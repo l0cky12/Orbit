@@ -374,7 +374,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       }
       await expect(join({ avatarFrame })).rejects.toThrow('signed-out');
       room.supportsAvatarVideo = true;
-      expect((await view()).supportsAvatarVideo).toBe(true);
+      expect(await view()).toMatchObject({ supportsAvatarVideo: true, supportsAvatarMotion: true });
       room.guestWindow = true;
       room.profiles.add('bot-sam');
       room.rest = { state: 'guest_window', prompt: 'name' };
@@ -384,11 +384,16 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await expect(decide(offer, { avatarFrame: 'invalid' })).rejects.toThrow();
       await expect(decide(offer, { mode: 'cancel', avatarFrame })).rejects.toThrow();
       expect(room.opened).toHaveLength(0);
-      await decide(offer, { avatarFrame, entry });
-      expect(room.opened[0]?.avatarFrame === avatarFrame).toBe(true);
+      const source = entry === 'automatic' ? {
+        background: avatarFrame, body: Buffer.alloc(220 * 220 * 3).toString('base64'),
+        poses: Array.from({ length: 120 }, () => ({ x: 210, y: 38, gazeX: 0, gazeY: 0, eyeRows: 60 })),
+      } : avatarFrame;
+      await decide(offer, { avatarFrame: source, entry });
+      expect(room.opened[0]?.avatarFrame).toEqual(source);
       const current = await view();
       expect(current.active?.avatarVideo).toBe(true);
       expect(JSON.stringify(current).includes(avatarFrame)).toBe(false);
+      expect(JSON.stringify(current)).not.toContain('poses');
       await leave(offer.id);
       await finish();
       const next = await join();

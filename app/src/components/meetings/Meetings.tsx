@@ -144,7 +144,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   const [useProfile, setUseProfile] = useState(false);
   if (useProfile && !data.hasProfile) setUseProfile(false);
   const signedIn = data.hasProfile && useProfile;
-  const video = useAvatarVideo(bot.id, !!data.supportsAvatarVideo && !signedIn && data.available && !!link.trim(), busy);
+  const video = useAvatarVideo(bot.id, !!data.supportsAvatarVideo && !signedIn && data.available && !!link.trim(), busy, data.supportsAvatarMotion);
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
@@ -412,7 +412,7 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const [code, setCode] = useState(codes.length === 1 ? codes[0]! : "");
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
-  const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, busy);
+  const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, busy, data.supportsAvatarMotion);
   const disabled = busy || !code || data.signingIn || video.blocked;
   const choose = (mode: "notes" | "replies") => void tracker.refresh({
     kind: "decide", id, choice: { mode, token, code, useModel: true, ...(canChoose && { entry }), ...video.options },

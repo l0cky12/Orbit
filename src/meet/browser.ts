@@ -8,7 +8,7 @@ import { startPublicProxy } from '../browser/proxy.js';
 import { isProgram } from '../cli-runner.js';
 import { meetFolder } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
-import { avatarBrowser, bubblewrap } from './avatar-video.js';
+import { avatarBrowser, bubblewrap, type AvatarSource } from './avatar-video.js';
 import { guestWindow, type GuestOptions } from './guest-window.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
@@ -26,7 +26,7 @@ export type MeetBrowser = {
 const isFull = (program: string) => !basename(program).includes('headless');
 const hasDesktop = () => !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 
-export async function launchForMeet(options: ChromiumOptions, profile: string, keep: boolean, avatarFrame?: string) {
+export async function launchForMeet(options: ChromiumOptions, profile: string, keep: boolean, avatarFrame?: AvatarSource) {
   if (keep && avatarFrame) throw new Error('Avatar video requires a disposable guest profile');
   const isOrdinary = process.platform === 'linux' && isFull(options.program);
   const flags = ['--disable-background-mode', '--lang=en-US', '--deny-permission-prompts', '--autoplay-policy=no-user-gesture-required'];

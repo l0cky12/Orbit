@@ -51,7 +51,7 @@ export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; 
 /** `window` has the variables of the screen that shows it. */
 type Session = {
   profile: string; keep: boolean; isOrdinary?: boolean; window?: Record<string, string>; flags?: string[];
-  isolate?: () => { program: string; args: string[]; env: Record<string, string> };
+  isolate?: () => Promise<{ program: string; args: string[]; env: Record<string, string> }>;
 };
 
 const removeProfile = (profile: string) =>
@@ -81,7 +81,7 @@ export async function launchChromium({ program, args, home, logger, isAllowed, r
   let proxy: Awaited<ReturnType<typeof startPublicProxy>>;
   try {
     if (!session?.keep) installCAs(profile, trustedCAs(home));
-    launch = session?.isolate?.() ?? { program, args, env: {} };
+    launch = await session?.isolate?.() ?? { program, args, env: {} };
     proxy = await startPublicProxy(isAllowed, route);
   } catch (error) {
     if (!session?.keep) await removeProfile(profile);

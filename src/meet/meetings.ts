@@ -4,6 +4,7 @@ import type { Logger } from '../logger.js';
 import type { Agent } from '../multi-agent/roster.js';
 import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
+import type { AvatarSource } from './avatar-video.js';
 import type { MeetBrowser } from './browser.js';
 import { Meeting, type News, type Result } from './meeting.js';
 import type { GuestEntry } from './tab.js';
@@ -16,7 +17,7 @@ type Options = {
   secrets: Pick<Secrets, 'redact' | 'redactDeep'>;
   logger: Logger;
 };
-type Start = { code: string; avatarFrame?: string; entry?: GuestEntry; signedIn: boolean; replies: boolean; useModel: boolean };
+type Start = { code: string; avatarFrame?: AvatarSource; entry?: GuestEntry; signedIn: boolean; replies: boolean; useModel: boolean };
 type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
 const STOPPED = 'The meeting stopped unexpectedly. These notes may be incomplete.';
 const ACCOUNT_MS = 10 * 60_000;
@@ -55,7 +56,7 @@ export class Meetings {
     return {
       available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
       ...(browser.guestWindow && { guestEntry }),
-      ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true }),
+      ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true, supportsAvatarMotion: true }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
     };

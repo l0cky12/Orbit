@@ -1,5 +1,7 @@
+import type { AvatarSource } from "./avatar-motion";
+
 export interface JoinMeeting {
-  avatarFrame?: string;
+  avatarFrame?: AvatarSource;
   link: string;
   consent: boolean;
   useModel: boolean;
@@ -19,7 +21,7 @@ export type GuestEntry = "assisted" | "manual" | "automatic";
 
 export type MeetingDecision =
   | { mode: "cancel" }
-  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; avatarFrame?: string; entry?: GuestEntry };
+  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; avatarFrame?: AvatarSource; entry?: GuestEntry };
 
 export type MeetingAction =
   | { kind: "decide"; id: string; choice: MeetingDecision }
@@ -57,6 +59,7 @@ export interface PastMeeting {
 
 export interface Meetings {
   supportsAvatarVideo?: boolean;
+  supportsAvatarMotion?: boolean;
   guestWindow?: boolean;
   guestEntry?: GuestEntry;
   offer?: MeetingOffer | null;
