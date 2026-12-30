@@ -104,7 +104,7 @@ function useDetailsFocus(open: boolean) {
       return;
     }
     if (!here?.closest("#details")) return;
-    (opener.current?.isConnected ? opener.current : document.getElementById("identity"))?.focus();
+    (opener.current?.isConnected ? opener.current : document.getElementById("call-open") ?? document.getElementById("identity"))?.focus();
   }, [open]);
 }
 

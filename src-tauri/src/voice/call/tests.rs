@@ -62,7 +62,7 @@ impl Computer {
 
     async fn call(&self) -> (File, mpsc::UnboundedReceiver<CallEvent>) {
         let (send, receive) = mpsc::unbounded_channel();
-        let filtered = self.voice.start_call(17, self.engine(), &[], move |event| send.send(event).is_ok()).await.unwrap();
+        let filtered = self.voice.start_call(17, self.engine(), &[], move |event| send.send(event).is_ok(), |_| {}).await.unwrap();
         assert!(!filtered);
         let pcm = timeout(LIMIT, File::options().write(true).open(self.path("parec.pcm"))).await.unwrap().unwrap();
         (pcm, receive)
@@ -225,6 +225,28 @@ async fn mute_discards_audio_and_the_in_flight_transcription() {
 }
 
 #[tokio::test]
+async fn the_window_gets_the_loudness_of_the_microphone_until_it_is_muted() {
+    let computer = Computer::new("echo 'two words'");
+    let (send, mut levels) = mpsc::unbounded_channel();
+    let show = move |level| send.send(level).unwrap();
+    computer.voice.start_call(17, computer.engine(), &[], |_| true, show).await.unwrap();
+    let mut pcm = timeout(LIMIT, File::options().write(true).open(computer.path("parec.pcm"))).await.unwrap().unwrap();
+    // The recorder opens with one quiet frame, so the first pair is half silence and the second one is all voice.
+    write(&mut pcm, &voice_frames(3)).await;
+    for _ in 0..2 {
+        let level = timeout(LIMIT, levels.recv()).await.unwrap().unwrap();
+        assert!((level - 3500.0 / 32768.0 / 2_f32.sqrt()).abs() < 0.002, "{level}");
+    }
+    write(&mut pcm, &[0; FRAME_BYTES * 2]).await;
+    assert_eq!(timeout(LIMIT, levels.recv()).await.unwrap(), Some(0.0));
+    computer.voice.mute_call(17, true);
+    write(&mut pcm, &voice_frames(4)).await;
+    assert!(timeout(GAP, levels.recv()).await.is_err());
+    computer.voice.stop_call(17).await;
+    assert_eq!(levels.recv().await, None);
+}
+
+#[tokio::test]
 async fn false_onset_and_empty_recognition_keep_the_call_open() {
     let computer = Computer::new("echo '[BLANK_AUDIO]'");
     let (mut pcm, mut events) = computer.call().await;
@@ -244,7 +266,7 @@ async fn false_onset_and_empty_recognition_keep_the_call_open() {
 async fn the_call_lease_covers_dictation_tests_and_restart() {
     let computer = Computer::new("echo 'two words'");
     computer.voice.start_test(17, &[]).await.unwrap();
-    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true).await.unwrap_err();
+    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true, |_| {}).await.unwrap_err();
     assert!(refused.contains("already in use"));
     computer.voice.cancel(17);
 
@@ -265,7 +287,7 @@ async fn the_call_lease_covers_dictation_tests_and_restart() {
 async fn recorder_permission_failure_rejects_start_and_releases_the_lease() {
     let computer = Computer::new("echo 'two words'");
     computer.program("parec", "echo 'Permission denied' >&2; exit 1");
-    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true).await.unwrap_err();
+    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true, |_| {}).await.unwrap_err();
     assert!(refused.contains("Permission denied"));
     computer.program("parec", RECORDER);
     let (_pcm, _) = computer.call().await;
@@ -276,7 +298,7 @@ async fn recorder_permission_failure_rejects_start_and_releases_the_lease() {
 async fn stop_while_the_recorder_is_opening_cancels_start() {
     let computer = Computer::new("echo 'two words'");
     computer.program("parec", "touch \"$0.starting\"; exec sleep 60");
-    let start = computer.voice.start_call(17, computer.engine(), &[], |_| panic!("a cancelled call sent an event"));
+    let start = computer.voice.start_call(17, computer.engine(), &[], |_| panic!("a cancelled call sent an event"), |_| {});
     let stop = async {
         computer.wait_for_file("parec.starting").await;
         computer.voice.stop_call(17).await;
