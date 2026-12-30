@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, branch]
+        variant: [fixed]
         try: [1, 2, 3, 4]
     runs-on: windows-2025
     timeout-minutes: 20
@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ matrix.variant == 'main' && 'ce29cb402d6639b4db64057e2338d3c2c0ea237d' || '2240b9bd1fa8b232733a699c747d787ebbf8fab6' }}
+          ref: 94ae3188a7e9d4f33629747799f22b08d1729d79
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
@@ -30,26 +30,6 @@ jobs:
           go-version-file: sidecar/tailnet/go.mod
           cache-dependency-path: sidecar/tailnet/go.sum
       - run: npm ci
-      - if: matrix.variant == 'old-storage'
-        shell: bash
-        run: |
-          rm sidecar/tailnet/cmd/orbit-storage/serve_windows.go
-          git checkout ce29cb402d6639b4db64057e2338d3c2c0ea237d -- src/windows-storage.ts sidecar/tailnet/cmd/orbit-storage
-      - shell: bash
-        env:
-          VARIANT: ${{ matrix.variant }}
-        run: |
-          cat > "$RUNNER_TEMP/patch.cjs" <<'PATCH'
-          const { readFileSync, writeFileSync, appendFileSync } = require('node:fs');
-          const edit = (file, from, to) => { const text = readFileSync(file, 'utf8'); if (!text.includes(from)) throw new Error(file + ' has no ' + from); writeFileSync(file, text.replace(from, () => to)); };
-          // Says what the command did, with times.
-          edit('test/confinement.test.ts', "    const finished = session.approveAll();\n    await until('both children to start', async () => (await sleepers(nap)).length === 2);\n    await finished;\n    expect((await session.results())[0]).toMatchObject({ status: 'error'",
-            "    const t0 = Date.now(); const say = (text) => process.stderr.write('PROBE ' + (Date.now() - t0) + ' ' + text + '\\n');\n    const finished = session.approveAll().then((view) => { say('command ended'); return view; });\n    await until('both children to start', async () => { const from = Date.now(); const two = (await sleepers(nap)).length; say('sleepers ' + two + ' lookups took ' + (Date.now() - from)); return two === 2; }).catch(async (error) => { say(JSON.stringify((await session.results())[0])); throw error; });\n    await finished;\n    expect((await session.results())[0]).toMatchObject({ status: 'error'");
-          if (process.env.VARIANT === 'await-check') edit('src/daemon.ts', '  const readyForBots = async () => {', '  await tools.settled;\n  const readyForBots = async () => {');
-          if (process.env.VARIANT === 'old-storage') appendFileSync('src/windows-storage.ts', '\nexport const startWindowsStorage = () => {};\n');
-          PATCH
-          sed -i 's/\r$//' test/confinement.test.ts src/daemon.ts
-          node "$RUNNER_TEMP/patch.cjs"
       - shell: pwsh
         run: |
           {
