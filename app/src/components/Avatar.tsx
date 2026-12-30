@@ -109,7 +109,7 @@ const REACH = 7;
 
 const TRACKED = params.frozen ? "dialog .avatar[data-track]" : ".avatar[data-track]";
 
-export function followPointer({ clientX, clientY }: PointerEvent) {
+export function followPointer({ clientX, clientY }: Pick<PointerEvent, "clientX" | "clientY">) {
   for (const el of document.querySelectorAll<HTMLElement>(TRACKED)) {
     const box = el.getBoundingClientRect();
     const dx = clientX - (box.left + box.width / 2);

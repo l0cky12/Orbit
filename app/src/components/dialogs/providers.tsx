@@ -75,7 +75,7 @@ export function useLiveProviders() {
 }
 
 /** In Skydocked Home the providers belong to the Skydocked Cloud box, which has no CLI to sign in to or install. */
-const HOME_KEYS = "In Skydocked Home, API keys you enter here are stored on your Skydocked Cloud box. Keys on a local Skydocked stay on that computer and never transfer when you move.";
+export const HOME_KEYS = "In Skydocked Home, API keys you enter here are stored on your Skydocked Cloud box. Keys on a local Skydocked stay on that computer and never transfer when you move.";
 const HOME_CLI = "A Skydocked Cloud box does not support CLI sign-in or install. Use an API key.";
 
 export function Providers() {

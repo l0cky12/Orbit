@@ -82,7 +82,7 @@ test.describe("Skydocked accessibility", () => {
 
     await openOnboarding(page);
     const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
-    await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeFocused();
+    await expect(wizard.getByRole("textbox", { name: "Your name" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(wizard).toHaveCount(0);
   });

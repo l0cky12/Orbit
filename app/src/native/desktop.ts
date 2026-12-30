@@ -17,7 +17,9 @@ import { placeOfRun } from "./routines";
 
 export const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
 export const useDesktopStatus = () => useStore(desktop, ({ status }) => status);
-export const useIsReachable = () => useStore(desktop, ({ status }) => !isNative || status?.agentd.state === "connected");
+const reaches = ({ status }: { readonly status: DesktopStatus | null }) => !isNative || status?.agentd.state === "connected";
+export const isReachable = () => reaches(desktop.get());
+export const useIsReachable = () => useStore(desktop, reaches);
 
 let asked = 0;
 export async function refreshStatus() {

@@ -1,27 +1,69 @@
 .dialog.dialog-onboarding { width: 600px; }
-.onboarding { display: flex; flex-direction: column; max-height: calc(100vh - 26px); }
-.onboarding > header { padding: 30px 60px 18px 30px; }
-.onboarding h2 { display: flex; align-items: center; gap: 10px; outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
-.onboarding > header p { margin-top: 4px; color: var(--text-soft); font-size: 14px; }
-.onboarding > header .link-button { color: var(--accent); font-size: inherit; text-decoration: underline; }
+.onboarding { position: relative; display: flex; flex-direction: column; max-height: calc(100vh - 26px); }
+/* Both pages are equally tall, so the Bot and the buttons stay where they are. */
+.onboarding[data-new] { height: 660px; }
+.onboarding > header { display: flex; align-items: center; gap: 18px; padding: 28px 60px 20px 30px; }
+.onboarding > header > div:last-child { flex: 1; min-width: 0; }
+.onboarding h2 { outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
+.onboarding-title { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.onboarding > header p { margin-top: 4px; color: var(--text-soft); font-size: 14px; overflow-wrap: anywhere; }
+
+.onboarding-host { position: relative; flex: none; width: 76px; height: 76px; }
+.onboarding-host .avatar-shape { transition: fill 200ms ease; }
+.onboarding-sparks i { position: absolute; top: calc(50% - 3.5px); left: calc(50% - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: var(--tone); opacity: 0; }
+.onboarding-sparks i:nth-child(3n) { background: var(--bot-amber); }
+.onboarding-sparks i:nth-child(3n + 1) { background: var(--bot-teal); }
+
+.onboarding-sparks i:nth-child(1) { --turn: 8; }
+.onboarding-sparks i:nth-child(2) { --turn: 44; }
+.onboarding-sparks i:nth-child(3) { --turn: 79; }
+.onboarding-sparks i:nth-child(4) { --turn: 118; }
+.onboarding-sparks i:nth-child(5) { --turn: 150; }
+.onboarding-sparks i:nth-child(6) { --turn: 186; }
+.onboarding-sparks i:nth-child(7) { --turn: 221; }
+.onboarding-sparks i:nth-child(8) { --turn: 255; }
+.onboarding-sparks i:nth-child(9) { --turn: 293; }
+.onboarding-sparks i:nth-child(10) { --turn: 330; }
+.onboarding-progress { position: absolute; inset: 0 0 auto; height: 3px; background: var(--tone); transform: scaleX(var(--progress)); transform-origin: left; transition: transform 420ms var(--ease-out), background-color 200ms ease; }
+
+.onboarding h3 { color: var(--text-soft); font-size: var(--label-size); font-weight: var(--weight-regular); line-height: var(--label-line); }
+.onboarding-about { display: grid; gap: 18px; padding-bottom: 8px; }
+.onboarding-about h3 { padding: 0 0 7px 14.5px; }
+.onboarding-names { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.onboarding-names small { display: block; padding: 6px 14.5px 0; color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); }
+.onboarding-topics { display: flex; flex-wrap: wrap; gap: 8px; }
+.onboarding-topics .pill { height: 32px; padding: 0 11px; }
+.onboarding-topics .pill[aria-pressed="true"], .onboarding-topics .pill[aria-pressed="true"]:hover { border-color: var(--text-soft); background: color-mix(in srgb, var(--tone) 24%, transparent); }
 .onboarding-body { flex: 1; min-height: 0; padding: 0 30px 6px; }
 .onboarding > footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 30px 24px; }
 .onboarding > footer .pill:first-child { margin-right: auto; }
 
-.onboarding .providers header { padding: 0 15px 7px; }
-.onboarding .providers h3 { color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
-.onboarding-key { margin-top: 18px; }
-.onboarding-key summary { width: fit-content; border-radius: 6px; color: var(--text-soft); font-size: 14px; line-height: 20px; }
-.onboarding-key summary:hover { color: var(--text); }
-.onboarding-key > :not(summary) { margin-top: 12px; }
+.onboarding .providers > header { padding: 0 15px 7px; }
+.onboarding .provider-row b { font-weight: var(--weight-medium); }
+
+.onboarding-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; }
+.onboarding-status > [role="status"] { flex: 1 1 260px; }
+.onboarding-status b { font-weight: var(--weight-medium); }
+.onboarding-status[data-tone="good"] b { color: var(--good); }
+.onboarding-status[data-tone="bad"] b { color: var(--danger); }
+.onboarding-status p { color: var(--text-soft); }
+.onboarding-status .picker-trigger { max-width: 100%; padding: 0 11px; background: var(--composer-button-fill); color: var(--text); font-size: 13px; }
+.onboarding-status > .onboarding-more { flex-basis: 100%; margin: 0; padding: 0; }
+
+.onboarding-more { margin-top: 14px; padding: 0 15px; }
+.onboarding-more summary { width: fit-content; border-radius: 6px; color: var(--text-soft); font-size: 14px; line-height: 20px; }
+.onboarding-more summary:hover { color: var(--text); }
+.onboarding-more > :not(summary) { margin-top: 10px; }
+.onboarding-more ul { padding-left: 0; color: var(--text-soft); font-size: 13px; line-height: 21px; }
+.onboarding-more code { overflow-wrap: anywhere; font: 12px/17px var(--font-mono); user-select: text; }
 .onboarding-brands { display: flex; flex-wrap: wrap; gap: 8px; }
 .onboarding-brands .pill[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
-
-.onboarding [data-check] > .onboarding-note { margin: 0 0 12px; }
-.onboarding .onboarding-note .picker-trigger { max-width: 100%; padding: 0 11px; background: var(--composer-button-fill); color: var(--text); font-size: 13px; }
-.onboarding .onboarding-note p { margin: 0; font-size: 13px; line-height: 19px; }
-.onboarding .onboarding-note .picker-trigger + p { margin-top: 8px; }
-.onboarding-command { display: block; margin: 10px 0 8px; padding: 9px 12px; overflow-wrap: anywhere; border-radius: 10px; background: var(--field); font-size: 12px; user-select: text; }
+.onboarding .onboarding-more p, .onboarding .onboarding-hint { font-size: 13px; line-height: 19px; }
+.onboarding .onboarding-more p.key-trouble { color: var(--danger); }
+.onboarding-more .onboarding-command { display: block; padding: 9px 12px; border-radius: 10px; background: var(--field); }
+.onboarding .onboarding-hint .link-button, .onboarding .onboarding-more p .link-button, .onboarding .onboarding-home .link-button { color: var(--accent); font-size: inherit; text-decoration: underline; }
+.onboarding .onboarding-home { margin-top: 18px; padding: 0 15px; }
+.onboarding .providers > .onboarding-home:first-child { margin-top: 0; }
 
 .demo-bar {
   position: fixed; top: 64px; left: 50%; z-index: 4; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 6px 14px; border: 1px solid var(--menu-border);
@@ -30,14 +72,60 @@
 .demo-bar .link-button { color: var(--accent); }
 
 @media (max-width: 620px) {
-  .onboarding > header { padding: 22px 56px 14px 18px; }
+  .onboarding > header { gap: 14px; padding: 20px 50px 14px 18px; }
+  .onboarding h2 { font-size: 22px; line-height: 27px; }
+  .onboarding-names { grid-template-columns: 1fr; }
   .onboarding-body { padding: 0 18px 6px; }
   .onboarding > footer { padding: 14px 18px 18px; }
-  .onboarding > footer .pill { flex: 1; }
-  .onboarding > footer .pill:first-child { flex-basis: 100%; order: 1; margin: 0; }
+  .onboarding > footer .pill { flex: 1; margin: 0; }
 }
 
 .setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-bottom: 8px; padding: 8px 14px; border: 1px solid var(--composer-border); border-radius: 13px; background: var(--bg-center); color: var(--text-soft); font-size: var(--label-size); }
 .setup-bar > span { flex: 1; min-width: max-content; }
 .setup-bar .link-button { color: var(--accent); }
 .setup-bar .link-button:hover { text-decoration: underline; }
+
+.starters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.starters .pill { height: 32px; padding: 0 13px; }
+
+/* Setup is seen once, so it may move more than the rest of the app. Only opacity and transform change, and nothing waits for a motion to end. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-frozen]) {
+    .onboarding[data-new] .onboarding-host { animation: host-arrive 520ms var(--ease-out) 60ms backwards; }
+    .onboarding-title, .onboarding-news { animation: line-in 260ms var(--ease-out) backwards; }
+    .onboarding[data-page="accounts"][data-new] { --from-x: 26px; }
+    .onboarding[data-page="about"] { --from-y: 12px; }
+    .onboarding-about > *, .onboarding[data-new] .onboarding-status { animation: part-in 340ms var(--ease-out) backwards; }
+    .onboarding[data-new] .providers > * { animation: part-in 340ms var(--ease-out) 110ms backwards; }
+    .onboarding[data-new] .provider { animation: part-in 340ms var(--ease-out) backwards; }
+    .onboarding-about > :nth-child(1) { animation-delay: 90ms; }
+    .onboarding-about > :nth-child(2) { animation-delay: 140ms; }
+    .onboarding-about > :nth-child(3) { animation-delay: 180ms; }
+    .onboarding .provider:nth-child(1) { animation-delay: 90ms; }
+    .onboarding .provider:nth-child(2) { animation-delay: 130ms; }
+    .onboarding .provider:nth-child(3) { animation-delay: 160ms; }
+    .onboarding .provider:nth-child(n + 4) { animation-delay: 185ms; }
+    .onboarding .provider-chip[data-tone="good"], .onboarding > footer [data-action="onboarding-done"].is-solid { animation: settle-in 320ms var(--ease-out); }
+    .onboarding-topics .pill { transition: background-color 160ms ease, border-color 160ms ease, transform var(--time-press) var(--ease-out); }
+    .onboarding-sparks i { animation: spark 760ms var(--ease-out) calc(var(--turn) * 0.12ms) both; }
+    /* They are there before setup closes, and come in when the user can see them. */
+    body:not(:has(.dialog-onboarding[open])) .starters .pill { animation: line-in 300ms var(--ease-out) backwards; }
+    body:not(:has(.dialog-onboarding[open])) .starters .pill:nth-child(1) { animation-delay: 160ms; }
+    body:not(:has(.dialog-onboarding[open])) .starters .pill:nth-child(2) { animation-delay: 210ms; }
+    body:not(:has(.dialog-onboarding[open])) .starters .pill:nth-child(3) { animation-delay: 250ms; }
+    body:not(:has(.dialog-onboarding[open])) .starters .pill:nth-child(n + 4) { animation-delay: 280ms; }
+  }
+}
+@keyframes host-arrive {
+  0% { opacity: 0; transform: translateY(26px) scale(0.86); }
+  55% { opacity: 1; transform: translateY(-5px) scale(1.03); }
+  100% { transform: none; }
+}
+@keyframes part-in { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
+@keyframes line-in { from { opacity: 0; transform: translateY(7px); } }
+@keyframes settle-in { from { transform: scale(0.94); } }
+@keyframes spark {
+  0% { opacity: 0; transform: rotate(calc(var(--turn) * 1deg)) translateY(-30px) scale(0.5); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(calc(var(--turn) * 1deg)) translateY(-60px) scale(0.9); }
+}

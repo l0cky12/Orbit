@@ -7,7 +7,7 @@ import { focusComposer } from "../../ui/actions";
 import { interview, useQuestion } from "../../ui/interview";
 import { providers, useChoice, useProviders } from "../../ui/models";
 import { useWorld } from "../../ui/session";
-import { openSettings } from "../dialogs/settings";
+import { openOnboarding } from "./Onboarding";
 
 export function useNoProvider({ selection }: Bot, isBusy = false): boolean {
   const { overview } = useProviders();
@@ -39,10 +39,11 @@ function InterviewBar({ question }: { question: number }) {
   );
 }
 
-export const NoProvider = ({ onOpen }: { onOpen: () => void }) => (
+/** Quick Chat has no room for the wizard, so it sends the user to Provider settings in the main window. */
+export const NoProvider = ({ onOpen, action = "Open Provider settings" }: { onOpen: () => void; action?: string }) => (
   <div className="setup-bar" id="no-provider" role="status">
-    <span>No provider set up</span>
-    <button className="link-button" data-action="open-providers" onClick={onOpen}>Open Provider settings</button>
+    <span>Connect an AI account to get answers</span>
+    <button className="link-button" data-action="open-providers" onClick={onOpen}>{action}</button>
   </div>
 );
 
@@ -60,7 +61,7 @@ export function useSetup(bot: Bot): Setup {
 export function SetupBars({ noProvider, question }: Setup) {
   return (
     <>
-      {noProvider && <NoProvider onOpen={() => openSettings("providers")} />}
+      {noProvider && <NoProvider onOpen={() => openOnboarding()} action="Set up" />}
       {question !== null && <InterviewBar question={question} />}
     </>
   );
