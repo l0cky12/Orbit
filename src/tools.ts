@@ -113,6 +113,8 @@ export class ToolRegistry {
   readonly #builtIn: Map<string, BuiltInTool>;
   readonly #mcp: McpServers;
   readonly #rules: ToolRules;
+  /** Ends once every tool that was announced with `addLater` is here or will not come. */
+  settled = Promise.resolve();
 
   constructor(builtIn: BuiltInTool[], mcp: McpServers, rules: ToolRules = NO_RULES) {
     this.#builtIn = new Map(builtIn.map((tool) => [tool.spec.name, tool]));
@@ -124,6 +126,11 @@ export class ToolRegistry {
 
   add(tools: BuiltInTool[]): void {
     for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
+  }
+
+  /** Until the promise ends, `find` does not know these tools and `specs` waits. */
+  addLater(tools: Promise<BuiltInTool[]>): void {
+    this.settled = Promise.all([this.settled, tools]).then(([, added]) => this.add(added));
   }
 
   ruleFor(name: string): Rule | null {
@@ -148,6 +155,7 @@ export class ToolRegistry {
   }
 
   async specs(): Promise<ToolSpec[]> {
+    await this.settled;
     return [...[...this.#builtIn.values()].filter((tool) => tool.local && tool.isOffered).map((tool) => tool.spec), ...(await this.#mcp.listTools())];
   }
 }
@@ -184,10 +192,61 @@ function linesWith(text: string, wanted: string, limitBytes: number): string {
 
 const ADDS_MEMORY = 'adds to long-term memory, which every later session reads';
 
-export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource; canRunCommands: boolean; commandProxy?: string }): BuiltInTool[] {
-  const { config, workspace, secrets, memory, skills, availableSkills, canRunCommands, commandProxy } = deps;
-  const captureBytes = () => config.outputLimitBytes + secrets.longestForm;
-  const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
+const outputOf = ({ outputLimitBytes }: Config, secrets: Secrets) => ({
+  captureBytes: () => outputLimitBytes + secrets.longestForm,
+  show: (captured: Captured) => render(captured, outputLimitBytes, secrets),
+});
+
+/** `isLocal` only once the sandbox of this computer passed its check. A Bot on another computer has these tools either way. */
+export function commandTools({ config, workspace, secrets, isLocal, commandProxy }: { config: Config; workspace: Workspace; secrets: Secrets; isLocal: boolean; commandProxy?: string }): BuiltInTool[] {
+  const { captureBytes, show } = outputOf(config, secrets);
+  const path = z.string().min(1).describe('Path relative to the workspace');
+  return COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
+    defineTool({
+      name,
+      description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+      boxDescription: `Run one program in the workspace. There is no shell: pass each argument separately. ${SEEN_ON_LINUX} ${network ? 'It can reach the internet. If the program does not need the network, call run_command instead.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+      schema: z.strictObject({
+        program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
+        args: z.array(z.string()).default([]),
+        cwd: path.default('.'),
+        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
+        timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
+      }),
+      access: 'needs_approval',
+      approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
+      check: (input) => checkCommand(workspace, input),
+      isLocal,
+      run: async (input, context) => {
+        const { cwd, program } = checkCommand(workspace, input);
+        const result = await runCommand({
+          program,
+          args: input.args,
+          cwd,
+          env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: WINDOWS ? WINDOWS_WORKSPACE : workspace.root, LANG: 'C.UTF-8', ...input.env },
+          home: config.home,
+          workspace: workspace.root,
+          network,
+          ...(network && commandProxy && { proxySocket: commandProxy }),
+          timeoutMs: input.timeoutMs,
+          captureBytes: captureBytes(),
+          signal: context.signal,
+        });
+        const { outcome } = result;
+        const summary =
+          outcome.kind === 'exited' ? `exit code ${outcome.code}` : outcome.kind === 'timed_out' ? `killed after ${input.timeoutMs} ms` : `killed by ${outcome.signal}`;
+        return {
+          status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
+          output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
+        };
+      },
+    }),
+  );
+}
+
+export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; skills: SkillStore; availableSkills: SkillSource }): BuiltInTool[] {
+  const { config, workspace, secrets, memory, skills, availableSkills } = deps;
+  const { captureBytes, show } = outputOf(config, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
   // Mark only results that include a pack so access changes leave other tools alone.
   const skillOutput = (text: string | Captured, includesPack: boolean, scope: Scope, before: string | undefined): ToolOutput => {
@@ -256,47 +315,6 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
         return { status: 'ok', output: `wrote ${Buffer.byteLength(content)} bytes to ${input.path}` };
       },
     }),
-    ...COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
-        defineTool({
-          name,
-          description: `Run one program in the workspace. There is no shell: pass each argument separately. ${WHAT_A_COMMAND_SEES} ${network && commandProxy ? 'It can use the public internet through an HTTP proxy.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
-          boxDescription: `Run one program in the workspace. There is no shell: pass each argument separately. ${SEEN_ON_LINUX} ${network ? 'It can reach the internet. If the program does not need the network, call run_command instead.' : networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
-          schema: z.strictObject({
-            program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
-            args: z.array(z.string()).default([]),
-            cwd: path.default('.'),
-            env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
-            timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
-          }),
-          access: 'needs_approval',
-          approvalReason: network && commandProxy ? 'runs a program with public internet access' : approvalReason,
-          check: (input) => checkCommand(workspace, input),
-          isLocal: canRunCommands,
-          run: async (input, context) => {
-            const { cwd, program } = checkCommand(workspace, input);
-            const result = await runCommand({
-              program,
-              args: input.args,
-              cwd,
-              env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: WINDOWS ? WINDOWS_WORKSPACE : workspace.root, LANG: 'C.UTF-8', ...input.env },
-              home: config.home,
-              workspace: workspace.root,
-              network,
-              ...(network && commandProxy && { proxySocket: commandProxy }),
-              timeoutMs: input.timeoutMs,
-              captureBytes: captureBytes(),
-              signal: context.signal,
-            });
-            const { outcome } = result;
-            const summary =
-              outcome.kind === 'exited' ? `exit code ${outcome.code}` : outcome.kind === 'timed_out' ? `killed after ${input.timeoutMs} ms` : `killed by ${outcome.signal}`;
-            return {
-              status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
-              output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
-            };
-          },
-        }),
-    ),
     defineTool({
       name: 'memory_write',
       description:

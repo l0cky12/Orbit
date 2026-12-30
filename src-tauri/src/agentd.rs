@@ -35,7 +35,7 @@ use crate::{
     store::Sessions,
 };
 
-const STARTING: Duration = Duration::from_millis(100);
+const STARTING: Duration = Duration::from_millis(20);
 // A cold Windows launch can take 45 seconds to load the bundled service.
 const STARTED_BY: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 20 });
 const CHECK: Duration = Duration::from_secs(3);
@@ -755,9 +755,10 @@ impl Client {
         self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
     }
 
-    pub async fn providers(&self) -> Result<Overview, ApiError> {
+    pub async fn providers(&self, configured_only: bool) -> Result<Overview, ApiError> {
         self.wait_for_start().await.map_err(ApiError::Unreachable)?;
-        understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
+        let path = if configured_only { "/v1/providers?configured=1" } else { "/v1/providers" };
+        understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, path, None).await?)
     }
 
     pub async fn provider_account(&self, provider: &str, action: Value) -> Result<AccountAnswer, ApiError> {
@@ -1188,7 +1189,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let (link, linked) = watch::channel(Link::Connecting);
         let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
-        let check = client.providers();
+        let check = client.providers(false);
         tokio::pin!(check);
         assert!(timeout(Duration::from_millis(10), &mut check).await.is_err());
         link.send(Link::Unavailable("service exited".into())).unwrap();

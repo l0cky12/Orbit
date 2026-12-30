@@ -13,6 +13,9 @@ use crate::{
     sse::{RETRY, read_stream},
 };
 
+/// A history comes in parts of at least this many events, and its end in a smaller one.
+const HISTORY_PART: usize = 2_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Update {
@@ -43,6 +46,10 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
         let session = client.sessions.get(bot);
         // A stale session for a removed Bot would make moved() complete on every iteration.
         if client.sessions.was_removed(bot) {
+            // The page loads its other chats after this one, so it has to hear that there is nothing to wait for.
+            if !opened {
+                emit(Update::Opening { last_seq: 0 });
+            }
             return;
         }
         let Some(session) = session else {
@@ -59,6 +66,9 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
             () = follow_session(client, &session, &mut opened, Some(fresh), &mut emit) => return,
             () = moved(client, bot, Some(&session), &mut changes) => {
                 emit(Update::Cleared);
+                if client.sessions.was_removed(bot) {
+                    return;
+                }
                 opened = false;
             }
         }
@@ -102,11 +112,14 @@ async fn follow_session(client: &Client, session: &str, opened: &mut bool, fresh
     let mut after = 0;
     let mut fresh = fresh_bot == Some(true);
     while link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
-        if let Err(ApiError::Missing(_)) = read_events(client, session, opened, &mut after, fresh_bot.is_some(), fresh, emit).await
-            && !*opened
-        {
-            emit(Update::Opening { last_seq: 0 });
-            *opened = true;
+        let answer = read_events(client, session, opened, &mut after, fresh_bot.is_some(), fresh, emit).await;
+        match answer {
+            Err(ApiError::Missing(_)) if !*opened => {
+                emit(Update::Opening { last_seq: 0 });
+                *opened = true;
+            }
+            Err(_) if !*opened && fresh_bot.is_some() => emit(Update::Disconnected),
+            _ => {}
         }
         fresh = false;
         sleep(RETRY).await;
@@ -137,12 +150,17 @@ async fn read_events(
     if let Some(after) = if fresh { Some(0) } else { opening } {
         let _ = boundary.set(after);
     }
+    let live = || boundary.get().filter(|_| bot).map(|after| LiveEvents { session_id: session.to_owned(), after: *after });
+    let mut held: Vec<Value> = Vec::new();
     let reading = read_stream(answer, |received| {
-        let events: Vec<Value> = received.iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
-        let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { return };
+        held.extend(received.iter().filter_map(|data| serde_json::from_str::<Value>(data).ok()));
+        let Some(last) = held.last().and_then(|event| event["seq"].as_u64()) else { return };
+        // The page shows a history once it is complete, and gets there sooner without an update for each network chunk.
+        if opening.is_some_and(|end| last < end) && held.len() < HISTORY_PART {
+            return;
+        }
         *after = last;
-        let live = boundary.get().filter(|_| bot).map(|after| LiveEvents { session_id: session.to_owned(), after: *after });
-        emit(Update::Events { events, live });
+        emit(Update::Events { events: std::mem::take(&mut held), live: live() });
     });
     // Chat events must not wait for this request. Until it answers, they count as catch-up.
     let find_boundary = async {
@@ -157,6 +175,10 @@ async fn read_events(
     tokio::select! {
         _ = reading => {}
         () = find_boundary => {}
+    }
+    if let Some(last) = held.last().and_then(|event| event["seq"].as_u64()) {
+        *after = last;
+        emit(Update::Events { events: held, live: live() });
     }
     if bot {
         emit(Update::Disconnected);

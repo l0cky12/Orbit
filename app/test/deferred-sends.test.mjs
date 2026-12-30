@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answers, channel, openUsedWindow } from "./shell.mjs";
+import { answers, channel, openUsedWindow, settled } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
 await openUsedWindow("");
@@ -21,7 +21,7 @@ function setup() {
   selectBot(id);
   view.set({ prefs: { ...view.get().prefs, picksModel: true }, replyTo: "t17" });
   writeMessage(id, "Answer");
-  providers.set({ overview: null });
+  providers.set({ overview: null, configured: null });
   const lookup = Promise.withResolvers();
   const gate = Promise.withResolvers();
   const sent = [];
@@ -43,6 +43,7 @@ for (const reset of [false, true]) {
         if (providerFirst) {
           lookup.resolve(sampleOverview);
           await loaded;
+          await settled();
         }
         assert.equal(view.get().drafts[id], "");
         assert.deepEqual(sent, []);
@@ -53,6 +54,7 @@ for (const reset of [false, true]) {
           assert.deepEqual(sent, []);
           lookup.resolve(sampleOverview);
           await loaded;
+          await settled();
         }
         assert.deepEqual(sent.map(({ botId, text, replyTo }) => [botId, text, replyTo]),
           accepted ? [] : [[id, "Answer", "t17"], [id, "Second", undefined]]);
@@ -71,6 +73,7 @@ test("after refused deletion a missing provider restores the attachment and repl
   const changing = deleteBot(id);
   lookup.resolve(signedOutOverview);
   await loaded;
+  await settled();
   assert.deepEqual(pending.get().files[id], []);
   gate.reject(new Error("Offline"));
   await changing;
@@ -93,6 +96,7 @@ for (const newer of [null, "t23"]) {
     if (newer) view.set({ replyTo: newer });
     lookup.resolve(signedOutOverview);
     await loaded;
+    await settled();
     assert.equal(view.get().drafts[id], "Answer");
     assert.equal(view.get().replyTo, newer ?? "t17");
     providers.set({ overview: sampleOverview });

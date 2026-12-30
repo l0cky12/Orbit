@@ -1,12 +1,24 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isInside, loadConfig, loadOrCreateToken, loadSecrets, readEndpoint, saveSecrets, writeEndpoint } from '../src/config.js';
 import { openKeychain } from '../src/keychain.js';
 import { windowsHelper, windowsPrivateStorage } from '../src/windows-storage.js';
 import { Workspace } from '../src/workspace.js';
+
+/** The storage helpers that this process started. */
+async function helpers() {
+  const query = `ConvertTo-Json @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} AND Name='orbit-storage.exe'" | Select-Object ProcessId, CommandLine)`;
+  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true });
+  return (JSON.parse(stdout) as { ProcessId: number; CommandLine: string }[]).filter(({ CommandLine }) => CommandLine.includes(' serve '));
+}
 
 describe.runIf(process.platform === 'win32')('Windows private storage', () => {
   const roots: string[] = [];
@@ -84,6 +96,46 @@ describe.runIf(process.platform === 'win32')('Windows private storage', () => {
     expect(readFileSync(destination, 'utf8')).toBe('first');
     expect(readFileSync(partial, 'utf8')).toBe('second');
   });
+
+  it('answers every request with one helper, starts another when it dies, and lets no other process ask it', async () => {
+    const home = temporaryHome();
+    const check = () => windowsPrivateStorage([home], { action: 'check' });
+    windowsPrivateStorage([home], { action: 'secure' });
+    check();
+    const [helper, ...others] = await helpers();
+    expect(others).toEqual([]);
+    const pipe = /serve (\S+)/.exec(helper?.CommandLine ?? '')?.[1] ?? '';
+    const intruder = spawnSync(process.execPath, ['-e', `require('node:fs').openSync(${JSON.stringify(`\\\\.\\pipe\\${pipe}`)}, 'r+')`], { encoding: 'utf8' });
+    expect(intruder.stderr).toContain('EBUSY');
+
+    process.kill(helper?.ProcessId ?? 0);
+    await expect.poll(async () => (await helpers()).length, { timeout: 10_000 }).toBe(0);
+    check();
+    expect(await helpers()).toHaveLength(1);
+  }, 60_000);
+
+  it('sends nothing to another program that opened the pipe first', async () => {
+    windowsPrivateStorage([temporaryHome()], { action: 'secure' });
+    const pipe = `\\\\.\\pipe\\agentd-storage-test-${process.pid}`;
+    const heard: string[] = [];
+    const impostor = createServer((socket) => {
+      socket.write('{}\n');
+      socket.on('data', (data) => heard.push(data.toString()));
+    }).listen(pipe);
+    await once(impostor, 'listening');
+    const asking = spawn(process.execPath, ['--input-type=module', '--eval', `
+      const crypto = await import('node:crypto');
+      const { syncBuiltinESMExports } = await import('node:module');
+      crypto.default.randomUUID = () => 'test-${process.pid}';
+      syncBuiltinESMExports();
+      const { windowsPrivateStorage } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist/windows-storage.js')).href)});
+      windowsPrivateStorage(['C:/'], { action: 'protect', key: Buffer.from('dummy-value'), secure: false });
+    `], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const said = await text(asking.stderr);
+    impostor.close();
+    expect(said).toContain('another program answered in place of the storage helper');
+    expect(heard).toEqual([]);
+  }, 60_000);
 
   it('refuses to change the permissions of a junction target', () => {
     const link = join(temporaryHome(), 'redirect');

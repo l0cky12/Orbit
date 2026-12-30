@@ -108,7 +108,8 @@ export interface ModelChoice extends Selection {
 
 export interface ProviderService {
   providerAccount(provider: string, action: AccountAction): Promise<AccountAnswer>;
-  providerOverview(): Promise<Overview>;
+  /** `configuredOnly` leaves out every other provider, so the answer comes sooner. */
+  providerOverview(configuredOnly?: boolean): Promise<Overview>;
   loginStatus(provider: Cli): Promise<Login | null>;
   startLogin(provider: Cli, method: LoginMethod): Promise<Login | null>;
   submitLoginCode(provider: Cli, code: string): Promise<Login | null>;

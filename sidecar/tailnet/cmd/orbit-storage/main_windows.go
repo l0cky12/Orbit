@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -69,59 +69,62 @@ func run() error {
 	if len(os.Args) == 3 && os.Args[1] == "repair-keychain" {
 		return repairKeychain(os.Args[2])
 	}
-	var r request
-	if err := json.NewDecoder(os.Stdin).Decode(&r); err != nil {
-		return err
+	if len(os.Args) == 3 && os.Args[1] == "serve" {
+		return serve(os.Args[2])
 	}
+	return errors.New("unknown command")
+}
+
+// The output is the protected or the unprotected key. Other actions have none.
+func perform(r request) ([]byte, error) {
 	if r.Action == "publishBackup" && len(r.Paths) == 1 {
-		return publishBackup(r.Paths[0], r.Destination)
+		return nil, publishBackup(r.Paths[0], r.Destination)
 	}
 	if r.Action == "secureFiles" {
 		for _, path := range r.Paths {
 			if err := private.SecureFile(path); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		return nil
+		return nil, nil
 	}
 	for _, path := range r.Paths {
 		if err := private.Check(path, r.Action == "secure" || (r.Action == "protect" && r.Secure)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var out windows.DataBlob
 	switch r.Action {
 	case "check", "secure":
-		return nil
+		return nil, nil
 	case "protect":
 		if len(r.Key) != 32 {
-			return errors.New("invalid key")
+			return nil, errors.New("invalid key")
 		}
 		in := windows.DataBlob{Size: uint32(len(r.Key)), Data: &r.Key[0]}
 		if err := windows.CryptProtectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
-			return err
+			return nil, err
 		}
 	case "unprotect":
 		if err := private.Check(r.KeyPath, false); err != nil {
-			return err
+			return nil, err
 		}
 		wrapped, err := os.ReadFile(r.KeyPath)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(wrapped) == 0 {
-			return errors.New("empty key")
+			return nil, errors.New("empty key")
 		}
 		in := windows.DataBlob{Size: uint32(len(wrapped)), Data: &wrapped[0]}
 		if err := windows.CryptUnprotectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
-			return err
+			return nil, err
 		}
 	default:
-		return errors.New("unknown operation")
+		return nil, errors.New("unknown operation")
 	}
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	_, err := os.Stdout.Write(unsafe.Slice(out.Data, out.Size))
-	return err
+	return bytes.Clone(unsafe.Slice(out.Data, out.Size)), nil
 }
 
 func main() {

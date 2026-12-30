@@ -550,7 +550,7 @@ async function engineWithPacks() {
   const memory = new MemoryStore(db, secrets, 8000);
   const logger = createLogger(secrets.redactDeep);
   const workspace = new Workspace(config.workspace);
-  const builtin = builtInTools({ config, skills, availableSkills: available, workspace, memory, secrets, canRunCommands: false });
+  const builtin = builtInTools({ config, skills, availableSkills: available, workspace, memory, secrets });
   const mcp = new McpServers({ config, secrets, log: logger, wasApproved: () => false });
   const tools = new ToolRegistry(builtin, mcp);
   const provider = new FakeProvider();

@@ -2,7 +2,7 @@ import { isMissing } from "../components/multi-agent/client";
 import { selectionOf } from "../core/providers/catalog";
 import type { Selection } from "../core/providers/types";
 import { createStore, type Store } from "../lib/store";
-import { currentChoice, providers } from "../ui/models";
+import { currentChoice, findModel, needsProviders, providers } from "../ui/models";
 import { toast } from "../ui/overlay-state";
 import { botCreations, chatChange, core, native, saveNow, view } from "../ui/session";
 import type { SettledChange, ShownSettings } from "./app-settings";
@@ -53,9 +53,9 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
   let saveBeforeSync = false;
   const send = async () => {
     if (core.snapshot().phase !== "ready" || get().status?.agentd.state !== "connected") return;
-    if (view.get().prefs.picksModel && !providers.get().overview && !looked) {
+    if (needsProviders() && !looked) {
       looked = true;
-      await providers.load();
+      await findModel();
     }
     if (chatChange.get().pending) return;
     if (saveBeforeSync) {

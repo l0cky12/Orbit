@@ -32,6 +32,12 @@ If Bots cannot run commands, look for `run_command is off` in `%APPDATA%\io.gith
 
 If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
 
+## Keep the launch fast
+
+Windows checks each file that a program opens for viruses, one after another. The build therefore puts agentd in a few files that are already compiled, with `scripts/bundle-agentd.mjs`. After a build, `node --test src-tauri/tests/agentd-bundle.test.mjs` checks that agentd still starts from those files.
+
+To measure whole launches, unpack two Skydocked Nightly builds into folders of their own. Then run `node scripts/bench-launch.mjs --app before=<folder> --app after=<folder> --profile large --runs 20 --out launches.jsonl`. It uses synthetic chats in its own folder, and does not touch your Bots. The comments in the script explain the other options.
+
 ## Voice conversations
 
 1. Open **Settings > Voice > Models** and choose **Moonshine Tiny** for local English recognition. The app uses it automatically when it is already installed and no recognition model was chosen.

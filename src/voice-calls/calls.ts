@@ -79,7 +79,8 @@ const PAST_CALLS_BYTES = 24_000;
 const CHAT_BYTES = { standard: 16_000, offline: 6_000 };
 const RECENT_EVENTS = 200;
 
-const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+/** Built for each call, because the first one takes longer than any other line of the launch. */
+const dayOf = (date: Date) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 export const minutesOf = ({ startedAt, endedAt }: { startedAt: string; endedAt: string }) => Math.max(1, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 60_000));
 
 /**
@@ -300,7 +301,7 @@ export class VoiceCalls {
       const results = text === null ? [] : this.#resultsOf(chat, callId);
       const about = [text ?? `Word for word:\n${newest(lines, Math.max(1_000, Math.floor(room / 2)))}`,
         ...results.map((result) => `What you wrote in the chat after this call:\n${cut(result, Math.floor(room / 2), ' [cut]')}`)].join('\n\n');
-      const part = `Call on ${DAY.format(new Date(startedAt))} (${minutesOf({ startedAt, endedAt })} min)\n${this.#deps.secrets.redact(about)}`;
+      const part = `Call on ${dayOf(new Date(startedAt))} (${minutesOf({ startedAt, endedAt })} min)\n${this.#deps.secrets.redact(about)}`;
       room -= Buffer.byteLength(part);
       if (room < 0) break;
       parts.push(part);

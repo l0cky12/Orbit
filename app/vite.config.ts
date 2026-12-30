@@ -11,6 +11,20 @@ const keepLicences: Plugin = {
   transformIndexHtml: (html) => html.replace("<!doctype html>\n", (line) => `${line}${licences.map((licence) => `<!--\n${licence}\n-->\n`).join("")}`),
 };
 
+/** One big file opens from disk. The Windows app has separate ones, because it reads and runs them sooner. */
+const inFiles = process.env.ORBIT_PAGE_FILES === "1";
+
+/** Otherwise the text would first show in another font. */
+const loadFontEarly: Plugin = {
+  name: "orbit-early-font",
+  transformIndexHtml: {
+    order: "post",
+    handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter((file) => file.includes("InterVariable")).map((file) => ({
+      tag: "link", attrs: { rel: "preload", as: "font", type: "font/ttf", crossorigin: true, href: `/${file}` }, injectTo: "head" as const,
+    })),
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), keepLicences, viteSingleFile()],
+  plugins: [react(), keepLicences, inFiles ? loadFontEarly : viteSingleFile()],
 });

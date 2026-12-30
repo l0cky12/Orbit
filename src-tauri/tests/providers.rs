@@ -33,7 +33,7 @@ async fn the_overview_of_an_older_agentd_can_still_be_read() {
     }
     let sent = json!({ "configured": { "provider": "fake" }, "cli": [old] });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
-    let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
+    let overview = serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap();
     let cli = &overview["cli"][0];
     assert_eq!(cli["models"][0]["name"], "Opus");
     assert_eq!([&cli["worksSignedOut"], &cli["methods"], &cli["install"]], [&json!(false), &json!([]), &Value::Null]);
@@ -50,7 +50,7 @@ async fn the_overview_keeps_what_is_unknown() {
     let cli = json!([claude(&Value::Null, &Value::Null), grok, opencode]);
     let sent = json!({ "configured": { "provider": "fake" }, "cli": cli });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
-    let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
+    let overview = serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap();
     assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": cli }));
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
 }
@@ -198,7 +198,7 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
         }
     })
     .await;
-    let overview = serde_json::to_string(&daemon.client.providers().await.unwrap()).unwrap();
+    let overview = serde_json::to_string(&daemon.client.providers(false).await.unwrap()).unwrap();
     let login = serde_json::to_string(&daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
     let install = serde_json::to_string(&daemon.client.install(Cli::ClaudeCli).await.unwrap()).unwrap();
     for shown in [overview, login, install] {
@@ -287,7 +287,7 @@ async fn named_accounts_only_return_public_fields_and_carry_through_selection() 
     assert_eq!(daemon.asked(), [("POST /v1/providers/openai/accounts".to_owned(), action)]);
     assert_eq!(answer["login"]["url"], Value::Null);
     assert!(!answer.to_string().contains(TOKEN));
-    let overview = json!(daemon.client.providers().await.unwrap());
+    let overview = json!(daemon.client.providers(false).await.unwrap());
     assert_eq!(overview["accounts"][0]["label"], "Work");
     assert!(!overview.to_string().contains(TOKEN));
     let selection = json!({ "provider": "openai", "model": "model", "account": id });

@@ -20,7 +20,7 @@ const asks = (seq, callId) => [
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-async function openCore({ saved, ...answers } = {}) {
+async function openCore({ saved, opensFirst, ...answers } = {}) {
   const calls = [];
   const follows = new Map();
   const news = [];
@@ -43,6 +43,7 @@ async function openCore({ saved, ...answers } = {}) {
       resetConversations: answer("resetConversations"),
     },
     saved: { read: () => saved, write: (world) => written.push(world) },
+    ...(opensFirst && { opensFirst: () => opensFirst }),
     onRefused: (message, error) => refused.push([message, error]),
     onArrived: (message) => arrived.push(message),
     onTrouble: (error) => troubles.push(error),
@@ -54,8 +55,87 @@ async function openCore({ saved, ...answers } = {}) {
   const other = core.snapshot().bots[1].id;
   const update = (value, id = bot) => follows.get(id)(value);
   const events = (...list) => update({ kind: "events", events: list });
-  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
+  return { core, bot, other, follows, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
 }
+
+const firstBot = roster().bots[0].id;
+const others = roster().bots.length;
+
+test("the open chat loads before the history of any other Bot", async () => {
+  const { follows, update, events, conversation } = await openCore({ opensFirst: firstBot });
+  assert.deepEqual([...follows.keys()], [firstBot]);
+  update({ kind: "opening", lastSeq: 2 });
+  events(started(1, "Hello"));
+  await settled();
+  assert.equal(conversation().phase, "loading");
+  assert.equal(follows.size, 1);
+  events(said(2, "Hi"));
+  assert.equal(conversation().phase, "ready");
+  assert.equal(follows.size, 1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(follows.size, 2);
+  const last = roster().bots.at(-1).id;
+  assert.deepEqual([...(await openCore({ opensFirst: last })).follows.keys()], [last]);
+});
+
+test("the histories load one at a time until every Bot has one, and a chat that the user opens comes next", async () => {
+  const { core, follows, update } = await openCore({ opensFirst: firstBot });
+  const answer = async (id) => {
+    update({ kind: "opening", lastSeq: 1 }, id);
+    update({ kind: "events", events: [started(1, "Hello")] }, id);
+    await new Promise((resolve) => setTimeout(resolve, id === firstBot ? 100 : 5));
+  };
+  const [, second, third] = roster().bots.map(({ id }) => id);
+  const last = roster().bots.at(-1).id;
+  await answer(firstBot);
+  core.open(last);
+  assert.deepEqual([...follows.keys()], [firstBot, second, last]);
+  await answer(last);
+  assert.equal(follows.size, 3);
+  await answer(second);
+  assert.deepEqual([...follows.keys()], [firstBot, second, last, third]);
+  for (let i = 3; i < others; i++) {
+    assert.equal(follows.size, Math.min(i + 1, others));
+    await answer([...follows.keys()][i]);
+  }
+  assert.deepEqual(new Set(follows.keys()), new Set(roster().bots.map(({ id }) => id)));
+});
+
+test("the next history does not wait for a chat that has none, loses its connection or is not open any more", async () => {
+  for (const start of [
+    ({ update }) => update({ kind: "opening", lastSeq: 0 }),
+    ({ update }) => update({ kind: "disconnected" }),
+    ({ core, other }) => core.open(other),
+  ]) {
+    const opened = await openCore({ opensFirst: firstBot });
+    assert.equal(opened.follows.size, 1);
+    start(opened);
+    await settled();
+    assert(opened.follows.size > 1);
+  }
+  assert.equal((await openCore({ opensFirst: "gone" })).follows.size, 1);
+});
+
+test("a Bot whose history never reports does not keep the others waiting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { follows, update } = await openCore({ opensFirst: firstBot });
+  update({ kind: "opening", lastSeq: 0 });
+  assert.equal(follows.size, 2);
+  t.mock.timers.tick(3_000);
+  assert.equal(follows.size, 3);
+});
+
+test("a turn that ends after the launch is news, also when its Bot has to wait for its history", async () => {
+  const { other, update, news, core } = await openCore({ opensFirst: firstBot });
+  update({ kind: "opening", lastSeq: 0 });
+  update({ kind: "opening", lastSeq: 7 }, other);
+  update({ kind: "events", events: [started(2, "Old"), said(3, "Old reply"), ended(4)] }, other);
+  assert.deepEqual(news, []);
+  const later = (event) => ({ ...event, at: new Date(Date.now() + 1_000).toISOString() });
+  update({ kind: "events", events: [started(5, "New"), said(6, "New reply"), ended(7)].map(later) }, other);
+  assert.deepEqual(news, [["reply", other, "New reply"]]);
+  assert.equal(core.snapshot().bots.find(({ id }) => id === other).unread, true);
+});
 
 test("a voice call leaves one line in the chat, and its actions leave no status behind", async () => {
   const over = { seq: 9, at: at(4), kind: "call_ended", callId: "call-1", startedAt: at(0), endedAt: at(4) };

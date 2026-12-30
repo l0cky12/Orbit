@@ -7,8 +7,14 @@ const { createProviders, isWaiting } = await load("/src/core/providers/store.ts"
 const { createSampleProviders, sampleOverview } = await load("/src/core/providers/sample.ts");
 
 globalThis.location = new URL("http://orbit.test/");
+globalThis.window = globalThis;
+globalThis.requestAnimationFrame = () => 0;
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 const { openDocument } = await load("/src/lib/storage.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
+const { findModel, providers, sampleProviders } = await load("/src/ui/models.ts");
+const { view } = await load("/src/ui/session.ts");
 
 const troubleOf = (error) => error.message;
 const modelWith = (key) => modelsOf(sampleOverview).find((model) => model.key === key);
@@ -337,4 +343,30 @@ test("two sign-ins to the same CLI can finish and cancel independently while Mai
   assert.equal(cliOf(providers, provider).signedIn, true);
   await providers.account(provider, { action: "default", id: "primary" });
   assert.equal(cliOf(providers, provider).signedIn, false);
+});
+
+/** Starts a look for a model in which agentd reports on the configured provider, and the answer about all of them never comes. */
+async function lookWith(cli, disabledModels = []) {
+  providers.set({ overview: null, configured: null });
+  view.set({ prefs: { ...view.get().prefs, picksModel: true, model: undefined, disabledModels } });
+  const configured = { ...sampleOverview, configured: { provider: "claude-cli", model: null, effort: null }, api: [] };
+  sampleProviders.providerOverview = (configuredOnly) =>
+    configuredOnly ? Promise.resolve({ ...configured, cli: configured.cli.filter(({ provider }) => provider === "claude-cli").map((each) => ({ ...each, ...cli })) }) : new Promise(() => {});
+  let isFound = false;
+  void findModel().then(() => { isFound = true; });
+  await settled();
+  return isFound;
+}
+
+test("a message does not wait for the other providers when the configured one can answer", async () => {
+  assert.equal(await lookWith({ signedIn: true }), true);
+});
+
+test("a message waits for every provider when the configured one cannot answer", async () => {
+  assert.equal(await lookWith({ signedIn: false }), false);
+});
+
+test("a message waits for every provider when the user turned off each model of the configured one", async () => {
+  const off = ["claude-cli:", ...modelsOf(sampleOverview).filter(({ provider }) => provider === "claude-cli").map(({ key }) => key)];
+  assert.equal(await lookWith({ signedIn: true }, off), false);
 });

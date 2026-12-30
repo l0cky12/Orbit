@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { AnthropicProvider } from './anthropic.js';
 import { noKey, type ApiKeys, type FoundKey, type KeyStatus } from './api-keys.js';
 import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
@@ -30,6 +31,15 @@ type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[];
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
+
+/** A look at a provider reads files and blocks agentd, so other requests get their turn between two looks. */
+function inTurns<T, R>(items: T[], look: (item: T) => Promise<R>): Promise<R[]> {
+  let turn: Promise<unknown> = Promise.resolve();
+  return Promise.all(items.map((item) => {
+    turn = turn.then(() => setImmediate());
+    return turn.then(() => look(item));
+  }));
+}
 
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
@@ -118,10 +128,12 @@ export class Providers {
     }
   }
 
-  async overview(): Promise<Overview> {
+  /** One slow CLI holds back the whole list, so a caller that only needs the configured provider can ask for it alone. */
+  async overview({ configuredOnly = false } = {}): Promise<Overview> {
+    const isWanted = (kind: string) => !configuredOnly || kind === this.#config.kind;
     const [api, cli] = await Promise.all([
-      Promise.all(this.#configs.filter(isApiProvider).map((config) => this.#view(config))),
-      Promise.all(Object.values(CLI_TOOLS).map((tool) => this.#viewCli(tool))),
+      inTurns(this.#configs.filter(isApiProvider).filter(({ kind }) => isWanted(kind)), (config) => this.#view(config)),
+      inTurns(Object.values(CLI_TOOLS).filter(({ kind }) => isWanted(kind)), (tool) => this.#viewCli(tool)),
     ]);
     const accounts = this.#configs.flatMap((config) => {
       if (config.kind === 'fake' || (config.kind === 'openai-compatible' && !config.baseURL)) return [];

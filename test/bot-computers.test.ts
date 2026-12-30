@@ -9,7 +9,13 @@ import { ApiClient } from '../src/client.js';
 import { openKeychain } from '../src/keychain.js';
 import { enlist, type Bots } from './cast.js';
 import { DockerEngine } from './docker-engine.js';
-import { call, makeHome, onFileFinished, runEverything, Session, startInProcess, until, type Home } from './helpers.js';
+import * as processes from '../src/process.js';
+import { call, makeHome, onFileFinished, runEverything, Session, startInProcess, touch, until, type Home } from './helpers.js';
+
+vi.mock('../src/process.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof processes>();
+  return { ...actual, sandboxProblem: vi.fn(actual.sandboxProblem) };
+});
 
 afterEach(() => void vi.unstubAllEnvs());
 
@@ -77,6 +83,20 @@ describe('the computer of a Bot', () => {
     await assign(api, 'bot-ben', 'team');
     await bot(bots, 'Ben').send(call('read_file', { path: 'plan.txt' }));
     expect((await lastOf(bot(bots, 'Ben')))?.output).toContain('nine');
+  });
+
+  it('runs a command there, also when the sandbox does not work here', async () => {
+    vi.mocked(processes.sandboxProblem).mockResolvedValueOnce('no sandbox here');
+    const { engine, home, api, bots } = await start();
+    await provision(api, 'team', { bot: 'bot-ada' });
+    const guest = await wake(engine, 'team');
+    await bot(bots, 'Ada').send(call('run_command', touch('ran.txt')));
+    expect(await lastOf(bot(bots, 'Ada'))).toMatchObject({ status: 'ok' });
+    expect([guest.read('ran.txt'), home.read('ran.txt')]).toEqual(['', null]);
+
+    await bot(bots, 'Ben').send(call('run_command', touch('ran.txt')));
+    expect(await lastOf(bot(bots, 'Ben'))).toMatchObject({ status: 'error' });
+    expect(home.read('ran.txt')).toBeNull();
   });
 
   it('names the computer in the approval, and refuses the call when the Bot moved before the answer', async () => {

@@ -300,7 +300,7 @@ it('works without run_command when the sandbox cannot start', async ({ expect })
   await first.kill();
 
   const { api, log } = await spawnDaemon(home, { env: { PATH: '/nonexistent' } });
-  expect(log.join('\n')).toContain(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`);
+  await until('the warning', () => log.join('\n').includes(`run_command is off, because ${process.platform === 'win32' ? 'the Windows sandbox' : 'bubblewrap (bwrap)'} cannot start`));
   const resumed = new Session(api, session.id);
   expect(await resumed.decideNext('approve')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
   expect(await resumed.send([call('run_command', touch('ran')), call('list_files', { path: '.' })].join('\n'))).toMatchObject({ status: 'idle', approvals: [] });

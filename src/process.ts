@@ -277,11 +277,11 @@ function outcomeOf(timedOut: boolean, code: number | null, signal: string | null
   return code === null ? { kind: 'killed', signal: signal ?? 'unknown' } : { kind: 'exited', code };
 }
 
-export async function sandboxProblem(home: string, workspace: string): Promise<string | null> {
+export async function sandboxProblem(home: string, workspace: string, signal = new AbortController().signal): Promise<string | null> {
   const windows = process.platform === 'win32';
   try {
     if (windows) {
-      const { outcome, stderr } = await runWindowsHelper('prepare-sandbox', { home, workspace }, { timeoutMs: WORKSPACE_ADMISSION_MS, captureBytes: 1_000, signal: new AbortController().signal });
+      const { outcome, stderr } = await runWindowsHelper('prepare-sandbox', { home, workspace }, { timeoutMs: WORKSPACE_ADMISSION_MS, captureBytes: 1_000, signal });
       if (outcome.kind !== 'exited' || outcome.code !== 0) return stderr.bytes.toString().trim() || `preparing the workspace ended with ${JSON.stringify(outcome)}`;
     }
     const { outcome, stderr } = await runCommand({
@@ -292,7 +292,7 @@ export async function sandboxProblem(home: string, workspace: string): Promise<s
       // The first start after an installation waits for the virus scanner of Windows.
       timeoutMs: windows ? 30_000 : 10_000,
       captureBytes: 1_000,
-      signal: new AbortController().signal,
+      signal,
     });
     if (outcome.kind === 'exited' && outcome.code === 0) return null;
     return stderr.bytes.toString().trim() || `the test command ended with ${JSON.stringify(outcome)}`;

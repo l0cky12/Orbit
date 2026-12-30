@@ -17,7 +17,7 @@ import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
-import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
+import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } from "./models";
 import { params } from "./params";
 import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
@@ -171,7 +171,7 @@ function onceModelIsKnown(botId: string, act: () => void) {
   if (changingChat(botId)) return toast(checkingChats);
   if (!needsProviders(ownModelOf(botId))) return act();
   waitingActs.set(botId, act);
-  void providers.load().then(() => {
+  void findModel(ownModelOf(botId)).then(() => {
     if (waitingActs.get(botId) !== act) return;
     waitingActs.delete(botId);
     if (hasNoProvider(ownModelOf(botId))) toast(NO_PROVIDER);
@@ -210,7 +210,7 @@ export function sendMessage(text: string, attached?: {
   const pending = loadingSends.get(bot.id) ?? new Set<() => void>();
   loadingSends.set(bot.id, pending);
   pending.add(deliver);
-  void providers.load().then(() => afterChatChange(bot.id, () => {
+  void findModel(ownModelOf(bot.id)).then(() => afterChatChange(bot.id, () => {
     if (loadingSends.get(bot.id) !== pending || !pending.delete(deliver)) return;
     if (!pending.size) loadingSends.delete(bot.id);
     if (!isReady(bot.id) || hasNoProvider(ownModelOf(bot.id))) {

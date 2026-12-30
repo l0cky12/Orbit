@@ -582,6 +582,14 @@ describe.concurrent('CLI status and sign-in', () => {
     expect(stubs.running()).toEqual([]);
   });
 
+  it('reports only the configured provider when a client asks for that one', async ({ expect }) => {
+    const { daemon } = await start({ kind: 'claude-cli', model: 'opus', effort: 'xhigh' }, {});
+    const all = await daemon.api.call<Overview>('GET', '/v1/providers');
+    const one = await daemon.api.call<Overview>('GET', '/v1/providers?configured=1');
+    expect(one.configured).toEqual(all.configured);
+    expect(one.cli).toEqual(all.cli.filter(({ provider }) => provider === 'claude-cli'));
+  });
+
   it('names each Claude model with the version it runs, and falls back to families without inventing one', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home);

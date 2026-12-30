@@ -1,7 +1,7 @@
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { choose, type Model } from "../core/providers/catalog";
-import { lacksProvider, startingModel } from "../core/providers/readiness";
+import { firstModelOf, lacksProvider, startingModel } from "../core/providers/readiness";
 import { createSampleProviders, sampleOverview, signedOutOverview } from "../core/providers/sample";
 import { createProviders } from "../core/providers/store";
 import type { Effort, ModelChoice, Overview, Selection } from "../core/providers/types";
@@ -18,6 +18,8 @@ const NONE: readonly string[] = [];
 export const useFavorites = () => useView((v) => v.prefs.favorites ?? NONE);
 export const useDisabledModels = () => useView((v) => v.prefs.disabledModels ?? NONE);
 
+const knownIn = ({ overview, configured }: ReturnType<typeof providers.get>) => overview ?? configured;
+
 /** The one answer to which model comes next, for the picker, the notice and every message. */
 function choiceOf({ picksModel, model, disabledModels }: Prefs, overview: Overview | null): ModelChoice | undefined {
   const first = picksModel && overview ? startingModel(overview, disabledModels) : undefined;
@@ -26,19 +28,30 @@ function choiceOf({ picksModel, model, disabledModels }: Prefs, overview: Overvi
 
 export function useChoice() {
   const prefs = useView((v) => v.prefs);
-  const { overview } = useProviders();
+  const known = knownIn(useProviders());
   const own = useCurrentBot()?.selection;
   if (own && (prefs.picksModel || !prefs.model)) return { ...own, name: own.model };
-  return choiceOf(prefs, overview);
+  return choiceOf(prefs, known);
 }
 /** A Bot's own model comes before the one that Skydocked picks, but not before the one that the user picked. */
 export const currentChoice = (own?: Selection) =>
-  own && view.get().prefs.picksModel ? undefined : choiceOf(view.get().prefs, providers.get().overview);
+  own && view.get().prefs.picksModel ? undefined : choiceOf(view.get().prefs, knownIn(providers.get()));
 
 /** Whether Skydocked has to look at the providers, perhaps again, before it can pick a model that answers. */
 export function needsProviders(own?: Selection): boolean {
-  const { overview } = providers.get();
-  return view.get().prefs.picksModel === true && (!overview || lacksProvider(overview, own));
+  const { prefs } = view.get();
+  const { overview, configured } = providers.get();
+  if (!prefs.picksModel) return false;
+  if (overview) return lacksProvider(overview, own);
+  if (!configured || lacksProvider(configured, own)) return true;
+  // When the user turned off every model of this provider, another one has the model to pick.
+  return own === undefined && !firstModelOf(configured.configured, configured, prefs.disabledModels);
+}
+
+/** Ends as soon as there is a model that answers, or else once agentd has looked at every provider. */
+export async function findModel(own?: Selection): Promise<void> {
+  const everything = providers.load();
+  await Promise.race([everything, providers.loadConfigured().then(() => (needsProviders(own) ? everything : undefined))]);
 }
 
 export const NO_PROVIDER = "Not sent. Set up a provider in Provider settings first.";
