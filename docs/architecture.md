@@ -476,7 +476,7 @@ A background worker can also outlive the call. Its end wakes a turn in the sessi
 
 The only exception is a restored backup. It has no words, so nobody can go on with the call, and `recover` stops its turns.
 
-**Mute.** `CallBar.tsx`, `ui/call.ts` and `voice/call.rs` are the only path. A click counts at once in the page, which then drops what the microphone reports, and the shell hears of each click in order. While the call connects, the page keeps the choice and tells the shell when the microphone opens. The Bot can go on speaking.
+**Mute.** `CallIsland.tsx`, `ui/call.ts` and `voice/call.rs` are the only path. A click counts at once in the page, which then drops what the microphone reports, and the shell hears of each click in order. While the call connects, the page keeps the choice and tells the shell when the microphone opens. The Bot can go on speaking.
 
 **Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
 

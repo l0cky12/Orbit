@@ -1,0 +1,115 @@
+/* The layer follows the chat pane, see useChatFrame. The island in it is both the pill and the stage. */
+.call-layer { position: fixed; z-index: 10; container: call / size; pointer-events: none; }
+.call-layer.is-in-dialog { inset: 8px 0 auto; height: 38px; }
+.call-island {
+  --bot-white: #fff;
+  --level: 0;
+  --fold: 460ms var(--ease-out);
+  position: absolute;
+  top: var(--header-height);
+  left: 50%;
+  width: min(352px, 100% - 16px);
+  height: 38px;
+  border-radius: 19px;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.13), 0 6px 22px rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  pointer-events: auto;
+  translate: -50% 0;
+  transition: top var(--fold), width var(--fold), height var(--fold), border-radius var(--fold);
+}
+.call-island.is-new { animation: call-in 360ms var(--ease-out); }
+.call-island:focus { outline: none; }
+@keyframes call-in { from { opacity: 0; transform: scaleX(0.46); } }
+@keyframes call-part-in { from { opacity: 0; } }
+.is-in-dialog .call-island { top: 0; }
+body:has(.room-speaker) .call-layer:not(.is-in-dialog) .call-island:not(.is-stage) { top: 96px; }
+@container call (min-width: 680px) { .call-layer:not(.is-in-dialog) .is-home:not(.is-stage) { top: 11px; } }
+@container chat (min-width: 680px) { body:has(.call-island.is-home) .identity { visibility: hidden; } }
+.call-island.is-stage { top: 8px; width: calc(100% - 16px); height: calc(100% - 16px); border-radius: 22px; }
+
+/* A dialog leaves room for the pill, and does not move, because a transform would carry the pill along. */
+body:has(.call-island) .dialog { max-height: calc(100vh - 24px - 60px); animation: none; }
+body:has(.call-island) .dialog:not(.dialog-palette) { top: 60px; }
+
+.call-face { position: absolute; top: 19px; left: 20px; z-index: 1; width: 148px; height: 148px; translate: -50% -50%; scale: 0.162; pointer-events: none; transition: top var(--fold), left var(--fold), scale var(--fold); }
+.is-stage .call-face { top: 34%; left: 50%; scale: 1; }
+.call-face .avatar-body { transition: none; }
+.call-island:is([data-state="listening"], [data-state="hearing"], [data-state="speaking"], [data-state="waiting"], [data-state="muted"]) .avatar-body { transform: rotate(var(--lean, 0deg)) translateY(calc(var(--talk, 0) * -6px)) scale(calc(1 + var(--talk, 0) * 0.05), calc(1 - var(--talk, 0) * 0.1)); }
+.call-island[data-state="speaking"] { --talk: var(--level); }
+.call-island[data-state="hearing"] { --lean: -5deg; }
+.call-face .face-mouth { fill: var(--avatar-eye); opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(calc(1 - var(--talk, 0) * 0.2), calc(0.16 + var(--talk, 0) * 0.9)); }
+[data-state="speaking"] .face-mouth { opacity: 1; }
+[data-unheard] .face-mouth { animation: call-talk 1.3s ease-in-out infinite; }
+@keyframes call-talk {
+  0%, 100% { transform: scale(1, 0.2); }
+  14%, 60% { transform: scale(0.88, 0.8); }
+  28% { transform: scale(0.96, 0.35); }
+  44% { transform: scale(0.84, 1); }
+}
+.call-face .eye { transition: transform 200ms var(--ease-out); }
+[data-state="hearing"] .call-face .eye { animation: none; transform: scale(1.2); }
+.call-island:not([data-state="thinking"]) .face-gaze { animation: none; transform: translateY(3px); }
+.call-island[data-state="speaking"] .face-gaze { transform: translateY(-3px); }
+.call-island:is([data-state="waiting"], .has-question) .face-gaze { transform: translateY(7px); }
+:is([data-state="connecting"], [data-state="muted"]) .call-face .face-eyes { opacity: 0; }
+:is([data-state="connecting"], [data-state="muted"]) .call-face .face-lids { opacity: 1; }
+.call-island[data-state="connecting"] .avatar-body { animation: call-wake 1.2s ease-in-out infinite alternate; }
+@keyframes call-wake { from { opacity: 0.45; } to { opacity: 0.85; } }
+.call-echo { position: absolute; inset: 0; overflow: visible; opacity: 0; transform: rotate(-5deg) scale(calc(1.14 + var(--level) * 0.22)); }
+.call-echo path { fill: none; stroke: var(--text); stroke-width: 2; vector-effect: non-scaling-stroke; }
+[data-state="hearing"] .call-echo { opacity: calc(0.35 + var(--level) * 0.5); }
+.call-badge { position: absolute; right: -4%; bottom: -4%; display: none; place-items: center; width: 34px; height: 34px; border: 2px solid #000; border-radius: 50%; font: 600 16px / 1 var(--font-ui); }
+.has-question:not([data-state="muted"]) .call-badge { display: grid; background: #fa9716; color: #161616; }
+.is-stage[data-state="muted"] .call-badge { display: grid; background: var(--text); color: #000; }
+
+.call-words { color: var(--text-soft); font-size: var(--label-size); line-height: 18px; white-space: nowrap; }
+.call-pill { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 5px 0 40px; animation: call-part-in 200ms 160ms ease-out backwards; }
+.call-pill .call-words { min-width: 84px; margin: 0 4px 0 6px; }
+.call-wave { flex: 1; width: 0; min-width: 0; height: 22px; }
+.call-island .composer-button { background: transparent; }
+.call-island .composer-button:hover { background: var(--control-hover); }
+.call-island :is(.composer-button, .call-key).is-end { background: var(--record); color: #fff; }
+.call-island :is(.call-mute, .call-key)[aria-pressed="true"] { background: var(--text); color: #000; }
+.call-mute { display: flex; align-items: center; justify-content: center; gap: 4px; flex: none; width: 76px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); color: var(--text); font-size: var(--small-size); font-weight: var(--weight-medium); }
+.call-mute:hover { background: rgba(255, 255, 255, 0.16); }
+@container call (max-width: 367px) {
+  .call-mute { width: 28px; }
+  .call-mute span { display: none; }
+}
+.call-review { height: 26px; padding: 0 11px; font-size: var(--small-size); }
+.call-island [data-action="voice-mute"] { position: relative; }
+[data-state="hearing"] [data-action="voice-mute"] { color: var(--text); }
+[data-state="hearing"] [data-action="voice-mute"]::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: inherit; transform: scale(calc(1 + var(--level) * 0.18)); pointer-events: none; }
+
+.call-stage { position: absolute; inset: 0; display: flex; flex-direction: column; animation: call-part-in 240ms 200ms ease-out backwards; }
+.call-stage > header { display: flex; align-items: center; min-height: 56px; padding: 0 10px 0 20px; }
+.call-stage > header .round { margin-left: auto; }
+.call-clock { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.call-scene { position: absolute; inset: calc(34% + 104px) 20px 112px; display: flex; flex-direction: column; align-items: center; gap: 12px; overflow-y: auto; scrollbar-width: none; text-align: center; }
+.call-scene .call-words { flex: none; font-size: var(--ui-size); }
+.call-question { width: min(420px, 100%); text-align: left; }
+.call-stage > footer { display: flex; justify-content: center; gap: 14px; margin-top: auto; padding-bottom: 20px; }
+.call-stage > footer > div { display: grid; justify-items: center; gap: 6px; color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); }
+/* Notices stay clear of the buttons. */
+body:has(.call-island.is-stage) .toast { bottom: 190px; }
+.call-key { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: var(--text); transition: background var(--time-hover), transform var(--time-press); }
+.call-key:hover { background: rgba(255, 255, 255, 0.16); }
+.call-key.is-end:hover { background: color-mix(in srgb, var(--record) 88%, #fff); }
+.call-key:active { transform: scale(0.94); }
+/* A question needs the room more than the face does. */
+.is-stage.has-question .call-face { top: 20%; scale: 0.7; }
+.is-stage.has-question .call-scene { top: calc(20% + 68px); }
+@container call (max-height: 520px) {
+  .is-stage .call-face { top: 30%; scale: 0.6; }
+  .is-stage.has-question .call-face { top: 34px; scale: 0.36; }
+  .call-scene { top: calc(30% + 58px); bottom: 84px; }
+  .is-stage.has-question .call-scene { top: 70px; }
+  .call-stage > footer { padding-bottom: 12px; }
+  .call-stage > footer span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-island, .call-island.is-new, .call-face, .call-pill, .call-stage { animation: none; transition: none; }
+}
+:root[data-frozen] :is(.call-island, .call-face, .call-pill, .call-stage) { animation: none; transition: none; }
