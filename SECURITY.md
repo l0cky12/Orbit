@@ -51,20 +51,26 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 |---|---|---|
 | A saved block or Never allow matches | Block | Block |
 | A secret form needs your input | Show form | Show form |
-| Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
+| Create a Google Calendar event with guests or in another calendar, or change the time of an event | Confirm availability and guest updates | Confirm availability and guest updates |
+| A routine creates a Bot | Ask | Ask |
 | Ask first matches or a rule check fails | Ask | Ask |
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
 | The action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
+| The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
+| Invite guests to a Google Calendar event | Ask | Run |
 | Scheduled network command | Ask | Run |
+| Create an event without guests in your own calendar | Review, and ask if the time is taken | Run |
 | Other action | Review | Run |
 
 Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
 
-The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
+The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. For a routine these include its saved instructions. For work that another Bot or a background worker started, they include your request behind it. Text from Bots, workers and outside events never counts as yours. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
 
-In Settings > Permissions, choose a reviewer for all bots. “Same as the chat” uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
+The reviewer is told to always leave these to you, also when you asked for them: paying, deleting or cancelling, restarting or changing a server, changing access and publishing. Bots can delete the files that they made for a task and the memories that you ask them to forget. To let a Bot do one of these alone, add a Never ask rule. Run everything skips this review.
+
+In Settings > Permissions, choose a reviewer for all bots. “Automatic” uses the model for the current turn, or Sonnet of the same account when a Bot runs on Claude Haiku. “Same as the chat” always uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
 
 When you upgrade, Skydocked keeps your written rules. It ignores old tool, app and computer settings for Allow and Ask. Old blocks appear under Never allow. Clear removes one block.
 

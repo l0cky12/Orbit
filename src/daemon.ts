@@ -380,7 +380,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tick = () => {
     if (moves.frozen) return;
     team.reconcile();
-    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, reminders, suggestions, gmail: draftCards.followUps })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, reminders, suggestions, notifications, gmail: draftCards.followUps })) {
       try {
         scheduler.tick();
       } catch (error) {

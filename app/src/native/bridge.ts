@@ -242,7 +242,7 @@ export interface PermissionSettings {
   askFirst: string[];
   neverAsk: string[];
   neverAllow: string[];
-  reviewer?: { provider: string; model: string } | null;
+  reviewer?: { provider: string; model: string } | null | undefined;
   readonly inheritedReviewer?: { provider: string; model: string };
   computer: PermissionChoice;
   groups: Record<string, PermissionChoice>;

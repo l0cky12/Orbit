@@ -34,7 +34,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
+| `approvalReviewer` | Current model, or Sonnet for a Bot on Claude Haiku | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
@@ -451,7 +451,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
-| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -787,7 +787,9 @@ Then set `publicUrl` in `config.json` to the address that Funnel prints, without
 
 ### Notifications
 
-The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+The daemon tells each registered iPhone about a reply, a turn that failed, and a card that needs approval. It drops the message for a Bot in `mutedBots`. During `quietHours` it holds every message back. When they end, it sends a single held message as it is, and several as one `summary`, without the cards that were decided meanwhile.
+
+A scheduled run whose whole reply is `Nothing to report.` sends no message, unless one of its steps failed. A routine that fails again for the same reason sends no second message. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
 
 The daemon tries these channels in order, and takes the next one when a channel fails:
 

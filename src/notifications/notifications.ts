@@ -2,7 +2,7 @@ import type { Db } from '../db.js';
 import type { AgentEvent, EventLog } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
-import { alertFor, lastReply, messageOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
+import { alertFor, lastReply, messageOf, summaryOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
 import { DeadToken, type Apns } from './apns.js';
 import { Devices, type Device, type RoutineResult } from './devices.js';
 import { isQuiet, nextQuietStart, type Registration } from './registration.js';
@@ -39,8 +39,9 @@ type BotRow = { id: string; title: string; sessionId: string };
 type KeptBots = { local: bigint; external: bigint; rows: readonly BotRow[] };
 type Comparison = { routineId: string; value: string | null; generation: string | null };
 
-const isSilent = ({ mutedBots, quietHours }: Device, { kind, bot }: Alert, at = new Date()) =>
-  kind !== 'test' && (mutedBots.includes(bot.id) || (quietHours !== null && isQuiet(quietHours, at)));
+const isMuted = ({ mutedBots }: Device, { kind, bot }: Alert) => kind !== 'test' && mutedBots.includes(bot.id);
+const isAsleep = ({ quietHours }: Device, { kind }: Alert, at = new Date()) => kind !== 'test' && quietHours !== null && isQuiet(quietHours, at);
+const isSilent = (device: Device, alert: Alert, at = new Date()) => isMuted(device, alert) || isAsleep(device, alert, at);
 
 export class Notifications {
   readonly #db: Db;
@@ -98,8 +99,20 @@ export class Notifications {
     const device = this.#devices.get(id);
     if (!device) return null;
     return device.waiting
-      .filter(({ entry, alert }) => !this.#sending.has(entry) && !isSilent(device, alert))
+      .filter(({ entry, alert, held }) => !held && !this.#sending.has(entry) && !isSilent(device, alert))
       .map(({ entry, alert }) => ({ entry, message: messageOf(alert, device.showPreview) }));
+  }
+
+  /** Gives each phone what its quiet hours held back, as one message. Approvals that were decided meanwhile are left out. */
+  tick(): void {
+    for (const device of this.#devices.all()) {
+      const held = device.waiting.filter((waiting) => waiting.held);
+      if (!held.length || (device.quietHours && isQuiet(device.quietHours, new Date()))) continue;
+      const alerts = held.map(({ alert }) => alert).filter((alert) => !isMuted(device, alert) && !this.#isSettled(alert));
+      const [only] = alerts;
+      if (only) this.#send(device, alerts.length === 1 ? only : summaryOf(alerts));
+      this.#devices.dropWaiting(device.id, ({ entry }) => held.some((waiting) => waiting.entry === entry));
+    }
   }
 
   bots = (): BotView[] => this.#botRows().map(this.#toBot);
@@ -150,7 +163,6 @@ export class Notifications {
   }
 
   #announce(event: AgentEvent): void {
-    if (event.kind === 'session_created' && 'jobId' in event.origin && this.#db.prepare('SELECT 1 FROM routine_alerts WHERE routine_id = ?').get(event.origin.jobId)) return;
     let events: AgentEvent[] | undefined;
     const read = () => {
       if (event.kind === 'turn_ended') return events ??= this.#log.readForReply(event);
@@ -161,11 +173,28 @@ export class Notifications {
     const devices = this.#devices.all();
     if (!devices.length) return;
     const alert = alertFor(event, read);
-    if (!alert) return;
+    if (!alert || (event.kind === 'turn_ended' && event.status === 'failed' && this.#failedBefore(event))) return;
     for (const device of devices) {
       if (comparison && device.routineGenerations?.[comparison.routineId] === comparison.generation) continue;
-      if (!isSilent(device, alert, new Date(event.at))) this.#deliver(device, alert, comparison).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
+      if (isMuted(device, alert)) continue;
+      if (isAsleep(device, alert, new Date(event.at))) this.#devices.queue(device.id, alert, comparison, true);
+      else this.#send(device, alert, comparison);
     }
+  }
+
+  #send(device: Device, alert: Alert, result?: RoutineResult): void {
+    this.#deliver(device, alert, result).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
+  }
+
+  /** The run before this one failed for the same reason, and the user heard about that. */
+  #failedBefore({ sessionId, turnId, reason }: Extract<AgentEvent, { kind: 'turn_ended' }>): boolean {
+    const before = this.#db.prepare<[string, string], { status: string; reason: string }>(`
+      SELECT json_extract(ended.body, '$.status') AS status, json_extract(ended.body, '$.reason') AS reason
+      FROM routine_runs AS run
+      JOIN routine_runs AS earlier ON earlier.routine_id = run.routine_id AND earlier.rowid < run.rowid
+      JOIN events AS ended ON ended.session_id = earlier.session_id AND ended.kind = 'turn_ended' AND json_extract(ended.body, '$.turnId') = earlier.id
+      WHERE run.id = ? AND run.session_id = ? ORDER BY earlier.rowid DESC LIMIT 1`).get(turnId, sessionId);
+    return before?.status === 'failed' && this.#secrets.redact(before.reason) === reason;
   }
 
   #recordResult(event: Extract<AgentEvent, { kind: 'turn_ended' }>, read: () => AgentEvent[]): RoutineResult | undefined {
@@ -211,6 +240,7 @@ export class Notifications {
         break;
       }
       const at = new Date();
+      if (isAsleep(device, alert, at)) this.#devices.hold(id, entry);
       if (isSilent(device, alert, at)) break;
       const send = this.#senders(device)[channel];
       if (!send) continue;
@@ -244,8 +274,8 @@ export class Notifications {
 
   #toBot = ({ id, title, sessionId }: BotRow): BotView => ({ id, name: this.#secrets.redact(withoutPrefix(title)), sessionId });
 
-  #isSettled({ sessionId, callId }: Alert): boolean {
-    if (callId === null) return false;
+  #isSettled({ kind, sessionId, callId }: Alert): boolean {
+    if (callId === null || kind === 'summary') return false;
     return this.#db.prepare(`SELECT 1 FROM events WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?) AND kind IN ('approval_decided', 'tool_result') AND json_extract(body, '$.callId') = ? LIMIT 1`).get(sessionId, sessionId, callId) !== undefined;
   }
 

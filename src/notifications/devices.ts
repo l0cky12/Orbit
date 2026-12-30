@@ -8,7 +8,8 @@ import { Registration, topicOf } from './registration.js';
 
 const MAX_WAITING = 50;
 
-const Waiting = z.strictObject({ entry: z.string(), alert: Alert });
+/** `held` marks an alert that quiet hours keep until they end. */
+const Waiting = z.strictObject({ entry: z.string(), alert: Alert, held: z.literal(true).optional() });
 export type Waiting = z.infer<typeof Waiting>;
 const Device = Registration.extend({ id: z.string(), waiting: z.array(Waiting), routineGenerations: z.record(z.string(), z.string()).optional() });
 export type Device = z.infer<typeof Device>;
@@ -52,14 +53,18 @@ export class Devices {
   }
 
   /** Returns the id of the new entry. A later alert about the same chat or card replaces the earlier one. */
-  queue(id: string, alert: Alert, result?: RoutineResult): string {
+  queue(id: string, alert: Alert, result?: RoutineResult, held = false): string {
     const entry = randomUUID();
     this.#change(id, (device) => {
-      const waiting = [...device.waiting.filter((other) => collapseIdOf(other.alert) !== collapseIdOf(alert)), { entry, alert }];
+      const waiting = [...device.waiting.filter((other) => collapseIdOf(other.alert) !== collapseIdOf(alert)), { entry, alert, ...(held && { held }) }];
       const generations = result && { ...device.routineGenerations, [result.routineId]: result.generation };
       return { ...device, waiting: waiting.slice(-MAX_WAITING), ...(generations && { routineGenerations: generations }) };
     });
     return entry;
+  }
+
+  hold(id: string, entry: string): void {
+    this.#change(id, (device) => (device.waiting.some((other) => other.entry === entry && !other.held) ? { ...device, waiting: device.waiting.map((other) => (other.entry === entry ? { ...other, held: true as const } : other)) } : device));
   }
 
   dropWaiting(id: string, isDone: (waiting: Waiting) => boolean): void {
