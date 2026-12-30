@@ -54,11 +54,37 @@ class ControllerTest(unittest.TestCase):
         self.done = dict(kind="done", message="Green")
         self.requests = []
 
-    def play(self, *actions):
+    def play(self, *actions, scope="window"):
         def plan(observation):
             self.requests.append(observation)
             return {"action": actions[len(self.requests)-1]}
-        return run(self.surface, self.ui, "Make green", "window", plan, lambda _: [])
+        return run(self.surface, self.ui, "Make green", scope, plan, lambda _: [])
+
+    def test_desktop_review_maps_title_to_local_window(self):
+        self.surface.apps = lambda: [(123, "Editor"), (456, "Notes")]
+        self.surface.focus_app = self.surface.actions.append
+        self.play(dict(kind="focus", app=2), self.done, scope="desktop")
+        self.assertEqual(self.requests[0]["apps"], ["Editor", "Notes"])
+        self.assertEqual(self.ui.review, [dict(kind="focus", app=2, title="Notes")])
+        self.assertEqual(self.surface.actions, [456])
+
+    def test_window_replaced_or_renamed_during_review(self):
+        for replacement in [(456, "Editor"), (123, "Notes")]:
+            self.requests.clear()
+            self.surface.apps = lambda: [(123, "Editor")]
+            self.ui.approve = lambda *_: setattr(self.surface, "apps", lambda: [replacement])
+            self.play(dict(kind="focus", app=1), self.done, scope="desktop")
+            self.assertIn("Nothing was sent", self.requests[-1]["history"][0])
+            self.assertFalse(self.surface.actions)
+
+    def test_narrow_scope_never_enumerates_or_switches_apps(self):
+        self.surface.apps = lambda: self.fail("enumerated other apps")
+        for scope in ("window", "tab"):
+            self.requests.clear()
+            with self.assertRaisesRegex(RuntimeError, "current desktop"):
+                self.play(dict(kind="focus", app=1), scope=scope)
+            self.assertNotIn("apps", self.requests[0])
+            self.assertFalse(self.ui.review)
 
     def test_new_frame_after_action(self):
         self.assertIn("Green", self.play(self.click, self.done))

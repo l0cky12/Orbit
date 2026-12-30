@@ -6,6 +6,14 @@ Open the release folder and double-click **orbit.exe**. Keep **node.exe** and th
 
 Closing the window normally puts Skydocked in the notification area. Right-click its icon and choose **Quit Skydocked** to stop the app and the daemon it started. With **Show in system tray** off, closing the window quits.
 
+## Computer Use
+
+Experimental desktop control requires a registered 64-bit Python 3.11 through 3.14 installation from python.org. Install Pillow with `python -m pip install Pillow` in that interpreter. Skydocked checks your user installations before system installations and prefers the newest supported version in each group.
+
+Choose a local Bot and vision model, close sensitive content on every monitor and type a task. **+ → Start Computer Use** immediately shares desktop screenshots and eligible window titles and allows hands-free input. For per-input review use **Settings → Computer Use → Open Computer Use** with the draft in place. The Windows option shares the whole desktop. Use **Stop** or Ctrl+Alt+Escape to end it.
+
+[Watch the Win32 test under Wine](computer-use/desktop/windows.mp4). The test used Windows Python, Notepad and WordPad on Linux. Native Windows 11, the installer and modern Windows app frameworks still need validation. See [controls and limitations](computer-use/README.md#work-across-apps).
+
 ## Build from source
 
 Use x64 Windows 11 with WebView2, the Visual Studio C++ desktop workload and Windows SDK, Rust 1.98 or newer with the MSVC target, Go 1.27.4 and Node 24 with npm. Run these commands in PowerShell in the repository root as a regular user.

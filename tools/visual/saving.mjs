@@ -597,6 +597,7 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   await press(t, model("claude-cli:sonnet"));
   await t.act("composer-menu");
   await t.see(".composer-menu", "claude-cli / sonnet");
+  await t.see(".composer-menu", "screenshots of all monitors and open app titles");
   await t.pick("Start Computer Use");
   await seesToast(t, "Type a task in the chat first.");
   equal(await t.evaluate("!!globalThis.review"), false, "no empty session");

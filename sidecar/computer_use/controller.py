@@ -47,6 +47,9 @@ def run(backend, ui, goal, scope, plan, controls):
                 frame = backend.capture()
                 observation = dict(goal=goal, scope=scope, image=picture(frame),
                                    controls=controls(frame.size), history=history[-12:])
+                apps = backend.apps()[:20] if scope == "desktop" and hasattr(backend, "apps") else []
+                if apps:
+                    observation["apps"] = [title[:160] for _, title in apps]
                 if ui.checkpoint():
                     continue
                 result = plan(observation)
@@ -60,6 +63,12 @@ def run(backend, ui, goal, scope, plan, controls):
                     continue
                 if kind == "stop":
                     return "Stopped. " + action["message"]
+                if kind == "focus":
+                    index = action.get("app")
+                    if type(index) is not int or not 1 <= index <= len(apps):
+                        raise RuntimeError("Select an application from the current desktop.")
+                    target = apps[index - 1]
+                    action = dict(kind="focus", app=index, title=target[1][:160])
                 if action == previous and repeats >= 1:
                     return "Stopped after two identical actions. Check the application."
                 if kind != "done":
@@ -71,7 +80,13 @@ def run(backend, ui, goal, scope, plan, controls):
                     return "Model report: " + action["message"]
                 repeats = repeats + 1 if action == previous else 0
                 previous = action
-                backend.perform(action)
+                if kind == "focus":
+                    if target not in backend.apps():
+                        history.append("The application changed. Nothing was sent.")
+                        continue
+                    backend.focus_app(target[0])
+                else:
+                    backend.perform(action)
                 history.append(json.dumps(action, ensure_ascii=False)[:500])
                 ui.wait(0.35)
             except RuntimeError as error:

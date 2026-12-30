@@ -183,6 +183,26 @@ def test_use_after_close_and_double_close(stage):
 # --------------------------------------------------------------------------- windows()
 
 
+def test_desktop_switches_only_to_eligible_apps(stage):
+    editor = stage.probe("Editor")
+    stage.probe("Calculator", x=600)
+    stage.probe("Skydocked approval")
+    with desk(stage) as desktop:
+        desktop.capture()
+        apps = {title: identity for identity, title in desktop.apps()}
+        assert "Skydocked approval" not in apps
+        desktop.focus_app(apps["Editor"])
+        assert int(stage.run("xdotool", "getactivewindow").stdout) == editor.id
+        stage.run("xdotool", "windowminimize", str(editor.id))
+        time.sleep(.3)
+        with pytest.raises(X11Error):
+            desktop.focus_app(apps["Editor"])
+    with scoped(stage, apps["Calculator"][0]) as window:
+        assert window.apps() == []
+        with pytest.raises(X11Error):
+            window.focus_app(apps["Calculator"])
+
+
 def test_windows_lists_only_visible_app_windows(stage):
     probe = stage.probe("My Editor")
     listing = x11.windows(stage.display)
@@ -641,14 +661,17 @@ def test_window_scope_never_uses_xtest(stage, monkeypatch):
 
 def test_window_scope_drives_a_native_toolkit_app(stage):
     """xmessage (Athena): a synthetic click on a button ends the program with that button's code."""
-    for label, fx, code in (("yes", 22 / 79, 10), ("no", 60 / 79, 20)):
+    for label, fx, code in (("yes", 0.28, 10), ("no", 0.76, 20)):
         proc = stage.spawn("xmessage", "-name", label, "-title", label, "-buttons", "yes:10,no:20", "hello")
         S.Server._wait(lambda: any(w["title"] == label for w in stage.window_list()))
         time.sleep(0.4)
         win = next(w for w in stage.window_list() if w["title"] == label)
         with scoped(stage, win["id"]) as x:
-            assert x.capture().size == (79, 68)
-            x.perform({"kind": "click", "x": fx, "y": 50 / 68})
+            # Athena sizes the dialog from the installed X fonts.
+            geometry = S.xdo(stage, "getwindowgeometry", "--shell", win["id"])
+            size = dict(line.split("=") for line in geometry.splitlines())
+            assert x.capture().size == (int(size["WIDTH"]), int(size["HEIGHT"]))
+            x.perform({"kind": "click", "x": fx, "y": 0.74})
         assert proc.wait(timeout=5) == code
 
 

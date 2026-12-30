@@ -1,16 +1,29 @@
-# Computer Use on Linux
+# Computer Use on Linux and Windows
 
 [Watch the composer start a desktop session](directory/hands-free.mp4) or see the [separate Chrome extension and its recording](https://github.com/l0cky12/Orbital-Chrome-Extension/tree/0131ce5d40612cc57b99f5efe86f01a18dc5f5b0/docs/proof).
 
 ## Start a session
 
-1. Use a local Bot in the Linux app. Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
+1. Use a local Bot in the Linux app or the [experimental Windows setup](../windows.md#computer-use). Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
 2. Close private content on every monitor. Type a task of up to 2,000 characters in chat without attachments. Leave the application you want to control open behind Skydocked.
-3. On X11, in the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
-4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
-5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
+3. On X11 or Windows, in the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
+4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Windows asks to share the desktop for the current draft and review each input. On Linux choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
+5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 and Windows or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
-## Hands-free desktop control
+## Work across apps
+
+Open the applications you need and leave their windows unminimized. X11 and Windows desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
+
+- [Linux recording](desktop/linux.mp4) and [screenshot](desktop/linux.png). In a disposable X11 session the purple pointer entered an expression in Mousepad, clicked 7, +, 5 and = in XCalc, then returned to Mousepad. The test read 12 from XCalc’s selection and verified the saved file contained `7 + 5 = 12`.
+- [Windows API recording under Wine](desktop/windows.mp4) and [screenshot](desktop/windows.png). The Win32 supervisor under Windows Python switched between Wine’s Notepad and WordPad, typed separate notes and pressed Ctrl+S in each. The test checked both files, then moved the regular pointer to pause control, resumed and pressed Ctrl+Alt+Escape. A pending edit was discarded.
+
+Both recordings used scripted proposals and real application input on isolated Xvfb desktops. The regular pointer stayed at (180, 510) during the edits. On X11 the bot pointer was purple in 463 of 466 frames with both pointers. Applications briefly changed its appearance in three frames. These tests covered the local supervisors. They did not exercise a live planner, packaged Tauri app or Windows host.
+
+To repeat the Linux task, open a disposable empty file in Mousepad and open XCalc. Ask “Calculate 7 + 5 in Calculator and save the equation with the result in Notes.txt in Mousepad.” After stopping, read the file independently. For a scripted Win32 check on Linux, install Wine with Notepad and WordPad, Openbox, Xvfb, xcompmgr and xdotool. Give Windows Python access to Pillow and the checkout’s `sidecar` directory, then run `python3 sidecar/computer_use/tests/wine_desktop.py /path/to/python.exe`. It creates its own display and Wine prefix.
+
+On Windows the purple pointer is a click-through overlay. The controller hit-tests the visible client area and sends window messages to the foreground application. Shortcuts use the shared keyboard. Windows can refuse foreground changes. Some custom controls, games and raw-input applications ignore these messages. There is no fallback to moving your regular pointer. Elevated apps, security prompts and secure desktops are unsupported. Restart after a display geometry change.
+
+## Hands-free desktop control on X11
 
 On X11, the composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip shows a blue light and **Hands-free**. It sits near the bottom center of the primary display, clear of the browser toolbar. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
 
@@ -41,6 +54,7 @@ To repeat the task, open [the disposable directory](directory/directory.html) fr
 | Chrome tab | The extension attaches to the tab chosen with its toolbar button. It sends viewport JPEGs and dispatches browser input in the tab. | The system pointer stays free. Other tabs are outside the share. Leaving the origin or disconnecting revokes it. No browser UI, file pickers or clipboard shortcuts. |
 | X11 window | XComposite reads the window. Targeted X events stay inside its window tree. | Some toolkits ignore synthetic events. GTK and Qt controls that require XInput2 can refuse clicks. Separate dialogs are outside the target. No global input fallback. |
 | X11 desktop | Root-window screenshots cover all monitors. XTEST moves the separate purple pointer and types on the shared keyboard. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2 master device creation, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
+| Windows desktop, experimental | Full virtual desktop, window titles, foreground controls and shortcuts. A blue edge and purple pointer show the session. | Desktop only. Requires [Windows Python and Pillow](../windows.md#computer-use). Tested under Wine. |
 | Hyprland desktop, experimental | Reviewed input only. The compositor’s virtual pointer moves your regular cursor. Hands-free start is unavailable on Wayland. The stop shortcut must pass a self-test. | No isolated window mode. Idle notification cannot distinguish every physical key during a short input burst. Other compositors without the required protocols and stop channel refuse to start. |
 
 A window or tab restricts input and capture. The application can still act on that input, including saving files or opening links. The extension's socket trusts processes running as your Linux user. Only use it on a trusted account.
@@ -63,7 +77,7 @@ See [Wayland setup and limitations](../../sidecar/computer_use/WAYLAND.md). Scre
 
 The local Tauri main window launches one Python controller. On X11 a helper creates the temporary pointer and removes it when the controller disconnects. Only the controller can operate the input backend. A remote Bot, a routine or a call to the planning endpoint cannot start it. The controller exchanges messages with the desktop process over pipes. The local agent service asks the selected model for one action with tools disabled. It validates the response before passing the proposal back.
 
-The model receives the goal, screenshot, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
+The model receives the goal, screenshot, eligible window titles on X11 and Windows desktop shares, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
 
 Skydocked takes an observation before each decision and compares another local frame before acting. A resize or changed pointer target discards the proposal. Keyboard actions use a whole-screen comparison. Animation can cause retries, especially with keyboard actions. The next observation lets the model check the result. A model report is not independent proof of success. The controller stops at 32 decisions or before a third consecutive identical input.
 

@@ -64,7 +64,7 @@ def setup(draft, selection, direct_desktop=False):
     hint.set_line_wrap(True)
     content.add(hint)
     label(f"Screenshots go to {selection['provider']} / {selection['model']}. "
-          "The provider may retain them. Close private content first.")
+          "X11 desktop sharing includes open app titles. The provider may retain this data. Close private content first.")
     label("Skydocked keeps the pictures out of chat history.")
 
     def ready(*_):
@@ -129,6 +129,8 @@ def button(box, text, action):
 
 def describe(action):
     kind = action["kind"]
+    if kind == "focus":
+        return "Switch to " + json.dumps(action["title"], ensure_ascii=False)
     if kind == "type":
         return "Type " + json.dumps(action["text"], ensure_ascii=False)
     if kind == "key":

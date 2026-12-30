@@ -138,7 +138,7 @@ function ComputerUseNote() {
   const choice = useChoice();
   return (
     <div className="computer-use-note">
-      Clicks and types in any app without asking again. {choice ? `${choice.provider} / ${choice.model}` : "Your model"} receives screenshots of all monitors.
+      Can switch apps, click and type without asking again. {choice ? `${choice.provider} / ${choice.model}` : "Your model"} receives screenshots of all monitors and open app titles.
     </div>
   );
 }

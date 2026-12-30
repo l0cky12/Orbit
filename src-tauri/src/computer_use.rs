@@ -34,14 +34,36 @@ pub async fn start(
     if client.sessions.is_home() {
         return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
     }
-    if direct_desktop {
+    if direct_desktop || cfg!(windows) {
         window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
     let result = run(client, draft, selection, direct_desktop).await;
-    if direct_desktop {
+    if direct_desktop || cfg!(windows) {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
     result
+}
+
+#[cfg(windows)]
+fn windows_python() -> Result<std::path::PathBuf, ApiError> {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+    };
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for minor in (11..=14).rev() {
+            let path = format!(r"Software\Python\PythonCore\3.{minor}\InstallPath");
+            if let Ok(key) = RegKey::predef(hive).open_subkey(path)
+                && let Ok(executable) = key.get_value::<String, _>("ExecutablePath")
+            {
+                let executable = std::path::PathBuf::from(executable);
+                if executable.is_absolute() && executable.is_file() {
+                    return Ok(executable);
+                }
+            }
+        }
+    }
+    Err(ApiError::Refused("Computer Use needs 64-bit Python 3.11–3.14 from python.org and Pillow.".into()))
 }
 
 async fn run(client: &Client, draft: String, selection: Selection, direct_desktop: bool) -> Result<String, ApiError> {
@@ -52,8 +74,14 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
     for (file, source) in SOURCES {
         std::fs::write(package.join(file), source)?;
     }
-    let mut child = Command::new("/usr/bin/python3")
-        .args(["-E", "-B", "-u", "-m", "computer_use.session"])
+    #[cfg(windows)]
+    let (mut command, module) = (Command::new(windows_python()?), "computer_use.windows");
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let (mut command, module) = (Command::new("/usr/bin/python3"), "computer_use.session");
+    let mut child = command
+        .args(["-E", "-B", "-u", "-X", "utf8", "-m", module])
         .current_dir(folder.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -83,11 +111,13 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
             Event::Failed { message } => return Err(ApiError::Refused(message)),
         }
     }
-    Err(ApiError::Refused("Computer Use closed unexpectedly. Check the Python, GTK and Pillow installation.".into()))
+    Err(ApiError::Refused("Computer Use closed unexpectedly. Check Python and Pillow, plus GTK on Linux.".into()))
 }
 
 const SOURCES: &[(&str, &str)] = &[
     ("controller.py", include_str!("../../sidecar/computer_use/controller.py")),
+    #[cfg(windows)]
+    ("windows.py", include_str!("../../sidecar/computer_use/windows.py")),
     ("session.py", include_str!("../../sidecar/computer_use/session.py")),
     ("tab.py", include_str!("../../sidecar/computer_use/tab.py")),
     ("wayland.py", include_str!("../../sidecar/computer_use/wayland.py")),

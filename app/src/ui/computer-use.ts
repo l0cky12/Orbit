@@ -1,14 +1,14 @@
 import { adding, pending } from "../core/attachments/pending";
 import { selectionOf } from "../core/providers/catalog";
-import { isNative, shell, troubleOf } from "../native/bridge";
+import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { currentChoice, findModel, needsProviders } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, view } from "./session";
 
 export async function openComputerUse(mode: "desktop" | "setup", botId = currentBot()?.id) {
-  if (!isNative) return toast("Computer Use needs the Linux desktop app.");
+  if (!isNative) return toast("Computer Use needs the Windows or Linux desktop app.");
   const draft = (botId && view.get().drafts[botId]) || "";
-  if (mode === "desktop") {
+  if (mode === "desktop" || isWindows()) {
     if (botId && (adding.has(botId) || pending.get().files[botId]?.length)) return toast("Remove attachments before starting Computer Use.");
     if (!draft.trim()) return toast("Type a task in the chat first.");
     if (draft.length > 2000) return toast("Keep the task to 2,000 characters or fewer.");

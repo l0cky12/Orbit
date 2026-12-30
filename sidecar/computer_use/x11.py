@@ -909,6 +909,11 @@ class X11:
         try:
             self._run(act, size)
             self._sync()
+            if self._pointer:
+                # Editors can replace the pointer when a click or keystroke changes focus.
+                if act.kind in _BUTTON_OF_KIND:
+                    self._sleep(0.016)
+                self._pointer.style()
         finally:
             self._release_all()
             self._restore_scratch()
@@ -1006,6 +1011,33 @@ class X11:
                 raise X11Error(f"refused: window under the pointer is protected ({r})")
         return child
 
+    def apps(self):
+        if self._target is not None:
+            return []
+        return [((w.id, self._identify(w)), title)
+                for w, title in _selectable(self.d, self.atoms, self.prot) if title]
+
+    def focus_app(self, identity):
+        self._check()
+        if self._target is not None or self._shot != self._geometry() or identity not in dict(self.apps()):
+            raise X11Error("The application is no longer available on this desktop.")
+        self._request_focus(identity[0])
+        self._sleep(0.02)
+        if self._pointer:
+            self._pointer.style()
+        self._sleep(0.1)
+        active = _prop(self.root, self.atoms("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        if not active or active[0] != identity[0]:
+            raise X11Error("The window manager did not activate the requested application.")
+        self._guard_focus()
+
+    def _request_focus(self, xid):
+        event = protocol.event.ClientMessage(window=xid, client_type=self.atoms("_NET_ACTIVE_WINDOW"),
+                                             data=(32, [2, X.CurrentTime, 0, 0, 0]))
+        self.root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        self._sync()
+        self._check()
+
     def _activate(self, top):
         # Some window managers implement click-to-focus only for the primary pointer.
         active = self.atoms("_NET_ACTIVE_WINDOW")
@@ -1016,11 +1048,7 @@ class X11:
             if _prop(win, self.atoms("WM_STATE")) is None:
                 continue
             if win.id != current[0]:
-                event = protocol.event.ClientMessage(window=win.id, client_type=active,
-                                                     data=(32, [2, X.CurrentTime, 0, 0, 0]))
-                self.root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
-                self._sync()
-                self._check()
+                self._request_focus(win.id)
                 child = self._guard_pointer_now()
                 if not child or child.id != top.id:
                     raise X11Error("Window changed while focusing the pointer target.")
@@ -1179,6 +1207,8 @@ class X11:
             if shift:
                 self._key(shift_code, False, shift_mask)
             self._sleep(0.008)
+            if self._pointer:
+                self._pointer.style()
             self._restore_scratch()
 
     def _resolve(self, keysym: int) -> tuple[int, bool]:

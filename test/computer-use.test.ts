@@ -41,6 +41,21 @@ describe('Computer Use proposals', () => {
     });
   });
 
+  it('only switches to a window listed in this desktop observation', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(makeHome(), provider);
+    const action = { kind: 'focus', app: 2 };
+    vi.spyOn(provider, 'complete').mockResolvedValue({
+      content: [{ type: 'text', text: JSON.stringify(action) }], stopReason: 'end_turn', stopDetail: '',
+      usage: { contextTokens: 1, outputTokens: 1 }, model: 'vision',
+    });
+    const desktop = { ...frame, scope: 'desktop', apps: ['Calculator', 'Editor'] };
+    expect(await api.call('POST', route, desktop)).toMatchObject({ action });
+    for (const observation of [frame, { ...desktop, scope: 'tab' }, { ...desktop, apps: ['Editor'] }]) {
+      await expect(api.call('POST', route, observation)).rejects.toThrow('current desktop');
+    }
+  });
+
   it('refuses malformed, unbounded and compound replies', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);

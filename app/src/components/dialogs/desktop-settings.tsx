@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
+import { isWindows, shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
 import { refreshStatus, setOpenAtLogin, useDesktopStatus } from "../../native/desktop";
 import { copyDiagnostics, copyText } from "../../ui/actions";
 import { openComputerUse } from "../../ui/computer-use";
@@ -101,7 +101,9 @@ export function DesktopSections() {
         <ToggleRow label="Start a voice chat when Quick Chat opens" name="voiceOnPoint" note={NOT_YET} />
       </Section>
       <Section title="Computer Use">
-        <Row label="Control this computer" note="Choose a Chrome tab, an application window or the desktop. Each session needs your permission. Screenshots go to the selected model.">
+        <Row label="Control this computer" note={isWindows()
+          ? "Type a task in chat first. Review each desktop action. Your model receives screenshots and open app titles."
+          : "Choose a Chrome tab, an application window or the desktop. Your model receives screenshots and, for X11 desktop control, open app titles."}>
           <button className="pill is-quiet" onClick={() => void openComputerUse("setup")}>Open Computer Use</button>
         </Row>
       </Section>
