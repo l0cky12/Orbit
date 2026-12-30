@@ -17,7 +17,7 @@ export interface MeetingOffer {
   provider?: string;
 }
 
-export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome" | "integrated" | "integratedAssisted";
+export type GuestEntry = "assisted" | "manual" | "automatic" | "automaticChrome" | "integrated" | "integratedAssisted" | "assistedBackground";
 export type TabAction = "preview" | "popOut" | "dock";
 
 export type MeetingDecision =
@@ -67,6 +67,7 @@ export interface Meetings {
   guestWindow?: boolean;
   guestElectron?: boolean;
   integratedAssisted?: boolean;
+  assistedBackground?: boolean;
   integrated?: boolean;
   guestEntry?: GuestEntry;
   offer?: MeetingOffer | null;

@@ -10,11 +10,13 @@ import { meetFolder } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
 import { avatarBrowser, bubblewrap, type AvatarSource } from './avatar-video.js';
 import { guestWindow, type GuestOptions } from './guest-window.js';
+import { canHideWindow } from './hidden-window.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
 export type MeetBrowser = {
   readonly guestWindow?: boolean;
   readonly guestElectron?: boolean;
+  readonly canHideGuest?: boolean;
   readonly supportsAvatarVideo?: boolean;
   readonly available: boolean;
   readonly canSignIn: boolean;
@@ -52,6 +54,7 @@ export function meetBrowser({ program: find, guestProgram, guestElectron, ...opt
   rmSync(guests, { recursive: true, force: true });
   return {
     guestWindow: !!guestProgram, guestElectron: !!guestElectron,
+    get canHideGuest() { return !!guestProgram && canHideWindow(); },
     get supportsAvatarVideo() { return process.platform === 'linux' && isProgram(bubblewrap); },
     get available() { return !!guestProgram || find() !== null; },
     get canSignIn() {

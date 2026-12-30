@@ -5,7 +5,7 @@ import type { AvatarSource } from './avatar-video.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
-export type GuestEntry = 'assisted' | 'manual' | 'automatic' | 'automaticChrome' | 'integrated' | 'integratedAssisted';
+export type GuestEntry = 'assisted' | 'manual' | 'automatic' | 'automaticChrome' | 'integrated' | 'integratedAssisted' | 'assistedBackground';
 export const isIntegrated = (entry?: GuestEntry) => entry === 'integrated' || entry === 'integratedAssisted';
 export type TabAction = 'preview' | 'popOut' | 'dock';
 export type TabView = { visible: boolean; jpeg?: string };

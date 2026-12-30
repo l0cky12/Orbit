@@ -62,10 +62,10 @@ export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster
       await request.canStoreText();
       const meeting = meetings.active(bot(request).id, param(request, 'id'));
       const tab = meeting.privateTab;
-      if (!tab) throw new HttpError(409, 'The private Meet tab is unavailable.');
+      if (!tab) throw new HttpError(409, 'The Meet window is unavailable.');
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(3000)]);
       const view = await tab.control(action, signal).catch(() => null);
-      if (!view || meeting.privateTab !== tab) throw new HttpError(409, 'The private Meet tab did not respond.');
+      if (!view || meeting.privateTab !== tab) throw new HttpError(409, 'The Meet window did not respond.');
       return ok(view);
     }],
     ['POST', '/v1/meetings/bots/:bot/:id/leave', async (request) => {

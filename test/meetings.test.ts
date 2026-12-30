@@ -30,6 +30,7 @@ const live = (text = '', messages: string[] = []): Screen => ({
 class Room implements MeetBrowser {
   guestWindow = false;
   guestElectron = false;
+  canHideGuest = false;
   privateTab: MeetTab['privateTab'];
   supportsAvatarVideo = false;
   available = true;
@@ -432,6 +433,32 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await decide(offer, { entry });
       await until('prepared', async () => (await view()).active?.guestPrompt === 'ready');
       expect((await view()).active).toMatchObject({ status: 'guest_window', integrated: true, tabVisible: true, assisted: true });
+      expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry }]);
+      await leave(offer.id);
+      await finish();
+    });
+
+    it('keeps Chrome out of sight only where the desktop can, and waits for the owner’s click', async ({ expect }) => {
+      const { api, bots, room, view, decide, leave, finish } = await setup();
+      room.guestWindow = room.guestElectron = true;
+      room.rest = { state: 'guest_window', prompt: 'ready' };
+      await bots.Sam!.post(link);
+      const offer = (await view()).offer!;
+      const entry = 'assistedBackground';
+      expect(await view()).toMatchObject({ assistedBackground: false, guestEntry: 'integrated' });
+      await expect(decide(offer, { entry })).rejects.toThrow('Choose Assisted instead');
+      expect(room.opened).toHaveLength(0);
+      room.canHideGuest = true;
+      expect(await view()).toMatchObject({ assistedBackground: true, guestEntry: entry });
+      const control = vi.fn(async () => ({ visible: true }));
+      room.privateTab = { visible: false, control };
+      await decide(offer, { entry });
+      await until('prepared', async () => (await view()).active?.guestPrompt === 'ready');
+      const { active } = await view();
+      expect(active).toMatchObject({ status: 'guest_window', assisted: true, tabVisible: false });
+      expect(active).not.toHaveProperty('integrated');
+      expect(control).not.toHaveBeenCalled();
+      expect(await api.call('POST', path + '/' + offer.id + '/private-tab', { action: 'popOut' })).toEqual({ visible: true });
       expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry }]);
       await leave(offer.id);
       await finish();

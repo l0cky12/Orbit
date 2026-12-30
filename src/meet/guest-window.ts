@@ -13,6 +13,7 @@ import { kill, ownerEnv } from '../process.js';
 import { trustedCAs } from '../trusted-ca.js';
 import { avatarBrowser } from './avatar-video.js';
 import { installElectronGuest } from './electron-guest.js';
+import { hiddenWindow, type HiddenWindow } from './hidden-window.js';
 import { LocalSpeech, transcribeLocal, type AudioChunk, type SpeechConfig } from './local-speech.js';
 import { MAX_TEXT } from './notes.js';
 import { MEET_PAGE } from './page.js';
@@ -222,7 +223,8 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     const electron = (integrated || request.entry === 'automatic') && options.guestElectron;
     if (integrated && !electron) throw new Error('Integrated guest requires Electron');
     const assisted = request.entry === 'integratedAssisted';
-    const entry = assisted ? 'assisted' : integrated || request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
+    const background = request.entry === 'assistedBackground';
+    const entry = assisted || background ? 'assisted' : integrated || request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
     const pages = ['https://meet.google.com/' + request.code, 'https://meet.google.com/meet/' + request.code];
@@ -231,6 +233,8 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     proxy = await startPublicProxy(options.isAllowed, options.route);
     const flags = [...browserFlags(profile, proxy.url), '--lang=en-US', '--password-store=basic', '--deny-permission-prompts'];
     if (electron || entry === 'automatic') flags.push('--enable-automation');
+    // Without it, Chrome opens in front of the user as in ordinary assisted entry.
+    let hidden: HiddenWindow | null = background ? await hiddenWindow().catch(() => null) : null;
     let args: string[];
     let main: string | undefined;
     if (electron) {
@@ -246,7 +250,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       server.listen(socketPath);
       await once(server, 'listening');
       args = [...options.args, ...flags.filter(flag => flag !== '--disable-extensions'), '--disable-background-mode',
-        '--disable-extensions-except=' + extension, '--load-extension=' + extension];
+        '--disable-extensions-except=' + extension, '--load-extension=' + extension, ...(hidden ? [hidden.flag] : [])];
     }
     signal.throwIfAborted();
     const launch = request.avatarFrame ? await avatarBrowser(profile, electron || options.program, args, request.avatarFrame)
@@ -276,7 +280,6 @@ export async function guestWindow(options: GuestOptions, guests: string, request
           if (connection) return socket.destroy();
           connection = socket;
           server?.close();
-          options.logger.info('Google Meet guest window', { engine: 'chromium', entry: request.entry ?? 'manual', avatarVideo: !!request.avatarFrame });
           resolve(chromeChannel(socket));
         });
       } else {
@@ -300,6 +303,11 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     });
     const channel = await untilAborted(signal, Promise.race([ready, exited.then(() => null)]));
     if (!channel) throw new Error('The guest window could not start');
+    if (!electron) {
+      // The extension answers from inside the window, so Hyprland already lists it. If the rule missed it, the user sees it.
+      if (hidden && await hidden.locate().catch(() => false)) hidden = null;
+      options.logger.info('Google Meet guest window', { engine: 'chromium', entry: request.entry ?? 'manual', avatarVideo: !!request.avatarFrame, ...(background && { hidden: !!hidden }) });
+    }
     const call = connect(channel);
     const reader = screenReader(async () => {
       const screen = await call<Screen & AudioChunk>('read');
@@ -311,10 +319,18 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       return view;
     });
     let refused = false;
+    let tucked = false;
     return {
       ...(integrated && { privateTab: {
         get visible() { return visible; },
         control: (action: TabAction, stop: AbortSignal) => call<TabView>(action, stop),
+      } }),
+      ...(hidden && { privateTab: {
+        get visible() { return hidden!.visible; },
+        async control(action: TabAction) {
+          if (action !== 'preview') await hidden!.move(action === 'popOut');
+          return { visible: hidden!.visible };
+        },
       } }),
       async holdRefusal() {
         refused = true;
@@ -323,7 +339,15 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       },
       async read(stop) {
         if (channel.closed()) return { state: 'window_closed' };
-        try { return await reader.read(stop); }
+        try {
+          const screen = await reader.read(stop);
+          // Put Chrome away once, after Meet confirms the user's request. They can bring it back and keep it open.
+          if (hidden && !tucked && (screen.state === 'waiting' || screen.state === 'live')) {
+            tucked = true;
+            await hidden.move(false).catch(() => options.logger.error('could not hide the Google Meet guest window'));
+          }
+          return screen;
+        }
         catch (error) {
           if (channel.closed()) return { state: 'window_closed' };
           throw error;

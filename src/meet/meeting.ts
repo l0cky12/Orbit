@@ -121,9 +121,10 @@ export class Meeting {
       id: this.id, startedAt: this.startedAt, name: join.name, signedIn: join.signedIn, code: join.code, status: this.#status,
       ...((this.#status === 'guest_window' || (this.#status === 'opening' && (join.entry === 'automatic' || join.entry === 'automaticChrome' || join.entry === 'integrated'))) &&
         this.#guestPrompt && { guestPrompt: this.#guestPrompt }),
-      ...(isIntegrated(join.entry) && { integrated: true, tabVisible: this.privateTab?.visible }),
+      ...(isIntegrated(join.entry) && { integrated: true }),
+      ...(this.privateTab && { tabVisible: this.privateTab.visible }),
       ...(join.avatarFrame && { avatarVideo: true }),
-      ...(this.#status === 'guest_window' && (join.entry === 'assisted' || join.entry === 'integratedAssisted') && { assisted: true }),
+      ...(this.#status === 'guest_window' && (join.entry === 'assisted' || join.entry === 'integratedAssisted' || join.entry === 'assistedBackground') && { assisted: true }),
       chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model, muted: this.#isMuted,
       count: this.#notes.count, recent: this.#notes.recent(),
       warning: this.#readFailures ? 'Waiting for Google Meet to respond.'
@@ -134,6 +135,7 @@ export class Meeting {
         : this.#speechStatus === 'active' && !this.#warning && (this.#status === 'listening' || this.#status === 'taking_notes')
           ? 'Using local speech recognition. Check the transcript for errors. Speakers are not identified.'
         : manualCaptions && isIntegrated(join.entry) ? 'If captions stay off, choose Pop out tab and turn on CC in Meet.'
+        : manualCaptions && this.privateTab ? 'If captions stay off, choose Show Meet and turn on CC.'
         : manualCaptions ? 'If captions stay off, turn on CC in the guest window.' : this.#warning,
     };
   }
@@ -207,7 +209,7 @@ export class Meeting {
     try {
       const opening = AbortSignal.any([this.#capture.signal, AbortSignal.timeout(OPEN_MS)]);
       tab = await browser.open(bot, join, opening);
-      if (isIntegrated(join.entry)) this.privateTab = tab.privateTab;
+      if (isIntegrated(join.entry) || join.entry === 'assistedBackground') this.privateTab = tab.privateTab;
       notice = await this.#follow(tab);
     } catch {
       if (!this.#capture.signal.aborted) {

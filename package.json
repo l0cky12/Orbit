@@ -25,6 +25,7 @@
     "verify:live": "node scripts/verify-live.mjs",
     "verify:browser": "npm run build && node scripts/verify/managed-browser.mjs",
     "verify:meet": "npm run build && node scripts/verify/meet-guest-window.mjs",
+    "verify:meet:background": "npm run build && node scripts/verify/meet-background-window.mjs",
     "verify:room-routing": "npm run build && node scripts/verify/room-routing.mjs",
     "test:e2e": "npm --prefix e2e test",
     "test:e2e:install": "npm --prefix e2e ci && npm --prefix e2e exec playwright install chromium"
@@ -68,6 +69,7 @@
       "icacls.exe",
       "reg.exe",
       "go",
+      "hyprctl",
       "jq",
       "openssl",
       "qemu-system-x86_64",
