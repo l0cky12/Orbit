@@ -56,14 +56,17 @@ test("returning to the list or blurring stops suppressing notices", async () => 
 });
 
 test("opening one Bot does not read the Bot before it", async () => {
-  await emit("quick-chat-opened", first);
-  await focus(false);
-  assert.deepEqual(reported(), [first, null]);
-  const opened = emit("quick-chat-opened", second);
-  await focus(true);
-  await opened;
-  await focus(false);
-  assert.deepEqual(reported(), [second, null]);
+  for (const [from, to] of [[first, second], [second, first]]) {
+    await emit("quick-chat-opened", from);
+    await focus(true);
+    await focus(false);
+    assert.deepEqual(reported(), [from, null]);
+    const opened = emit("quick-chat-opened", to);
+    await focus(true);
+    await opened;
+    await focus(false);
+    assert.deepEqual(reported(), [to, null]);
+  }
 });
 
 for (const [name, take] of [["first", "shift"], ["last", "pop"]]) {

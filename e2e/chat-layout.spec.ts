@@ -4,22 +4,28 @@ import { openApp, openSettingsPage, sendChat } from "./helpers";
 test("typing keeps the draft and selection through a live reply", async ({ page }) => {
   await openApp(page);
   const input = page.locator("#composer-input");
-  await input.fill("hello world");
-  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 4));
-  await page.evaluate(() => {
-    const { Orbit } = window as Window & {
-      Orbit: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
-    };
-    Orbit.data.conversations = {
-      [Orbit.state.selected]: [...Orbit.messages(), { kind: "text", id: "live", from: "bot", md: "Live reply" }],
-    };
-  });
-  await expect(page.locator('[data-id="live"]')).toContainText("Live reply");
-  await expect(input).toBeFocused();
-  await page.keyboard.type("i");
-  await expect(input).toHaveValue("hio world");
-  await page.reload();
-  await expect(input).toHaveValue("hio world");
+  const draft = "hello 🌍 world";
+  for (const [start, end] of [[1, 4], [0, 0], [6, 8], [draft.length, draft.length]]) {
+    await input.fill(draft);
+    await input.evaluate((el: HTMLTextAreaElement, range) => el.setSelectionRange(range.start, range.end), { start, end });
+    const id = `live-${start}`;
+    await page.evaluate((id) => {
+      const { Orbit } = window as Window & {
+        Orbit?: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
+      };
+      if (!Orbit) throw new Error("Missing window.Orbit inspector");
+      Orbit.data.conversations = {
+        [Orbit.state.selected]: [...Orbit.messages(), { kind: "text", id, from: "bot", md: "Live reply" }],
+      };
+    }, id);
+    await expect(page.locator(`[data-id="${id}"]`)).toContainText("Live reply");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("i");
+    const edited = draft.slice(0, start) + "i" + draft.slice(end);
+    await expect(input).toHaveValue(edited);
+    await page.reload();
+    await expect(input).toHaveValue(edited);
+  }
 });
 
 test("a call stays with its bot across chats, rooms, Escape and Settings", async ({ page }) => {
@@ -199,8 +205,9 @@ async function openLongChat(page: Page) {
   await openApp(page, "/?demo&bot=marlow");
   await page.evaluate(() => {
     const { Orbit } = window as Window & {
-      Orbit: { data: { conversations: Record<string, unknown[]> } };
+      Orbit?: { data: { conversations: Record<string, unknown[]> } };
     };
+    if (!Orbit) throw new Error("Missing window.Orbit inspector");
     const rows = Array.from({ length: 200 }, (_, i) => ({
       kind: "text", from: "bot", id: "row" + i, md: "Report " + i,
     }));

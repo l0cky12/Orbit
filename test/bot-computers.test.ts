@@ -229,12 +229,12 @@ describe('setting up a computer in Docker', () => {
     expect(await boxesOf(api)).toEqual([]);
   });
 
-  it('downloads the image once for two computers that are made at the same time', async () => {
+  it.for([1, 2, 4])('downloads the image once for %i concurrent provisions', async count => {
     const { engine, api } = await start();
     engine.hasImage = false;
     engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
-    const made = await Promise.all([provision(api, 'one'), provision(api, 'two')]);
-    expect(made.map((box) => box && box.state)).toEqual(['running', 'running']);
+    const made = await Promise.all(Array.from({ length: count }, (_, i) => provision(api, 'box-' + i)));
+    expect(made.map(box => box?.state)).toEqual(Array(count).fill('running'));
     expect(engine.asked.filter((line) => line.endsWith('/images/create'))).toHaveLength(1);
   });
 

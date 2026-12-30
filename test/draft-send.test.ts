@@ -119,6 +119,17 @@ describe('the tool draft_external_message', () => {
 });
 
 describe('sending a draft card', () => {
+  it.for(['#team', '@ana', 'C0GENERAL'])('keeps an unreviewed Slack draft for %s away from the connector', async (target, { expect }) => {
+    const { cards, slack } = open();
+    const draft = { ...slackDraft, target };
+    const original = cards.create(draft, source);
+    for (const body of [draft.body, 'Edited']) {
+      await expect(cards.send(original.id, { ...draft, body }, original.revision)).rejects.toThrow('Review the Slack destination');
+      expect(cards.get(original.id)).toEqual(original);
+      expect(slack).not.toHaveBeenCalled();
+    }
+  });
+
   it('posts the reviewed edit once to the selected workspace and keeps the receipt', async ({ expect }) => {
     const { api, daemon, home, slack } = await startSlack();
     slack.channelLists.set(ACME_BOT, [{ id: 'C0SUPPORT', name: 'support', is_member: true }]);
@@ -284,6 +295,21 @@ describe('sending a draft card', () => {
     expect(failed).toMatchObject({ state: 'failed', error: expect.stringContaining('ana@example.com, bo@example.com') });
     expect(await sendCard(api, failed, { ...gmailDraft, account: BO.email })).toMatchObject({ state: 'sent' });
     expect(sentBy(google).map(({ email }) => email)).toEqual([BO.email]);
+  });
+
+  it.for(['save', 'discard'] as const)('rejects a stale %s even when the original draft text returns', (operation, { expect }) => {
+    const { cards, path } = open();
+    const reopened = open({}, path).cards;
+    for (const draft of [gmailDraft, slackDraft]) {
+      const { id, revision } = cards.create(draft, { ...source, callId: draft.service });
+      const changed = cards.save(id, { body: 'Edited' }, revision);
+      const current = cards.save(id, { body: draft.body }, changed.revision);
+      for (const stale of [revision, changed.revision]) {
+        const retry = () => operation === 'save' ? reopened.save(id, { body: 'Late' }, stale) : reopened.discard(id, stale);
+        expect(retry).toThrow('changed on another device');
+        expect(cards.get(id)).toEqual(current);
+      }
+    }
   });
 
   it('keeps the edits of two devices, and sends nothing that the user did not see', async ({ expect }) => {

@@ -188,3 +188,13 @@ test("detaching a simulated host hides its boxes until the same address returns"
   assert.deepEqual(other.boxes, []);
   assert.deepEqual(home.boxes, [{ name: "booting", state: "running" }, { name: "live", state: "running" }]);
 });
+
+test("VM notes explain the host independently of its engine version", () => {
+  for (const platform of ["hv", "pve", "nas", "vs", "vb"]) {
+    for (const engine of ["", "8.2", "VirtualBox 7"]) {
+      const available = { ...host({ ...ready, engine }), platform };
+      assert.match(noteOf(available), /VM|virtual machine/i, platform);
+      assert.match(noteOf({ ...available, status: { ...ready, engine, hasImage: false } }), /image/i);
+    }
+  }
+});

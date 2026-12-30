@@ -96,3 +96,15 @@ test("search collapses repeated spaces, tabs and Unicode whitespace before highl
   assert.deepEqual(shown.map(({ parts }) => parts),
     Array.from({ length: 3 }, () => ["Report: ", "High tide", ""]));
 });
+
+test("snippet truncation never splits a Unicode character around the match", () => {
+  for (const character of ["🌊", "𠀀", "𝄞"]) {
+    for (let offset = -2; offset <= 2; offset++) {
+      const left = "x".repeat(23 + offset);
+      const right = "y".repeat(65 - offset);
+      const parts = snippet(`start ${character}${left}Tide${right}${character} end`, "tide");
+      assert.equal(parts[1], "Tide");
+      assert.ok(parts.every(part => part.isWellFormed()), JSON.stringify(parts));
+    }
+  }
+});

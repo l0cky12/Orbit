@@ -381,3 +381,48 @@ test("Start over sends the roster again, also when the Bots look the same", asyn
   assert.equal(syncs().length, before + 1);
   assert.deepEqual(lastSync().bots.map(({ id }) => id), ["chief-of-staff"]);
 });
+
+test("mention picks move with their text and disappear when joined to a word", () => {
+  const pick = { start: 0, token: "@Pip", id: "bot-pip" };
+  for (const char of ["a", "1", "_", "界", "𠀀", "𝟙"]) {
+    for (const side of ["left", "right"]) {
+      state.writeRoomDraft("edit", "@Pip ", pick);
+      state.writeRoomDraft("edit", "🌊 @Pip ");
+      assert.deepEqual(view.get().roomPicks?.edit, [{ ...pick, start: 3 }]);
+      const text = side === "left" ? `🌊 ${char}@Pip ` : `🌊 @Pip${char} `;
+      state.writeRoomDraft("edit", text);
+      assert.equal(view.get().roomPicks?.edit, undefined, text);
+      state.writeRoomDraft("edit", "");
+    }
+  }
+});
+
+test("room and worker forms submit values, refresh on success and show refusals outside the card", async (t) => {
+  const { VaultApproval, vaultFormOf } = await load("/src/components/multi-agent/WaitingCards.tsx");
+  const input = { name: "Example", title: "Example", fields: [{ name: "key", label: "Key" }] };
+  const calls = [];
+  t.after(() => { delete answers.answer_vault_form; });
+  for (const sessionId of ["room", "worker"]) {
+    for (const values of [null, { key: "sample" }]) {
+      const callId = sessionId + (values ? "-save" : "-dismiss");
+      const approval = { sessionId, callId, tool: "request_secret_form", input };
+      let refreshed = 0;
+      const { props } = VaultApproval({ approval, form: vaultFormOf(approval), onChange: async () => { refreshed++; } });
+      const expected = { conversation: sessionId, isRun: true, callId, values };
+      answers.answer_vault_form = args => void calls.push(args);
+      await props.onAnswer(values);
+      assert.deepEqual(calls.splice(0), [expected]);
+      assert.equal(refreshed, 1);
+
+      const reason = "Already answered " + callId;
+      answers.answer_vault_form = args => {
+        calls.push(args);
+        throw new Error(reason);
+      };
+      await assert.rejects(props.onAnswer(values), { message: reason });
+      assert.deepEqual(calls.splice(0), [expected]);
+      assert.equal(overlays.get().toast?.text, reason);
+      assert.equal(refreshed, 1);
+    }
+  }
+});

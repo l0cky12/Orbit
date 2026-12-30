@@ -18,10 +18,11 @@ fn the_pages_of_orbit_stay_in_the_window() {
 
 #[test]
 fn embedded_pages_can_load_srcdoc_only_in_the_window() {
-    assert_eq!(routed(Request::Navigation, "about:srcdoc"), Route::Page);
-    assert_eq!(routed(Request::NewWindow, "about:srcdoc"), Route::Nowhere);
-    for address in ["about:srcdoc?other", "about:srcdoc#other", "about:srcdoc/other"] {
-        assert_eq!(routed(Request::Navigation, address), Route::Nowhere, "{address}");
+    for suffix in ["", "?", "#", "/", "?other", "#other", "/other"] {
+        let address = format!("about:srcdoc{suffix}");
+        let expected = if suffix.is_empty() { Route::Page } else { Route::Nowhere };
+        assert_eq!(routed(Request::Navigation, &address), expected, "{address}");
+        assert_eq!(routed(Request::NewWindow, &address), Route::Nowhere, "{address}");
     }
 }
 

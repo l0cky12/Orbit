@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ToolPolicy } from '../src/policy.js';
 import { it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
-import { decide, defaults, PermissionStore, reviewAction, type Permissions } from '../src/permissions.js';
+import { appBlocked, decide, defaults, PermissionStore, reviewAction, type Permissions } from '../src/permissions.js';
 import type { Provider } from '../src/provider.js';
 import { defineTool } from '../src/tools.js';
 import { z } from 'zod';
@@ -53,6 +53,22 @@ it('asks before each command and file that gets a Vault value, whatever the mode
         expect(decide(settings, { ...action, name, secret: true, input: { program: 'ls' } }, { match, risk: 'authorized_secret', reason: 'secret' })).toBe('ask');
       }
       expect(decide({ ...defaults, mode }, { ...action, name, secret: true, rule: 'deny' })).toBe('deny');
+    }
+  }
+});
+
+it('reviews legacy connector grants and keeps denials scoped to reads or writes', ({ expect }) => {
+  const { path } = makeHome();
+  for (const reads of ['allow', 'deny']) for (const writes of ['allow', 'deny']) {
+    const groups = { 'mcp__mail:reads': reads, 'mcp__mail:writes': writes };
+    const old = { mode: 'auto', computer: 'auto', askFirst: [], neverAsk: [], routeThroughComputer: false, groups };
+    writeFileSync(join(path, 'permissions.json'), JSON.stringify(old));
+    const settings = new PermissionStore(path).current;
+    for (const readOnly of [true, false]) {
+      const request = { ...action, name: readOnly ? 'mcp__mail__read' : 'mcp__mail__send', tool: { ...tool, readOnly } };
+      const blocked = (readOnly ? reads : writes) === 'deny';
+      expect(decide(settings, request)).toBe(blocked ? 'deny' : 'review');
+      expect(decide({ ...settings, mode: 'run' }, request)).toBe(blocked ? 'deny' : 'allow');
     }
   }
 });
@@ -280,4 +296,37 @@ it('starts both Bots in Auto-review and scopes a user decision to one call', asy
   await Quill!.decideNext('deny');
   expect(home.read(Quill!.id)).toBeNull();
   expect((await Quill!.results()).at(-1)?.status).toBe('denied');
+});
+
+it('persists each Bot and connector block independently across partial changes', ({ expect }) => {
+  const home = makeHome();
+  const bots = ['pip', 'pip-2'];
+  const apps = ['notes', 'notes-2'];
+  const blocked = new Set<string>();
+  let store = new PermissionStore(home.path);
+  for (const deny of [true, false]) {
+    for (const botId of bots) for (const server of apps) {
+      store.changeApps({ botId, blocked: { [server]: deny } });
+      if (deny) blocked.add(botId + '/' + server);
+      else blocked.delete(botId + '/' + server);
+      store = new PermissionStore(home.path);
+      for (const bot of bots) for (const app of apps) {
+        expect(appBlocked(store.current, bot, 'mcp__' + app + '__read')).toBe(blocked.has(bot + '/' + app));
+      }
+    }
+  }
+});
+
+it('keeps approval requirements across connector prefixes and tool naming conventions', ({ expect }) => {
+  for (const prefix of ['', 'mcp__notes__', 'mcp__delete-files__']) {
+    for (const verb of ['delete', 'share', 'publish', 'restart', 'list']) {
+      for (const suffix of ['_item', '-item', 'Item']) {
+        const name = prefix + verb + suffix;
+        const request = { ...action, name };
+        expect(decide(defaults, request, ordinary), name).toBe(verb === 'list' ? 'allow' : 'ask');
+        expect(decide(defaults, { ...request, rule: 'deny' }, ordinary), name).toBe('deny');
+        expect(decide(defaults, { ...request, tool: { ...tool, readOnly: true } }, ordinary), name).toBe('allow');
+      }
+    }
+  }
 });

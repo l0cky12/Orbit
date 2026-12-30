@@ -275,11 +275,13 @@ test("a bulk result names three failures and counts the rest", () => {
   );
 });
 
-test("memory downloads split before count or UTF-8 byte limits and every fact imports once", async () => {
-  const now = new Date("2026-01-02T00:00:00.000Z");
-  const facts = (count, text) => Array.from({ length: count }, (_, i) => memory(i, `${i} ${text}`));
-  for (const rows of [facts(1001, "記憶"), facts(800, "界".repeat(490))]) {
-    const file = exportMemories(rows, now);
+const facts = (count, text) => Array.from({ length: count }, (_, i) => memory(i, `${i} ${text}`));
+const exportedAt = new Date("2026-01-02T00:00:00.000Z");
+
+for (const [count, text] of [[1001, "記憶"], [1002, "x"], [800, "界".repeat(490)], [900, "話".repeat(450)]]) {
+  test(`memory downloads preserve ${count} facts of ${Buffer.byteLength(text)} bytes each across parts`, async () => {
+    const rows = facts(count, text);
+    const file = exportMemories(rows, exportedAt);
     assert.match(file.warning, rows.length > 1000 ? /1000 facts/ : /1 MiB/);
     assert.equal((await readMemoryFile(new Blob([file.text]), [])).ok, false);
     const saved = [];
@@ -291,8 +293,11 @@ test("memory downloads split before count or UTF-8 byte limits and every fact im
       saved.push(...read.entries.map(({ fact }) => fact));
     }
     assert.deepEqual(saved.map(({ text }) => text), rows.map(({ text }) => text));
-  }
-  const exact = exportMemories(facts(1000, "記憶"), now);
+  });
+}
+
+test("exactly 1000 short facts fit a single download", async () => {
+  const exact = exportMemories(facts(1000, "記憶"), exportedAt);
   assert.equal(exact.warning, undefined);
   assert.equal((await readMemoryFile(new Blob([exact.text]), [])).entries.length, 1000);
 });

@@ -32,3 +32,20 @@ it('delivers late GitHub mentions once across overlapping polls and keeps excerp
   ]);
   for (const event of events) expect((event.payload as { body: string }).body.length).toBeLessThanOrEqual(4000);
 });
+
+it('matches the full GitHub login on either side of the excerpt limit', async ({ expect }) => {
+  const floor = '2030-01-01T10:00:00Z';
+  const comments = [];
+  const expected: string[] = [];
+  for (const end of [3999, 4000, 4001]) for (const suffix of ['', 'x', '-else']) {
+    const body = ' '.repeat(end - 4) + '@ana' + suffix;
+    const url = String(end) + suffix;
+    comments.push({ id: comments.length, html_url: url, user: { login: 'bo' }, body, created_at: floor, updated_at: floor });
+    if (!suffix) expected.push('mention:' + url);
+  }
+  const answers: Record<string, unknown> = { '/user': { login: 'ana' }, '/repos/ana/site/issues/comments': comments };
+  const api = new GitHubApi({ url: 'https://github.example', current: () => true,
+    send: async url => Response.json(answers[new URL(String(url)).pathname] ?? []) });
+  const found = await pollGitHub({ kind: 'github', repository: 'ana/site', topics: ['mention'] }, { floor, readAt: floor }, api, new AbortController().signal);
+  expect(found.map(event => event.dedupeKey)).toEqual(expected);
+});

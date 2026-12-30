@@ -17,6 +17,7 @@ const bodyOf = (...items) => {
   assert.ok(text.startsWith("# Pip\n\n") && text.endsWith("\n"));
   return text.slice("# Pip\n\n".length, -1);
 };
+const renderPair = (md) => bodyOf({ kind: "text", from: "bot", md }, { kind: "text", from: "user", md: "Next" });
 const nameFor = (name, format = "md") => exportConversation(worldOf(ready(), name), "pip", format, now).name;
 
 const question = { kind: "question", title: "Where to?", options: ["Coast", "Hills"] };
@@ -33,7 +34,6 @@ test("every message says who wrote it and keeps its Markdown", () => {
 });
 
 test("a message cannot hide the ones after it", () => {
-  const after = (md) => bodyOf({ kind: "text", from: "bot", md }, { kind: "text", from: "user", md: "Next" });
   const next = "\n\n**You:**\n\nNext";
   for (const [md, closing] of [
     ["```js\nconst a = 1;", "```"],
@@ -49,11 +49,11 @@ test("a message cannot hide the ones after it", () => {
     ["<TEXTAREA rows=\"2\">notes", "</textarea>"],
     ["<style>\nh1 {}", "</style>"],
     ["<script type=\"application/json\">{}", "</script>"],
-  ]) assert.equal(after(md), `**Pip:**\n\n${md}\n${closing}${next}`);
-  assert.equal(after("Intro\r```js\rtext"), "**Pip:**\n\nIntro\n```js\ntext\n```" + next);
+  ]) assert.equal(renderPair(md), `**Pip:**\n\n${md}\n${closing}${next}`);
+  assert.equal(renderPair("Intro\r```js\rtext"), "**Pip:**\n\nIntro\n```js\ntext\n```" + next);
   for (const md of ["```\n    ```\n```", "    ```js", "<pre>\n```\n</pre>", "<pre>ok</pre>",
     "````md\n```\n````", "- ```\n  ls\n  ```", "- ```\n  ls", "<!-- a -->", "<!-- a\nb -->", "Use ``` to open", "```a``` b"])
-    assert.equal(after(md), `**Pip:**\n\n${md}${next}`);
+    assert.equal(renderPair(md), `**Pip:**\n\n${md}${next}`);
 });
 
 test("plain text is never read as Markdown", () => {
@@ -167,3 +167,32 @@ test("a conversation that is still loading is not exported", () => {
     assert.equal(exportConversation(worldOf(undefined), "pip", format), null);
   }
 });
+
+function checkClosing(body, close) {
+  const complete = body + "\n" + close;
+  const expected = "**Pip:**\n\n" + complete + "\n\n**You:**\n\nNext";
+  assert.equal(renderPair(body), expected);
+  assert.equal(renderPair(complete), expected);
+}
+
+test("raw HTML blocks close exactly once before the next message", () => {
+  for (const tag of ["pre", "textarea", "style", "script"]) {
+    for (const attr of ["", ' class="example"']) checkClosing(`<${tag.toUpperCase()}${attr}>\nx`, `</${tag}>`);
+  }
+});
+
+for (const char of ["`", "~"]) {
+  for (let size = 3; size <= 6; size++) {
+    const fence = char.repeat(size);
+    test(`indented literals cannot close ${fence}`, () => {
+      for (const indent of ["    ", "\t"]) checkClosing(fence + "js\n" + indent + fence, fence);
+    });
+    test(`leaving a list starts a new top-level ${fence} block`, () => {
+      for (const list of ["- ", "1. "]) checkClosing(list + fence + "\n   example\n\n" + fence + "js\nx", fence);
+    });
+    test(`carriage returns preserve ${fence} boundaries`, () => {
+      const body = "Intro\n" + fence + "js\nx";
+      assert.equal(renderPair(body.replaceAll("\n", "\r")), renderPair(body + "\n" + fence));
+    });
+  }
+}

@@ -230,3 +230,34 @@ test("IME arrows and Enter leave selection, execution and default behavior to th
   assert.equal(run.mock.callCount(), 1);
   assert.equal(preventDefault.mock.callCount(), 2);
 });
+
+test("local and indexed highlights agree for literal code across Markdown boundaries", () => {
+  for (const literal of ["tide_report.zip", "x * y", "x ** 2", "C#"]) {
+    for (const [left, right] of [["Use `", "` now"], ["```js\n", "\n```"]]) {
+      const items = [says("t4", left + literal + right)];
+      const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items } } };
+      const found = hits({ botId: "pip", seq: 4, snippet: [left, literal, right] });
+      const local = messagesIn(search(literal, world));
+      assert.equal(local[0]?.parts[1], literal);
+      assert.deepEqual(messagesIn(search(literal, { ...world, found })), local);
+    }
+  }
+});
+
+test("queued turns keep their displayed search target across event batch boundaries", async () => {
+  const { addEvents, emptyChat } = await load("/src/native/events.ts");
+  const at = "2026-07-01T09:00:00Z";
+  const turns = ["a", "b", "c"].map((turnId, i) => ({ turnId, at, text: "Follow up", seq: i + 1 }));
+  const events = [
+    ...turns.map(turn => ({ ...turn, kind: "chat_pending" })),
+    ...turns.map(turn => ({ ...turn, seq: turn.seq + 10, kind: "turn_started" })),
+  ];
+  for (let split = 0; split <= events.length; split++) {
+    const chat = addEvents(addEvents(emptyChat, events.slice(0, split)), events.slice(split));
+    const rows = chat.items.filter(item => item.kind === "text");
+    assert.equal(rows.length, turns.length);
+    for (const { seq } of turns) {
+      assert.equal(chat.searchTargets?.get(`t${seq + 10}`), `t${seq}`, `split ${split}, turn ${seq}`);
+    }
+  }
+});

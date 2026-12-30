@@ -63,6 +63,8 @@ function verify(t, { folders, files }, expected) {
 }
 
 const STYLES = {
+  './usr/share': { folder: (path) => `./${path}`, file: (path) => `./${path}` },
+  'usr/share/': { folder: (path) => `${path}/`, file: (path) => path },
   'usr/share, as Tauri writes it': { folder: (path) => path, file: (path) => path },
   './usr/share/, as dpkg-deb writes it': { folder: (path) => `./${path}/`, file: (path) => `./${path}` },
 };

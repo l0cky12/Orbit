@@ -33,3 +33,20 @@ test("an approval card names the skill and shows its whole text", () => {
   assert.ok(save.detail.includes(instructions));
   assert.equal(approval("skill_delete", { slug: "weekly-report" }).title, "Delete the skill weekly-report");
 });
+
+test("approval summaries expose control characters and keep both ends of the input", () => {
+  for (const mark of ["\u200b", "\u2028", "\u2029", "\u202e", "\u2066", "\ufeff", "\u{e0001}"]) {
+    for (const length of [1, 600, 2048]) {
+      const text = "x".repeat(length) + mark + "end";
+      for (const card of [approval("run_command", { program: "echo", args: [text] }), approval("write_file", { path: text })]) {
+        assert.equal(card.expanded, true);
+        assert.equal(card.rule, card.title);
+        for (const field of [card.title, card.detail]) {
+          assert.ok(!field.includes(mark));
+          assert.ok(field.includes("x".repeat(length) + "\\u"));
+          assert.ok(field.includes("end"));
+        }
+      }
+    }
+  }
+});

@@ -102,3 +102,11 @@ test("the conversation filter keeps the nine exact offline speakers and their sa
   }
   assert.equal(readyVoices(found({ packs: ["supertonic"] })).filter(isConversationVoice).length, 3);
 });
+
+test("Kokoro never offers the retired voices, even with another pack installed", () => {
+  for (const packs of [["kokoro"], ["kokoro", "kitten"], ["paradee", "kokoro"]]) {
+    const kokoro = readyVoices(found({ packs })).filter(voice => voice.source === "kokoro");
+    assert.ok(kokoro.some(voice => voice.id === "bf_emma"));
+    for (const id of ["am_santa", "bm_fable"]) assert.ok(!kokoro.some(voice => voice.id === id), id);
+  }
+});

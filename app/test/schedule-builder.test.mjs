@@ -159,3 +159,38 @@ test("the app and agentd use the same version of croner", async () => {
   const versionIn = async (lock) => JSON.parse(await readFile(new URL(lock, import.meta.url), "utf8")).packages["node_modules/croner"].version;
   assert.equal(await versionIn("../package-lock.json"), await versionIn("../../package-lock.json"));
 });
+
+test("zero stays invalid under padding and unit changes", () => {
+  for (const unit of ["second", "minute", "hour", "day"]) {
+    for (const zeros of ["0", "00", "000"]) {
+      assert.equal(parseWhen(`Every ${zeros} ${unit}s`), null);
+      assert.deepEqual(parseWhen(`Every ${zeros}1 ${unit}s`), parseWhen(`Every ${unit}`));
+    }
+  }
+});
+
+test("editing the time preserves each weekday range through Sunday", () => {
+  for (const [index, day] of ["MON", "TUE", "WED", "THU", "FRI", "SAT"].entries()) {
+    const draft = draftOf(`0 9 * * ${day}-SUN`);
+    const saved = writeDraft({ ...draft, time: "10:00" });
+    const expected = [0, 1, 2, 3, 4, 5, 6].filter((n) => !n || n > index);
+    assert.deepEqual(draft.days, expected, day);
+    assert.equal(isSameWhen(saved.when, `0 10 * * ${expected.join(",")}`), true, day);
+  }
+});
+
+test("invalid cron hours never alias a valid afternoon", () => {
+  for (let hour = 24; hour <= 99; hour++) {
+    const display = `Every day at ${hour % 12 || 12}:00 PM`;
+    assert.equal(isSameWhen(`0 ${hour} * * *`, display), false, display);
+  }
+});
+
+test("each second in a UTC cron preview survives the clock boundary", () => {
+  const now = new Date("2030-01-01T09:00:00Z");
+  for (let second = 0; second < 60; second++) {
+    const when = `${second} 0 9 * * * (UTC)`;
+    const first = previewOf(when, now).runs?.[0];
+    assert.equal(first?.getTime(), now.getTime() + (second || 86400) * 1000, when);
+  }
+});

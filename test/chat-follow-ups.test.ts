@@ -1,4 +1,7 @@
 import { describe, it } from 'vitest';
+import { ChatFollowUps } from '../src/chat-follow-ups.js';
+import { openDatabase } from '../src/db.js';
+import { Secrets } from '../src/secrets.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
 
 const write = (path: string) => call('write_file', { path, content: 'synthetic' });
@@ -148,4 +151,54 @@ describe('chat follow-ups', () => {
     await until('the last message to finish', async () => (await session.view()).lastTurn?.turnId === remaining.id);
     expect((await turnStarts(session)).map(({ id }) => id)).toEqual(['blocked', 'first', 'second']);
   });
+});
+
+it('pauses exactly the remaining work across cancellations, retries and restarts', ({ expect, onTestFinished }) => {
+  const db = openDatabase(':memory:');
+  onTestFinished(() => { db.close(); });
+  const open = () => new ChatFollowUps(db, 'me', new Secrets({}));
+  const other = new ChatFollowUps(db, 'other', new Secrets({}));
+  for (const count of [1, 2, 3]) {
+    const batch = Array.from({ length: count }, (_, i) => ({ id: String(i), text: 'item ' + i }));
+    for (let mask = 0; mask < 2 ** count; mask++) {
+      const key = count + '-' + mask;
+      const queue = open();
+      other.enqueue(key, batch[0]!);
+      for (const item of batch) queue.enqueue(key, item);
+      queue.setPaused(key, true);
+      const remaining = batch.filter((_, i) => !(mask & (1 << i)));
+      for (const item of batch) {
+        if (!remaining.includes(item)) queue.cancel(key, item.id);
+        queue.enqueue(key, { ...item, text: 'duplicate' });
+      }
+      const expected = { paused: remaining.length > 0, messages: remaining };
+      expect(queue.view(key), key).toMatchObject(expected);
+      queue.setPaused(key, false);
+      expect(open().view(key), key).toMatchObject(expected);
+      expect(other.view(key), key).toMatchObject({ paused: false, messages: [batch[0]] });
+    }
+  }
+});
+
+it('binds queued edits to the reviewed owner, session, message and daemon', ({ expect, onTestFinished }) => {
+  const db = openDatabase(':memory:');
+  onTestFinished(() => { db.close(); });
+  const open = (owner: string) => new ChatFollowUps(db, owner, new Secrets({}));
+  const queue = open('me');
+  const other = open('other');
+  for (const client of [queue, other]) {
+    for (const chat of ['a', 'b']) for (const id of ['1', '2']) client.enqueue(chat, { id, text: 'same' });
+  }
+  const { revision } = queue.reviewForMove().messages[0]!;
+  for (const client of [other, open('me')]) {
+    client.edit('a', '1', 'stale', revision);
+    expect(client.view('a').messages[0]?.text).toBe('same');
+  }
+  for (const [chat, id] of [['b', '1'], ['a', '2']] as const) {
+    expect(queue.edit(chat, id, 'stale', revision)).toBe('changed');
+  }
+  const reviewed = queue.view('a').messages[0]!.revision;
+  expect(queue.edit('a', '1', 'fresh', reviewed)).toBe('saved');
+  expect(queue.edit('a', '1', 'stale', reviewed)).toBe('changed');
+  expect(queue.view('a').messages.map(item => item.text)).toEqual(['fresh', 'same']);
 });

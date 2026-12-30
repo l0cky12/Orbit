@@ -75,3 +75,12 @@ test('providers that work come first, and the others say what is missing', () =>
   expect(selectionText({ provider: 'ollama', model: 'llama3' }, groups)).toBe('llama3');
   expect(selectionText(null)).toBe('Default model');
 });
+
+test('rounded minute boundaries never display a sixtieth second', () => {
+  for (let minute = 1; minute <= 120; minute++) {
+    const threshold = minute * 60_000 - (minute === 1 ? 50 : 500);
+    for (const delta of [0, 1, 49, 50, 499, 500]) {
+      expect(durationText(threshold + delta)).toBe(`${minute} min 0 s`);
+    }
+  }
+});

@@ -77,11 +77,12 @@ describe.runIf(LINUX)('the network of a command', () => {
     expect(await run(home, 'python3', ['-c', reachAbstract], network)).toMatchObject({ outcome: succeeded, stdout: 'reached the host\n' });
   });
 
-  it('changes nothing else in the options', ({ expect }) => {
-    const sandbox = { home: '/h', workspace: '/h/w', cwd: '/h/w', env: {} };
+  it.for([undefined, '/tmp/proxy.sock'])('only shares a requested network without a proxy (%s)', (proxySocket, { expect }) => {
+    const sandbox = { home: '/h', workspace: '/h/w', cwd: '/h/w', env: {}, ...(proxySocket && { proxySocket }) };
     const optionsOf = (network?: boolean) => sandboxOptions({ ...sandbox, ...(network === undefined ? {} : { network }) }).split('\0');
     expect(optionsOf()).toEqual(optionsOf(false));
-    expect(optionsOf(false).filter((option) => option !== '--unshare-net')).toEqual(optionsOf(true));
+    const shared = optionsOf(false).filter((option) => option !== '--unshare-net');
+    expect(optionsOf(true)).toEqual(proxySocket ? optionsOf(false) : shared);
     expect(optionsOf()).toContain('--unshare-net');
   });
 });
@@ -216,11 +217,11 @@ describe.runIf(LINUX)('the limits of a command', () => {
     expect(properties).not.toContain('started');
   });
 
-  it('are asked of systemd-run, which starts the same sandbox', async ({ expect }) => {
+  it.for([true, false])('are asked of systemd-run regardless of network access (%s)', async (network, { expect }) => {
     const home = makeHome();
     const log = join(home.path, 'systemd-run.log');
     stubSystemdRun(home, `echo "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"`);
-    expect(await run(home, 'echo', ['an-argument'])).toEqual({ outcome: succeeded, stdout: 'an-argument\n', stderr: '' });
+    expect(await run(home, 'echo', ['an-argument'], { network })).toEqual({ outcome: succeeded, stdout: 'an-argument\n', stderr: '' });
     const limits = '--user --scope --quiet --collect --property MemoryMax=50% --property MemorySwapMax=0 --property TasksMax=1024 --';
     expect(readFileSync(log, 'utf8')).toBe(`${limits} bwrap --args 3 -- /bin/sh\n`);
   });

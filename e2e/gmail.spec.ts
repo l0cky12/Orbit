@@ -1,13 +1,23 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openApp } from "./helpers";
 
 test("Gmail lets people cancel, connect two accounts, change the default and remove it", async ({ page }, info) => {
+  const checkActions = async (selector: string) => {
+    const actions = page.locator(selector);
+    await expect(actions.first()).toBeVisible();
+    await expect(page.locator(".connector-accounts").locator(selector)).toHaveCount(0);
+    const result = await new AxeBuilder({ page }).include(selector).withRules(["color-contrast"]).analyze();
+    expect(result.violations).toEqual([]);
+    expect(result.passes.flatMap(rule => rule.nodes)).toHaveLength(await actions.count());
+  };
   await openApp(page);
   await page.keyboard.press("Control+Shift+M");
   const card = page.locator('[data-google-service="gmail"]');
   const connect = card.getByRole("button", { name: "Connect Gmail" });
   await expect(connect).toBeEnabled();
   await card.screenshot({ path: info.outputPath("gmail-connect.png") });
+  await checkActions('[data-google-connect="gmail"]');
   await connect.click();
   await expect(card.getByText("Connecting...")).toBeVisible();
   await card.getByRole("button", { name: "Cancel" }).click();
@@ -23,6 +33,7 @@ test("Gmail lets people cancel, connect two accounts, change the default and rem
   await gmail.getByRole("button", { name: "Make b*******@example.com the default Gmail account" }).click();
   await expect(gmail.getByText("b*******@example.com · Default")).toBeVisible();
   await expect(gmail.getByText("Connected", { exact: true })).toHaveCount(2);
+  await checkActions("[data-google-remove], [data-google-default]");
   await gmail.screenshot({ path: info.outputPath("gmail-accounts.png") });
   await gmail.getByRole("button", { name: "Remove b*******@example.com from Gmail" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();

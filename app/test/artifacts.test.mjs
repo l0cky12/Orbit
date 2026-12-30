@@ -150,3 +150,20 @@ test("in a browser, the preview panel sanitizes SVG and isolates HTML from Skydo
     await checks.close();
   }
 });
+
+test("artifact names fit one UTF-8 path component across mixed-width title boundaries", () => {
+  const now = new Date(2026, 11, 25, 9, 5, 7);
+  for (const kind of ["html", "svg"]) {
+    for (const prefix of ["", "a", "é", "字"]) {
+      for (let count = 54; count <= 61; count++) {
+        const title = prefix + "𠀀".repeat(count);
+        const { name } = artifactFile({ kind, code: `<title>${title}</title>` }, now);
+        const suffix = `-2026-12-25-090507.${kind}`;
+        assert.ok(name.endsWith(suffix) && name.isWellFormed() && Buffer.byteLength(name) <= 255, name);
+        const stem = name.slice("orbit-".length, -suffix.length);
+        assert.ok(stem && title.startsWith(stem), stem);
+        if (Buffer.byteLength(`orbit-${title}-2026-12-25-090507.html`) <= 255) assert.equal(stem, title);
+      }
+    }
+  }
+});

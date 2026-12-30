@@ -29,9 +29,9 @@ async function start(home: Home, daemon: { url: string; token: string }) {
   return gateway;
 }
 
-it('lets managed boxes add API accounts but keeps local model and CLI setup off the gateway', async ({ expect }) => {
+it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows API accounts but no local model or CLI setup through the gateway (%s)', async (mode, { expect }) => {
   // A managed box runs only on Linux, because its commands use a Unix socket. The gateway rules are the same everywhere.
-  const { api } = await startInProcess(makeHome(), undefined, process.platform === 'linux' ? { managedAccountId: randomUUID() } : {});
+  const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {});
   const server = createServer((incoming, outgoing) => {
     void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
   });

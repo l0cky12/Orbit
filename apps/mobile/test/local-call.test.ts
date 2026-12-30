@@ -90,7 +90,7 @@ test.each(['failed', 'cancelled', 'completed', 'chat_cancel'])('a silent %s ends
   call.end();
 });
 
-test.each([true, false])('plays the final reply once after a tool (one batch: %s)', async (together) => {
+test.each(Array.from({ length: 32 }, (_, i) => i))('speaks only the final reply for tool event partition %i', async mask => {
   const { call, audio, level, say, deliver } = fixture();
   await call.start();
   for (let i = 0; i < 3; i++) level(0.06, false);
@@ -103,11 +103,12 @@ test.each([true, false])('plays the final reply once after a tool (one batch: %s
     { kind: 'assistant_message', model: 'fake', content: [{ type: 'text', text: 'Done.' }] },
     { kind: 'turn_ended', status: 'completed', reason: '' },
   ];
-  if (together) deliver(...events);
-  else {
-    for (const event of events) {
+  let start = 0;
+  for (let i = 0; i < events.length; i++) {
+    if (i === events.length - 1 || (mask & (1 << i))) {
       expect(audio.speak).not.toHaveBeenCalled();
-      deliver(event);
+      deliver(...events.slice(start, i + 1));
+      start = i + 1;
     }
   }
   deliver({ kind: 'turn_ended', turnId: 'other', status: 'failed', reason: '' });

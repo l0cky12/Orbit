@@ -71,3 +71,22 @@ it('takes only non-waking teammate messages from a topic’s parent in the turn 
   expect(inbox.nextWake('parent')?.text).toBe('priority');
   expect(inbox.takeQueued('parent', 'third').map(i => i.text)).toEqual(['worker', 'room']);
 });
+
+it('delivers parent mail once to the first eligible reader across retries', ({ expect, onTestFinished }) => {
+  const db = new Database(':memory:');
+  onTestFinished(() => { db.close(); });
+  createTables(db);
+  const inbox = new Inbox(db, new Secrets({}));
+  for (const first of ['topic', 'sibling', 'parent']) {
+    for (const kind of ['teammate', 'room', 'subagent'] as const) {
+      const text = first + kind;
+      const put = () => inbox.put({ sessionId: 'parent', text, kind, wakes: false, chainId: text, dedupeKey: text });
+      const readers = [first, 'topic', 'sibling', 'parent'];
+      const deliveries = readers.flatMap(reader => {
+        put();
+        return inbox.takeQueued(reader, text + reader, reader === 'parent' ? undefined : 'parent').map(item => [reader, item.text]);
+      });
+      expect(deliveries).toEqual([[kind === 'teammate' ? first : 'parent', text]]);
+    }
+  }
+});

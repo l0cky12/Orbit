@@ -159,7 +159,7 @@ function editedPicks(before: string, after: string, picks: readonly RoomPick[]) 
   while (right > left && right + delta > left && before[right - 1] === after[right + delta - 1]) right--;
   return picks.flatMap((pick) => {
     const start = pick.start >= right ? pick.start + delta : pick.start + pick.token.length <= left ? pick.start : -1;
-    if (start < 0 || /[\p{L}\p{N}_.@]/u.test(after[start - 1] ?? "") || /[\p{L}\p{N}_]/u.test(after[start + pick.token.length] ?? "")) return [];
+    if (start < 0 || /[\p{L}\p{N}_.@]$/u.test(after.slice(0, start)) || /^[\p{L}\p{N}_]/u.test(after.slice(start + pick.token.length))) return [];
     return [{ ...pick, start }];
   });
 }
