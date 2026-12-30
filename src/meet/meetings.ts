@@ -55,6 +55,7 @@ export class Meetings {
     return {
       available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
       ...(browser.guestWindow && { guestEntry }),
+      ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
     };
@@ -117,8 +118,8 @@ export class Meetings {
     if (entry && !windowInvite) throw new HttpError(409, 'Entry selection needs a local guest window invitation.');
     if (entry && entry !== 'manual' && guestEntry === 'manual') throw new HttpError(409, 'This desktop requires manual entry.');
     const method = windowInvite ? entry ?? guestEntry : 'manual';
-    if (avatarFrame && (!browser.guestWindow || signedIn || method === 'automatic')) {
-      throw new HttpError(409, 'Avatar video needs a signed-out Assisted or Manual guest window.');
+    if (avatarFrame && (!browser.supportsAvatarVideo || signedIn)) {
+      throw new HttpError(409, 'Avatar video needs a signed-out guest and Bubblewrap on Linux.');
     }
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
     const meeting = new Meeting({

@@ -1,10 +1,10 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
-import { avatarBrowser } from '../src/meet/avatar-video.js';
+import { avatarBrowser, bubblewrap } from '../src/meet/avatar-video.js';
 import { launchForMeet } from '../src/meet/browser.js';
 import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
@@ -24,9 +24,9 @@ const call = `<button aria-label="Leave call"></button>
   <textarea hidden aria-label="Send a message" onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.value;this.value=''}"></textarea>`;
 
 /** Serve the fixture in the tab with DevTools. The network filter denies all connections. */
-async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[], width = 0 } = {}) {
+async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[], width = 0, avatarFrame = '' } = {}) {
   const home = savedHome ?? makeHome().path;
-  const browser = await launchForMeet({ program: program!, args, home, logger: createLogger((value) => value), isAllowed: () => false }, join(home, 'test-profile'), !!savedHome);
+  const browser = await launchForMeet({ program: program!, args, home, logger: createLogger((value) => value), isAllowed: () => false }, join(home, 'test-profile'), !!savedHome, avatarFrame || undefined);
   let page = '';
   let click: unknown;
   let hold: Promise<void> | undefined;
@@ -190,6 +190,31 @@ it('prefers desktop Chrome for Meet and honors a configured path', ({ expect }) 
 });
 
 describe.skipIf(!program || process.platform === 'win32')('a local Meet participant in sandboxed Chromium', () => {
+  it.runIf(process.platform === 'linux' && existsSync(bubblewrap))('uses only the avatar camera for a background guest', async ({ expect }) => {
+    const pixels = Buffer.alloc(640 * 360 * 3 / 2, 81);
+    pixels.fill(90, 640 * 360, 640 * 360 * 5 / 4);
+    pixels.fill(240, 640 * 360 * 5 / 4);
+    const room = await fixture(lobby + '<button onclick="document.body.dataset.off=1">Turn off camera</button>',
+      false, false, undefined, { avatarFrame: pixels.toString('base64') });
+    try {
+      await until('guest request with avatar', async () => (await room.read()).state === 'requesting');
+      expect(await room.evaluate('document.body.dataset.off')).toBeUndefined();
+      expect(await room.evaluate('navigator.permissions.query({name:"microphone"}).then(p => p.state)')).toBe('denied');
+      expect(await room.evaluate(`(async () => {
+        const video = document.createElement('video');
+        video.srcObject = await navigator.mediaDevices.getUserMedia({video: true});
+        await video.play();
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(video, 0, 0);
+        video.srcObject.getTracks().forEach(track => track.stop());
+        const [r, g, b] = ctx.getImageData(10, 10, 1, 1).data;
+        return r > 220 && g < 20 && b < 20;
+      })()`)).toBe(true);
+    } finally {
+      await room.close();
+    }
+  });
+
   it('can reopen the same saved Chrome profile without sharing it with a guest', async ({ expect }) => {
     const home = makeHome().path;
     const first = await fixture(call, true, false, home);

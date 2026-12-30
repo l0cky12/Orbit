@@ -70,7 +70,7 @@ export function screenReader(step: () => Promise<Screen>) {
   };
 }
 
-export async function openTab(browser: Chromium, join: Join, signal: AbortSignal): Promise<MeetTab> {
+export async function openTab(browser: Chromium & { avatarVideo?: boolean }, join: Join, signal: AbortSignal): Promise<MeetTab> {
   const { code, name, signedIn, replies } = join;
   const location = ORIGIN + '/' + code;
   const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true });
@@ -89,8 +89,10 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   });
   if (replies) await follow(sessionId);
   await browser.send('Browser.setDownloadBehavior', { behavior: 'deny' });
-  // A receive-only participant. Deny every capture permission even if the Bot profile had allowed it before.
-  await browser.send('Browser.grantPermissions', { origin: ORIGIN, permissions: [] });
+  // Only a freshly isolated guest browser can opt into video. A request
+  // payload alone must never grant access to a camera in a normal process.
+  const avatarVideo = !signedIn && !!browser.avatarVideo;
+  await browser.send('Browser.grantPermissions', { origin: ORIGIN, permissions: avatarVideo ? ['videoCapture'] : [] });
   // Meet leaves out the chat button in a narrow window, and some desktops and builds of Chrome make one.
   await send('Emulation.setDeviceMetricsOverride', { ...PAGE_SIZE, deviceScaleFactor: 0, mobile: false });
   const { frameId, errorText } = await send<{ frameId: string; errorText?: string }>('Page.navigate', { url: location + '?hl=en' });
@@ -120,7 +122,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   const readerIn = async (session: string, frame: string, panel: boolean): Promise<Reader> => {
     const { executionContextId } = await browser.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: 'orbit-meet' }, session);
     const { result: { objectId } } = await browser.send<Result<unknown>>('Runtime.callFunctionOn', {
-      functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT, panel].map((value) => ({ value })),
+      functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT, panel, 'background', avatarVideo && !panel].map((value) => ({ value })),
     }, session);
     if (!objectId) throw new Error('Meet controls are unavailable');
     return async <T>(functionDeclaration: string, values: unknown[] = []) => {

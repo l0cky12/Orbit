@@ -138,9 +138,7 @@ try {
   pixels.fill(90, 640 * 360, 640 * 360 * 5 / 4);
   pixels.fill(240, 640 * 360 * 5 / 4);
   const avatarFrame = pixels.toString('base64');
-  await open(`
-    <div role="dialog"><button onclick="fetch('/disabled-video');this.parentNode.remove()">Continue without microphone and camera</button></div>
-    <input placeholder="Your name"><button onclick="fetch('/knock')">Ask to join</button>
+  const capture = `
     <video muted autoplay></video>
     <script>
       (async () => {
@@ -166,13 +164,49 @@ try {
         stream.getTracks().forEach(track => track.stop());
         await fetch('/avatar-frames');
       })().catch(error => fetch('/avatar-error-' + error.name));
-    </script>`, false, 'assisted', avatarFrame);
+    </script>`;
+  for (const entry of ['automatic', 'assisted', 'manual']) {
+    await open(`
+      <input placeholder="Your name"><button onclick="fetch('/knock')">Ask to join</button>
+      <button id="camera" aria-label="Turn on camera (Ctrl + E)" onclick="
+        fetch('/camera-click');
+        this.ariaLabel = 'Turn off camera';
+        setTimeout(() => this.ariaLabel = 'Turn on camera', 50);
+      "></button>
+      <button onclick="fetch('/mic-click')">Turn on microphone</button>
+      ${capture}`, false, entry, avatarFrame);
+    const state = entry === 'automatic' ? 'requesting' : 'guest_window';
+    const prompt = entry === 'automatic' ? undefined : entry === 'manual' ? 'name' : 'ready';
+    await wait(state, prompt);
+    for (let i = 0; i < 60 && !events.includes('/avatar-frames'); i++) await delay(100);
+    await wait(state, prompt);
+    assert(events.includes('/access-denied-granted') && events.includes('/mic-NotAllowedError') &&
+      events.includes('/avatar-frames') && !events.includes('/mic-click'), events.join(', '));
+    assert.equal(events.filter(event => event === '/camera-click').length, 1);
+    assert.equal(events.filter(event => event === '/knock').length, entry === 'automatic' ? 1 : 0);
+    await close();
+  }
+  await open(`
+    <div role="dialog"><button onclick="fetch('/disabled-video');this.parentNode.remove()">Continue without microphone and camera</button></div>
+    <input placeholder="Your name"><button>Ask to join</button>`, false, 'assisted', avatarFrame);
   await wait('guest_window', 'media');
-  for (let i = 0; i < 60 && !events.includes('/avatar-frames'); i++) await delay(100);
-  assert(events.includes('/access-denied-granted') && events.includes('/mic-NotAllowedError') &&
-    events.includes('/avatar-frames') && !events.includes('/knock'), events.join(', '));
   await wait('guest_window', 'media');
   assert(!events.includes('/disabled-video'));
+  await close();
+  // The owner can switch off an initially active camera before the name
+  // field appears. The next read must not switch it back on.
+  await open(`
+    <input hidden placeholder="Your name"><button>Ask to join</button>
+    <button style="position:fixed;inset:15%" aria-label="Turn off camera" onclick="
+      fetch('/toggle');
+      this.ariaLabel = 'Turn on camera';
+      document.querySelector('input').hidden = false;
+    "></button>`, false, 'manual', avatarFrame);
+  await wait('guest_window', 'loading');
+  x('mousemove', '--window', focusWindow(), '500', '450', 'click', '1');
+  await wait('guest_window', 'name');
+  await wait('guest_window', 'name');
+  assert.equal(events.filter(event => event === '/toggle').length, 1);
   await close();
   console.info('Isolated avatar video frames and denied microphone verified');
   // A user can interact with a visible automatic window between two reads.
@@ -782,12 +816,17 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
         id = offer.id;
         const decide = () => api.call('POST', path + '/' + id + '/decide', {
           ...(automatic && { entry: 'automatic' }),
-          ...(mode === 'assisted' && { avatarFrame }),
+          ...((mode === 'assisted' || mode === 'notes') && { avatarFrame }),
           ...(mode === 'assisted-refused' && { entry: 'assisted' }),
           ...(mode.startsWith('manual-') && { manual: true }),
           mode: mode === 'replies' ? 'replies' : 'notes', token: offer.token, code: offer.codes[0], useModel: true,
         });
         await decide();
+        if (mode === 'notes') {
+          const { active } = await view();
+          assert.equal(active.avatarVideo, true);
+          assert(!('avatarFrame' in active));
+        }
         await assert.rejects(decide(), /expired/);
         if (mode === 'assisted') {
           const { active } = await until('prepared guest name', state =>

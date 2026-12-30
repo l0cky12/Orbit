@@ -56,6 +56,7 @@ export interface PastMeeting {
 }
 
 export interface Meetings {
+  supportsAvatarVideo?: boolean;
   guestWindow?: boolean;
   guestEntry?: GuestEntry;
   offer?: MeetingOffer | null;

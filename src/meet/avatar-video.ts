@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 // Exactly one 640×360 planar I420 frame. The desktop never chooses a file,
 // a codec or browser flags. Only the fixed Y4M header comes from the daemon.
+export const bubblewrap = '/usr/bin/bwrap';
 const frameBytes = 640 * 360 * 3 / 2;
 export const AvatarFrame = z.string().length(frameBytes * 4 / 3).regex(/^[A-Za-z0-9+/]+$/);
 
@@ -15,7 +16,7 @@ export function avatarBrowser(profile: string, program: string, args: string[], 
   // a Chromium build ignores the file source. Never retry outside bwrap.
   const source = '/dev/skydocked-avatar.y4m';
   return {
-    program: '/usr/bin/bwrap',
+    program: bubblewrap,
     args: [
       '--die-with-parent', '--unshare-pid', '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
       '--ro-bind', file, source, '--', program, ...args,

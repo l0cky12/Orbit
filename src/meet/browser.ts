@@ -5,13 +5,16 @@ import { basename, join } from 'node:path';
 import { untilAborted } from '../abort.js';
 import { browserFlags, desktopEnvironment, launchChromium, type ChromiumOptions } from '../browser/chromium.js';
 import { startPublicProxy } from '../browser/proxy.js';
+import { isProgram } from '../cli-runner.js';
 import { meetFolder } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
+import { avatarBrowser, bubblewrap } from './avatar-video.js';
 import { guestWindow, type GuestOptions } from './guest-window.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
 export type MeetBrowser = {
   readonly guestWindow?: boolean;
+  readonly supportsAvatarVideo?: boolean;
   readonly available: boolean;
   readonly canSignIn: boolean;
   hasProfile(bot: string): boolean;
@@ -23,13 +26,18 @@ export type MeetBrowser = {
 const isFull = (program: string) => !basename(program).includes('headless');
 const hasDesktop = () => !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 
-export function launchForMeet(options: ChromiumOptions, profile: string, keep: boolean) {
+export async function launchForMeet(options: ChromiumOptions, profile: string, keep: boolean, avatarFrame?: string) {
+  if (keep && avatarFrame) throw new Error('Avatar video requires a disposable guest profile');
   const isOrdinary = process.platform === 'linux' && isFull(options.program);
   const flags = ['--disable-background-mode', '--lang=en-US', '--deny-permission-prompts', '--autoplay-policy=no-user-gesture-required'];
   // A disposable guest has no Google login. Do not ask the desktop to create a
   // keyring for it. Headless Chrome cannot open a new tab in guest mode.
   if (!keep && isOrdinary) flags.push('--guest', '--password-store=basic');
-  return launchChromium(options, { profile, keep, isOrdinary, flags });
+  const browser = await launchChromium(options, {
+    profile, keep, isOrdinary, flags,
+    ...(avatarFrame && { isolate: () => avatarBrowser(profile, options.program, options.args, avatarFrame) }),
+  });
+  return { ...browser, avatarVideo: !!avatarFrame };
 }
 
 /** `program` is asked each time, because a browser can be installed or updated between two calls. */
@@ -43,6 +51,7 @@ export function meetBrowser({ program: find, guestProgram, guestElectron, ...opt
   rmSync(guests, { recursive: true, force: true });
   return {
     guestWindow: !!guestProgram,
+    get supportsAvatarVideo() { return process.platform === 'linux' && isProgram(bubblewrap); },
     get available() { return !!guestProgram || find() !== null; },
     get canSignIn() {
       const program = find();
@@ -88,7 +97,7 @@ export function meetBrowser({ program: find, guestProgram, guestElectron, ...opt
       const program = find();
       if (!program) throw new Error('Chrome is not installed.');
       const profile = joinAs.signedIn ? profileOf(bot) : join(guests, hash('sha256', bot));
-      const browser = await launchForMeet({ ...options, program }, profile, joinAs.signedIn);
+      const browser = await launchForMeet({ ...options, program }, profile, joinAs.signedIn, joinAs.avatarFrame);
       try {
         signal.throwIfAborted();
         return await untilAborted(signal, openTab(browser, joinAs, signal));

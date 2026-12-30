@@ -90,36 +90,37 @@ async function renderFrame(bot: Bot) {
 
 type Frame = Awaited<ReturnType<typeof renderFrame>>;
 
-// An edit, another meeting or a change to an unsupported mode revokes consent.
-// Never silently replace a photo the owner already previewed.
-export function useAvatarVideo(botId: string, enabled: boolean, meeting: string, busy: boolean) {
+// Each new invitation or Add meeting form starts with video on. Keep an
+// explicit opt-out across edits, mode changes and failed submissions.
+export function useAvatarVideo(botId: string, enabled: boolean, busy: boolean) {
   const bot = useWorld(world => world.bots.find(each => each.id === botId));
-  const [selected, select] = useState<{ key: string; frame?: Frame; failed?: boolean } | null>(null);
-  const key = enabled && meeting && bot ? JSON.stringify([meeting, botId, bot.shape, bot.color, bot.photo, bot.templateId]) : "";
-  if (selected && selected.key !== key) select(null);
-  const preparing = !!selected && !selected.frame && !selected.failed;
+  const [share, setShare] = useState(true);
+  const [result, setResult] = useState<{ key: string; frame?: Frame } | null>(null);
+  const key = enabled && share && bot ? JSON.stringify([botId, bot.shape, bot.color, bot.photo, bot.templateId]) : "";
+  // Discard stale renders immediately, including while a replacement JPEG decodes.
+  const current = key && result?.key === key ? result : null;
   useEffect(() => {
-    if (!bot || !key || !preparing) return;
-    let current = true;
+    if (!bot || !key || current) return;
+    let cancelled = false;
     void renderFrame(bot).then(
-      frame => { if (current) select({ key, frame }); },
-      () => { if (current) select({ key, failed: true }); },
+      frame => { if (!cancelled) setResult({ key, frame }); },
+      () => { if (!cancelled) setResult({ key }); },
     );
-    return () => { current = false; };
-  }, [bot, key, preparing]);
+    return () => { cancelled = true; };
+  }, [bot, key, current]);
   return {
-    options: selected?.frame ? { avatarFrame: selected.frame.avatarFrame } : {},
-    blocked: !!selected && !selected.frame,
-    control: key && <div className="meet-video">
+    options: current?.frame ? { avatarFrame: current.frame.avatarFrame } : {},
+    blocked: !!key && !current?.frame,
+    control: enabled && bot && <div className="meet-video">
       <label className="meet-choice">
-        <input type="checkbox" disabled={busy} checked={!!selected} onChange={() => select(selected ? null : { key })} />
+        <input type="checkbox" disabled={busy} checked={share} onChange={() => setShare(!share)} />
         Share avatar as video in Meet
       </label>
-      {selected && <>
-        {preparing && <p role="status">Preparing avatar…</p>}
-        {selected.failed && <p role="alert">Couldn’t prepare the avatar. Change it or turn off avatar video.</p>}
-        {selected.frame && <img src={selected.frame.preview} alt="Avatar video preview" />}
-        <p>Others can see this image when video is on. Check the preview in Chrome. Your webcam and mic stay blocked.</p>
+      {share && <>
+        {!current && <p role="status">Preparing avatar…</p>}
+        {current && !current.frame && <p role="alert">Couldn’t prepare the avatar. Change it or turn off avatar video.</p>}
+        {current?.frame && <img src={current.frame.preview} alt="Avatar video preview" />}
+        <p>On by default. Meet and other participants can see this image. Your webcam and mic stay blocked.</p>
       </>}
     </div>,
   };

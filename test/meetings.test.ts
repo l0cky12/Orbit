@@ -29,6 +29,7 @@ const live = (text = '', messages: string[] = []): Screen => ({
 
 class Room implements MeetBrowser {
   guestWindow = false;
+  supportsAvatarVideo = false;
   available = true;
   canSignIn = true;
   profiles = new Set<string>();
@@ -365,24 +366,25 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(await finish()).toMatchObject({ hasNotes: false, notice: 'Join cancelled.' });
     });
 
-    it('accepts only one fixed-size avatar for an attended signed-out window and keeps pixels out of status', async ({ expect }) => {
+    it.for(['automatic', 'assisted'])('accepts one fixed-size avatar for %s guest entry and keeps pixels out of status', async (entry, { expect }) => {
       const { bots, room, view, join, decide, finish, leave, model } = await setup();
       const avatarFrame = Buffer.alloc(640 * 360 * 3 / 2, 128).toString('base64');
       for (const invalid of [true, '/tmp/avatar.y4m', avatarFrame.slice(1), avatarFrame.slice(1) + '!']) {
         expect(JoinMeeting.safeParse({ ...options, avatarFrame: invalid }).success).toBe(false);
       }
       await expect(join({ avatarFrame })).rejects.toThrow('signed-out');
+      room.supportsAvatarVideo = true;
+      expect((await view()).supportsAvatarVideo).toBe(true);
       room.guestWindow = true;
       room.profiles.add('bot-sam');
       room.rest = { state: 'guest_window', prompt: 'name' };
       await expect(join({ avatarFrame, signedIn: true })).rejects.toThrow('signed-out');
       await bots.Sam!.post(link);
       const offer = (await view()).offer!;
-      await expect(decide(offer, { avatarFrame, entry: 'automatic' })).rejects.toThrow('signed-out');
       await expect(decide(offer, { avatarFrame: 'invalid' })).rejects.toThrow();
       await expect(decide(offer, { mode: 'cancel', avatarFrame })).rejects.toThrow();
       expect(room.opened).toHaveLength(0);
-      await decide(offer, { avatarFrame, entry: 'assisted' });
+      await decide(offer, { avatarFrame, entry });
       expect(room.opened[0]?.avatarFrame === avatarFrame).toBe(true);
       const current = await view();
       expect(current.active?.avatarVideo).toBe(true);

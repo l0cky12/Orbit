@@ -217,7 +217,6 @@ export async function guestWindow(options: GuestOptions, guests: string, request
   };
   try {
     const entry = request.entry ?? 'manual';
-    if (request.avatarFrame && entry === 'automatic') throw new Error('Avatar video requires user submission');
     const electron = entry === 'automatic' && options.guestElectron;
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
@@ -228,10 +227,12 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     const flags = [...browserFlags(profile, proxy.url), '--lang=en-US', '--password-store=basic', '--deny-permission-prompts'];
     if (entry === 'automatic') flags.push('--enable-automation');
     let args: string[];
+    let main: string | undefined;
     if (electron) {
       // Only the public proxy resolves destinations. A direct connection
       // during Electron network startup must not resolve the meeting host.
-      args = [...flags, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', installElectronGuest(profile, pages, script, request.name, !!speech)];
+      args = [...flags, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
+      main = installElectronGuest(profile, pages, script, request.name, !!speech, !!request.avatarFrame);
     } else {
       const socketPath = join(profile, 'notes.sock');
       if (Buffer.byteLength(socketPath) >= 108) throw new Error('Guest folder path too long');
@@ -243,9 +244,9 @@ export async function guestWindow(options: GuestOptions, guests: string, request
         '--disable-extensions-except=' + extension, '--load-extension=' + extension];
     }
     signal.throwIfAborted();
-    const launch = request.avatarFrame ? avatarBrowser(profile, options.program, args, request.avatarFrame)
+    const launch = request.avatarFrame ? avatarBrowser(profile, electron || options.program, args, request.avatarFrame)
       : { program: electron || options.program, args, env: {} };
-    if (!electron) launch.args.push('about:blank');
+    launch.args.push(main ?? 'about:blank');
     const child = spawn(launch.program, launch.args, {
       stdio: electron ? ['ignore', 'ignore', 'ignore', 'ipc'] : 'ignore', cwd: profile, detached: true,
       env: { PATH: dirname(process.execPath) + ':/usr/bin:/bin', ...desktopEnvironment(), ...launch.env, HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(options.home, 'meet') },
@@ -275,7 +276,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       } else {
         child.once('message', (message: { electron?: string }) => {
           if (typeof message?.electron !== 'string' || !/^\d+\.\d+\.\d+$/.test(message.electron)) return reject(new Error('Invalid guest runtime'));
-          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: 'automatic', privateTab: true, localSpeech: !!speech });
+          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: 'automatic', privateTab: true, localSpeech: !!speech, avatarVideo: !!request.avatarFrame });
           resolve(electronChannel(child));
         });
       }

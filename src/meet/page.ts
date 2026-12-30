@@ -158,6 +158,9 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   };
   const joinLabel = /^(?:ask to join(?: this (?:meeting|call))?|join now|join the call now)(?:\s*\([^)]*\))?$/i;
   const guestLabel = /^(?:continue|join) as (?:a )?guest$/i;
+  let checkedCamera = false;
+  const cameraLabel = /^turn (?:on|off) (?:your )?camera(?:\s*\([^)]*\))?$/i;
+  const isCamera = node => active(node) && cameraLabel.test(label(node)) && !matches(node, joinLabel);
   const mediaLabel = /^(?:continue|join) without (?:a )?(?:microphone|camera|audio|video)(?: (?:and|or) (?:microphone|camera|audio|video))?$/i;
   // A refusal ends the attempt, even if Meet leaves other controls visible.
   let refusalScreen;
@@ -181,9 +184,11 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     window.addEventListener('blur', () => { implicitButton = undefined; });
     const confirm = (event) => {
       if (!here() || admitted || !event.isTrusted) return;
+      if (avatarVideo && event.type === 'keydown' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'e') checkedCamera = true;
       if (event.type === 'keydown' && event.key !== 'Enter') return;
       const field = nameField();
       const control = event.target.closest('button,[role=button]');
+      if (avatarVideo && event.type === 'click' && isCamera(control)) checkedCamera = true;
       if (userSubmits && !asked && event.type === 'click' && active(control) && matches(control, mediaLabel)) mediaClick ??= performance.now();
       if (event.type === 'keydown' ? event.target !== field
           : !active(control) || !matches(control, joinLabel)) return;
@@ -415,7 +420,18 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     press(control, false);
     return asked ? { state: 'requesting' } : opening('media');
   }
-  const withoutMedia = () => button(mediaLabel);
+  const withoutMedia = () => (avatarVideo && button(/^continue without (?:a )?(?:microphone|audio)$/i)) || button(mediaLabel);
+  // Only the isolated avatar browser opts in. Once the preview is on, or
+  // once we try to enable it, never reverse a manual or host change.
+  function prepareAvatar() {
+    if (!avatarVideo || checkedCamera || asked || admitted) return false;
+    const camera = controls().find(isCamera);
+    if (!camera) return false;
+    checkedCamera = true;
+    if (/^turn off/i.test(label(camera))) return false;
+    press(camera, false);
+    return true;
+  }
   function lobby(noMedia = withoutMedia()) {
     if (!document.body) return { state: 'opening' };
     // Meet hides the lobby from accessibility while this dialog is open, but
@@ -449,6 +465,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     if ((!field && !guest && !join && isHeld(text)) || (asked && notices().some(isHeld))) return waiting();
     if (!signedIn && !asked && field && field.maxLength >= 0 && field.maxLength < guestName.length) return { state: 'wrong_guest' };
     const prompt = field ? 'name' : guest ? 'guest' : mentionsLogin ? 'sign_in' : 'loading';
+    if (available(field) && prepareAvatar()) return userSubmits ? { state: 'guest_window', prompt: 'media' } : opening('media');
     if (userSubmits) {
       if (asked) return { state: 'requesting' };
       // Prepare only the guest form. Never activate a Join control here.
@@ -488,9 +505,9 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     // call away from its other device, so look for the choice to join beside it.
     const more = signedIn && !join && button(/^switch here$/i) && button(/^other (?:ways to join|joining options)$/i);
     if (!active(join) && !active(more)) return opening(prompt);
-    // The browser has denied capture. Also turn off any enabled Meet controls before requesting entry.
+    // Always mute the microphone. Leave the isolated avatar camera alone.
     const media = controls().find(node => active(node) && !/^turn on\b/i.test(label(node)) &&
-      matches(node, /^turn off (?:your )?(?:microphone|camera)\b/i));
+      matches(node, avatarVideo ? /^turn off (?:your )?microphone\b/i : /^turn off (?:your )?(?:microphone|camera)\b/i));
     if (media) { press(media); return opening('media'); }
     if (more) { press(more); return opening(prompt); }
     asked = true;

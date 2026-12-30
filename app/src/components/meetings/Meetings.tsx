@@ -144,7 +144,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   const [useProfile, setUseProfile] = useState(false);
   if (useProfile && !data.hasProfile) setUseProfile(false);
   const signedIn = data.hasProfile && useProfile;
-  const video = useAvatarVideo(bot.id, !!data.guestWindow && !signedIn && data.available, link.trim(), busy);
+  const video = useAvatarVideo(bot.id, !!data.supportsAvatarVideo && !signedIn && data.available && !!link.trim(), busy);
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
@@ -225,7 +225,7 @@ const progress = {
 };
 const automaticProgress = {
   loading: "Waiting for the guest form…",
-  media: "Continuing without microphone and camera…",
+  media: "Preparing meeting controls…",
   guest: "Choosing guest access…",
   sign_in: "Staying signed out while the guest form loads…",
   name: "Entering the guest name…",
@@ -278,8 +278,8 @@ function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveM
         <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
       </MeetingIdentity>
       {meeting.avatarVideo && !ending && <p>{status === "guest_window"
-        ? "Continue without the microphone. If video is off, turn it on in this guest window and check for the avatar before joining."
-        : "Avatar video was selected. Check Meet’s camera control to see if it’s on or to stop sharing."}</p>}
+        ? "I’ll start avatar video if Meet allows it. Continue without the microphone and check for the avatar before joining."
+        : "Avatar video is selected. Meet controls whether other participants see it."}</p>}
       {automatic && <p>Keep the guest window open. The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
       {status === "guest_window" && <GuestSteps {...meeting} />}
       {status === "requesting" && <p>Meet hasn’t confirmed entry yet. The host may not see a request.</p>}
@@ -412,7 +412,7 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const [code, setCode] = useState(codes.length === 1 ? codes[0]! : "");
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
-  const video = useAvatarVideo(botId, !!data.guestWindow && entry !== "automatic" && data.available, code, busy);
+  const video = useAvatarVideo(botId, !!data.supportsAvatarVideo && data.available && !!code, busy);
   const disabled = busy || !code || data.signingIn || video.blocked;
   const choose = (mode: "notes" | "replies") => void tracker.refresh({
     kind: "decide", id, choice: { mode, token, code, useModel: true, ...(canChoose && { entry }), ...video.options },

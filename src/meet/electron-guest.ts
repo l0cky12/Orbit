@@ -14,13 +14,13 @@ div{min-width:0}strong,small{display:block;white-space:nowrap;text-overflow:elli
 small{color:#b6c6db;margin-top:3px;font-size:12px}label{margin-left:auto;cursor:pointer;flex:none}
 input{vertical-align:middle;accent-color:#91caff}
 </style>
-<body><b></b><div><strong></strong><small>Private tab · Mic and camera off</small></div>
+<body><b></b><div><strong></strong><small></small></div>
 <label hidden><input type="checkbox"> Allow local speech if CC is off
 <small>Only with everyone’s consent · No audio saved</small></label></body></html>`;
 
 /** A fresh Electron process owns one visible private tab. Only the main
  * process talks to the daemon. Neither document exposes an IPC bridge. */
-export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean) {
+export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean, avatarVideo: boolean) {
   const main = join(profile, 'main.cjs');
   const preload = join(profile, 'reader.cjs');
   const header = join(profile, 'header.cjs');
@@ -30,13 +30,15 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       const name = ${JSON.stringify(name)};
       document.querySelector('b').textContent = Array.from(name)[0]?.toUpperCase() || 'AI';
       document.querySelector('strong').textContent = name + ' (AI Bot) · Skydocked';
+      const status = ${JSON.stringify(avatarVideo ? 'Private tab · Avatar video · Mic off' : 'Private tab · Mic and camera off')};
+      document.querySelector('small').textContent = status;
       document.querySelector('label').hidden = ${!speech};
       const input = document.querySelector('input');
       input.addEventListener('change', event => {
         if (event.isTrusted) ipcRenderer.send('consent', input.checked);
       });
       ipcRenderer.on('status', (_, label) => {
-        document.querySelector('small').textContent = 'Private tab · Mic and camera off · ' + label;
+        document.querySelector('small').textContent = status + ' · ' + label;
       });
     });
   `);
@@ -86,14 +88,22 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       await bar.loadURL(${JSON.stringify('data:text/html;charset=utf-8,' + encodeURIComponent(HEADER))});
       const guest = session.fromPartition('guest', { cache: false });
       guest.setUserAgent(guest.getUserAgent() + ' SkydockedMeetBot/1.0');
-      guest.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
-      guest.setPermissionCheckHandler(() => false);
       guest.setDisplayMediaRequestHandler((_request, decide) => decide({}));
       guest.on('will-download', event => event.preventDefault());
       const view = new WebContentsView({
         webPreferences: { ...isolated, session: guest, preload: ${JSON.stringify(preload)} },
       });
       const tab = view.webContents;
+      // Only the selected meeting in this isolated process may use the file
+      // camera. Deny mixed audio/video requests, subframes and other origins.
+      const canUseAvatar = (contents, permission) =>
+        ${avatarVideo} && permission === 'media' && contents === tab && allowed(tab.getURL());
+      guest.setPermissionRequestHandler((contents, permission, decide, details) => {
+        decide(canUseAvatar(contents, permission) && details.isMainFrame && allowed(details.requestingUrl) &&
+          details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video');
+      });
+      guest.setPermissionCheckHandler((contents, permission, origin, details) =>
+        canUseAvatar(contents, permission) && URL.parse(origin)?.origin === 'https://meet.google.com' && details.mediaType === 'video');
       window.contentView.addChildView(view);
       const resize = () => {
         const [width, height] = window.getContentSize();
