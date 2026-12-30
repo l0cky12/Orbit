@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,9 +23,15 @@ type reply struct {
 
 // Answers one request at a time over a pipe, because agentd can wait for a pipe without giving up its thread.
 // Only the process that started this one may connect. This process ends when that one closes the pipe or ends.
+// The first line of the input goes back over the pipe, so that the other process knows who answers.
 func serve(name string) error {
+	input := bufio.NewReader(os.Stdin)
+	secret, err := input.ReadString('\n')
+	if err != nil {
+		return err
+	}
 	go func() {
-		io.Copy(io.Discard, os.Stdin)
+		io.Copy(io.Discard, input)
 		os.Exit(0)
 	}()
 	pipe, err := listen(name)
@@ -32,6 +39,9 @@ func serve(name string) error {
 		return err
 	}
 	defer pipe.Close()
+	if _, err := io.WriteString(pipe, secret); err != nil {
+		return err
+	}
 	in, out := json.NewDecoder(pipe), json.NewEncoder(pipe)
 	for {
 		var r request

@@ -524,7 +524,9 @@ async fn a_stale_session_cannot_restart_a_removed_bot_subscription() {
     sessions.set("pip", "stale").unwrap();
     let (_link, linked) = watch::channel(Link::Connecting);
     let client = Client::new(linked, sessions);
-    timeout(SOON, follow(&client, "pip", |update| panic!("unexpected update: {update:?}"))).await.unwrap();
+    let mut updates = Vec::new();
+    timeout(SOON, follow(&client, "pip", |update| updates.push(update))).await.unwrap();
+    assert_eq!(updates, [Update::Opening { last_seq: 0 }]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -23,8 +23,8 @@ if ($LASTEXITCODE) { throw 'The benchmark cannot reach the page' }
 switch ($Name) {
   'warm-large' { Set-Defender $true; node @common --runs 20 }
   'warm-empty' { Set-Defender $true; node @common --runs 20 }
-  'empty-cache' { Set-Defender $true; node @common --runs 8 --before-each $empty }
-  'fresh-copy' { Set-Defender $true; node @common --runs 6 --fresh-copy }
+  'empty-cache' { Set-Defender $true; node @common --runs 10 --before-each $empty }
+  'fresh-copy' { Set-Defender $true; node @common --runs 8 --fresh-copy }
   'ai-tools' {
     npm install --global --prefix "$env:RUNNER_TEMP/tools" '@anthropic-ai/claude-code@2.1.0' '@openai/codex@0.98.0' | Select-Object -Last 2
     Set-Defender $true

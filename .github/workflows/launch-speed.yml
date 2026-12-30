@@ -3,7 +3,7 @@ name: Launch speed
 on:
   push:
     branches: [t3/speed-up-app-launch-60-percent]
-    paths: [.github/workflows/launch-speed.yml]
+    paths: [.github/workflows/launch-speed.yml, "tools/launch-lab/**"]
 
 permissions:
   contents: read

@@ -46,6 +46,10 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
         let session = client.sessions.get(bot);
         // A stale session for a removed Bot would make moved() complete on every iteration.
         if client.sessions.was_removed(bot) {
+            // The page loads its other chats after this one, so it has to hear that there is nothing to wait for.
+            if !opened {
+                emit(Update::Opening { last_seq: 0 });
+            }
             return;
         }
         let Some(session) = session else {
@@ -105,11 +109,14 @@ async fn follow_session(client: &Client, session: &str, opened: &mut bool, fresh
     let mut after = 0;
     let mut fresh = fresh_bot == Some(true);
     while link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
-        if let Err(ApiError::Missing(_)) = read_events(client, session, opened, &mut after, fresh_bot.is_some(), fresh, emit).await
-            && !*opened
-        {
-            emit(Update::Opening { last_seq: 0 });
-            *opened = true;
+        let answer = read_events(client, session, opened, &mut after, fresh_bot.is_some(), fresh, emit).await;
+        match answer {
+            Err(ApiError::Missing(_)) if !*opened => {
+                emit(Update::Opening { last_seq: 0 });
+                *opened = true;
+            }
+            Err(_) if !*opened && fresh_bot.is_some() => emit(Update::Disconnected),
+            _ => {}
         }
         fresh = false;
         sleep(RETRY).await;

@@ -9,6 +9,7 @@ const { createSampleProviders, sampleOverview } = await load("/src/core/provider
 globalThis.location = new URL("http://orbit.test/");
 globalThis.window = globalThis;
 globalThis.requestAnimationFrame = () => 0;
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 const { openDocument } = await load("/src/lib/storage.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
@@ -345,9 +346,9 @@ test("two sign-ins to the same CLI can finish and cancel independently while Mai
 });
 
 /** Starts a look for a model in which agentd reports on the configured provider, and the answer about all of them never comes. */
-async function lookWith(cli) {
+async function lookWith(cli, disabledModels = []) {
   providers.set({ overview: null, configured: null });
-  view.set({ prefs: { ...view.get().prefs, picksModel: true, model: undefined } });
+  view.set({ prefs: { ...view.get().prefs, picksModel: true, model: undefined, disabledModels } });
   const configured = { ...sampleOverview, configured: { provider: "claude-cli", model: null, effort: null }, api: [] };
   sampleProviders.providerOverview = (configuredOnly) =>
     configuredOnly ? Promise.resolve({ ...configured, cli: configured.cli.filter(({ provider }) => provider === "claude-cli").map((each) => ({ ...each, ...cli })) }) : new Promise(() => {});
@@ -363,4 +364,9 @@ test("a message does not wait for the other providers when the configured one ca
 
 test("a message waits for every provider when the configured one cannot answer", async () => {
   assert.equal(await lookWith({ signedIn: false }), false);
+});
+
+test("a message waits for every provider when the user turned off each model of the configured one", async () => {
+  const off = ["claude-cli:", ...modelsOf(sampleOverview).filter(({ provider }) => provider === "claude-cli").map(({ key }) => key)];
+  assert.equal(await lookWith({ signedIn: true }, off), false);
 });

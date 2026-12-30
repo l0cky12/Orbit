@@ -116,6 +116,27 @@ test("the next history does not wait for a chat that has none, loses its connect
   assert.equal((await openCore({ opensFirst: "gone" })).follows.size, 1);
 });
 
+test("a Bot whose history never reports does not keep the others waiting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { follows, update } = await openCore({ opensFirst: firstBot });
+  update({ kind: "opening", lastSeq: 0 });
+  assert.equal(follows.size, 2);
+  t.mock.timers.tick(3_000);
+  assert.equal(follows.size, 3);
+});
+
+test("a turn that ends after the launch is news, also when its Bot has to wait for its history", async () => {
+  const { other, update, news, core } = await openCore({ opensFirst: firstBot });
+  update({ kind: "opening", lastSeq: 0 });
+  update({ kind: "opening", lastSeq: 7 }, other);
+  update({ kind: "events", events: [started(2, "Old"), said(3, "Old reply"), ended(4)] }, other);
+  assert.deepEqual(news, []);
+  const later = (event) => ({ ...event, at: new Date(Date.now() + 1_000).toISOString() });
+  update({ kind: "events", events: [started(5, "New"), said(6, "New reply"), ended(7)].map(later) }, other);
+  assert.deepEqual(news, [["reply", other, "New reply"]]);
+  assert.equal(core.snapshot().bots.find(({ id }) => id === other).unread, true);
+});
+
 test("a voice call leaves one line in the chat, and its actions leave no status behind", async () => {
   const over = { seq: 9, at: at(4), kind: "call_ended", callId: "call-1", startedAt: at(0), endedAt: at(4) };
   const wrote = [

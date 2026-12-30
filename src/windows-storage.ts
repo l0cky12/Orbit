@@ -28,12 +28,16 @@ type StorageReply = { output?: string; error?: string; notPrivate?: boolean };
  */
 class StorageHelper {
   readonly #pipe = `\\\\.\\pipe\\agentd-storage-${randomUUID()}`;
+  /** The pipe has a name that every program can see. Only this process and the helper know this, so nothing else can answer in its place. */
+  readonly #secret = randomUUID();
   readonly #child = spawn(windowsHelper, ['serve', this.#pipe.slice('\\\\.\\pipe\\'.length)], { cwd: dirname(windowsHelper), windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
   #connection: number | undefined;
 
   constructor() {
     this.#child.on('error', () => {});
     this.#child.unref();
+    this.#child.stdin.on('error', () => {});
+    this.#child.stdin.write(`${this.#secret}\n`);
     (this.#child.stdin as Socket).unref();
   }
 
@@ -43,14 +47,7 @@ class StorageHelper {
 
   receive(): StorageReply {
     if (this.#connection === undefined) throw new Error('nothing was sent to the storage helper');
-    const parts: Buffer[] = [];
-    while (parts.at(-1)?.at(-1) !== 0x0a) {
-      const part = Buffer.alloc(4096);
-      const length = readSync(this.#connection, part);
-      if (length === 0) throw new Error('the storage helper stopped');
-      parts.push(part.subarray(0, length));
-    }
-    return JSON.parse(Buffer.concat(parts).toString()) as StorageReply;
+    return JSON.parse(this.#line(this.#connection)) as StorageReply;
   }
 
   close(): void {
@@ -58,7 +55,29 @@ class StorageHelper {
     if (this.#connection !== undefined) closeSync(this.#connection);
   }
 
+  #line(connection: number): string {
+    const parts: Buffer[] = [];
+    while (parts.at(-1)?.at(-1) !== 0x0a) {
+      const part = Buffer.alloc(4096);
+      const length = readSync(connection, part);
+      if (length === 0) throw new Error('the storage helper stopped');
+      parts.push(part.subarray(0, length));
+    }
+    return Buffer.concat(parts).toString();
+  }
+
   #connect(): number {
+    const connection = this.#open();
+    try {
+      if (this.#line(connection).trim() !== this.#secret) throw new Error('another program answered in place of the storage helper');
+      return connection;
+    } catch (error) {
+      closeSync(connection);
+      throw error;
+    }
+  }
+
+  #open(): number {
     const { pid } = this.#child;
     if (pid === undefined) throw new Error('Skydocked private storage is missing. Reinstall Skydocked or run npm run build.');
     const end = Date.now() + HELPER_STARTS_WITHIN_MS;

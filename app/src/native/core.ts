@@ -78,6 +78,8 @@ interface Link {
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   skipped?: boolean;
+  /** Events of the history that are newer than the launch. The user has not been told about them. */
+  readonly unseen: AgentEvent[];
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
 }
@@ -152,6 +154,8 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
   let viewing = "";
   /** At the start the page reads one history at a time, and the open chat first. Then neither that chat nor a message waits for every Bot. */
   let oneByOne = opensFirst !== undefined;
+  /** When the first chat opened. Whatever happens later is news, also in a history that loads later. */
+  let openedAt: string | undefined;
   let resets = 0;
   let offline: Conversation | null = null;
 
@@ -211,6 +215,14 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     if (pending) onTurnEnded();
   }
 
+  /** Shows the chat, and tells the user what these events bring. */
+  function tell(botId: string, link: Link, events: readonly AgentEvent[]) {
+    const news = newsIn(events, link.chat);
+    show(botId, link, news !== null && viewing !== botId);
+    const bot = botOf(botId);
+    if (news && bot) onNews({ ...news, bot });
+  }
+
   function onUpdate(botId: string, link: Link, update: FollowUpdate) {
     if (links.get(botId) !== link) return;
     switch (update.kind) {
@@ -218,8 +230,11 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
         finishHistory(link);
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
+        if (!openedAt) {
+          openedAt = new Date().toISOString();
+          for (const each of links.values()) limitWait(each);
+        }
         if (!link.history) followNext();
-        else if (oneByOne) setTimeout(() => skip(link), HISTORY_STALLS_AFTER_MS);
         break;
       case "disconnected":
         skip(link);
@@ -249,20 +264,18 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
           }
         }
         if (history) {
+          for (const event of update.events) if (openedAt && event.at > openedAt) link.unseen.push(event);
           if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) {
             finishHistory(link);
-            show(botId, link, false);
+            tell(botId, link, link.unseen.splice(0));
             // This chat is painted first, and anything the user does comes before the next history.
             setTimeout(followNext, botId === viewing ? 50 : 0);
           }
           routineSuggestions?.update(botId, update);
           return;
         }
-        const news = newsIn(update.events, link.chat);
-        show(botId, link, news !== null && viewing !== botId);
+        tell(botId, link, update.events);
         routineSuggestions?.update(botId, update);
-        const bot = botOf(botId);
-        if (news && bot) onNews({ ...news, bot });
         return;
       }
     }
@@ -271,8 +284,10 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, unseen: [], deciding: new Set(), creating: new Set() };
     links.set(id, link);
+    // Before the first chat opens, agentd can still be starting.
+    if (openedAt) limitWait(link);
     start(id, (update) => onUpdate(id, link, update)).then((cancel) => {
       if (links.get(id) !== link) return cancel?.();
       link.cancel = cancel;
@@ -291,6 +306,10 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     const next = left.find(({ id }) => id === viewing) ?? left[0];
     if (!next || (next.id !== viewing && [...links.values()].some(({ history, skipped }) => history && !skipped))) return;
     follow(next.id, shell.follow);
+  }
+
+  function limitWait(link: Link) {
+    if (oneByOne) setTimeout(() => skip(link), HISTORY_STALLS_AFTER_MS);
   }
 
   /** The other histories do not wait for one that stalls. */

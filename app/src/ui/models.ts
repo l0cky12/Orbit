@@ -1,7 +1,7 @@
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { choose, type Model } from "../core/providers/catalog";
-import { lacksProvider, startingModel } from "../core/providers/readiness";
+import { firstModelOf, lacksProvider, startingModel } from "../core/providers/readiness";
 import { createSampleProviders, sampleOverview, signedOutOverview } from "../core/providers/sample";
 import { createProviders } from "../core/providers/store";
 import type { Effort, ModelChoice, Overview, Selection } from "../core/providers/types";
@@ -39,8 +39,13 @@ export const currentChoice = (own?: Selection) =>
 
 /** Whether Skydocked has to look at the providers, perhaps again, before it can pick a model that answers. */
 export function needsProviders(own?: Selection): boolean {
-  const known = knownIn(providers.get());
-  return view.get().prefs.picksModel === true && (!known || lacksProvider(known, own));
+  const { prefs } = view.get();
+  const { overview, configured } = providers.get();
+  if (!prefs.picksModel) return false;
+  if (overview) return lacksProvider(overview, own);
+  if (!configured || lacksProvider(configured, own)) return true;
+  // When the user turned off every model of this provider, another one has the model to pick.
+  return own === undefined && !firstModelOf(configured.configured, configured, prefs.disabledModels);
 }
 
 /** Ends as soon as there is a model that answers, or else once agentd has looked at every provider. */
