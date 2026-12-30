@@ -52,7 +52,7 @@ jobs:
           node "$RUNNER_TEMP/patch.cjs"
       - shell: pwsh
         run: |
-          $sampler = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', {
+          {
             $last = @{}
             while ($true) {
               $now = @{}; $use = @{}; $count = @{}
@@ -65,7 +65,8 @@ jobs:
               "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) node=$($count['node']) helper=$($count['orbit-storage']) powershell=$($count['powershell']) all=$($now.Count) | $top" | Add-Content "$env:RUNNER_TEMP/samples.txt"
               Start-Sleep 2
             }
-          }.ToString()
+          }.ToString() | Set-Content "$env:RUNNER_TEMP/sampler.ps1"
+          $sampler = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$env:RUNNER_TEMP/sampler.ps1"
           npm test -- ${{ matrix.variant == 'alone' && 'test/confinement.test.ts' || 'test/cli-completions.test.ts test/cli-health.test.ts test/confinement.test.ts test/create-bot.test.ts test/gmail-poll-stale.test.ts test/google-sharing.test.ts test/home-profile.test.ts test/link-preview.test.ts test/multi-agent-crash.test.ts test/obsidian.test.ts test/point-and-chat.test.ts test/providers.test.ts test/room-replies.test.ts test/security-findings.test.ts test/skill-packs.test.ts test/slack.test.ts test/speech.test.ts test/step-reader.test.ts test/streaming.test.ts test/token-use.test.ts test/transcript.test.ts test/web-search.test.ts test/windows-sandbox.test.ts' }}
           $code = $LASTEXITCODE
           Stop-Process $sampler
