@@ -26,6 +26,11 @@ export function domainOf(url: string): string | null {
   return parsed && (parsed.protocol === "http:" || parsed.protocol === "https:") ? parsed.hostname.replace(/^www\./, "") : null;
 }
 
+export function isYouTube(url: string): boolean {
+  const host = domainOf(url);
+  return host === "youtu.be" || host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com";
+}
+
 function urlKey(url: string): string | null {
   const parsed = URL.parse(url);
   if (!parsed || domainOf(url) === null) return null;
@@ -78,5 +83,5 @@ export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
 
 export const previewable = (md: string, vouched: ReadonlySet<string>): string[] =>
   citedUrls(md)
-    .filter((url) => vouched.has(urlKey(url) ?? ""))
+    .filter((url) => !isYouTube(url) && vouched.has(urlKey(url) ?? ""))
     .slice(0, MAX_CARDS);
