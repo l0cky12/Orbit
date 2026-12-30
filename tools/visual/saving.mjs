@@ -223,11 +223,12 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Archive");
-  await botMenu(t, "tally", "Mark as unread");
+  await t.select_bot("tally");
+  await t.key("U", { ctrl: true, shift: true });
   await reload(t);
   await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
   equal(await has(t, '#roster [data-bot="fern"]'), false, "the archived Bot in the main list");
-  await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+  await t.until(`Orbit.bot("tally").unread`);
   await t.click("#archived summary");
   await botMenu(t, "fern", "Unarchive");
   await t.until(`document.querySelector('#roster [data-bot="fern"]')`);
@@ -567,7 +568,7 @@ check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
 check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
-  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 54 }, "the first look");
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 48 }, "the first look");
   await t.key(",", { ctrl: true });
   await chooseCompactTeal(t);
   const compact = { density: "compact", turnGap: "10px", row: 44 };
@@ -1463,7 +1464,7 @@ check("a Bot can be deleted while it answers", async (t) => {
   equal(await t.evaluate(`document.querySelectorAll('#sidebar [data-bot="marlow"]').length`), 0, "deleted Bot");
 });
 check("a Bot that answers in the background marks itself unread", async (t) => {
-  const unread = `document.querySelector('#sidebar [data-bot="marlow"] .unread')`;
+  const unread = `Orbit.bot("marlow").unread`;
   await t.select_bot("tally");
   await t.select_bot("marlow");
   await t.until(`!${unread}`);
@@ -2212,7 +2213,7 @@ async function openDesktop(t, ...parts) {
 }
 /** Saves the sample world as a Skydocked from before the Chief of Staff did. */
 async function useOrbit(t) {
-  await botMenu(t, "pip", "Mark as unread");
+  await t.evaluate(`Orbit.data.bots = Orbit.data.bots.map(bot => bot.id === "pip" ? { ...bot, unread: true } : bot)`);
   await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
 }
 function usedOrbit() {
@@ -3664,7 +3665,8 @@ check("a Skydocked from before the Chief of Staff keeps every Bot and is not int
   await settledWithoutWizard(t, "wizard for a known user");
   equal(await listedBots(t), before, "the Bots after the update");
   equal(await has(t, INTERVIEW), false, "interview for a known user");
-  await botMenu(t, "tally", "Mark as unread");
+  await t.click('#sidebar [data-bot="tally"]');
+  await t.key("U", { ctrl: true, shift: true });
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
   equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
 });

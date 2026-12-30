@@ -95,7 +95,7 @@ const reply = (botId, text) =>
   say(botId, { kind: "turn_started", turnId: `turn-${seq}`, text: "Hello" }, { kind: "assistant_message", content: [{ type: "text", text }] }, { kind: "turn_ended", status: "completed", reason: "" });
 const told = () => notices.splice(0).map(({ threadId, title, body }) => [threadId, title, body]);
 const openDialogs = () => overlays.get().dialogs.map(({ body }) => body.props);
-const unreadShown = () => Number(renderToString(React.createElement(Sidebar)).match(/class="unread-count">(\d+)</)?.[1] ?? 0);
+const unreadCount = () => core.snapshot().bots.filter((bot) => bot.unread && !bot.hidden).length;
 
 beforeEach(() => {
   overlays.set({ dialogs: [] });
@@ -184,17 +184,18 @@ test("a click opens the Bot, or the routine run", () => {
 });
 
 test("the count of unread conversations goes up, and back to zero as they are read", () => {
-  assert.equal(unreadShown(), 0);
+  assert.equal(unreadCount(), 0);
   reply("marlow", "One");
   reply("marlow", "Two");
-  assert.equal(unreadShown(), 1);
+  assert.equal(unreadCount(), 1);
   setFocus(false);
   reply("pip", "It is done.");
-  assert.equal(unreadShown(), 2);
+  assert.equal(unreadCount(), 2);
+  assert.doesNotMatch(renderToString(React.createElement(Sidebar)), /unread/i);
   setFocus(true);
-  assert.equal(unreadShown(), 1);
+  assert.equal(unreadCount(), 1);
   selectBot("marlow");
-  assert.equal(unreadShown(), 0);
+  assert.equal(unreadCount(), 0);
 });
 
 test("coming back to the window keeps a mark that the user made", () => {
@@ -202,5 +203,5 @@ test("coming back to the window keeps a mark that the user made", () => {
   setFocus(false);
   reply("pip", "It is done.");
   setFocus(true);
-  assert.equal(unreadShown(), 1);
+  assert.equal(unreadCount(), 1);
 });

@@ -23,9 +23,9 @@ check("composer menu opens from the plus button and Escape closes it", async (t)
 });
 check("right-click on a Bot opens its menu", async (t) => {
   await t.click('#sidebar [data-bot="fern"]', "right");
-  await t.see(".menu", "Mark as unread");
-  await t.pick("Mark as unread");
-  await t.until(`Orbit.bot("fern").unread === true`);
+  await t.see(".menu", "Make default bot");
+  await t.key("Escape");
+  await t.gone(".menu");
 });
 check("a Bot can be pinned, archived and unarchived from its menu", async (t) => {
   await t.click('#sidebar [data-bot="juno"]', "right");
