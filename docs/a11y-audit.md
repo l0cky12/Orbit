@@ -4,7 +4,7 @@ This audit covers the Skydocked browser preview (`app/`) as served by Vite. It l
 
 The audit ran on 24 December 2026 against the sample conversation, with Chromium at 1280×800. Dark theme is the default. Light theme was checked by switching `data-theme`.
 
-No application source was changed in this pass. The gaps below sit in shared UI files (`app/src/styles/tokens.css`, `app/src/styles/chat.css`, `app/src/styles/dialogs.css`, `app/src/components/chat/Composer.tsx`) that other desktop and settings work also touches. Each item includes a recommended fix that can land on its own later.
+The original audit recorded a missing focus indicator on the chat message field. The P1 follow-up below covers the fix in both themes.
 
 ## How to re-run
 
@@ -43,9 +43,8 @@ The browser preview uses the mock conversation and sample providers. Native desk
 
 ### Findings
 
-1. **Composer focus is not visible (WCAG 2.4.7 Focus Visible).**  
-   `#composer-input:focus-visible` sets `outline: none`. The composer border stays `#353535` on dark and does not change when the field is focused. Keyboard users cannot see that the message field has focus.  
-   **Recommendation:** restore a visible ring on the composer, for example `.composer:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }`, and keep the textarea outline off only if the wrapper shows the ring.
+1. **Resolved in P1. The message field now shows keyboard focus.**
+   The composer textarea suppressed the shared `:focus-visible` outline. Tab and Ctrl+I now show the same 2px accent outline as other controls, with a 2px offset. The ring sits inside the composer against its fill. The main chrome test in `e2e/a11y.spec.ts` checks the outline and its contrast in both themes.
 
 2. **Several other fields also hide the native outline.**  
    Find, palette search, library search, picker search, and some option inputs set `outline: none`. Some of those wrappers change border color on `:focus-within`, which is a weaker but visible cue. Picker search uses that pattern.  
@@ -65,6 +64,9 @@ The browser preview uses the mock conversation and sample providers. Native desk
 
 6. **Onboarding heading focus has no ring.**  
    `.onboarding h2 { outline: none; }` is acceptable for a programmatic heading if the dialog itself is named, which it is (`Set up Skydocked`). No change required unless the heading becomes a tab stop.
+
+7. **Resolved. Tab skips the inactive composer button.**
+   From Dictate, Tab moves to Start voice chat when the message is empty or to Send when there is text or an attachment. Only the active button appears in the accessibility tree. Activating Send with the keyboard returns focus to the message field.
 
 ## Escape handling
 
@@ -91,6 +93,8 @@ WCAG AA asks for 4.5:1 for normal text and 3:1 for large text and UI components.
 | Body text `#1c1c1c` on `#fcfcfc` | Light | 16.61:1 |
 | Sidebar preview `#646464` on `#f5f5f5` | Light | 5.43:1 |
 | Faint text `#6f6f6f` on `#fcfcfc` | Light | 4.90:1 |
+| Composer focus ring `#458dfa` on `#1f1f1f` | Dark | 5.06:1 |
+| Composer focus ring `#1a7bf0` on `#ffffff` | Light | 4.09:1 |
 | Accent focus ring `#458dfa` on `#121212` | Dark | 5.75:1 |
 | User bubble white on blue fill `#0f60cc` | Both | 5.89:1 |
 
@@ -129,11 +133,8 @@ axe-core, with WCAG 2 A/AA tags, reported only `color-contrast` violations on th
 
 ## Recommended order of fixes
 
-1. Give the composer a visible focus ring.
-2. Darken light `--card-dim-soft` so skipped question text meets 4.5:1.
-3. Raise dark `--card-dim-soft` and Settings helper text to 4.5:1.
-4. Darken green (and any other) user-bubble fills that sit under 4.5:1 with white text.
-5. Add a skip link to the composer.
-6. Bring placeholder colors up to 4.5:1.
-
-Each of those is a small CSS or markup change. They were left out of this pull request so the new tests stay isolated from active desktop and daemon branches.
+1. Darken light `--card-dim-soft` so skipped question text meets 4.5:1.
+2. Raise dark `--card-dim-soft` and Settings helper text to 4.5:1.
+3. Darken green (and any other) user-bubble fills that sit under 4.5:1 with white text.
+4. Add a skip link to the composer.
+5. Bring placeholder colors up to 4.5:1.

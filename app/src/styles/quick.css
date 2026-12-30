@@ -5,7 +5,6 @@
 .quick .dock::before { content: none; }
 .quick .status { position: static; flex: none; margin: 0 0 6px 8px; }
 .quick .status-stop { opacity: 1; }
-.quick .send-button { opacity: 1; transform: none; pointer-events: auto; }
 .quick .msg-actions, .quick .voice-button, .quick [data-action="composer-menu"], .quick [data-action="dictate"] { display: none; }
 .quick-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--text-faint); font-size: var(--label-size); }
 .quick b { font-weight: var(--weight-medium); }
