@@ -10,32 +10,48 @@ interface Shown {
   readonly trouble: string | null;
 }
 
-/** Reads the log now and every 5 seconds while the page is open. Only the newest answer is shown, so a slow one cannot undo a newer one. */
+const empty: Shown = { log: null, trouble: null };
+
+/** Wait for each read before starting the next. Several manual refreshes need only one follow-up. */
+export function watchEventLog(routine: () => EventRoutine, show: (value: Shown) => void) {
+  let log: EventLog | null = null;
+  let stopped = false;
+  let reading = false;
+  let again = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = async () => {
+    if (stopped) return;
+    if (reading) { again = true; return; }
+    clearTimeout(timer);
+    reading = true;
+    try {
+      log = await triggers.log(routine());
+      if (!stopped) show({ log, trouble: null });
+    } catch (error) {
+      if (!stopped) show({ log, trouble: troubleOf(error) });
+    } finally {
+      reading = false;
+      if (!stopped) {
+        if (again) { again = false; void refresh(); }
+        else timer = setTimeout(refresh, REFRESH_MS);
+      }
+    }
+  };
+  void refresh();
+  return { refresh, stop: () => { stopped = true; clearTimeout(timer); } };
+}
+
 export function useEventLog(routine: EventRoutine): Shown & { readonly refresh: () => void } {
-  const [shown, setShown] = useState<Shown>({ log: null, trouble: null });
+  const [shown, setShown] = useState<Shown & { id: string }>();
   const latest = useRef(routine);
-  const asked = useRef(0);
+  const watch = useRef<ReturnType<typeof watchEventLog> | null>(null);
   useEffect(() => {
     latest.current = routine;
   });
-  const refresh = useCallback(() => {
-    const attempt = ++asked.current;
-    triggers.log(latest.current).then(
-      (log) => {
-        if (attempt === asked.current) setShown({ log, trouble: null });
-      },
-      (error: unknown) => {
-        if (attempt === asked.current) setShown((before) => ({ ...before, trouble: troubleOf(error) }));
-      },
-    );
-  }, []);
   useEffect(() => {
-    refresh();
-    const polls = window.setInterval(refresh, REFRESH_MS);
-    return () => {
-      clearInterval(polls);
-      asked.current++;
-    };
-  }, [refresh, routine.id]);
-  return { ...shown, refresh };
+    watch.current = watchEventLog(() => latest.current, value => setShown({ ...value, id: routine.id }));
+    return watch.current.stop;
+  }, [routine.id]);
+  const refresh = useCallback(() => { void watch.current?.refresh(); }, []);
+  return { ...(shown?.id === routine.id ? shown : empty), refresh };
 }

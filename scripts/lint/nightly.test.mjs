@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { changesSince, explain, page, plain, readChanges, stepsFor, stepsIn } from '../nightly.mjs';
 
 const build = (stamp, id) => ({ name: `Skydocked-Nightly-${stamp}.${id}.exe`, sha: 'a', url: `https://example.test/${id}` });
@@ -63,7 +68,60 @@ test('a failed night says what broke, names the suspects and offers only the las
 });
 
 test('every job of the workflow has a plain explanation', () => {
-  for (const job of ['Plan', 'windows / windows (1)', 'windows / windows-app (rust)', 'windows / windows-app (installer)', 'windows / windows-app (nightly)', 'windows / Side by side', 'Offer']) {
+  for (const job of ['Plan', 'windows / windows (1)', 'windows / windows-app (rust)', 'windows / windows-app (installer)', 'windows / windows-app (nightly)', 'windows / Side by side', 'Offer', 'Publish']) {
     assert.doesNotMatch(explain(job), /^The step/, job);
   }
+});
+
+test('a failed website upload retries the same retained installer only until publication succeeds', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = {
+    PATH: dir, GITHUB_OUTPUT: join(dir, 'output'), GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+    GITHUB_REF: 'refs/heads/main', GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'schedule',
+    GITHUB_REPOSITORY: 'example/test', HEAD_SHA: 'same', GH_TOKEN: 'fixture',
+  };
+  const version = '20261231.42';
+  const installer = `Skydocked-Nightly-${version}.exe`;
+  writeFileSync(join(dir, 'gh'), `#!${process.execPath}
+    import { appendFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
+    import { basename } from 'node:path';
+    const [, , cmd, arg, , file] = process.argv;
+    const json = value => console.log(JSON.stringify(value));
+    if (cmd === 'api') {
+      if (arg.includes('nightly.yml/runs')) json({workflow_runs: [44, 43, 42].map(id => ({ id, head_sha: 'same' }))});
+      else if (arg.includes('/42/artifacts')) json({artifacts: [{ name: '${installer}', id: 123 }]});
+      else if (arg.includes('/43/artifacts') && process.env.RECEIPT) json({artifacts: [{ name: 'website-${version}' }]});
+      else if (arg.includes('/artifacts')) json({artifacts: []});
+      else process.exit(3);
+    } else if (cmd === 'release') {
+      if (arg === 'list') json([{tagName: 'nightly'}]);
+      else if (arg === 'view') json({assets: existsSync('nightly.json') ? [{name: 'nightly.json'}, ...JSON.parse(readFileSync('nightly.json')).releases[0].files] : []});
+      else if (arg === 'download') console.log(readFileSync('nightly.json', 'utf8'));
+      else if (arg === 'upload') {
+        if (process.env.FAIL_UPLOAD) process.exit(4);
+        appendFileSync('uploads', basename(file) + '\\n');
+        copyFileSync(file, basename(file));
+      } else process.exit(5);
+    } else process.exit(6);`, { mode: 0o700 });
+  const invoke = (script, arg, extra) => execFileSync(process.execPath, [fileURLToPath(new URL('../' + script, import.meta.url)), arg],
+    { cwd: dir, env: { ...env, ...extra, TMPDIR: dir }, stdio: 'pipe' });
+  const plan = extra => {
+    writeFileSync(env.GITHUB_OUTPUT, '');
+    invoke('nightly.mjs', 'plan', extra);
+    return Object.fromEntries(readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('\n').map(line => line.split('=')));
+  };
+  mkdirSync(join(dir, 'built'));
+  writeFileSync(join(dir, 'built', `Skydocked Nightly_0.2.0-nightly.${version}_x64-setup.exe`), 'MZ');
+  const publish = extra => invoke('publish-nightly.mjs', 'built', extra);
+  assert.throws(() => publish({ GH_TOKEN: '' }), /Not on the website/);
+  assert.throws(() => publish({ FAIL_UPLOAD: '1' }));
+  assert.deepEqual(plan(), { build: 'false', retry: '42', version, since: '' });
+  publish();
+  publish(); // A retry after a lost receipt must not replace the same release.
+  assert.deepEqual(readFileSync(join(dir, 'uploads'), 'utf8').trim().split('\n'), [`Skydocked-Nightly_0.2.0-nightly.${version}_x64-setup.exe`, 'nightly.json']);
+  assert.deepEqual(plan({ RECEIPT: '1' }), { build: 'false' });
+  const report = website => page({ outcome: 'good', good: [build('20261231', 42)], changes: [], website, runUrl: 'example.test/run' });
+  assert.match(report('failure'), /GitHub has the installer.*website upload.*did not finish/);
+  assert.match(report('success'), /GitHub has the installer.*website.*upload succeeded/);
 });

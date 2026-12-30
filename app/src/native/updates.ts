@@ -3,12 +3,13 @@ import { openDocument, type DocumentStorage, type StorageTrouble } from "../lib/
 import { createStore } from "../lib/store";
 import type { ReleaseChannel, Shell, UpdateOffer, UpdateProblem, UpdateProgress, UpdateTrouble } from "./bridge";
 
-export const RELEASE_CHANNELS = ["stable", "nightly"] as const satisfies readonly ReleaseChannel[];
+export const RELEASE_CHANNELS = ["stable", "nightly", "preview"] as const satisfies readonly ReleaseChannel[];
 
 export type UpdateStep =
   | { readonly step: "idle" | "checking" | "current" }
   | { readonly step: "available"; readonly offer: UpdateOffer }
-  | { readonly step: "installing"; readonly offer: UpdateOffer; readonly progress: UpdateProgress | null }
+  | { readonly step: "ready"; readonly offer: UpdateOffer; readonly newer?: UpdateOffer; readonly warning?: UpdateProblem }
+  | { readonly step: "downloading" | "installing"; readonly offer: UpdateOffer; readonly progress: UpdateProgress | null }
   | { readonly step: "failed"; readonly problem: UpdateProblem };
 
 interface Updates {
@@ -18,7 +19,7 @@ interface Updates {
   readonly step: UpdateStep;
 }
 
-export type UpdateService = Pick<Shell, "installedVersion" | "checkForUpdate" | "installUpdate">;
+export type UpdateService = Pick<Shell, "installedVersion" | "checkForUpdate" | "installUpdate" | "cachedUpdate" | "downloadUpdate">;
 
 const TROUBLES = ["unconfigured", "unpublished", "offline", "signature", "changed", "failed"] as const satisfies readonly UpdateTrouble[];
 
@@ -39,7 +40,8 @@ export function explain({ kind, message }: UpdateProblem, channel: ReleaseChanne
   }
 }
 
-export function createUpdates({ service, storage, onTrouble, troubleOf }: {
+export function createUpdates({ service, storage, onTrouble, troubleOf, preview = false }: {
+  preview?: boolean;
   service: UpdateService;
   storage: () => DocumentStorage;
   onTrouble: (trouble: StorageTrouble) => void;
@@ -50,9 +52,28 @@ export function createUpdates({ service, storage, onTrouble, troubleOf }: {
     return { kind: TROUBLES.find((known) => known === kind) ?? "failed", message: troubleOf(error) };
   };
   const saved = openDocument({ storage, key: "update_channel", version: 1, parse: oneOf(RELEASE_CHANNELS), onTrouble });
-  const store = createStore<Updates>({ channel: saved.read() ?? "stable", version: null, step: { step: "idle" } });
+  const store = createStore<Updates>({ channel: saved.read() ?? (preview ? "preview" : "stable"), version: null, step: { step: "idle" } });
   /** An answer for a channel the user has since left must not show. */
   let latest = 0;
+
+  let pending: UpdateOffer | null = null;
+  let restored = false;
+  let inFlight = false;
+
+  function fail(error: unknown) {
+    const problem = problemOf(error);
+    store.set({ step: pending ? { step: "ready", offer: pending, warning: problem } : { step: "failed", problem } });
+  }
+
+  async function stage(offer: UpdateOffer, request: number) {
+    store.set({ step: { step: "downloading", offer, progress: null } });
+    const verified = await service.downloadUpdate(offer.version, (progress) => {
+      if (request === latest && store.get().step.step === "downloading") store.set({ step: { step: "downloading", offer, progress } });
+    });
+    if (request !== latest) return;
+    pending = verified;
+    store.set({ step: { step: "ready", offer: verified } });
+  }
 
   return {
     ...store,
@@ -60,26 +81,64 @@ export function createUpdates({ service, storage, onTrouble, troubleOf }: {
       store.set({ version: await service.installedVersion().catch(() => null) });
     },
     choose(channel: ReleaseChannel) {
-      if (store.get().step.step === "installing") return;
+      if (["installing", "downloading"].includes(store.get().step.step)) return;
       latest++;
+      restored = inFlight = false;
+      pending = null;
       saved.write(channel);
       store.set({ channel, step: { step: "idle" } });
     },
-    async check() {
+    async check(mode: "manual" | "auto" | "restore" = "manual") {
+      const { channel, step } = store.get();
+      if (inFlight || step.step === "installing" || (mode !== "manual" && channel !== "preview")) return;
       const request = ++latest;
-      const { channel } = store.get();
-      store.set({ step: { step: "checking" } });
+      inFlight = true;
+      if (!pending) store.set({ step: { step: "checking" } });
       try {
+        if (channel === "preview" && !restored) {
+          const cached = await service.cachedUpdate();
+          if (request !== latest) return;
+          restored = true;
+          pending = cached;
+          store.set({ step: cached ? { step: "ready", offer: cached } : { step: mode === "restore" ? "idle" : "checking" } });
+        }
+        if (mode === "restore") return;
         const offer = await service.checkForUpdate(channel);
-        if (request === latest) store.set({ step: offer ? { step: "available", offer } : { step: "current" } });
+        if (request !== latest) return;
+        if (pending) {
+          const newer = offer && offer.version !== pending.version ? offer : undefined;
+          store.set({ step: { step: "ready", offer: pending, ...(newer && { newer }) } });
+        } else if (channel === "preview" && offer && mode === "auto") {
+          await stage(offer, request);
+        } else {
+          store.set({ step: offer ? { step: "available", offer } : { step: "current" } });
+        }
       } catch (error) {
-        if (request === latest) store.set({ step: { step: "failed", problem: problemOf(error) } });
+        if (request === latest) fail(error);
+      } finally {
+        if (request === latest) inFlight = false;
+      }
+    },
+    async download() {
+      const { channel, step } = store.get();
+      const offer = step.step === "available" ? step.offer : step.step === "ready" ? step.newer : null;
+      if (!offer || channel !== "preview") return;
+      const request = ++latest;
+      inFlight = true;
+      try {
+        await stage(offer, request);
+      } catch (error) {
+        if (request === latest) fail(error);
+      } finally {
+        if (request === latest) inFlight = false;
       }
     },
     /** On success the shell restarts Skydocked, so the promise only settles when the install fails. */
     async install() {
       const { channel, step } = store.get();
-      if (step.step !== "available") return;
+      if (step.step !== "available" && step.step !== "ready") return;
+      if (channel === "preview" && step.step !== "ready") return;
+      inFlight = false;
       const { offer } = step;
       const request = ++latest;
       store.set({ step: { step: "installing", offer, progress: null } });
@@ -88,7 +147,11 @@ export function createUpdates({ service, storage, onTrouble, troubleOf }: {
           if (request === latest) store.set({ step: { step: "installing", offer, progress } });
         });
       } catch (error) {
-        if (request === latest) store.set({ step: { step: "failed", problem: problemOf(error) } });
+        if (request === latest) {
+          pending = null;
+          restored = false;
+          fail(error);
+        }
       }
     },
   };

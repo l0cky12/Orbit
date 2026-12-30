@@ -47,7 +47,7 @@ export const openAppDetail = (label: string, body: ReactNode) =>
 
 export type OpenAppDetail = (label: string, body: ReactNode) => void;
 
-export function AppDetailPage({ label, body, back }: { label: string; body: ReactNode; back: () => void }) {
+export function AppDetailPage({ label, body, back, isForm }: { label: string; body: ReactNode; back: () => void; isForm?: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const dialog = button.current?.closest("dialog");
@@ -72,11 +72,11 @@ export function AppDetailPage({ label, body, back }: { label: string; body: Reac
     };
   }, [back]);
   return (
-    <section className="apps-detail-page" aria-label={label}>
+    <section className={`apps-detail-page${isForm ? " is-form" : ""}`} aria-label={label}>
       <header>
         <button ref={button} aria-label="Back to apps" onClick={back}>
           <svg className="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={isForm ? "m15 5-7 7 7 7" : "M20 12H4m7-7-7 7 7 7"} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
         <h2>{label}</h2>

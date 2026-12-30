@@ -18,7 +18,8 @@ GitHub builds a nightly at about 3 AM US Central and comments on the page, which
 
 - **There is a download.** Install it and follow **What to try**. If something is wrong, tell the thread that made that change what you clicked, what you expected, and what you got.
 - **The build failed.** There is nothing to install. Keep the nightly you have. The page says what broke and which changes could have caused it.
-- **There is no comment.** Nothing was merged, so there is nothing new.
+- **The website upload failed.** The checked installer is still available on GitHub. Use the link in the comment. The website may still list an older build.
+- **There is no comment.** An unchanged build with a successful website upload needs no work.
 
 To build one now, open **Actions > Nightly**, choose **Run workflow**, and wait for the comment.
 
@@ -30,13 +31,13 @@ Choose a date under **Older good nightlies** on the page and install it over the
 
 Each good nightly of `main` goes to the `nightly` release of the public [website repository](https://github.com/l0cky12/Skydocked-site/releases/tag/nightly), and the download page offers it a few minutes later. Anyone can download it there. That release keeps the newest installer and the one before it.
 
-The upload needs a token. Without one, the nightly still builds and the run shows the warning **Not on the website**.
+The upload needs a token. Without one, the nightly still builds and the **Publish** job fails with **Not on the website**. The report shows the GitHub download and website status separately.
 
 1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new). Give it access to only `Skydocked-site`, with the repository permission **Contents: Read and write**. The token can also change the website's code, so do not use it anywhere else.
 
 2. Run `gh secret set SITE_RELEASE_TOKEN --repo l0cky12/Skydocked` and paste the token.
 
-3. When the token expires, the **Publish** job fails. Make a new one and repeat step 2.
+3. When the token expires, the **Publish** job fails. Make a new one and repeat step 2. The next scheduled run on unchanged `main` retries the retained GitHub installer with its original version. A successful upload records a `website-<version>` artifact so later runs skip it. If the installer has expired or `main` has changed, the workflow builds a new one.
 
 To take the nightly off the website, run `gh release delete nightly --repo l0cky12/Skydocked-site`.
 

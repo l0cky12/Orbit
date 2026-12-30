@@ -12,6 +12,7 @@ body {
 button, input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit; }
 button { appearance: none; margin: 0; padding: 0; border: 0; background: none; cursor: default; text-align: inherit; }
 input, textarea { appearance: none; border: 0; padding: 0; background: none; outline: none; }
+:is(.office-rows, .draft-send-check) input[type="checkbox"] { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 ::placeholder { color: var(--text-placeholder); opacity: 1; }
 h2, h3, h4, p, ul, ol, figure, blockquote { margin: 0; padding: 0; font: inherit; }
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }

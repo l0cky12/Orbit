@@ -7,7 +7,7 @@ import type { Providers } from './providers.js';
 
 const MessageId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const Text = z.string().trim().min(1);
-const Edit = z.strictObject({ text: Text });
+const Edit = z.strictObject({ text: Text, revision: z.string().min(1) });
 const State = z.strictObject({ paused: z.boolean() });
 const Operation = z.strictObject({ operationId: z.uuid() });
 const Retire = Operation.extend({ sessionIds: z.array(z.string().min(1).max(200)).min(1) });
@@ -33,7 +33,7 @@ export function addChatFollowUpRoutes(server: Server, { engine, queue, selection
   engine: Engine; queue: ChatFollowUps; selection: Providers['selection']; kick(id: string): void;
 }): void {
   const path = '/v1/sessions/:id/follow-ups';
-  const Enqueue = Edit.extend({ id: MessageId, selection: selection.optional() });
+  const Enqueue = z.strictObject({ text: Text, id: MessageId, selection: selection.optional() });
   const session = (request: Parameters<Route[2]>[0]) => {
     const id = param(request, 'id');
     const view = engine.view(id);
@@ -52,10 +52,12 @@ export function addChatFollowUpRoutes(server: Server, { engine, queue, selection
       return ok(queue.view(id), 202);
     }],
     ['PATCH', path + '/:messageId', async (request) => {
-      const { text } = await request.body(Edit);
+      const { text, revision } = await request.body(Edit);
       await request.canStoreText();
       const id = session(request);
-      if (!queue.edit(id, MessageId.parse(param(request, 'messageId')), text)) throw new HttpError(409, 'This message is no longer queued.');
+      const result = queue.edit(id, MessageId.parse(param(request, 'messageId')), text, revision);
+      if (result === 'changed') throw new HttpError(409, 'This message changed on another device. Review the latest text before saving.');
+      if (result === 'missing') throw new HttpError(409, 'This message is no longer queued.');
       return ok(queue.view(id));
     }],
     ['DELETE', path + '/:messageId', (request) => {

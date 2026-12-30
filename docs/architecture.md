@@ -282,6 +282,10 @@ The example is in Lua when the user has a `hyprland.lua`, and in the older synta
 
 The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library. The `.deb` still depends on `libayatana-appindicator3-1`, and the AppImage contains it. The Tauri CLI adds it, because it reads the `tray-icon` feature of the Windows dependencies on Linux too.
 Closing the main window keeps Skydocked in the tray, and quits when no bar shows the tray.
+Either way, Skydocked opens again on the default Bot, without the Page, file preview, room, Settings or other dialog that was open. Drafts stay.
+The hidden window resets as it hides. A notification or a link that opens it can then choose another Bot.
+The setup wizard and a move to Skydocked Home stay open.
+The default Bot is the one with `primary`. Without one, it is the Chief of Staff, then the first Bot. **Settings > Bot** changes it, and Skydocked Home shares it between devices.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
 ### Point & Chat
@@ -310,12 +314,13 @@ The composer dictates with the engine that is chosen in Settings, Voice. **Local
 The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
 
 1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. It records from the first connected microphone in the list of the user. If that one does not open, it tries the next one. If the microphones cannot be listed, the system chooses. The sound is 16 kHz mono and stays in memory while it records.
-2. `finish_dictation` stops the recorder and gives the sound to the chosen engine.
-3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point. A change of the engine also cancels, so a recording never goes to a provider that the user just left.
+2. For a downloaded model, the shell starts loading the sherpa-onnx worker while the microphone opens. It can reuse the last successful worker for 20 seconds if the program, model arguments and language still match.
+3. `finish_dictation` stops the recorder and gives the sound to the chosen engine. It waits up to four more seconds for a pending worker to load. If the library is missing, loading fails or the worker exits, the shell runs the command-line program on the same recording.
+4. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point. A change of the engine also cancels, so a recording never goes to a provider that the user just left.
 
 | Engine | Models | How the shell reaches it |
 | --- | --- | --- |
-| Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Starts `sherpa-onnx-offline` on the CPU |
+| Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Uses the sherpa-onnx CPU worker or runs `sherpa-onnx-offline` |
 | Local, your own file | Any ggml file | Starts `whisper-cli`, which must be installed |
 | Local, your own server | Any OpenAI-compatible server on this computer | Posts to a loopback address. The shell refuses any other address |
 | Cloud | One model for each provider | Posts to `agentd`, which holds the key and calls the provider |
@@ -324,14 +329,15 @@ The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no sp
 **Use** downloads a missing model, and sherpa-onnx with the first one. The shell checks each file against its SHA-256 before it moves the file into place. The model files come from a fixed commit on Hugging Face.
 The user can also name the folder of a model that another app downloaded. The shell checks its files in the same way and links to them.
 
-`detect_hardware` reads `/proc`, and the answer stays on the computer.
+`detect_hardware` reads `/proc` on Linux and uses Windows system APIs and the processor registry key on Windows.
+The answer stays on the computer and includes whether the offline voice runtime supports this platform.
 `recommend.ts` picks the most accurate model that is not slow on this hardware and knows the language of the user. A model may use half of the memory.
 The speed and memory numbers are estimates.
 
 `src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
 The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
-`whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The shell therefore passes the sound as a temporary file without a name, which is gone when the program ends.
+`whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The worker reads sound from a pipe. For the two command-line programs the shell passes the sound as a temporary file without a name, which is gone when the program ends.
 Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
 The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
 `upgrade.ts` reads the settings from before this page. A whisper.cpp file or a server that the old page set up stays in use.
@@ -343,7 +349,7 @@ Quick Chat has no permission for these commands.
 These three work on text, so they do not depend on the speech engine that wrote the transcript.
 
 - **Dictionaries.** Your own words are part of the settings on this device. The shared words are in the database of `agentd`. `app/src/core/voice/dictionary.ts` gives the words in a transcript their saved spelling, and your own spelling goes first.
-- **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. By default cleanup follows the chat. Settings > Voice > Advanced lets the user choose a separate provider, model and reasoning effort. Claude Code edits the text without a tool schema. Both Claude Code and the Anthropic API skip automatic retries during cleanup so a rate limit does not hold up the draft. For Qwen3 on Ollama, built-in cleanup with default effort skips thinking and shows the model three short editing examples. Custom instructions and explicit effort choices keep the normal request. When the model fails, the draft gets the dictionary-corrected transcript.
+- **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. By default cleanup follows the chat. When that requires a provider lookup, the page starts it during recording and checks the current selection again at cleanup. Settings > Voice > Advanced lets the user choose a separate provider, model and reasoning effort. Claude Code edits the text without a tool schema. The page calls `POST /v1/voice/cleanup/prepare` while the person speaks, so Claude Code has already started when the text arrives. `src/claude-editor.ts` keeps at most one started process for up to two minutes, gives it one dictation, and returns the answer without waiting for the process to exit. The process gets the cleanup instructions at the start, and gets the transcript only after Stop. Both Claude Code and the Anthropic API skip automatic retries during cleanup so a rate limit does not hold up the draft. For Qwen3 on Ollama, built-in cleanup with default effort skips thinking and shows the model three short editing examples. Custom instructions and explicit effort choices keep the normal request. When the model fails, the draft gets the dictionary-corrected transcript.
 - **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Offline voices skip `agentd`, as the next section explains. Quick Chat has no read aloud, because its page is not told when its window hides.
 
 On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, the computer has no voices, and Skydocked asks for another voice for the Bot.
@@ -437,7 +443,7 @@ In a browser without the `agentd` option there are no rooms, because the simulat
 
 ## Voice calls
 
-A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals, rules and the limits for Google data work as in the chat.
+A call on the desktop runs in a session of its own, a child of the Bot's chat. So tools, approvals and rules work as in the chat.
 
 | Place | Contents |
 | --- | --- |
@@ -445,13 +451,14 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
 | `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
 | `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
-| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during a call |
+| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during calls and dictation |
+| `src-tauri/src/voice/dictation.rs` | Loads a worker while recording and expires it between dictations |
 | `app/src/core/voice/call.ts` | What to send, to join and to cut |
 | `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
 
 **A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
 
-**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session keeps the Google limit of the call, joins its report, and its words are deleted with it.
+**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. The side session joins the report of the call, and its words are deleted with it.
 
 **Words.** The event log is append-only, and search, previews, notifications, exports and backups read it. So `EventLog.append` writes the steps of a call without what was said, and puts the full steps in `call-words.sqlite`. Only a read of the call itself joins the two. The chat shows the approval cards and actions of a call, as for any other request.
 
@@ -510,10 +517,15 @@ The Slack section in `components/connectors/slack/` has the same three clients, 
 | `src/boxes/fly-provider.ts`, `src/boxes/hetzner-provider.ts` | One cloud each |
 | `src/boxes/byo-api.ts` | One request to a cloud, with secrets removed from its errors |
 | `src/boxes/byo-image.ts` | The check that everyone can download the image |
+| `.github/workflows/box-image.yml` | Builds the image, checks its layers and its start, and then publishes it |
+| `scripts/check-box-image.sh` | The check that no layer of an image holds a secret or a private file |
 
 A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
 The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connect apps dialog. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
+
+A push to `main` that changes the image publishes it to `ghcr.io/l0cky12/orbit-box`. The tag `debian13-<commit>` never changes. The tag `debian13` moves to the newest image from `main`, so an installed app gets it for its next new box without an update. It never moves to an older commit, so to go back, revert the change on `main`.
+To publish the image of another branch under its commit tag only, start the workflow by hand on that branch.
 
 ## Boxes
 

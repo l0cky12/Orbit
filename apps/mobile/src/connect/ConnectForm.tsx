@@ -1,8 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { connection } from '../state/app';
-import type { Checked } from '../state/connection';
+import { CleanupError, type Checked } from '../state/connection';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { Card } from '../ui/Glass';
@@ -70,8 +70,11 @@ export function ConnectForm({ address: firstAddress = '', submit, onConnected }:
     try {
       await connection.connect(health);
       onConnected?.();
-    } catch {
-      setSaving('failed');
+    } catch (error) {
+      if (error instanceof CleanupError) {
+        setSaving('idle');
+        Alert.alert('Previous data still on this iPhone', error.message);
+      } else setSaving('failed');
     }
   };
 

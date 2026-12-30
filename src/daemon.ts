@@ -30,7 +30,6 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
-import { addGoogleSharingRoutes, GoogleSharing } from './google/sharing.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
@@ -200,7 +199,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
   const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
-  const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   const google = new GoogleApps({
     config,
     mcp,
@@ -266,7 +264,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
   releases.push(() => boxHosts.close());
   const computers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
-  const engine = new Engine({ google, workspace, computers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const engine = new Engine({ google, workspace, computers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const chrome = findChromium(config.browser.path, true);
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
@@ -296,8 +294,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
-  const storage = { db, profile, log, secrets, sharing };
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
+  const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
   const reminders = new Reminders({
     db, owner: accountId ?? 'local', secrets, meetings, sources: new Sources(google, tools),
@@ -306,8 +305,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
-  const voiceCalls = new VoiceCalls({ db, log, words, engine, sharing, secrets, logger, ...override.calls });
+  const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, ...override.calls });
   const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
@@ -318,7 +316,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => notifications.close());
   addReminderRoutes(server, reminders);
   addSuggestionRoutes(server, suggestions, routines);
-  addGoogleSharingRoutes(server, sharing);
   addNotificationRoutes(server, notifications);
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
@@ -397,6 +394,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.closeAllConnections();
       await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), botBrowsers?.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
+      await cliRunner.close();
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

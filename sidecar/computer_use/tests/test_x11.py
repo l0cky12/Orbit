@@ -51,6 +51,7 @@ def stage(server):
             p.wait(timeout=5)
         except subprocess.TimeoutExpired:
             p.kill()
+            p.wait()
     server.apps.clear()
     time.sleep(0.1)
 
@@ -310,6 +311,21 @@ def test_desktop_type_text_with_shift_symbols_and_unicode(stage):
     assert S.pointer_state(stage)["keys"] == []
 
 
+def test_pause_restores_temporary_mapping_before_resume(stage, monkeypatch):
+    before = _keymap(stage)
+
+    def pause(seconds):
+        assert _keymap(stage) != before
+        raise X11Interrupted("pause")
+
+    with desk(stage) as x:
+        monkeypatch.setattr(x, "_sleep", pause)
+        with pytest.raises(X11Interrupted, match="pause"):
+            x.perform({"kind": "type", "text": "€"})
+        assert _keymap(stage) == before
+        assert S.pointer_state(stage)["keys"] == []
+
+
 def test_desktop_key_chords(stage):
     p = stage.probe()
     p.focus()
@@ -500,10 +516,12 @@ def test_window_scope_refuses_global_and_unsupported_actions(stage):
         # a character the keyboard map lacks would need a global remap: refused, map untouched
         before = _keymap(stage)
         with pytest.raises(X11Error, match="window scope"):
-            x.perform({"kind": "type", "text": "a€"})
+            x.perform({"kind": "type", "text": "100€"})
+        with pytest.raises(X11Error, match="window scope"):
+            x.perform({"kind": "key", "keys": ["Control", "€"]})
         assert _keymap(stage) == before
     time.sleep(0.2)
-    assert [e for e in p.events(INPUT_EVENTS) if e["t"] != "key" or e["keysym"] != ord("a")] == []
+    assert p.events(INPUT_EVENTS) == []
 
 
 def _keymap(server):
@@ -561,6 +579,8 @@ def test_window_scope_gtk_app_takes_keys_but_pointer_is_refused(stage):
         with pytest.raises(X11Error, match="XInput2"):
             x.perform({"kind": "click", "x": 0.5, "y": 0.9})
         x.perform({"kind": "type", "text": "Hello!"})
+        with pytest.raises(X11Error, match="window scope"):
+            x.perform({"kind": "type", "text": "100€"})
     time.sleep(0.4)
     text = [__import__("json").loads(l) for l in log.read_text().splitlines()]
     assert [t for t in text if t["t"] == "clicked"] == []

@@ -5,8 +5,13 @@ case "${1:-}" in
   doctor) set -- smoke.spec.ts -g 'loads the sample conversation and composer' ;;
   chat) set -- smoke.spec.ts -g 'sends a chat message' ;;
   marketplace) set -- marketplace.spec.ts --config=../app/.agents/skills/verify/marketplace.config.ts ;;
-  approvals|export|permissions|search|usage) set -- "$1.spec.ts" ;;
-  *) echo 'Usage: run doctor|chat|approvals|export|marketplace|permissions|search|usage' >&2; exit 2 ;;
+  *)
+    if [[ ! ${1:-} =~ ^[a-z0-9-]+$ || ! -f e2e/$1.spec.ts ]]; then
+      echo 'Usage: run doctor|chat|<name of a spec in e2e, e.g. approvals>' >&2
+      exit 2
+    fi
+    set -- "$1.spec.ts"
+    ;;
 esac
 
 mkdir -p artifacts/orbit

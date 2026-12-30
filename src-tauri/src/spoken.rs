@@ -25,6 +25,16 @@ pub struct Transcript {
     pub selection: Option<Selection>,
 }
 
+/// What agentd needs to get a cleanup ready while the person still speaks.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preparation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Selection>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaybackProvider {
@@ -50,6 +60,10 @@ impl Client {
     pub async fn clean_transcript(&self, spoken: &Transcript) -> Result<String, ApiError> {
         let answer = self.call_within(CLEANED_WITHIN, Method::POST, "/v1/voice/cleanup", Some(json!(spoken))).await;
         understood(answer?["text"].take())
+    }
+
+    pub async fn prepare_cleanup(&self, cleanup: &Preparation) -> Result<(), ApiError> {
+        self.call(Method::POST, "/v1/voice/cleanup/prepare", Some(json!(cleanup))).await.map(drop)
     }
 
     pub async fn speech(&self, provider: PlaybackProvider, voice: &str, text: &str) -> Result<Vec<u8>, ApiError> {
@@ -80,14 +94,58 @@ impl Client {
     ) -> Result<(), ApiError> {
         let asked = json!({ "provider": provider, "voice": voice, "text": text });
         let mut answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech?stream=1", Some(asked)).await?;
-        let mut waiting = Vec::new();
+        let mut samples = Samples::default();
         while let Some(chunk) = answer.chunk().await? {
-            waiting.extend_from_slice(&chunk);
-            let rest = waiting.split_off(waiting.len() & !1);
-            if !waiting.is_empty() && !part(std::mem::replace(&mut waiting, rest)) {
+            if !samples.push(&chunk, &mut part) {
                 return Ok(());
             }
         }
-        if waiting.is_empty() { Ok(()) } else { Err(ApiError::Refused("The voice sent an incomplete sound.".into())) }
+        samples.finish()
+    }
+}
+
+#[derive(Default)]
+struct Samples(Vec<u8>);
+
+impl Samples {
+    fn push(&mut self, chunk: &[u8], part: &mut impl FnMut(Vec<u8>) -> bool) -> bool {
+        self.0.extend_from_slice(chunk);
+        if self.0.len() < 2 {
+            return true;
+        }
+        let rest = self.0.split_off(self.0.len() & !1);
+        part(std::mem::replace(&mut self.0, rest))
+    }
+
+    fn finish(self) -> Result<(), ApiError> {
+        if self.0.is_empty() { Ok(()) } else { Err(ApiError::Refused("The voice sent an incomplete sound.".into())) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_samples_survive_single_byte_chunks() {
+        let sound = [1, 2, 3, 4];
+        for lengths in [&[1, 3][..], &[1, 1, 1, 1], &[3, 1]] {
+            let mut samples = Samples::default();
+            let mut got = Vec::new();
+            let mut start = 0;
+            for length in lengths {
+                assert!(samples.push(&sound[start..start + length], &mut |bytes| {
+                    assert!(!bytes.is_empty() && bytes.len().is_multiple_of(2));
+                    got.extend(bytes);
+                    true
+                }));
+                start += length;
+            }
+            samples.finish().unwrap();
+            assert_eq!(got, sound);
+        }
+        let mut samples = Samples::default();
+        assert!(samples.push(&[1], &mut |_| panic!("partial sample")));
+        assert!(matches!(samples.finish(), Err(ApiError::Refused(why)) if why.contains("incomplete sound")));
     }
 }

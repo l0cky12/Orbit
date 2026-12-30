@@ -9,7 +9,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard, GmailAction } from "../core/cards/draft-send";
-import type { GoogleOverview, GoogleServiceId, GoogleSharing } from "../core/google/types";
+import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -25,7 +25,7 @@ import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
-import type { SpokenText } from "../core/voice/cleanup";
+import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
 import type { CallInput, CallMode, CallReport, CallTurn, CallUpdate } from "../core/voice/call";
@@ -49,12 +49,12 @@ export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T
   return isSimulated ? sample() : agentd();
 }
 
-export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
+export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string; revision: string }[] };
 export type MoveFollowUp = { sessionId: string; id: string; position: string; revision: string; text: string };
 export type FollowUpAction =
   | { kind: "read" }
   | { kind: "enqueue"; id: string; text: string; selection?: Selection }
-  | { kind: "edit"; id: string; text: string }
+  | { kind: "edit"; id: string; text: string; revision: string }
   | { kind: "cancel"; id: string }
   | { kind: "setPaused"; paused: boolean };
 
@@ -193,7 +193,7 @@ export interface DesktopStatus {
   readonly openAtLogin: boolean | null;
 }
 
-export type ReleaseChannel = "stable" | "nightly";
+export type ReleaseChannel = "stable" | "nightly" | "preview";
 
 export interface UpdateOffer {
   readonly version: string;
@@ -284,6 +284,11 @@ function channelTo<T>(run: (message: T) => void) {
   return channel;
 }
 
+async function subscribe(command: "follow" | "follow_run", target: { botId: string } | { sessionId: string }, onUpdate: (update: FollowUpdate) => void) {
+  const subscription = await invoke<string>(command, { ...target, updates: channelTo(onUpdate) });
+  return () => invoke<void>("unfollow", { subscription });
+}
+
 interface Arrival {
   readonly resolve: (file: DroppedFile) => void;
   chunks: Blob[] | null;
@@ -357,11 +362,11 @@ export const shell = {
   saveHomeProfile: (revision: number, bots: readonly ProfileBot[]) => invoke<Profile>("save_home_profile", { revision, bots }),
 
   downloadBotTemplate: (id: string) => invoke<unknown>("download_bot_template", { id }),
-  loadDocuments: () => invoke<Record<string, string>>("load_documents"),
+  loadDocuments: () => invoke<Record<string, string | { error: string }>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
-  follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
+  follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => subscribe("follow", { botId }, onUpdate),
   /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string; replyTo?: string }) =>
@@ -392,7 +397,7 @@ export const shell = {
 
   followRoutines: (onListing: (listing: Listing) => void) => invoke<void>("follow_routines", { updates: channelTo(onListing) }),
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
-    invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
+    subscribe("follow_run", { sessionId }, onUpdate),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
   routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
   setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
@@ -439,6 +444,9 @@ export const shell = {
 
   installedVersion: () => invoke<string>("installed_version"),
   checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  cachedUpdate: () => invoke<UpdateOffer | null>("cached_update"),
+  downloadUpdate: (version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<UpdateOffer>("download_update", { version, progress: channelTo(onProgress) }),
   installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
     invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
@@ -449,6 +457,7 @@ export const shell = {
   listDictionary: () => invoke<string[]>("list_dictionary"),
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  prepareCleanup: (cleanup: CleanupSetup) => invoke<void>("prepare_cleanup", { cleanup }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
   prepareKokoro: (pack: VoicePack) => invoke<void>("prepare_kokoro", { pack }),
   kokoroInstalled: (pack: VoicePack) => invoke<boolean>("kokoro_installed", { pack }),
@@ -477,10 +486,10 @@ export const shell = {
 
   draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
   followUpDraftCard: (id: string, action: GmailAction) => invoke<DraftCard>("follow_up_draft_card", { id, action }),
-  saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
+  saveDraftCard: (id: string, changes: Changes, revision: number) => invoke<DraftCard>("save_draft_card", { id, changes, revision }),
   reviewDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("review_draft_card", { id, draft, revision }),
   sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),
-  discardDraftCard: (id: string) => invoke<DraftCard>("discard_draft_card", { id }),
+  discardDraftCard: (id: string, revision: number) => invoke<DraftCard>("discard_draft_card", { id, revision }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
@@ -539,9 +548,7 @@ export const shell = {
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
-  googleSharing: () => invoke<GoogleSharing>("google_sharing"),
-  setGoogleSharing: (recipient: string, allowed: boolean) => invoke<GoogleSharing>("set_google_sharing", { recipient, allowed }),
-  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string, shareWith?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account, shareWith }),
+  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
@@ -605,7 +612,7 @@ export const shell = {
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
   showQuickChat: (botId: string) => invoke<void>("show_quick_chat", { botId }),
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
-  lookingAt: (botId: string) => invoke<void>("looking_at", { botId }),
+  lookingAt: (botId: string | null) => invoke<void>("looking_at", { botId }),
   openMain: (botId: string) => invoke<void>("open_main", { botId }),
   openProviderSettings: () => invoke<void>("open_provider_settings"),
 

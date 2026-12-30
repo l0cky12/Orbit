@@ -24,7 +24,7 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-/** Apps before the separate Connect buttons can still ask for `all`. */
+/** Apps before the separate Connect buttons can still ask for `all`. Older apps can also send `shareWith`, which nothing reads. */
 export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.options, 'all']), account: AccountId.optional(), shareWith: z.string().min(1).max(200).optional(), attempt: z.string().min(1).max(100).optional() });
 export const GoogleNickname = z.strictObject({ nickname: Nickname });
 export const GoogleDefault = z.strictObject({ account: AccountId });

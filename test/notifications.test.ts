@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createHttp2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -72,12 +72,12 @@ async function fakeApns(answer: { status: number; reason?: string } = { status: 
   return { pushed, publicKey, apns: new Apns(credentials, `http://127.0.0.1:${(server.address() as AddressInfo).port}`) };
 }
 
-function openNotifications(apns: Apns | null) {
+function openNotifications(apns: Apns | null, logger = quietLogger) {
   const home = makeHome();
   const secrets = new Secrets({});
   const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
   const log = new EventLog(db, secrets);
-  const notifications = new Notifications({ home: home.path, db, log, secrets, logger: quietLogger, apns });
+  const notifications = new Notifications({ home: home.path, db, log, secrets, logger, apns });
   const say = (sessionId: string, text = 'hello') =>
     log.append(sessionId, [
       { kind: 'turn_started', turnId: `${sessionId}-${text}`, text: 'hi', context: '' },
@@ -567,14 +567,21 @@ describe.concurrent('dispatch', () => {
     const ntfy = await fakeNtfy();
     let breakDisk = () => {};
     const { apns, pushed } = await fakeApns({ status: 200 }, () => breakDisk());
-    const { home, say, create, register } = openNotifications(apns);
+    const error = vi.fn();
+    const { home, say, create, register } = openNotifications(apns, { ...quietLogger, error });
     register({ apnsToken: APNS_TOKEN, webhook: ntfy.topic });
-    breakDisk = () => chmodSync(home.path, 0o500);
-    say(create('Chat'));
-    await until('the push', () => pushed.length === 1);
-    await sleep(100);
-    chmodSync(home.path, 0o700);
-    expect(ntfy.published).toEqual([]);
+    // A directory cannot be removed as a stale draft file, even by a privileged test runner.
+    const draft = join(home.path, 'notifications.json.new');
+    breakDisk = () => mkdirSync(draft);
+    try {
+      say(create('Chat'));
+      await until('the post-send save error', () => error.mock.calls.length > 0);
+      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', { error: expect.stringContaining(draft) });
+      expect(pushed).toHaveLength(1);
+      expect(ntfy.published).toEqual([]);
+    } finally {
+      rmSync(draft, { recursive: true, force: true });
+    }
   });
 
   it('keeps a message that was on its way when the daemon stopped', async ({ expect }) => {
@@ -809,15 +816,15 @@ describe.concurrent('dispatch', () => {
       expect(reads()).toBe(2);
     });
 
-    it('keeps no list that holds a value it cannot size, such as a number as a routine id', ({ expect }) => {
+    it.for([['77', 1], [77, 2]] as const)('reads the source for routine ID %j according to whether it can size the ID', ([jobId, expectedReads], { expect }) => {
       const { db, notifications, create, reads } = watched();
       const chat = create('Chat');
       db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)')
-        .run('imported', 'session_created', JSON.stringify({ kind: 'session_created', title: 'x'.repeat(100_000), origin: { kind: 'cron', jobId: 77, scheduledFor: '' } }), new Date().toISOString());
+        .run('imported', 'session_created', JSON.stringify({ kind: 'session_created', title: 'Small', origin: { kind: 'cron', jobId, scheduledFor: '' } }), new Date().toISOString());
       const first = notifications.bots();
-      expect(first.map(({ id, name, sessionId }) => [id, name.length, sessionId])).toEqual([[77, 100_000, 'imported'], [chat, 4, chat]]);
+      expect(first).toEqual([{ id: jobId, name: 'Small', sessionId: 'imported' }, { id: chat, name: 'Chat', sessionId: chat }]);
       expect(notifications.bots()).toEqual(first);
-      expect(reads()).toBe(2);
+      expect(reads()).toBe(expectedReads);
     });
 
     it('lists the newest 200 Bots and keeps that limit on reuse', ({ expect }) => {

@@ -128,7 +128,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Save, replace and remove the API token of a cloud | `PUT /v1/byo-boxes/:cloud/token`, `DELETE /v1/byo-boxes/:cloud/token` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "keeps the last known token when a new one is refused"` |
 | Create a box on Fly.io that sleeps when idle | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Machine that sleeps when idle, wakes on a request and keeps its data on a volume"` |
 | Create a box on Hetzner that only the tailnet reaches | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Debian 13 server that nobody can reach from the internet, and that sets itself up"` |
-| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"` |
+| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"`, `npx vitest run test/byo-boxes.test.ts` |
+| Start the published image on Fly.io, run commands in its sandbox and keep the files of the user | `byoBoxImage` | `npx vitest run test/box-image-live.test.ts` |
 | Start and stop a box | `POST /v1/byo-boxes/:cloud/boxes/:box/start`, `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "can be started, stopped and destroyed twice"` |
 | Open the desktop of a box, and connect a phone | `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | `npx vitest run test/byo-boxes.test.ts -t "gives a link with a ticket that the bridge of the box accepts, and an address and token for the phone"` |
 | Destroy a box and its files | `DELETE /v1/byo-boxes/:cloud/boxes/:box` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "is created, stopped, started and destroyed"` |
@@ -266,6 +267,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Carry a call into later messages and calls, also after a crash or a failed report | `GET /v1/voice-calls/:call/report` | `npx vitest run test/voice-calls.test.ts -t "knows the chat"` |
 | Answer a question on a call while a tool runs or an approval card waits | `POST /v1/voice-calls/:call/turns` with `aside` | `npx vitest run test/voice-calls.test.ts -t "never lets a question on the side"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
+| Prepare a cleanup while the person dictates | `POST /v1/voice/cleanup/prepare` | `npm run verify:live -- voice` |
 | Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
 | Keep the sample of a hosted voice, so it is paid for once | `POST /v1/voice/sample` | `npx vitest run test/voice.test.ts -t "pays for the sample of a voice once"` |
 | List the voices of an xAI or ElevenLabs account | `GET /v1/voice/voices` | `npx vitest run test/voice.test.ts -t "lists the voices of each account"` |
@@ -445,7 +447,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the encrypted Vault and tells the turn only the names"` |
 | The values stay out of the database, the model, the API and the logs | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "keeps the values out of the database, the model, the API and the logs, also after a restart"` |
 | Cancel a form, and nothing is saved | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | `npx vitest run test/vault-form.test.ts -t "writes nothing when it is dismissed, and stays closed"` |
-| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves once when it is submitted twice, together or later, and never replaces the value"` |
+| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves only the winning submission"` |
 | A saved entry is replaced only when the form says so | `request_secret_form` | `npx vitest run test/vault-form.test.ts -t "replaces a saved entry only when the form says so"` |
 | A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the rollback write failed"` |
 | No turn runs while the keyring is locked | `agentd` | `npx vitest run test/vault-form.test.ts -t "runs no turn while the keyring is locked, and still starts at once"` |
@@ -513,7 +515,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
-| Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
+| Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
 | Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
 | Choose a reasoning level | Model picker | `node tools/visual/saving.mjs "the reasoning pane offers only the levels of the chosen model"` |
 | Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
@@ -639,6 +641,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
+| Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |

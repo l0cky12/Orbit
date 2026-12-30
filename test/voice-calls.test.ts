@@ -5,9 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Daemon } from '../src/daemon.js';
-import { openDatabase } from '../src/db.js';
-import { EventLog, type AgentEvent } from '../src/events.js';
-import { GoogleSharing } from '../src/google/sharing.js';
+import type { AgentEvent } from '../src/events.js';
 import { reviewerPrompt } from '../src/permissions.js';
 import { Secrets } from '../src/secrets.js';
 import type { CallUpdate, ReportView } from '../src/voice-calls/calls.js';
@@ -22,18 +20,61 @@ const PHRASE = 'purple walrus lantern';
 const messagesIn = ({ request }: Scene) => JSON.stringify(request.messages);
 const isReport = ({ request }: Scene) => request.system.startsWith('You write the report of a voice call');
 
+type Update = CallUpdate & { n: number };
+
+async function readUpdates(chunks: AsyncIterable<string> | Iterable<string>, updates: Update[]) {
+  let pending = '';
+  for await (const chunk of chunks) {
+    const lines = (pending + chunk).split('\n');
+    pending = lines.pop()!;
+    for (const line of lines) {
+      if (line.startsWith('data: ')) updates.push(JSON.parse(line.slice(6)) as Update);
+    }
+  }
+  if (pending) throw new Error('Incomplete voice update');
+}
+
+it('reads the same voice updates across every split in a stream', async () => {
+  const expected: Update[] = [
+    { n: 1, kind: 'say', text: 'Hello, Zoë!', turnId: 'first' },
+    { n: 2, kind: 'ended', status: 'completed', turnId: 'first' },
+  ];
+  const stream = expected.map((update) => `data: ${JSON.stringify(update)}\r\n\r\n`).join('');
+  for (let split = 0; split < stream.length; split++) {
+    const updates: Update[] = [];
+    await readUpdates([stream.slice(0, split), stream.slice(split)], updates);
+    expect(updates).toEqual(expected);
+  }
+  await expect(readUpdates(['data: {\n'], [])).rejects.toThrow(SyntaxError);
+  await expect(readUpdates(['data: {'], [])).rejects.toThrow('Incomplete voice update');
+  const failure = new Error('connection lost');
+  async function* interrupted() {
+    yield 'data: ';
+    throw failure;
+  }
+  await expect(readUpdates(interrupted(), [])).rejects.toBe(failure);
+});
+
 /** Listens to a call the way the desktop app does. */
 function listen(daemon: Daemon, callId: string, after = 0) {
-  const updates: (CallUpdate & { n: number })[] = [];
+  const received: Update[] = [];
+  let failure: unknown;
+  const failed = (error: unknown) => { failure = error; };
+  const updates = () => {
+    if (failure) throw failure;
+    return received;
+  };
   const request = get(`${daemon.url}/v1/voice-calls/${callId}/stream?after=${after}`, { headers: { authorization: `Bearer ${daemon.token}` } }, (response) => {
-    response.setEncoding('utf8');
-    response.on('data', (text: string) => {
-      for (const [, data] of text.matchAll(/^data: (.+)$/gm)) updates.push(JSON.parse(data ?? '') as CallUpdate & { n: number });
-    });
+    if (response.statusCode !== 200) {
+      failed(new Error(`Voice stream returned HTTP ${response.statusCode}`));
+      response.resume();
+      return;
+    }
+    void readUpdates(response.setEncoding('utf8'), received).catch(failed);
   });
-  request.on('error', () => {});
-  const said = () => updates.flatMap((update) => (update.kind === 'say' ? [update.text] : [])).join('');
-  return { updates, said, hangUp: () => request.destroy() };
+  request.on('error', failed);
+  const said = () => updates().flatMap((update) => (update.kind === 'say' ? [update.text] : [])).join('');
+  return { get updates() { return updates(); }, said, hangUp: () => request.destroy() };
 }
 
 async function begin(api: ApiClient, chat: Session, more: Record<string, unknown> = {}) {
@@ -373,22 +414,6 @@ describe('voice calls', () => {
     expect(filesWith(home, 'capital of France')).toEqual([]);
   });
 
-  it('gives a question on the side the Google limit of its call', () => {
-    const home = makeHome();
-    const db = openDatabase(join(home.path, 'agentd.sqlite'));
-    onTestFinished(() => void db.close());
-    const log = new EventLog(db, new Secrets({}));
-    const create = (id: string, origin: object) => log.append(id, [{ kind: 'session_created', title: '', origin } as never]);
-    create('chat', { kind: 'chat' });
-    create('call', { kind: 'call', parentSessionId: 'chat' });
-    create('side', { kind: 'call', parentSessionId: 'chat', during: 'call' });
-    const sharing = new GoogleSharing({ home: home.path, db, recipients: { recipient: () => null, recipients: () => ({ list: [], defaultId: null }) } });
-    expect(sharing.holdsGoogleData('side')).toBe(false);
-    log.append('call', [{ kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' }]);
-    expect(sharing.holdsGoogleData('side')).toBe(true);
-    expect(sharing.holdsGoogleData('chat')).toBe(false);
-  });
-
   it('keeps the apps that are blocked for a Bot out of its calls', async () => {
     const mock = await MockHttpMcp.start();
     const cast = new Cast((scene) => (isReport(scene) ? 'Facts' : scene.results.length > 0 ? 'I may not.' : { tool: 'mcp__notes__read_note', input: {} }));
@@ -459,11 +484,12 @@ describe('voice calls', () => {
     const first = listen(daemon, call.callId);
     await call.say('Hello');
     await call.done(first);
+    const last = first.updates.at(-1)!.n;
     first.hangUp();
-    const second = listen(daemon, call.callId, first.updates.at(-1)!.n);
+    const second = listen(daemon, call.callId, last);
     await call.say('Are you still there?');
     await call.done(second);
-    expect(second.updates.every(({ n }) => n > first.updates.at(-1)!.n)).toBe(true);
+    expect(second.updates.every(({ n }) => n > last)).toBe(true);
     second.hangUp();
     await until('the end of the call', async () => (await Ember!.events()).some(({ kind }) => kind === 'call_ended'));
   });
@@ -507,38 +533,6 @@ describe('voice calls', () => {
       expect(body).not.toHaveProperty('tools');
     }
     expect(cloud.received).toEqual([]);
-  });
-
-  it('keeps the Google limits of the chat in a call and its report', async () => {
-    const home = makeHome();
-    const cast = new Cast((scene) => (isReport(scene) ? 'Facts\n- Lunch at noon.' : 'Noted.'));
-    const first = await startInProcess(home, cast);
-    const { Ember } = await enlist(first.api, 'Ember');
-    await first.daemon.stop();
-    const db = openDatabase(join(home.path, 'agentd.sqlite'));
-    new EventLog(db, new Secrets({})).append(Ember!.id, [
-      { kind: 'turn_started', turnId: 'mail', text: 'Read my calendar', context: '' },
-      { kind: 'tool_call', turnId: 'mail', callId: 'read', tool: 'mcp__orbit-calendar__list_events', input: {}, access: 'safe' },
-      { kind: 'tool_result', turnId: 'mail', callId: 'read', status: 'ok', output: 'Lunch', google: true },
-      { kind: 'turn_ended', turnId: 'mail', status: 'completed', reason: '' },
-    ]);
-    db.close();
-    const { api, daemon } = await startInProcess(home, cast);
-    const { defaultId } = await api.call<{ defaultId: string }>('GET', '/v1/google/sharing');
-    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: false });
-    const chat = new Session(api, Ember!.id);
-    const call = await begin(api, chat);
-    const ear = listen(daemon, call.callId);
-    await call.say('When is lunch?');
-    await call.done(ear);
-    expect(ear.updates).toMatchObject([{ kind: 'ended', status: 'failed' }]);
-    expect(cast.scenes).toEqual([]);
-    await api.call('PUT', '/v1/google/sharing', { recipient: defaultId, allowed: true });
-    await call.say('And now?');
-    await call.done(ear, 2);
-    await call.end();
-    await call.written();
-    expect((await chat.events()).filter(({ kind }) => kind.startsWith('call_'))).toMatchObject([{ kind: 'call_ended', google: true }, { kind: 'call_report', google: true }]);
   });
 
   it('leaves no line for a call in which nobody spoke', async () => {

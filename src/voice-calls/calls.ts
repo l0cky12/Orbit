@@ -1,7 +1,6 @@
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import type { AgentEvent, EventLog, Persona } from '../events.js';
-import type { GoogleGate } from '../google/sharing.js';
 import { HttpError } from '../http.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
@@ -40,6 +39,8 @@ type Live = {
   aside: (Line & { owner: string | null }) | null;
   /** The end of the last request to take a turn. */
   taken: Promise<void>;
+  /** Retry ids belong to the whole call, including all side questions. */
+  accepted: Set<string>;
   updates: Numbered[];
   followers: number;
   left: NodeJS.Timeout | undefined;
@@ -53,7 +54,7 @@ export type NewCall = { voiceCall: VoiceCall; selection?: Selection | undefined;
 export type NewTurn = { turnId: string; text: string; heard?: string | undefined; joins?: boolean | undefined; aside?: boolean | undefined };
 export type ReportView = { state: 'ready'; text: string } | { state: 'writing' } | { state: 'failed'; reason: string };
 
-type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; sharing: Pick<GoogleGate, 'holdsGoogleData'>; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
+type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
 
 /** An app that lost its connection has this long to come back before its call ends. */
 const LEASE_MS = 20_000;
@@ -110,7 +111,7 @@ export class VoiceCalls {
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
     this.#live.set(callId, {
-      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), updates: [], followers: 0, left: undefined, wake: new Set(),
+      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), accepted: new Set(), updates: [], followers: 0, left: undefined, wake: new Set(),
     });
     this.#lease(callId);
     return { callId };
@@ -127,11 +128,16 @@ export class VoiceCalls {
   async #take(callId: string, turn: NewTurn): Promise<void> {
     const { engine, log } = this.#deps;
     const live = this.#running(callId);
+    if (live.accepted.has(turn.turnId)) return;
     const { status, lastTurn } = engine.view(callId) ?? {};
     if (turn.aside && live.mode === 'standard' && (status === 'running' || status === 'waiting_approval')) return this.#askAside(callId, live, turn);
     if (status === 'waiting_approval') throw new HttpError(409, 'Answer the approval card in the chat first.');
     await this.#quiet(live);
-    if (status === 'running') await engine.stopTurn(callId);
+    this.#running(callId);
+    if (status === 'running') {
+      await engine.stopTurn(callId);
+      this.#running(callId);
+    }
     const isFirst = !lastTurn && status !== 'running';
     const context: string[] = [];
     if (!isFirst && turn.joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
@@ -145,6 +151,7 @@ export class VoiceCalls {
   async #askAside(callId: string, live: Live, turn: NewTurn): Promise<void> {
     const { engine } = this.#deps;
     await this.#quiet(live);
+    this.#running(callId);
     let { aside } = live;
     const context: string[] = [];
     if (aside?.owner === live.main.turnId) {
@@ -168,6 +175,7 @@ export class VoiceCalls {
     line.sentences = this.#sentences();
     const result = this.#deps.engine.post(line.sessionId, text, turnId, live.selection, live.persona, undefined, live.mode, undefined, 'user', undefined, context);
     if (result !== 'started' && result !== 'duplicate') throw new HttpError(409, 'The Bot could not take this turn. Start the call again.');
+    live.accepted.add(turnId);
   }
 
   async *follow(callId: string, after: number, closed: AbortSignal): AsyncGenerator<string> {
@@ -198,9 +206,11 @@ export class VoiceCalls {
   async end(callId: string): Promise<void> {
     const live = this.#live.get(callId);
     if (!live) return;
+    // Removing the call closes admission, including for turns resuming after a stop.
     this.#live.delete(callId);
     clearTimeout(live.left);
     for (const ring of live.wake) ring();
+    await live.taken;
     await this.#quiet(live);
     if (this.#deps.engine.view(callId)?.status === 'running') await this.#deps.engine.stopTurn(callId);
     this.#finish(callId, new Date().toISOString());
@@ -390,14 +400,11 @@ export class VoiceCalls {
   }
 
   #finish(callId: string, endedAt: string): void {
-    const { log, words, sharing } = this.#deps;
+    const { log, words } = this.#deps;
     const [created, ...rest] = log.read(callId);
     if (created?.kind !== 'session_created' || created.origin.kind !== 'call') return words.forget(callId);
     if (!rest.some(({ kind }) => kind === 'turn_started')) return words.forget(callId);
-    if (!this.#endedIn(callId)) {
-      const google = sharing.holdsGoogleData(callId);
-      log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt, ...(google && { google }) }]);
-    }
+    if (!this.#endedIn(callId)) log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt }]);
     this.#write(callId);
   }
 
@@ -419,14 +426,13 @@ export class VoiceCalls {
   }
 
   async #writeOnce(callId: string): Promise<void> {
-    const { engine, log, words, sharing } = this.#deps;
+    const { engine, log, words } = this.#deps;
     if (this.#reportOf(callId) !== undefined) return words.forget(callId);
     const chat = this.#endedIn(callId);
     if (!chat) return;
     const { text, ...used } = await engine.report(callId, linesOf(this.#whole(callId)), this.#abort.signal);
-    const google = sharing.holdsGoogleData(callId);
     log.transaction(() => {
-      log.append(chat, [{ kind: 'call_report', callId, text, ...(google && { google }) }]);
+      log.append(chat, [{ kind: 'call_report', callId, text }]);
       log.append(callId, [{ kind: 'call_closed', ...used }]);
       words.forget(callId);
     });

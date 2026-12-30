@@ -18,7 +18,8 @@ export const Bundle = z.object({
   sealed: Sealed,
 });
 export type Bundle = z.infer<typeof Bundle>;
-export const BundleText = z.string().max(64_000_000);
+const TOO_LARGE = 'This Vault backup exceeds the 64 million character restore limit. Reduce the size of large entries before backing up.';
+export const BundleText = z.string().max(64_000_000, TOO_LARGE);
 
 const Contents = z.object({ entries: z.array(Entry) });
 
@@ -27,7 +28,7 @@ const keyFrom = (passphrase: string, salt: Buffer) =>
     scrypt(passphrase.normalize('NFKC'), salt, KEY_BYTES, { ...COST, maxmem: MEMORY }, (error, key) => (error ? reject(error) : resolve(key)));
   });
 
-export async function sealBackup(entries: Entry[], passphrase: string): Promise<Bundle> {
+export async function sealBackup(entries: Entry[], passphrase: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await keyFrom(passphrase, salt);
   const contents: z.infer<typeof Contents> = {
@@ -37,13 +38,16 @@ export async function sealBackup(entries: Entry[], passphrase: string): Promise<
       fields: fields.category === 'form' ? { category: fields.category, name: fields.name, fields: fields.fields, savedBy: fields.savedBy } : fields,
     })),
   };
-  return {
+  const bundle: Bundle = {
     format: 'orbit-vault',
     version: 1,
     kdf: { name: 'scrypt', ...COST, salt: salt.toString('base64') },
     cipher: 'aes-256-gcm',
     sealed: seal(key, JSON.stringify(contents), CONTEXT),
   };
+  const text = JSON.stringify(bundle);
+  if (!BundleText.safeParse(text).success) throw new VaultProblem('invalid', TOO_LARGE);
+  return text;
 }
 
 function readBundle(text: string): Bundle {

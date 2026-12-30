@@ -34,14 +34,27 @@ export const Registration = z.strictObject({
 });
 export type Registration = z.infer<typeof Registration>;
 
-const localTime = (timezone: string, at: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+const localClock = (timezone: string) => new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
-export function isQuiet({ start, end, timezone }: QuietHours, at: Date): boolean {
-  const time = localTime(timezone, at);
+function inQuietHours({ start, end }: QuietHours, time: string): boolean {
   return start < end ? time >= start && time < end : time >= start || time < end;
 }
 
-const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+export function isQuiet(hours: QuietHours, at: Date): boolean {
+  return inQuietHours(hours, localClock(hours.timezone).format(at));
+}
 
-export const minutesUntilQuiet = ({ start, timezone }: QuietHours, at: Date): number =>
-  (minutesOf(start) - minutesOf(localTime(timezone, at)) + MINUTES_PER_DAY) % MINUTES_PER_DAY || MINUTES_PER_DAY;
+/** Walk real minute boundaries so a skipped or repeated local time cannot delay expiry. */
+export function nextQuietStart(hours: QuietHours, at: Date): Date {
+  const clock = localClock(hours.timezone);
+  let quiet = inQuietHours(hours, clock.format(at));
+  const minute = Math.floor(at.getTime() / 60_000);
+  // A short interval can disappear entirely on the day clocks move forward.
+  for (let offset = 1; offset <= 2 * MINUTES_PER_DAY; offset++) {
+    const instant = (minute + offset) * 60_000;
+    const next = inQuietHours(hours, clock.format(instant));
+    if (next && !quiet) return new Date(instant);
+    quiet = next;
+  }
+  return at;
+}

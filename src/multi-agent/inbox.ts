@@ -115,8 +115,10 @@ export class Inbox {
     this.#db.prepare(`UPDATE agent_inbox SET state = 'done' WHERE id = ?`).run(id);
   }
 
-  takeQueued(sessionId: string, turnId: string): InboxItem[] {
-    return this.#take(sessionId, turnId, 'wakes = 0');
+  takeQueued(sessionId: string, turnId: string, parent?: string): InboxItem[] {
+    const local = this.#take(sessionId, turnId, 'wakes = 0');
+    // A topic can take its Bot's mail. Worker results and room deliveries stay local.
+    return parent ? local.concat(this.#take(parent, turnId, `wakes = 0 AND kind = 'teammate'`)) : local;
   }
 
   takeSteering(sessionId: string, turnId: string): InboxItem[] {

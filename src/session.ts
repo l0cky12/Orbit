@@ -1,9 +1,11 @@
 import type { Target } from './boxes/types.js';
 import { cut } from './output.js';
+import { pageChanges } from './browser/page-text.js';
 import { asksQuestion } from './cards/question/card.js';
-import type { AgentEvent, Decision, Persona, SessionOrigin, TurnStatus } from './events.js';
-import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
+import type { AgentEvent, Decision, Persona, SessionOrigin, ToolStatus, TurnStatus } from './events.js';
+import { estimateTokens, isToolUse, MIN_CONTEXT_SAVING, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
 import type { Scope } from './memory.js';
+import { quickEditReply } from './quick-edit.js';
 import type { Selection } from './selection.js';
 import type { VoiceCall } from './voice/call-mode.js';
 
@@ -21,8 +23,9 @@ export type Call = {
   approval: Approval | null;
   started: boolean;
   finished: boolean;
+  status?: ToolStatus;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -45,6 +48,7 @@ export type Step =
   | { kind: 'call_model' }
   | { kind: 'stop_at_limit' }
   | { kind: 'end_with_question' }
+  | { kind: 'end_with_reply'; reply: string }
   | { kind: 'run_tool'; call: Call }
   | { kind: 'record_denial'; call: Call; reason: string }
   | { kind: 'record_interruption'; call: Call };
@@ -78,6 +82,7 @@ export function fold(events: AgentEvent[]): SessionState {
           calls: [],
           modelCalls: 0,
           isAsking: false,
+          request: directRequest([event]),
           precededBy: previousSeq,
           selection: event.selection ?? state.selection,
           voiceCall: event.voiceCall,
@@ -87,7 +92,8 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'assistant_message':
         if (state.turn) state.turn.modelCalls++;
-        state.contextTokens = event.usage.contextTokens + event.usage.outputTokens;
+        // A confirmation that the app wrote used no model.
+        if (event.usage.contextTokens > 0) state.contextTokens = event.usage.contextTokens + event.usage.outputTokens;
         break;
       case 'tool_call':
         state.turn?.calls.push({
@@ -115,9 +121,11 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'tool_result':
         call(event.callId).finished = true;
+        call(event.callId).status = event.status;
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':
+        if (state.turn) state.turn.request = '';
         break;
       case 'chat_pending':
       case 'chat_cancel':
@@ -165,6 +173,8 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
     return { kind: 'run_tool', call };
   }
   if (turn.isAsking) return { kind: 'end_with_question' };
+  const reply = quickEditReply(state);
+  if (reply !== undefined) return { kind: 'end_with_reply', reply };
   if (turn.modelCalls >= limits.maxModelCallsPerTurn) return { kind: 'stop_at_limit' };
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
   const outdated = state.contextTokens >= limits.compactAtTokens || (!offline && !segmentTools.every(toolExists));
@@ -196,6 +206,14 @@ const isEventSession = (events: AgentEvent[]) => events.some((event) => event.ki
 
 const LEGACY_FACTS = /\n+Facts (?:you saved in earlier sessions|saved since this conversation started):\n[\s\S]*$/;
 
+/** Steering, card replies and messages from other agents can change the subject. */
+export function directRequest(events: AgentEvent[]): string {
+  const start = events.findLast(event => event.kind === 'turn_started' || event.kind === 'turn_steered');
+  return start?.kind === 'turn_started' && !start.from && !start.assisted && !start.card && !start.voiceCall ? start.text.trim() : '';
+}
+
+const FORMAT_ANSWER = /^(?:please )?(?:rewrite|reformat|format|turn|put|convert|make) (?:that|this|the|your) (?:(?:previous|last) )?(?:answer|reply|response) (?:as|into|in) (?:(?:a|one|two|three|four|five|\d+) )?(?:bullets?|bullet points?|numbered list|table|paragraphs?|sentences?)[.!]?$/i;
+
 export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
@@ -203,7 +221,15 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   const withoutLegacyFacts = (text: string) => (memory ? text.replace(LEGACY_FACTS, '') : text);
   const persona = events.findLast((event) => event.kind === 'turn_started' && event.persona !== undefined);
   const instructions = withInstructions && persona?.kind === 'turn_started' ? persona.persona?.instructions.trim() : undefined;
-  const asked = new Set(events.flatMap((event) => (event.kind === 'assistant_message' ? event.content.filter(isToolUse).map(({ id }) => id) : [])));
+  const asked = new Map(events.flatMap(event => event.kind === 'assistant_message' ? event.content.filter(isToolUse).map(block => [block.id, block] as const) : []));
+  const formatting = withInstructions && through === Infinity && FORMAT_ANSWER.test(directRequest(events));
+  // Only the answer being reformatted. Older files are already in the cached part of the chat.
+  const previous = formatting ? events.findLast(event => event.kind === 'turn_ended') : undefined;
+  const answered = previous?.kind === 'turn_ended' && previous.status === 'completed' ? previous.turnId : undefined;
+  const picked = new Map<string, string>();
+  const copies = new Map<string, string>();
+  let started = false;
+  let page: { id: string; text: string } | undefined;
   const messages: Message[] = [];
   const pushUser = (block: UserBlock) => {
     const last = messages.at(-1);
@@ -216,6 +242,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
     if (event.kind === 'turn_started') {
+      page = undefined;
       const context = withoutLegacyFacts(event.context);
       // Reuse the date and time zone only on consecutive offline turns with no other context.
       const clock = segment.offline && event.voiceCall === 'offline' ? /^Current time: (.+) (\d\d:\d\d:\d\d) (GMT.+)$/.exec(context) : null;
@@ -225,14 +252,41 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
       callDay = day;
     }
     if (event.kind === 'turn_steered') pushUser({ type: 'text', text: event.text });
+    // The first picked skill can run before the initial segment is written.
+    if (event.kind === 'segment_started') {
+      if (started) copies.clear();
+      started = true;
+    }
+    if (event.kind === 'tool_call' && event.tool === 'skill_load' && !asked.has(event.callId)) {
+      const slug = (event.input as { slug?: unknown } | null)?.slug;
+      if (typeof slug === 'string') picked.set(event.callId, slug);
+    }
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') {
       const withheld = event.packRevision !== undefined && (!withInstructions || event.packRevision !== segment.packRevision);
-      if (!asked.has(event.callId)) {
-        if (!withheld && event.status === 'ok') pushUser({ type: 'text', text: pickedSkill(event.output) });
+      const call = asked.get(event.callId);
+      if (!call) {
+        if (!withheld && event.status === 'ok') {
+          const slug = picked.get(event.callId);
+          const repeated = slug && copies.get(slug) === event.output;
+          pushUser({ type: 'text', text: repeated ? `The user picked ${slug} again. Follow the unchanged skill above for this message.` : pickedSkill(event.output) });
+          if (slug) copies.set(slug, event.output);
+        }
         continue;
       }
-      const content = withheld ? 'Previous skill result omitted. Use skill_list to check current access.' : event.output;
+      let content = withheld ? 'Previous skill result omitted. Use skill_list to check current access.' : event.output;
+      if (!withheld && event.status === 'ok' && call.name === 'read_file' && event.turnId === answered && estimateTokens(content) >= MIN_CONTEXT_SAVING) {
+        content = 'File read successfully. Contents omitted for reformatting. Use read_file if needed.';
+      }
+      if (withInstructions && call.name.startsWith('browser_')) {
+        const from = (call.input as { from?: unknown } | null)?.from;
+        if (event.status !== 'ok' || withheld || (from !== undefined && from !== 1) || call.name === 'browser_screenshot') page = undefined;
+        else {
+          const changes = page && call.name !== 'browser_open' && from === undefined ? pageChanges(page, content) : undefined;
+          if (changes) content = changes;
+          else page = { id: event.callId, text: content };
+        }
+      }
       pushUser({ type: 'tool_result', tool_use_id: event.callId, content, is_error: withheld || event.status !== 'ok' });
     }
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });

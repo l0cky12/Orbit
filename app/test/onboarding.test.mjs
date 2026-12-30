@@ -154,3 +154,15 @@ test("a new Skydocked does not pass over a configured CLI that is silent about i
   const overview = overviewOf({ cli, api: undefined, configured: { provider: "claude-cli", model: "opus", effort: null } });
   assert.equal(startingModel(overview), undefined);
 });
+
+test("a ready configured provider also respects disabled models before falling back", () => {
+  const [first, second] = claude.models;
+  const overview = overviewOf({
+    configured: { provider: claude.provider, model: first.id, effort: null },
+    cli: [claude], api: [apiOf("gemini", { models: listed })],
+  });
+  const disabled = claude.models.map(({ id }) => `${claude.provider}:${id}`);
+  assert.equal(startingModel(overview, [disabled[0]]).name, second.name);
+  assert.equal(startingModel(overview, disabled).provider, "gemini");
+  assert.equal(startingModel(overview, [...disabled, "gemini:some-model"]).key, disabled[0]);
+});

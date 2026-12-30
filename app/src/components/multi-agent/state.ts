@@ -13,6 +13,7 @@ interface Outgoing {
 }
 
 interface Team {
+  readonly drafts: ReadonlyMap<string, string>;
   readonly outgoing: readonly Outgoing[];
   readonly supported: boolean;
   readonly rooms: readonly RoomSummary[];
@@ -21,7 +22,7 @@ interface Team {
   readonly workers: Readonly<Record<string, readonly Subagent[]>>;
 }
 
-export const team = createStore<Team>({ outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
+export const team = createStore<Team>({ drafts: new Map(), outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
 /** False in the simulated page and with an agentd that is older than rooms. */
 export const roomsWork = () => client !== null && team.get().supported;
 export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, select);
@@ -77,7 +78,14 @@ export async function refreshRooms() {
   const mine = ++newestRooms;
   try {
     const rooms = await client.rooms();
-    if (mine === newestRooms && differs(rooms, team.get().rooms)) team.set({ rooms });
+    if (mine === newestRooms && differs(rooms, team.get().rooms)) {
+      const drafts = new Map(team.get().drafts);
+      const remaining = new Set(rooms.map(({ id }) => id));
+      for (const { id } of team.get().rooms) {
+        if (!remaining.has(id)) drafts.delete(id);
+      }
+      team.set({ rooms, drafts });
+    }
   } catch (error) {
     if (isMissing(error)) team.set({ supported: false, rooms: [] });
   }
@@ -108,17 +116,32 @@ export async function refreshWorkers(botId: string) {
   if (workers && differs(workers, team.get().workers[botId])) team.set({ workers: { ...team.get().workers, [botId]: workers } });
 }
 
+function withRoomDraft(roomId: string, text: string) {
+  const drafts = new Map(team.get().drafts);
+  if (text) drafts.set(roomId, text);
+  else drafts.delete(roomId);
+  return drafts;
+}
+
+export function writeRoomDraft(roomId: string, text: string) {
+  team.set({ drafts: withRoomDraft(roomId, text) });
+}
+
 // Keep delivery separate from the editable draft, even when the user changes rooms.
 export function dismissPost(id: string) {
   team.set({ outgoing: team.get().outgoing.filter((post) => post.id !== id) });
 }
 
-export async function postMessage(roomId: string, text: string, id: string = crypto.randomUUID()) {
+export async function postMessage(roomId: string, text: string, retryId?: string) {
   if (!client) return;
-  const { outgoing } = team.get();
+  const id = retryId ?? crypto.randomUUID();
+  const { outgoing, drafts } = team.get();
   if (outgoing.some((post) => post.id === id && post.error === undefined)) return;
   const sending = { roomId, id, text };
-  team.set({ outgoing: [...outgoing.filter((post) => post.id !== id), sending] });
+  team.set({
+    outgoing: [...outgoing.filter((post) => post.id !== id), sending],
+    ...(retryId === undefined && drafts.get(roomId)?.trim() === text && { drafts: withRoomDraft(roomId, "") }),
+  });
   try {
     await client.post(roomId, text, id);
     dismissPost(id);
@@ -158,7 +181,7 @@ export async function changeRoom(id: string, change: RoomChange) {
 
 export async function removeRoom(id: string) {
   await client?.deleteRoom(id);
-  team.set({ outgoing: team.get().outgoing.filter((post) => post.roomId !== id) });
+  team.set({ drafts: withRoomDraft(id, ""), outgoing: team.get().outgoing.filter((post) => post.roomId !== id) });
   if (team.get().open === id) closeRoom();
   await refreshRooms();
 }

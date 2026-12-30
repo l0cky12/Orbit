@@ -1,5 +1,5 @@
 import { params } from "../ui/params";
-import type { DocumentStorage } from "../lib/storage";
+import type { DocumentStorage, StorageTrouble } from "../lib/storage";
 import { shell } from "./bridge";
 
 export const isMainWindow = params.quick === null;
@@ -10,31 +10,45 @@ interface ShellStorage extends DocumentStorage {
   settled(key: string): Promise<boolean>;
 }
 
-export async function openShellStorage(onLost: () => void): Promise<ShellStorage> {
-  const read = () => shell.loadDocuments().then((saved) => new Map(Object.entries(saved)), () => null);
+export async function openShellStorage(onTrouble: (problem: StorageTrouble) => void): Promise<ShellStorage> {
+  const read = () => shell.loadDocuments().then((saved) => {
+    const entries = Object.entries(saved);
+    for (const [key, value] of entries) {
+      if (value && typeof value !== "string") {
+        console.warn(`Skydocked cannot read ${key}. Changes to this document are blocked.`, value.error);
+        onTrouble("unreadable");
+      }
+    }
+    return new Map(entries);
+  }, () => null);
   let texts = await read();
   let queue = Promise.resolve(true);
   const writes = new Map<string, Promise<boolean>>();
   const later = (key: string, write: () => Promise<void>) => {
     if (!isMainWindow) return;
     queue = queue.then(write).then(() => true, () => {
-      onLost();
+      onTrouble("unsaved");
       return false;
     });
     writes.set(key, queue);
   };
-  const loaded = () => {
+  const loaded = (key: string) => {
     if (!texts) throw new Error("Skydocked could not read its saved data");
+    const value = texts.get(key);
+    if (value && typeof value !== "string") throw new Error(`Cannot read ${key}: ${value.error}`);
     return texts;
   };
   return {
-    getItem: (key) => loaded().get(key) ?? null,
+    getItem(key) {
+      const value = loaded(key).get(key);
+      return typeof value === "string" ? value : null;
+    },
     setItem(key, text) {
-      loaded().set(key, text);
+      loaded(key).set(key, text);
       later(key, () => shell.saveDocument(key, text));
     },
     removeItem(key) {
-      loaded().delete(key);
+      loaded(key).delete(key);
       later(key, () => shell.removeDocument(key));
     },
     async refresh() {

@@ -47,6 +47,7 @@ pub mod speech;
 pub mod spoken;
 mod sse;
 pub mod store;
+mod subscriptions;
 #[cfg(not(windows))]
 mod template_links;
 #[cfg_attr(windows, path = "tray_windows.rs")]
@@ -59,7 +60,6 @@ pub mod voice_calls;
 mod windows;
 
 use std::{
-    collections::HashMap,
     env,
     error::Error,
     path::PathBuf,
@@ -85,6 +85,7 @@ use crate::{
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
+    subscriptions::Follows,
     voice::{Voice, downloads::Catalog},
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
@@ -96,17 +97,6 @@ const NAME: &str = if NIGHTLY { "Skydocked Nightly" } else { "Skydocked" };
 
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
-
-#[derive(PartialEq, Eq, Hash)]
-enum Followed {
-    Call,
-    Bot(String),
-    Run(String),
-    Routines,
-    Browser,
-}
-
-type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 
 struct Shell {
     client: Arc<Client>,
@@ -122,7 +112,7 @@ struct Shell {
     point_and_chat: PointAndChat,
     voice: Voice,
     kokoro: Kokoro,
-    follows: Mutex<Follows>,
+    follows: Follows,
     in_quick_chat: Mutex<Option<String>>,
 }
 
@@ -144,6 +134,17 @@ pub fn run() {
     if kokoro::worker_requested() || voice::recognizer_requested() {
         return;
     }
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-preview")) {
+        let version = &context.package_info().version;
+        let key = context.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
+        if !version.pre.as_str().starts_with("preview.") || !updater::rehearse(env::args_os().nth(2)) {
+            std::process::exit(1);
+        }
+        println!("{version} {key}");
+        return;
+    }
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         let action = asked_for(arguments).unwrap_or(Action::Main(None));
         if let Some(shell) = app.try_state::<Shell>() {
@@ -159,7 +160,7 @@ pub fn run() {
         .setup(setup)
         .on_page_load(on_page_load)
         .on_window_event(on_window_event)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Skydocked could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event
@@ -221,7 +222,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let launch = connection.local_daemon.as_ref().and_then(|_| Launch::find());
+    let launch = connection.local_daemon.as_ref().and_then(|_| {
+        // A legacy desktop shortcut may still export ORBIT_AGENTD. Keep the service and UI together.
+        #[cfg(target_os = "linux")]
+        if updater::image(app.handle()).is_ok() {
+            return Some(Launch::at(executable.with_file_name("agentd")));
+        }
+        Launch::find()
+    });
     let supervisor = async_runtime::spawn(connection.clone().supervise(launch.clone(), quitting));
     async_runtime::spawn(tray::run(
         #[cfg(windows)]
@@ -272,7 +280,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         point_and_chat: PointAndChat::default(),
         voice,
         kokoro: Kokoro::new(data.join("kokoro-heart"), executable),
-        follows: Mutex::default(),
+        follows: Follows::default(),
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
@@ -397,13 +405,10 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             if label == POINT_AND_CHAT {
                 shell.point_and_chat.clear();
             }
-            shell.follows.lock().unwrap().retain(|(follower, _), task| {
-                let stays = follower != label;
-                if !stays {
-                    task.abort();
-                }
-                stays
-            });
+            if label == QUICK_CHAT {
+                *shell.in_quick_chat.lock().unwrap() = None;
+            }
+            shell.follows.stop(label, None);
         }
         _ => {}
     }

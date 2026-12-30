@@ -7,7 +7,7 @@ import { Row, Section } from "../dialogs/setting-rows";
 import { Icon } from "../Icon";
 import "./cloud.css";
 import { act, useCloud } from "./state";
-import { describePlan, isSubscribed, newBoxName, nextPlan, noteOfBox, noteOfPlan, planOf, quotaOf, statusOf, whyNoBox } from "./words";
+import { canRestart, describePlan, isSubscribed, newBoxName, nextPlan, noteOfBox, noteOfPlan, planOf, quotaOf, statusOf, whyNoBox } from "./words";
 
 type Busy = CloudAction["kind"] | null;
 
@@ -100,10 +100,10 @@ function BoxRow({ box, busy }: { box: CloudBox; busy: Busy }) {
         </button>
       )}
       <button
-        className="round" aria-label={`More for ${name}`} aria-haspopup="menu" disabled={status === "deleting"}
+        className="round" aria-label={`More for ${name}`} aria-haspopup="menu" disabled={busy !== null || status === "deleting"}
         onClick={(event) =>
           openMenu(event.currentTarget, [
-            { label: "Restart", icon: "refresh", disabled: status !== "running" && status !== "failed", run: () => void act({ kind: "restart_box", id }) },
+            { label: "Restart", icon: "refresh", disabled: !canRestart(box), run: () => void act({ kind: "restart_box", id }) },
             ...(isHome ? [] : [{ label: "Delete", icon: "trash", danger: true, run: () => confirmDelete(box) } as const]),
           ], { side: "end", width: 170 })}
       >

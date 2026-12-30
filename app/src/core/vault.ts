@@ -86,6 +86,43 @@ export interface VaultClient {
   restore(bundle: string, passphrase: string): Promise<Saved>;
 }
 
+export interface VaultImport {
+  readonly id: number;
+  readonly preview: ImportPreview;
+  readonly suggested: ReadonlySet<number>;
+  save(picked: ReadonlySet<number>): Promise<Saved>;
+}
+
+const MAX_IMPORT_MB = 8;
+
+/** A newer choice supersedes both the file read and the server preview. */
+export function importReader(client: VaultClient, show: (read: VaultImport) => void, fail: (error: unknown) => void) {
+  let latest = 0;
+  return async (source: File | string) => {
+    const id = ++latest;
+    try {
+      if (typeof source !== "string" && source.size > MAX_IMPORT_MB * 1_000_000) {
+        throw new Error(`${source.name} is too large. The most is ${MAX_IMPORT_MB} MB.`);
+      }
+      const text = typeof source === "string" ? source : await source.text();
+      if (id !== latest) return;
+      const preview = await client.previewImport(text);
+      if (id !== latest) return;
+      const { rows } = preview;
+      show({
+        id, preview,
+        suggested: new Set(rows.filter(({ isSuggested }) => isSuggested).map(({ index }) => index)),
+        save(picked) {
+          const replace = rows.filter(({ index, status }) => status === "changed" && picked.has(index)).map(({ index }) => index);
+          return client.importRows(text, [...picked], replace);
+        },
+      });
+    } catch (error) {
+      if (id === latest) fail(error);
+    }
+  };
+}
+
 const STEPS = [
   { seconds: 86_400, unit: "d" },
   { seconds: 3_600, unit: "h" },

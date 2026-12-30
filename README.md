@@ -44,7 +44,7 @@ You need an Anthropic API key, or the Claude Code or Codex program with a subscr
 
 4. Close the settings, type a message, and press **Enter**.
 
-The Bot answers in the conversation. If it wants to write a file or run a command, a card shows the whole call. Nothing runs until you choose **Allow**.
+The Bot answers in the conversation. In **Auto-review** (the default), routine actions can run automatically, including file writes and commands the reviewer considers ordinary. **Run everything** skips risk review. Both modes honor blocks and matching **Ask first** rules. If an approval card appears, read the call before choosing **Allow**. See [how Skydocked decides](SECURITY.md#approvals).
 
 To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
@@ -149,11 +149,11 @@ In Settings > Skydocked Home, choose “Move this installation to an empty Skydo
 
 **Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
 
-**Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
+**Can a Bot change my files without asking?** Yes. Both **Auto-review** and **Run everything** can allow changes without a card, including through connected tools. To request confirmation, open **Settings > Permissions** and add “Ask before writing or changing any file” to **Ask first**. This applies to every Bot. A model matches the rule and can misunderstand it. See the [decision table](SECURITY.md#approvals).
 
 **Do routines run while Skydocked is closed?** Skydocked Home runs scheduled routines while your devices are off. In local mode, [run agentd as a service](docs/install.md#choose-how-agentd-runs) and leave that computer on.
 
-**Does Skydocked update itself?** Not yet. You install each new version yourself, as [Update Skydocked](docs/install.md#update-skydocked) explains. The app already contains an updater that refuses unsigned packages. [How Skydocked checks an update](docs/install.md#how-skydocked-checks-an-update) lists its checks.
+**Does Skydocked update itself?** Checks are manual. Choose **Settings > Updates > Check**. For Arch or a build without a configured updater, [install the new version yourself](docs/install.md#update-skydocked).
 
 **Does Skydocked run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 

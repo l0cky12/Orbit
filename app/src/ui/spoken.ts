@@ -1,5 +1,5 @@
 import { selectionOf } from "../core/providers/catalog";
-import { spokenText, type Cleanup } from "../core/voice/cleanup";
+import { cleanupSetup, spokenText, type Cleanup } from "../core/voice/cleanup";
 import { correctWith, wordsIn } from "../core/voice/dictionary";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { currentChoice, needsProviders, providers } from "./models";
@@ -17,6 +17,15 @@ async function chatModelOf(botId: string) {
   if (needsProviders(own)) await providers.load();
   const choice = currentChoice(own);
   return choice ? selectionOf(choice) : own;
+}
+
+/** Runs while the person speaks, so a slow start does not wait for the text. The cleanup reads the choice again. */
+export async function prepareCleanup(botId: string) {
+  const turn = latest;
+  const { cleanup } = view.get().prefs;
+  if (!cleanup?.on || !isNative) return;
+  const chatModel = cleanup.model ? undefined : await chatModelOf(botId);
+  if (turn === latest) await shell.prepareCleanup(cleanupSetup(cleanup, chatModel));
 }
 
 async function cleanUp(cleanup: Cleanup, botId: string, transcript: string, words: readonly string[], isDropped: () => boolean) {

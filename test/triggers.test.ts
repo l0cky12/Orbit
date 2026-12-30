@@ -63,15 +63,33 @@ describe('the event filter', () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
+  function calibrate(measure: (text: string) => number) {
+    const deadline = performance.now() + 5_000;
+    for (let length = 12; length < 44 && performance.now() < deadline; length++) {
+      const text = `${'a'.repeat(length)}!`;
+      // A pause can make fast text look slow. Require three slow measurements.
+      if ([1, 2, 3].every(() => measure(text) >= 40)) return text;
+    }
+    throw new Error('Could not calibrate a single slow pattern match within 32 attempts or 5 seconds');
+  }
+
+  it('ends calibration if every pattern evaluation is fast', ({ expect }) => {
+    let attempts = 0;
+    expect(() => calibrate(() => {
+      attempts++;
+      return 0;
+    })).toThrow('Could not calibrate');
+    expect(attempts).toBe(32);
+  });
+
   it('gives up on a list of texts that are each slow, but not too slow', ({ expect }) => {
     const filter = Filter.parse([{ path: '$.text', op: 'matches', value: '^(a+)+$' }]);
     const timed = (text: string | string[]) => {
       const started = performance.now();
       return { verdict: evaluate(filter, { type: 'x', payload: { text } }), took: performance.now() - started };
     };
-    let slow = `${'a'.repeat(12)}!`;
-    // One pause of a busy computer makes a fast text look slow, so the fastest of three counts.
-    while (Math.min(...[1, 2, 3].map(() => timed(slow).took)) < 40) slow = `a${slow}`;
+    const slow = calibrate((text) => timed(text).took);
+    expect(timed(slow).verdict).toEqual({ matched: false, reason: `$.text does not match ^(a+)+$: ${slow}` });
     const { verdict, took } = timed(Array.from({ length: 200 }, () => slow));
     expect(verdict).toMatchObject({ reason: '$.text: the pattern ^(a+)+$ took too long' });
     expect(took).toBeLessThan(4_000);

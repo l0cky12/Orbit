@@ -55,6 +55,15 @@ describe('update endpoint', () => {
     expect(await response.text()).toBe('');
   });
 
+  it('uses only the generic build when bundle_type is omitted', async () => {
+    const stray = { 'linux-aarch64-undefined': release.platforms['linux-x86_64-deb'] };
+    const path = '/stable/linux/aarch64/1.0.0';
+    await put('stable', { ...release, platforms: { ...release.platforms, ...stray } });
+    expect(await (await get(path)).json()).toMatchObject(release.platforms['linux-aarch64']);
+    await put('stable', { ...release, platforms: stray });
+    expect(decision(await get(path))).toEqual(none('no-build'));
+  });
+
   it('answers 204 before the first release', async () => {
     expect(decision(await check())).toEqual(none('unpublished'));
   });

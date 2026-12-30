@@ -10,7 +10,7 @@ use crate::agentd::{ApiError, Client, path_of, understood};
 /// Longer than the 45 seconds that agentd gives a connector, so that its answer arrives.
 const SENT_WITHIN: Duration = Duration::from_secs(60);
 
-/// A page that reloads saves once more without waiting for its last save, so the order is kept here, where a reload stops nothing.
+/// A new page must see any pending save from the previous page before it reconciles its local edits.
 static IN_ORDER: Mutex<()> = Mutex::const_new(());
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -100,9 +100,9 @@ impl Client {
         Ok(understood::<Answer>(self.call(Method::GET, &path_of(&["draft-cards", id]), None).await?)?.card)
     }
 
-    pub async fn save_draft_card(&self, id: &str, changes: &BTreeMap<String, String>) -> Result<DraftCard, ApiError> {
+    pub async fn save_draft_card(&self, id: &str, changes: &BTreeMap<String, String>, revision: u64) -> Result<DraftCard, ApiError> {
         let _turn = IN_ORDER.lock().await;
-        let body = json!({ "changes": changes });
+        let body = json!({ "changes": changes, "revision": revision });
         Ok(understood::<Answer>(self.call(Method::PATCH, &path_of(&["draft-cards", id]), Some(body)).await?)?.card)
     }
 
@@ -118,8 +118,8 @@ impl Client {
         Ok(understood::<Answer>(self.call_within(SENT_WITHIN, Method::POST, &path, Some(body)).await?)?.card)
     }
 
-    pub async fn discard_draft_card(&self, id: &str) -> Result<DraftCard, ApiError> {
+    pub async fn discard_draft_card(&self, id: &str, revision: u64) -> Result<DraftCard, ApiError> {
         let path = path_of(&["draft-cards", id, "discard"]);
-        Ok(understood::<Answer>(self.call(Method::POST, &path, Some(json!({}))).await?)?.card)
+        Ok(understood::<Answer>(self.call(Method::POST, &path, Some(json!({ "revision": revision }))).await?)?.card)
     }
 }

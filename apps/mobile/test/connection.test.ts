@@ -75,9 +75,21 @@ test('unsent messages of one computer do not follow you to another', async () =>
 });
 
 test.each(['not json', '{"s1":{"text":1}}'])('starts without unsent messages when the saved ones are damaged: %s', async (text) => {
-  const connection = createConnection({ vault: memoryVault({ 'orbit.unsent': text }), ...healthy().network });
+  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': text });
+  const read = vi.spyOn(vault, 'read');
+  const connection = createConnection({ vault, ...healthy().network });
   await connection.restore();
+  expect(connection.store.get().current.status).toBe('connected');
+  expect(read).toHaveBeenCalledWith('orbit.unsent');
   expect(connection.unsent.store.get().byChat).toEqual({});
+  connection.unsent.keep('other', unsentMessage);
+  await connection.unsent.flush();
+  if (text === 'not json') {
+    expect(vault.saved['orbit.unsent']).toBe(text);
+    expect(connection.unsent.store.get().saving).toBe('failed');
+  } else {
+    expect(JSON.parse(vault.saved['orbit.unsent']!)).toEqual({ s1: { text: 1 }, other: unsentMessage });
+  }
 });
 
 test('retry waits double from 1 to 30 seconds, each at a random point in the upper half of its step', () => {
@@ -248,4 +260,53 @@ describe('when the computer cannot be reached', () => {
     await client.sessions().catch(() => {});
     expect(reach()).toEqual({ status: 'online' });
   });
+});
+
+test.each(['switch', 'forget'])('a failed cleanup during %s leaves a consistent, writable connection after restart', async action => {
+  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.drafts': '{"s1":{"text":"old"}}' });
+  const open = () => createConnection({ vault, ...healthy().network });
+  const first = open();
+  await first.restore();
+  const remove = vault.remove;
+  vault.remove = async key => {
+    if (key === 'orbit.drafts') throw new Error('locked');
+    await remove(key);
+  };
+  const other = { ok: true as const, url: 'http://other:7718', token: 'good', tookMs: 1, version: undefined };
+  await expect(action === 'switch' ? first.connect(other) : first.forget()).rejects.toThrow(/cleanup/);
+  const expected = action === 'switch' ? { status: 'connected', client: { url: other.url } } : { status: 'none' };
+  expect(first.store.get().current).toMatchObject(expected);
+  expect(first.drafts.store.get().byChat).toEqual({});
+  if (action === 'switch') {
+    first.drafts.keep('s1', { text: 'new' });
+    await first.drafts.flush();
+  }
+  vault.remove = remove;
+  const next = open();
+  await next.restore();
+  expect(next.store.get().current).toMatchObject(expected);
+  expect(vault.saved['orbit.drafts']).toBeUndefined();
+  if (action === 'forget') {
+    expect(vault.saved).toEqual({});
+    await next.connect(other);
+    next.drafts.keep('s1', { text: 'new' });
+    await next.drafts.flush();
+  }
+  const restart = open();
+  await restart.restore();
+  expect(restart.drafts.store.get().byChat).toEqual({ s1: { text: 'new' } });
+});
+
+test('failure to commit a switch leaves the old connection writable', async () => {
+  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}' });
+  const first = createConnection({ vault, ...healthy().network });
+  await first.restore();
+  vi.spyOn(vault, 'write').mockRejectedValueOnce(new Error('locked'));
+  await expect(first.connect({ ok: true, url: 'http://next:7718', token: 'good', tookMs: 1, version: undefined })).rejects.toThrow('locked');
+  first.drafts.keep('s1', { text: 'still here' });
+  await first.drafts.flush();
+  const next = createConnection({ vault, ...healthy().network });
+  await next.restore();
+  expect(next.store.get().current).toMatchObject({ client: { url: 'http://box:7718' } });
+  expect(next.drafts.store.get().byChat.s1?.text).toBe('still here');
 });

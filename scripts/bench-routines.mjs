@@ -56,12 +56,15 @@ async function measure({ agent, child, lines, polls, foreground }, warmup) {
   const { value } = await lines.next();
   done = true;
   await probing;
+  assert.ok(value, 'routine client exited without a timing');
   const split = value.indexOf(' ');
+  const elapsed = Number(value.slice(0, split));
+  assert.ok(split > 0 && Number.isFinite(elapsed) && elapsed >= 0, 'invalid routine timing');
   const listing = JSON.parse(value.slice(split + 1));
   assert.equal(listing.routines.length, Number(count));
   assert.equal(listing.runs.length, Number(count) * Math.min(100, Number(depth)));
   if (!warmup) {
-    polls.push(Number(value.slice(0, split)));
+    polls.push(elapsed);
     foreground.push(...delays);
   }
   return listing;

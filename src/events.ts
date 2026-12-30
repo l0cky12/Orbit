@@ -29,7 +29,6 @@ export type Persona = { id: string; instructions: string };
 /** What one model reply used. Older events do not name the provider. */
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
-/** `google` marks an event whose content came from, or was made with, data from a built-in Google service. */
 export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
@@ -37,19 +36,19 @@ export type EventBody =
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; google?: true }
+  | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
-  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; google?: true } & ModelCall
+  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string; google?: true }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
   | { kind: 'request_rejected'; turnId: string }
   /** In the chat: a call that is over. Its report follows when it is written. */
-  | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string; google?: true }
-  | { kind: 'call_report'; callId: string; text: string; google?: true }
+  | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string }
+  | { kind: 'call_report'; callId: string; text: string }
   /** In the call: what the report used. After it, the words of the call are gone. */
   | ({ kind: 'call_closed' } & ModelCall)
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };

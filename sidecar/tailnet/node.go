@@ -45,20 +45,29 @@ type node struct {
 	server *tsnet.Server
 	client *local.Client
 
-	mu  sync.Mutex
-	out *json.Encoder
+	mu          sync.Mutex
+	out         *json.Encoder
+	writeFailed chan error
 }
 
 func (n *node) write(line any) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.out.Encode(line)
+	if n.out == nil {
+		return
+	}
+	if err := n.out.Encode(line); err != nil {
+		n.out = nil
+		n.writeFailed <- fmt.Errorf("could not write to the daemon: %w", err)
+	}
 }
 
-func serve(ctx context.Context, server *tsnet.Server, in io.Reader, out io.Writer) error {
+func serve(ctx context.Context, server *tsnet.Server, in io.ReadCloser, out io.WriteCloser) error {
+	defer server.Close()
+	defer out.Close()
+	defer in.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer server.Close()
 
 	if err := prepareState(server.Dir); err != nil {
 		return fmt.Errorf("cannot protect the Tailscale state: %w", err)
@@ -68,7 +77,7 @@ func serve(ctx context.Context, server *tsnet.Server, in io.Reader, out io.Write
 	if err != nil {
 		return fmt.Errorf("could not start the Tailscale device: %w", err)
 	}
-	n := &node{server: server, client: client, out: json.NewEncoder(out)}
+	n := &node{server: server, client: client, out: json.NewEncoder(out), writeFailed: make(chan error, 1)}
 
 	failed := make(chan error, 1)
 	go func() { failed <- n.watch(ctx) }()
@@ -76,6 +85,8 @@ func serve(ctx context.Context, server *tsnet.Server, in io.Reader, out io.Write
 	go func() { closed <- n.answerAll(ctx, in) }()
 
 	select {
+	case err = <-n.writeFailed:
+		return err
 	case err = <-failed:
 	case err = <-closed:
 	case <-ctx.Done():
@@ -153,6 +164,9 @@ func (n *node) self(ctx context.Context) (*self, error) {
 func (n *node) answerAll(ctx context.Context, in io.Reader) error {
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var asked request
 		if err := json.Unmarshal(lines.Bytes(), &asked); err != nil {
 			return fmt.Errorf("could not read a request: %w", err)

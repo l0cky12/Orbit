@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { AgentEvent } from '../src/api/schema';
+import { addEvents } from '../src/state/transcript';
 import { createChat } from '../src/state/chat';
 import { createUnsent } from '../src/state/connection';
 import { activity, createCall, type CallAudio, type Input } from '../src/voice/call';
@@ -22,7 +24,12 @@ function fixture(result: Awaited<ReturnType<CallAudio['start']>> = 'ready', perm
   const level = (rms: number, playing = true) => listener?.({ kind: 'level', rms, ms: 20, playing });
   const say = (text: string, final = true) => listener?.({ kind: 'text', text, final });
   const noSpeech = () => listener?.({ kind: 'noSpeech' });
-  return { call, audio, sendSpoken, level, say, chat, noSpeech, error: () => listener?.({ kind: 'error', reason: 'interrupted' }) };
+  const deliver = (...events: Record<string, unknown>[]) => {
+    const before = chat.store.get().transcript;
+    const batch = events.map((event, index) => AgentEvent.parse({ turnId: 'mine', seq: before.lastSeq + index + 1, at: new Date(0).toISOString(), ...event }));
+    chat.store.set({ transcript: addEvents(before, batch) });
+  };
+  return { call, audio, sendSpoken, level, say, chat, deliver, noSpeech, error: () => listener?.({ kind: 'error', reason: 'interrupted' }) };
 }
 
 test('local test speaks without sending, rejects echo, and stops on sustained speech', async () => {
@@ -46,13 +53,15 @@ test('local test speaks without sending, rejects echo, and stops on sustained sp
 });
 
 test('only recognized text enters chat and only a matching committed reply plays', async () => {
-  const { chat, call, audio, level, say, sendSpoken, error } = fixture();
+  const { deliver, call, audio, level, say, sendSpoken, error } = fixture();
   await call.start();
   for (let i = 0; i < 3; i++) level(0.05, false);
   say('Hello');
   expect(sendSpoken.mock.calls).toEqual([['Hello']]);
-  const reply = (id: string) => chat.store.set({ transcript: { ...chat.store.get().transcript,
-    entries: [{ kind: 'assistant', id, turnId: id, text: 'Welcome home.', model: 'fake', at: 0 }] } });
+  const reply = (turnId: string) => deliver(
+    { kind: 'assistant_message', turnId, model: 'fake', content: [{ type: 'text', text: 'Welcome home.' }] },
+    { kind: 'turn_ended', turnId, status: 'completed', reason: '' },
+  );
   reply('other');
   expect(audio.speak).not.toHaveBeenCalled();
   reply('mine');
@@ -64,6 +73,46 @@ test('only recognized text enters chat and only a matching committed reply plays
   error();
   expect(audio.stop).toHaveBeenCalledOnce();
   expect(call.store.get().active).toBe(false);
+});
+
+test.each(['failed', 'cancelled', 'completed', 'chat_cancel'])('a silent %s ends only the matching wait', async (status) => {
+  const { call, audio, level, say, deliver } = fixture();
+  await call.start();
+  for (let i = 0; i < 3; i++) level(0.06, false);
+  say('Hello');
+  deliver({ kind: 'turn_started', text: 'Hello' }, { kind: 'turn_ended', turnId: 'other', status: 'failed', reason: 'other' });
+  expect(call.store.get()).toMatchObject({ status: 'Waiting for reply', notice: null });
+  deliver(status === 'chat_cancel' ? { kind: 'chat_cancel' } : { kind: 'turn_ended', status, reason: 'test' });
+  expect(call.store.get()).toMatchObject({ active: true, status: 'Listening', notice: expect.stringMatching(
+    status === 'failed' ? /failed/i : status === 'completed' ? /without a spoken reply/i : /cancelled/i,
+  ) });
+  expect(audio.speak).not.toHaveBeenCalled();
+  call.end();
+});
+
+test.each([true, false])('plays the final reply once after a tool (one batch: %s)', async (together) => {
+  const { call, audio, level, say, deliver } = fixture();
+  await call.start();
+  for (let i = 0; i < 3; i++) level(0.06, false);
+  say('Write it');
+  const events = [
+    { kind: 'turn_started', text: 'Write it' },
+    { kind: 'assistant_message', model: 'fake', content: [{ type: 'text', text: 'On it.' }, { type: 'tool_use' }] },
+    { kind: 'tool_call', callId: 'c', tool: 'write_file', input: {}, access: 'safe' },
+    { kind: 'tool_result', callId: 'c', status: 'ok', output: 'written' },
+    { kind: 'assistant_message', model: 'fake', content: [{ type: 'text', text: 'Done.' }] },
+    { kind: 'turn_ended', status: 'completed', reason: '' },
+  ];
+  if (together) deliver(...events);
+  else {
+    for (const event of events) {
+      expect(audio.speak).not.toHaveBeenCalled();
+      deliver(event);
+    }
+  }
+  deliver({ kind: 'turn_ended', turnId: 'other', status: 'failed', reason: '' });
+  expect(audio.speak).toHaveBeenCalledExactlyOnceWith('Done.');
+  call.end();
 });
 
 test('permission denial, missing local recognition and late permission never fall back', async () => {

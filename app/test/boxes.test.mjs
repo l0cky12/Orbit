@@ -168,3 +168,23 @@ test("a suggested name skips the ones in use", () => {
   assert.equal(freeName("this-pc", []), "this-pc");
   assert.equal(freeName("this-pc", ["this-pc", "this-pc-2"]), "this-pc-3");
 });
+
+test("detaching a simulated host hides its boxes until the same address returns", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = sampleClient({ setupMs: 10 });
+  const address = "ssh://orbit@home";
+  await client.attach({ name: "old", address });
+  await client.provision("old", "live", null, false);
+  await client.provision("old", "gone", null, false);
+  t.mock.timers.tick(10);
+  await client.destroy("old", "gone");
+  await client.provision("old", "booting", null, false);
+  await client.detach("old");
+  assert.deepEqual(await client.overview(), []);
+  await client.attach({ name: "old", address: "ssh://orbit@other" });
+  t.mock.timers.tick(10);
+  await client.attach({ name: "new", address });
+  const [other, home] = await client.overview();
+  assert.deepEqual(other.boxes, []);
+  assert.deepEqual(home.boxes, [{ name: "booting", state: "running" }, { name: "live", state: "running" }]);
+});

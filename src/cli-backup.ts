@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import fs, { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { lockHome, openDatabase } from './db.js';
 import { errorMessage } from './logger.js';
 import { windowsPrivateStorage } from './windows-storage.js';
-import { hasCode } from './workspace.js';
 
 const FORMAT = 'agentd-backup';
 const FORMAT_VERSION = 1;
@@ -61,9 +60,17 @@ function* chunks(path: string, from = 0): Generator<Buffer> {
   }
 }
 
+function writeAll(fd: number, buffer: Buffer): void {
+  for (let offset = 0; offset < buffer.length; ) {
+    const written = fs.writeSync(fd, buffer.subarray(offset));
+    if (written === 0) throw new Error('Could not finish writing the backup data. Check available disk space.');
+    offset += written;
+  }
+}
+
 function* writing(fd: number, source: Iterable<Buffer>): Generator<Buffer> {
   for (const chunk of source) {
-    writeSync(fd, chunk);
+    writeAll(fd, chunk);
     yield chunk;
   }
 }
@@ -98,13 +105,29 @@ function inTempFolder<T>(work: (folder: string) => T): T {
   }
 }
 
-function readSkills(root: string, folder = ''): SkillFile[] {
-  if (!existsSync(join(root, folder))) return [];
-  return readdirSync(join(root, folder), { withFileTypes: true }).flatMap((entry) => {
-    const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
-    if (entry.isDirectory()) return readSkills(root, path);
-    return entry.isFile() ? [{ path, data: readFileSync(join(root, path)).toString('base64') }] : [];
-  });
+function checkHeaderSize(bytes: number): void {
+  if (bytes > MAX_HEADER_BYTES) throw new Error('The backup header exceeds 256 MiB. Back up large skill assets separately and move them out of the skills folder.');
+}
+
+function readSkills(root: string): SkillFile[] {
+  const files: SkillFile[] = [];
+  let bytes = 0;
+  function collect(folder: string) {
+    for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+      const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isDirectory()) collect(path);
+      if (!entry.isFile()) continue;
+      const file = join(root, path);
+      // Bound the encoded payload before allocating it, then account for the actual bytes read.
+      checkHeaderSize(bytes + 4 * Math.ceil(statSync(file).size / 3));
+      const data = readFileSync(file).toString('base64');
+      bytes += data.length + Buffer.byteLength(JSON.stringify({ path, data: '' }));
+      checkHeaderSize(bytes);
+      files.push({ path, data });
+    }
+  }
+  if (existsSync(root)) collect('');
+  return files;
 }
 
 const countSkills = (skills: SkillFile[]) => skills.filter(({ path }) => /^[^/]+\/SKILL\.md$/.test(path)).length;
@@ -141,10 +164,11 @@ function readHeaderLine(file: string): { text: string; end: number } {
   let size = 0;
   for (const chunk of chunks(file)) {
     const newline = chunk.indexOf(0x0a);
-    parts.push(Buffer.from(newline === -1 ? chunk : chunk.subarray(0, newline)));
-    if (newline !== -1) return { text: Buffer.concat(parts).toString('utf8'), end: size + newline + 1 };
-    size += chunk.length;
-    if (size > MAX_HEADER_BYTES) break;
+    const part = newline === -1 ? chunk : chunk.subarray(0, newline);
+    size += part.length;
+    checkHeaderSize(size);
+    parts.push(Buffer.from(part));
+    if (newline !== -1) return { text: Buffer.concat(parts).toString('utf8'), end: size + 1 };
   }
   throw new Error('agentctl backup did not write it');
 }
@@ -202,16 +226,23 @@ export function createBackup(home: string, file: string | undefined): Summary {
     withDatabase(new Database(source, { readonly: true, fileMustExist: true }), (db) => db.prepare('VACUUM INTO ?').run(copy));
     const fields = { format: FORMAT, version: FORMAT_VERSION, createdAt, agentdVersion: agentdVersion(), databaseBytes: statSync(copy).size, skills: readSkills(join(home, SKILLS)) } as const;
     const header = { ...fields, checksum: checksumOf(fields, chunks(copy)) };
+    const line = JSON.stringify(header);
+    checkHeaderSize(Buffer.byteLength(line));
+    let created = false;
     try {
       writeNew(target, (fd) => {
-        writeSync(fd, `${JSON.stringify(header)}\n`);
-        for (const chunk of chunks(copy)) writeSync(fd, chunk);
+        created = true;
+        writeAll(fd, Buffer.from(`${line}\n`));
+        for (const chunk of chunks(copy)) writeAll(fd, chunk);
       });
+      rmSync(copy);
+      const checked = check(target, copy);
+      if (!checked.valid) throw new Error(`Could not verify the completed backup: ${checked.problem}`);
+      return checked.summary;
     } catch (error) {
-      if (!hasCode(error, 'EEXIST')) rmSync(target, { force: true });
+      if (created) rmSync(target, { force: true });
       throw error;
     }
-    return { file: target, createdAt, agentdVersion: header.agentdVersion, counts: { ...checkDatabase(copy), skills: countSkills(header.skills) } };
   });
 }
 
@@ -259,7 +290,7 @@ function restoreInto(home: string, file: string): RestoreOutcome {
     for (const { path, data } of checked.header.skills) {
       const target = join(staging, SKILLS, path);
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-      writeNew(target, (fd) => writeSync(fd, Buffer.from(data, 'base64')));
+      writeNew(target, (fd) => writeAll(fd, Buffer.from(data, 'base64')));
     }
     return { state: 'restored', home, ...checked.summary, safetyCopy: swapIn(home, staging, join(home, 'before-restore', stamp)) };
   } finally {

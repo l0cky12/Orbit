@@ -48,7 +48,7 @@ const routes = (vault: VaultStore): Route[] => [
       return ok(await vault.import(text, rows, replace));
     },
   ],
-  ['POST', '/v1/vault/backup', async (request) => ok({ bundle: JSON.stringify(await sealBackup(await vault.entries(), (await request.body(Backup)).passphrase)) })],
+  ['POST', '/v1/vault/backup', async (request) => ok({ bundle: await sealBackup(await vault.entries(), (await request.body(Backup)).passphrase) })],
   [
     'POST',
     '/v1/vault/restore',

@@ -12,6 +12,8 @@ Save a Bot's conversation as readable Markdown or structured JSON.
 
 Right-click a Bot in the sidebar and choose Export as Markdown or Export as JSON.
 
+Settings > General > Backup and import also saves one conversation as HTML, Markdown or JSON, saves all of them as `orbit-backup-<time>.json`, and imports JSON as read-only copies. No spec covers that dialog.
+
 ## Driving it with Playwright
 
 Preconditions: Marlow has messages from both speakers. Sprocket awaits approval.

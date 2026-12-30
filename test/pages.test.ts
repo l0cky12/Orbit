@@ -272,9 +272,14 @@ describe('rendering', () => {
     const series = Array.from({ length: 8 }, (_, at) => ({ name: `s${at}`, values: labels.map(() => 5) }));
     const html = await renderer.html(page(`\`\`\`chart\n${JSON.stringify({ type: 'bar', title: 't', labels, series })}\n\`\`\``));
     const [, narrow = ''] = /class="plot narrow"(.*?)<\/svg>/s.exec(html) ?? [];
-    const starts = (slot: number) => [...narrow.matchAll(new RegExp(`class="fill-${slot}" d="M([\\d.]+)`, 'g'))].map(([, x]) => Number(x));
-    const [first, last] = [starts(1), starts(8)];
-    expect(last[0]).toBeLessThan(first[1] ?? 0);
+    // M starts on the left edge. The Q after H rounds the corner on the right edge.
+    const edges = (slot: number) => [...narrow.matchAll(new RegExp(`class="fill-${slot}" d="M([\\d.]+)[^"]*?H[\\d.]+Q([\\d.]+)`, 'g'))]
+      .map(([, left, right]) => ({ left: Number(left), right: Number(right) }));
+    const first = edges(1);
+    const last = edges(series.length);
+    expect(first).toHaveLength(labels.length);
+    expect(last).toHaveLength(labels.length);
+    for (let i = 1; i < labels.length; i++) expect(last[i - 1]!.right).toBeLessThan(first[i]!.left);
   });
 
   it('draws every kind of chart with extreme values', async ({ expect }) => {
@@ -432,7 +437,17 @@ describe('Pages in a conversation', () => {
   });
 
   it('answers 404 for a Page or a version that does not exist', async ({ expect }) => {
-    const { api } = await openChat();
+    const { api, run } = await openChat();
+    const { id } = JSON.parse((await run('write_page', { title: 'Plan', content: 'First' })).output) as { id: string };
+    const status = async (path: string, method = 'GET') => {
+      const response = await api.request('/v1/pages/' + path, { method });
+      response.resume();
+      return response.statusCode;
+    };
+    expect(await status(`${id}?version=1`)).toBe(200);
+    expect(await status(`${id}?version=2`)).toBe(404);
+    expect(await status('page_none')).toBe(404);
+    expect(await status('page_none/share', 'PUT')).toBe(404);
     await expect(api.call('GET', '/v1/pages/page_none')).rejects.toThrow('there is no Page with the id page_none');
     await expect(api.call('PUT', '/v1/pages/page_none/share')).rejects.toThrow('there is no Page');
   });

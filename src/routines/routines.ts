@@ -6,7 +6,7 @@ import type { SessionOrigin, TurnStatus } from '../events.js';
 import { HttpError } from '../http.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
-import { forgetCursor } from '../triggers/cursors.js';
+import { forgetCursor, startCursor } from '../triggers/cursors.js';
 import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers/event.js';
 import { routineHealth, type RoutineHealth } from './health.js';
 import { firstRun, slotsAt, type Schedule, type TimedSchedule } from './schedule.js';
@@ -108,6 +108,7 @@ export class Routines {
            VALUES (@id, @title, @prompt, @schedule, @paused, @nextRunAt, @createdAt, @updatedAt)`,
         )
         .run(toRow(created));
+      if (!paused && schedule.kind === 'event') startCursor(this.#db, created.id, schedule.source, createdAt);
       if (botId) this.#db.prepare('INSERT INTO routine_owners (routine_id, bot_id) VALUES (?, ?)').run(created.id, botId);
       if (changeAlerts) this.#db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)').run(created.id);
     })();
@@ -165,6 +166,10 @@ export class Routines {
         forgetCursor(this.#db, id);
         this.#db.prepare(`UPDATE routine_health SET checked_at = CASE WHEN ? THEN NULL ELSE checked_at END,
           failed = 0, incident = NULL, blocked_by = NULL WHERE routine_id = ?`).run(Number(sourceChanged), id);
+      }
+      if (!paused && schedule.kind === 'event') {
+        // Older databases can lack a cursor until the first successful poll. Preserve the pre-edit floor.
+        startCursor(this.#db, id, schedule.source, startsAnew ? now.toISOString() : before.updatedAt);
       }
       if (changeAlerts !== before.changeAlerts) {
         if (changeAlerts) this.#db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)').run(id);

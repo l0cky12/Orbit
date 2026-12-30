@@ -36,6 +36,7 @@
     Orbit.bot(id).resting = false;
     const turn = {
       wait: (ms) => pause(ms, control.signal),
+      onAbort: (cleanup) => control.signal.addEventListener("abort", cleanup, { once: true }),
       status: (mood, label) => setStatus(id, { state: mood, label }),
       push: (item) => push(id, item),
       say: (md, extra) => push(id, { kind: "text", from: "bot", md, ...extra }),
@@ -45,6 +46,13 @@
       },
       async work(title, app, steps, took) {
         const item = push(id, { kind: "tool", title, app, state: "running", took, steps: steps.map((s) => ({ label: s })) });
+        turn.onAbort(() => {
+          if (item.state !== "running") return;
+          item.state = "stopped";
+          item.took = "Stopped";
+          for (const step of item.steps) step.active = false;
+          Orbit.touch("messages");
+        });
         turn.status("working", title);
         for (const step of item.steps) {
           step.active = true;
@@ -69,22 +77,18 @@
     }
   }
 
-  function stop(id) {
-    runs.get(id)?.abort();
-    for (const item of Orbit.messages(id)) {
-      if (item.kind !== "tool" || item.state !== "running") continue;
-      item.state = "done";
-      item.took = "Stopped";
-      for (const step of item.steps) step.active = false;
-    }
-    Orbit.touch("messages");
-  }
-
   const SCRIPTS = [
     [/\b(mockup|banner|image|picture|photo|poster|draw)\b/i, async (turn) => {
       await turn.think();
       turn.status("working", "Drafting");
       const shot = turn.push({ kind: "images", from: "bot", items: [{ name: "Direction A.png", scene: "dawn", pending: true }, { name: "Direction B.png", scene: "coast", pending: true }] });
+      turn.onAbort(() => {
+        if (!shot.items.some((picture) => picture.pending)) return;
+        shot.kind = "note";
+        shot.label = "Image generation stopped";
+        delete shot.items;
+        Orbit.touch("messages");
+      });
       await turn.wait(2200);
       for (const picture of shot.items) picture.pending = false;
       Orbit.touch("messages");
@@ -193,9 +197,14 @@
 
   actions["approval-allow"] = (el) => {
     const item = Orbit.itemOf(el);
-    item.state = "processing";
-    Orbit.touch("messages");
     run(state.selected, async (turn) => {
+      item.state = "processing";
+      turn.onAbort(() => {
+        if (item.state !== "processing") return;
+        item.state = "open";
+        Orbit.touch("messages");
+      });
+      Orbit.touch("messages");
       turn.status("working", "Working");
       await turn.wait(1300);
       item.state = "allowed";
@@ -226,7 +235,7 @@
   };
   actions["draft-send"] = closeDraft("sent");
   actions["draft-discard"] = closeDraft("discarded");
-  actions.stop = () => stop(state.selected);
+  actions.stop = () => runs.get(state.selected)?.abort();
 
   let reader = 0;
   const clearReading = () => {

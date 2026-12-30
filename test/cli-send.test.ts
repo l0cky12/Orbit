@@ -88,7 +88,7 @@ it('replays approval notices after another client has decided those calls', asyn
   let reads = 0;
   const countRead = (message: unknown) => {
     const { request } = message as { request: IncomingMessage };
-    if (request.method === 'GET' && request.url === `/v1/sessions/${session.id}`) reads++;
+    if (request.method === 'GET' && request.url?.split('?')[0] === `/v1/sessions/${session.id}`) reads++;
   };
   try {
     expect((await session.settled()).status).toBe('waiting_approval');
@@ -153,7 +153,7 @@ it.for(['deny', 'stop'] as const)('follows a second client that chooses to %s du
   const approved = waitingOutput(id) + '[approved] first\n';
   await until('the printed decision for the first call', () => output() === approved);
   const denied = '[denied] second\n[denied] The user denied this call.\ndone\n[turn completed]\n';
-  const cancelled = '[cancelled] Not run: the user stopped the turn first.\n[turn completed]\n';
+  const cancelled = '[cancelled] Not run: the user stopped the turn first.\n[turn cancelled] stopped by the user\n';
   if (action === 'deny') {
     expect(await runCli(home, 'deny', id, 'second')).toEqual({ code: 0, stderr: '', stdout: denied });
   } else {
@@ -161,7 +161,7 @@ it.for(['deny', 'stop'] as const)('follows a second client that chooses to %s du
   }
   resume();
   expect(await result).toEqual({
-    code: 0, stderr: '', stdout: approved + '[ok] wrote 5 bytes to first.txt\n' + (action === 'deny' ? denied : cancelled),
+    code: action === 'deny' ? 0 : 1, stderr: '', stdout: approved + '[ok] wrote 5 bytes to first.txt\n' + (action === 'deny' ? denied : cancelled),
   });
   expect(await session.view()).toMatchObject({
     status: 'idle', approvals: [], lastTurn: { status: action === 'deny' ? 'completed' : 'cancelled' },
@@ -248,7 +248,7 @@ it('exits when another client stops the turn', async ({ expect }) => {
   try {
     await until('the CLI to print the prompt', () => output() === '> hello\n');
     expect(await api.stopTurn(session.id)).toBe('stopped');
-    expect(await result).toEqual({ code: 0, stdout: '> hello\n[turn completed]\n', stderr: '' });
+    expect(await result).toEqual({ code: 1, stdout: '> hello\n[turn cancelled] stopped by the user\n', stderr: '' });
     expect((await session.view()).lastTurn?.status).toBe('cancelled');
   } finally {
     model.release();
