@@ -138,6 +138,38 @@ def describe(action):
     }[kind]
 
 
+STRIP_STYLE = b"""
+#controls { background: #141923; border: 1px solid #424b5b; }
+#controls.round { border-radius: 24px; }
+#controls label { color: #f5f7fc; font-weight: 600; }
+#controls #status { margin: 0 6px 0 2px; }
+#controls #light { min-width: 8px; min-height: 8px; margin: 0 6px 0 10px;
+    background: #54acff; border-radius: 50%; box-shadow: 0 0 0 4px #223954; }
+#controls.paused #light { background: #ffbf56; box-shadow: 0 0 0 4px #493926; }
+#controls separator { background: #3a424f; margin: 6px 3px; min-width: 1px; }
+#controls button { background: transparent; border: 0; border-radius: 18px;
+    padding: 0; min-width: 34px; min-height: 34px; color: #f5f7fc; box-shadow: none; }
+#controls button:hover { background: #323c4b; }
+#controls button:disabled { background: transparent; color: #657083; }
+#controls #stop { background: #b92f42; padding: 0 14px 0 11px; margin-left: 4px; }
+#controls #stop:hover { background: #d53b50; }
+#controls #stop label { text-shadow: none; }
+"""
+
+
+def control_button(box, name, icon, action):
+    widget = button(box, name, action)
+    if not Gtk.IconTheme.get_default().has_icon(icon):
+        return widget
+    widget.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+    widget.set_always_show_image(True)
+    if name != "Stop":
+        widget.set_label("")
+        widget.set_tooltip_text(name)
+        widget.get_accessible().set_name(name)
+    return widget
+
+
 class Monitor:
     def __init__(self, backend, scope, *, hands_free=False):
         self.backend = backend
@@ -152,17 +184,46 @@ class Monitor:
         self.window.set_accept_focus(False)
         self.window.set_resizable(False)
         self.window.set_decorated(False)
-        self.window.move(12, 12)
+        self.window.set_name("controls")
+        screen = self.window.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.window.set_visual(visual)
+            self.window.get_style_context().add_class("round")
+        style = Gtk.CssProvider()
+        style.load_from_data(STRIP_STYLE)
+        Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.window.connect("destroy", lambda *_: Gtk.StyleContext.remove_provider_for_screen(screen, style))
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
-        box = Gtk.Box(spacing=8, border_width=8)
-        box.add(Gtk.Label(label="Skydocked · " + scope + (" · Hands-free" if self.hands_free else "")))
+        box = Gtk.Box(spacing=2, border_width=6)
+        box.add(Gtk.Box(name="light", valign=Gtk.Align.CENTER))
+        self.status = Gtk.Stack(name="status")
+        target = "Chrome tab" if scope == "tab" else scope.title()
+        self.status.add_named(Gtk.Label(label="Hands-free" if self.hands_free else target), "active")
+        self.status.add_named(Gtk.Label(label="Paused"), "paused")
+        if scope == "tab":
+            self.status.add_named(Gtk.Label(label="Resume in Chrome"), "tab")
+        box.add(self.status)
+        box.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         # Moving toward Pause can already pause input. Never turn that click into Resume.
-        self.pause_button = button(box, "Pause", self.pause)
-        self.resume_button = button(box, "Resume", self.resume)
+        self.pause_button = control_button(box, "Pause", "media-playback-pause-symbolic", self.pause)
+        self.resume_button = control_button(box, "Resume", "media-playback-start-symbolic", self.resume)
         self.resume_button.set_sensitive(False)
-        button(box, "Stop", lambda: self.set_state("stop"))
+        stop = control_button(box, "Stop", "media-playback-stop-symbolic", lambda: self.set_state("stop"))
+        stop.set_name("stop")
         self.window.add(box)
-        self.window.show_all()
+        box.show_all()
+
+        def place(screen):
+            display = screen.get_display()
+            area = (display.get_primary_monitor() or display.get_monitor(0)).get_workarea()
+            size = box.get_preferred_size().natural_size
+            self.window.move(area.x + (area.width - size.width) // 2, area.y + area.height - size.height - 20)
+
+        place(screen)
+        handler = screen.connect("monitors-changed", place)
+        self.window.connect("destroy", lambda *_: screen.disconnect(handler))
+        self.window.show()
 
     def set_state(self, state):
         self.state = state
@@ -170,6 +231,8 @@ class Monitor:
     def pause(self):
         if self.state == "active":
             self.state = "paused"
+            self.status.set_visible_child_name("paused")
+            self.window.get_style_context().add_class("paused")
             self.pause_button.set_sensitive(False)
             self.resume_button.set_sensitive(True)
 
@@ -177,9 +240,10 @@ class Monitor:
         if self.state == "paused" and not self.tab_paused:
             self.backend.reset()
             self.state = "active"
+            self.status.set_visible_child_name("active")
+            self.window.get_style_context().remove_class("paused")
             self.pause_button.set_sensitive(True)
             self.resume_button.set_sensitive(False)
-            self.resume_button.set_label("Resume")
 
     def tick(self):
         pump()
@@ -191,7 +255,8 @@ class Monitor:
                 self.state = "paused"
                 self.tab_paused = True
                 self.pause_button.set_sensitive(False)
-                self.resume_button.set_label("Resume in Chrome")
+                self.status.set_visible_child_name("tab")
+                self.window.get_style_context().add_class("paused")
             elif self.tab_paused and interrupted is None:
                 self.tab_paused = False
                 self.resume()

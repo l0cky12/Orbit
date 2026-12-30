@@ -7,6 +7,25 @@ from PIL import Image
 
 @unittest.skipUnless(os.environ.get("ORBIT_TEST_XVFB") == "1", "requires isolated Xvfb")
 class MonitorTest(unittest.TestCase):
+    def test_tab_pause_indicates_where_to_resume_without_moving_the_controls(self):
+        from computer_use.session import Monitor, Tab
+
+        backend = Mock(spec=Tab)
+        backend.interrupted.return_value = None
+        monitor = Monitor(backend, "tab")
+        self.addCleanup(monitor.window.destroy)
+        monitor.wait(0.1)
+        size = monitor.window.get_size()
+        self.assertEqual(monitor.status.get_visible_child().get_text(), "Chrome tab")
+        backend.interrupted.return_value = "pause"
+        monitor.wait(0.1)
+        self.assertEqual(monitor.status.get_visible_child().get_text(), "Resume in Chrome")
+        self.assertFalse(monitor.resume_button.get_sensitive())
+        self.assertEqual(monitor.window.get_size(), size)
+        backend.interrupted.return_value = None
+        monitor.tick()
+        self.assertEqual(monitor.status.get_visible_child().get_text(), "Chrome tab")
+
     def test_direct_desktop_skips_setup_only_with_a_task(self):
         from computer_use.session import setup
 

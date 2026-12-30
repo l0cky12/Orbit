@@ -12,13 +12,13 @@
 
 ## Hands-free desktop control
 
-The composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip says **Hands-free**. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
+The composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip shows a blue light and **Hands-free**. On X11 it sits near the bottom center of the primary display, clear of the browser toolbar. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
 
-Moving the mouse or typing pauses control when detected. **Resume** continues the same session after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
+Moving the mouse or typing pauses control when detected. The light turns amber and **Paused** appears. The pause and play icons stay in place. Select the play icon to **Resume** after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
 
-[Watch the direct start in Chrome](directory/hands-free.mp4) or inspect [the composer action](directory/start.png), [the enabled account](directory/hands-free.png) and [the result after reload](directory/verified.png).
+[Watch the direct start in Chrome](directory/hands-free.mp4) or inspect [the composer action](directory/start.png), [the enabled account](directory/hands-free.png), [paused controls](directory/paused.png) and [the result after reload](directory/verified.png).
 
-The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The X11 pointer operates the disposable directory without a setup or approval dialog. After Ctrl+Alt+Escape and a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
+The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The X11 pointer operates the disposable directory without a setup or approval dialog. The test clicks Pause, Resume and Stop on the strip. After a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
 
 ## Watch the pointer in Chrome
 

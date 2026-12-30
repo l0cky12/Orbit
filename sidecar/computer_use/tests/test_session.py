@@ -72,12 +72,19 @@ if __name__ == "__main__":
     ui.wait(0.5)
     if ui.hands_free:
         assert ui.state == "paused"
+        assert ui.status.get_visible_child().get_text() == "Paused"
+        assert ui.pause_button.get_accessible().get_name() == "Pause"
+        assert ui.resume_button.get_accessible().get_name() == "Resume"
         ui.resume_button.clicked()
+        assert ui.status.get_visible_child().get_text() == "Hands-free"
         _, left, top = ui.window.get_window().get_origin()
+        width, height = ui.window.get_size()
+        assert abs(left + width / 2 - 450) <= 1 and 370 < top < 740 - height
         x, y = ui.pause_button.translate_coordinates(ui.window, 10, 10)
         subprocess.run(["xdotool", "mousemove", str(left + x), str(top + y)], check=True)
         ui.wait(0.2)
         assert ui.state == "paused"
+        assert ui.pause_button.translate_coordinates(ui.window, 10, 10) == (x, y)
         subprocess.run(["xdotool", "click", "1"], check=True)
         ui.wait(0.2)
         assert ui.state == "paused"
