@@ -31,12 +31,12 @@ export function moveTool(moved: MovedBots, bots: { resolve(wanted: string): Agen
     reason: `This ${planOf(input)}. It keeps working there while this computer is off. New messages and their files are kept on ${input.computer}. Your Vault, memories, skills, files and connected apps stay here.${input.cloud === 'fly' ? ' Fly.io then no longer lets the computer sleep, so it costs the full monthly price.' : ''}`,
     note: `Skydocked sends the key to ${input.computer} and keeps no copy here. The Bot does not see it, but whoever controls ${input.computer} can use it.`,
     button: 'Move',
-    fields: [{ name: 'key', label: `${PROVIDERS[input.provider]} API key, or empty if ${input.computer} has one`, optional: true }],
+    fields: [{ name: 'key', label: `${PROVIDERS[input.provider]} API key. Leave it empty if ${input.computer} has one.`, optional: true }],
   });
 
   const tool = defineTool({
     name: USE_CLOUD_COMPUTER,
-    description: 'Move a Bot to a cloud computer of the user, so that its chat runs there and goes on while this computer is off. The user always sees a private form first, which also asks for the API key of the model there. Only when the user asks for this in their own message. Find the computer with list_computers. When the user names no model, use the provider and the model that they use now, or ask.',
+    description: 'Move a Bot to a cloud computer of the user, so that its chat runs there and goes on while this computer is off. The user always sees a private form first, which also asks for the API key of the model there. Only when the user asks for this in their own message. Find the computer with list_computers. When the user names no model, take the one of the Bot from read_settings: for the provider claude-cli use anthropic, and for codex-cli use openai. Ask only when it has none. The user sees your choice in the form. No tool brings a Bot back: the user chooses Bring back in the menu of the Bot.',
     schema: Move,
     access: 'needs_approval',
     approvalReason: 'moves a Bot to a cloud computer',

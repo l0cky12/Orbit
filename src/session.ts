@@ -81,7 +81,8 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'turn_started':
         state.memory = event.memory ?? state.memory;
         state.persona = event.persona ?? state.persona;
-        if (event.from || ATTACHED_FILE.test(event.text)) state.readOutside = true;
+        // `assisted` means that messages of other Bots came along with the words of the user.
+        if (event.from || event.assisted || event.isRemote || ATTACHED_FILE.test(event.text)) state.readOutside = true;
         state.turn = {
           turnId: event.turnId,
           calls: [],
@@ -134,7 +135,10 @@ export function fold(events: AgentEvent[]): SessionState {
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':
-        if (state.turn) state.turn.request = '';
+        if (state.turn) {
+          state.turn.request = '';
+          state.turn.readOutside = state.readOutside = true;
+        }
         break;
       case 'chat_pending':
       case 'chat_cancel':

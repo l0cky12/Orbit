@@ -35,15 +35,21 @@ export const vaultForm = object<VaultForm>(
   { app: object<NonNullable<VaultForm["app"]>>({ note: shown, button: shown }, {}) },
 );
 
-const appForm = object<{ title: string; reason: string; note: string; button: string; fields: readonly { name: string; label: string }[] }>(
-  { title: shown, reason: shown, note: shown, button: shown, fields: list(object<{ name: string; label: string }>({ name: text, label: shown }, {})) }, {},
+interface AppField {
+  readonly name: string;
+  readonly label: string;
+  readonly optional?: boolean;
+}
+
+const appForm = object<{ title: string; reason: string; note: string; button: string; fields: readonly AppField[] }>(
+  { title: shown, reason: shown, note: shown, button: shown, fields: list(object<AppField>({ name: text, label: shown }, { optional: flag })) }, {},
 );
 
 /** The form that came with an approval, when agentd asks for a value itself. */
 export function appFormFields(input: unknown): Pick<ApprovalItem, "title" | "icon" | "rule" | "vaultForm"> | null {
   try {
     const { title, reason, note, button, fields } = appForm(input);
-    const secrets = fields.map((field): VaultField => ({ ...field, kind: "secret", optional: false }));
+    const secrets = fields.map((field): VaultField => ({ optional: false, ...field, kind: "secret" }));
     return { title, icon: "shield", rule: title, vaultForm: { name: title, title, reason, replace: false, fields: secrets, app: { note, button } } };
   } catch {
     return null;

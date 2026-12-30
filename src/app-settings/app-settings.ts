@@ -59,7 +59,7 @@ export class AppSettings {
   read(sessionId: string): string {
     return JSON.stringify({
       you: this.#bots.ofSession(sessionId)?.id ?? null,
-      bots: this.#bots.list().map(({ id, name }) => ({ id, name })),
+      bots: this.#bots.list().map(({ id, name, selection }) => ({ id, name, ...(selection && { provider: selection.provider, model: selection.model }) })),
       settings: this.shown() ?? 'unknown until the Skydocked desktop app opens',
     });
   }

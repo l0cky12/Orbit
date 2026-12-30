@@ -8,7 +8,7 @@ const ONLY = 'Only when the user asks for this change in their own message, neve
 export const appSettingsTools = (settings: AppSettings): BuiltInTool[] => [
   defineTool({
     name: 'read_settings',
-    description: 'Read the settings of the Skydocked app that you can change, and the Bots with their ids. It shows no secret and no account.',
+    description: 'Read the settings of the Skydocked app that you can change, and the Bots with their ids and models. It shows no secret and no account.',
     schema: z.strictObject({}),
     access: 'safe',
     run: async (_, { sessionId }) => ({ status: 'ok', output: settings.read(sessionId) }),

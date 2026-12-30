@@ -15,7 +15,7 @@ const saysNothingAbout = 'Skydocked keeps it in the keychain of this computer. T
 
 function connectForm({ cloud }: z.infer<typeof Connect>): AppForm {
   const { label, tokenHelp } = CLOUDS[cloud];
-  return { title: `Connect ${label}`, reason: tokenHelp, note: `This key replaces one that is saved for ${label}. ${saysNothingAbout}`, button: 'Connect', fields: [{ name: 'token', label: `${label} API token` }] };
+  return { title: `Connect ${label}`, reason: tokenHelp, note: `If a key for ${label} is saved already, this one replaces it. ${saysNothingAbout}`, button: 'Connect', fields: [{ name: 'token', label: `${label} API token` }] };
 }
 
 /** Throws when the region or the size is not on the list, so the card always shows a real price. */

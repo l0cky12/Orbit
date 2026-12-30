@@ -205,7 +205,7 @@ export function Activity({ bot }: { bot: Bot }) {
         <button className="panel-card computer" data-action="open-computer" onClick={() => openComputer(bot.id)}>
           <span>
             <b>Bot's computer</b>
-            <small>{place ? `On ${place.box}, your cloud computer` : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
+            <small>{place ? `On ${place.box}, in the cloud` : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
           </span>
           <ComputerThumb bot={bot} />
         </button>

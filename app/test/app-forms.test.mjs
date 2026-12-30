@@ -21,6 +21,11 @@ test("shows the form that agentd worded, with every field masked, in place of wh
   assert.deepEqual(vaultForm(JSON.parse(JSON.stringify(card.vaultForm))), card.vaultForm);
 });
 
+test("lets the user leave out a value that agentd can do without", () => {
+  const { vaultForm: shown } = appFormFields({ ...form, fields: [{ ...form.fields[0], optional: true }] });
+  assert.deepEqual(shown.fields.map(({ kind, optional }) => [kind, optional]), [["secret", true]]);
+});
+
 test("ignores a form that it cannot read, so the approval stays an ordinary one", () => {
   for (const broken of [undefined, null, {}, { ...form, fields: "token" }]) assert.equal(appFormFields(broken), null);
 });

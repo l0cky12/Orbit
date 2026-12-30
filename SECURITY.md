@@ -83,7 +83,8 @@ A Bot can change a fixed list of app settings with `change_setting` and `request
 
 - Only a turn that your own message started can change a setting. A schedule, an outside event, a worker or a message from another Bot cannot.
 - After the chat has held a file, a web page, a command result or an answer of a connected app, each change shows a card, also in Run everything. The check is in the daemon. It does not depend on the model or the reviewer.
-- Text that you paste into a message yourself counts as yours, so the daemon does not ask about it.
+- A message of another Bot, an attached file and the answers of a Bot on a cloud computer count as text from outside too.
+- Text that you paste into a message yourself counts as yours, so the daemon does not ask about it. The same is true for a memory, a skill or the instructions of a Bot. In Run everything a Bot can save a memory without a card, so a stranger's text could reach a later chat that way.
 
 ### Keys that a setting needs
 
