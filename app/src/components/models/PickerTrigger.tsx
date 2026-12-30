@@ -12,7 +12,6 @@ const openPicker = (anchor: HTMLElement) =>
     side: "above",
     frame: anchor.closest("form"),
     lift: 13,
-    alignEnd: true,
     className: "picker-menu",
     dialogLabel: "Choose a model",
   });

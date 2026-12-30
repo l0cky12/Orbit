@@ -42,8 +42,6 @@
 .sidebar .only-compact { display: none; }
 .sidebar-toggle { position: absolute; top: 10px; right: var(--gutter); z-index: 3; border-radius: 8px; }
 .sidebar [data-tip-end]:focus-visible::after { transform: none; }
-.sidebar-foot [data-tip]::after { top: auto; bottom: calc(100% + 7px); }
-.is-compact .sidebar-foot [data-tip]::after { top: 3px; bottom: auto; left: calc(100% + 8px); right: auto; }
 .sidebar-top { flex: none; padding: 14px var(--gutter) 11px; }
 .sidebar-brand { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 20px; letter-spacing: -.9px; font-weight: 670; }
 .sidebar-brand .skydocked-mark { width: 26px; }
@@ -54,8 +52,6 @@
   font-size: 13px; border: 1px solid var(--divider); color: var(--text-soft); background: var(--well);
 }
 .sidebar-top kbd { margin-left: auto; font: 11px var(--font-ui); white-space: nowrap; }
-.sidebar-top [data-action="create-bot"] { background: var(--signal); color: var(--inverse); width: 34px; }
-.sidebar-top [data-action="create-bot"]:focus-visible { outline-color: var(--inverse); outline-offset: -5px; }
 .sidebar-top .round:hover { filter: brightness(1.12); }
 .sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--divider) transparent; }
 .pin-heading { display: flex; align-items: center; gap: 6px; margin: 5px var(--gutter) 6px; font-size: 12px; color: var(--text-soft); font-weight: 620; }
@@ -82,9 +78,9 @@
 .badge-primary .icon { width: 9px; height: 9px; fill: currentColor; stroke-width: 1; }
 .pin:hover, .row:hover { background: var(--row-hover); }
 .pin[aria-current], .row[aria-current] { background: var(--row-selected); }
-.pin[aria-current] { box-shadow: inset 0 0 0 1px var(--signal); }
+.row[aria-current] .row-name { font-weight: 650; }
 
-.roster { display: flex; flex-direction: column; padding: 0 var(--gutter) 12px; }
+.roster { display: flex; gap: 2px; flex-direction: column; padding: 0 var(--gutter) 12px; }
 .roster-section { height: 39px; padding-top: 10px; }
 .roster-section > button {
   display: flex; align-items: center; gap: 5px; width: 100%; height: 25px; border-radius: 6px;
@@ -127,11 +123,9 @@
 .archived[open] summary .icon { transform: rotate(90deg); }
 .row {
   position: relative; display: flex; align-items: center; width: 100%;
-  height: min(var(--row-height), 48px); padding: 0 8px 0 13px;
-  border-radius: 0 7px 7px 0; box-shadow: inset 1px 0 var(--divider);
+  height: min(var(--row-height), 42px); padding: 0 8px 0 13px;
+  border-radius: 9px;
 }
-.row[aria-current] { box-shadow: inset 3px 0 var(--signal); }
-.row[aria-current]::before { content: ""; background: var(--signal); width: 7px; height: 10px; border-radius: 0 6px 6px 0; position: absolute; left: 0; }
 .row-face { flex: none; width: var(--row-avatar); height: var(--row-avatar); }
 .row-text { flex: 1; min-width: 0; margin-left: 10px; }
 .row-name, .row-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,27 +133,26 @@
 .row-name .icon { display: inline-block; vertical-align: middle; margin-left: 5px; color: var(--text-faint); }
 .row-preview { color: var(--text-soft); font-size: 12px; line-height: 17px; }
 [data-theme="dark"] .row[aria-current] .row-preview { color: #c3d8fa; }
-.sidebar-foot { flex: none; display: flex; align-items: center; gap: 4px; height: 62px; padding: 0 12px 0 var(--gutter); border-top: 1px solid var(--divider); }
-.account { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; border-radius: 8px; height: 36px; }
 .sidebar-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
 .account:hover, .rail-button:hover { background: var(--row-hover); }
-.connect { padding: 0 10px; font-size: 13px; border-radius: 8px; }
 .update { background: var(--signal); color: var(--inverse); }
-.rail-button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--text-soft); }
 
 .is-compact .sidebar { width: var(--sidebar-width-compact); --row-avatar: 32px; --pin-size: 34px; }
 .is-compact .sidebar :is(.only-full, .sidebar-brand, .pin-heading, .pin-name, .sidebar-account-name, .roster-section, .roster-empty) { display: none; }
 .is-compact .sidebar-toggle { right: calc(50% - 18px); }
 .is-compact .sidebar-top { padding: 52px 0 4px; }
 .is-compact .sidebar-top .only-compact { display: flex; margin: auto; }
-.is-compact .pinned { grid-template-columns: 1fr; gap: 0; padding: 4px 16px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--divider); }
+.is-compact .pinned { grid-template-columns: 1fr; gap: 0; padding: 4px 16px 10px; margin-bottom: 6px; }
 .is-compact .pin { height: 44px; }
 .is-compact .row { height: 40px; justify-content: center; padding: 0; border-radius: 9px; }
 .is-compact .row:not([aria-current]) { box-shadow: none; }
 .is-compact .row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .is-compact .archived summary { margin: auto; padding: 0; font-size: 10px; }
-.is-compact .sidebar-foot { display: grid; grid-template-columns: repeat(2, 36px); justify-content: center; justify-items: center; gap: 0; height: 94px; padding: 8px 0; }
-.is-compact .sidebar-foot .only-compact { display: contents; }
-.is-compact .account { margin: 0; }
-.is-compact .account:last-of-type:not(:has(+ button)) { grid-column: 1/-1; }
 @media (max-width: 300px) { .sidebar-top kbd { display: none; } }
+
+.sidebar-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px var(--gutter); border-top: 1px solid var(--divider); }
+.sidebar-foot :is(.rail-button, .account) { display: flex; align-items: center; gap: 10px; min-width: 0; height: 36px; padding: 0 4px; border-radius: 9px; }
+.sidebar-foot .rail-button { color: var(--text-soft); padding-inline: 7px; font-size: 13px; font-weight: 500; }
+.is-compact .sidebar-foot { align-items: center; }
+.is-compact .sidebar-foot :is(.rail-button, .account) { width: 38px; height: 38px; justify-content: center; padding: 0; }
+[data-density="compact"] .sidebar .row { height: 38px; }

@@ -111,6 +111,7 @@
     "allow-install-update",
     "allow-installed-version",
     "allow-kokoro-installed",
+    "allow-library-document",
     "allow-library-video-thumbnail",
     "allow-list-dictionary",
     "allow-list-library-files",

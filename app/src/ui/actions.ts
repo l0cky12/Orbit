@@ -47,10 +47,15 @@ function openBot(botId: string) {
   core.updateBot({ botId, patch: { unread: false } });
 }
 
+// Search and group expansion belong to the Bot, and expire with this window.
+const libraryViews = new Map<string, Pick<View, "query" | "filter" | "expandedGroups">>();
+
 function showBot(botId: string) {
   closeRoom();
   cancelDictation();
-  view.set({ ...freshChat, selected: botId });
+  const { selected, query, filter, expandedGroups } = view.get();
+  libraryViews.set(selected, { query, filter, expandedGroups });
+  view.set({ ...freshChat, ...libraryViews.get(botId), selected: botId });
   core.open(botId);
 }
 
@@ -138,6 +143,7 @@ export function startOver() {
     visits.clear();
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
+    libraryViews.clear();
     view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {} });
     dropPending();
     core.open(startView.selected);

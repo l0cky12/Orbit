@@ -25,6 +25,10 @@ function helpers(tab, url) {
     act: (name) => t.mark(`[...document.querySelectorAll('[data-action="${name}"]:not(:disabled)')].find((el) => el.checkVisibility())`),
     see: (selector, text) => until(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.checkVisibility() && el.innerText.includes(${JSON.stringify(text)}))`),
     gone: (selector) => until(`![...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.checkVisibility() && !el.matches(".is-closing"))`),
+    async reveal(selector) {
+      const closed = `document.querySelector(${JSON.stringify(selector)})?.closest("details:not([open])")`;
+      if (await tab.evaluate(`Boolean(${closed})`)) await t.mark(`${closed}.querySelector("summary")`);
+    },
     async pick(label) {
       await until(`[...document.querySelectorAll(".menu [role^=menuitem]")].some((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))`);
       await t.mark(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))`);

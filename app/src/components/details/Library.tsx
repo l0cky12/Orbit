@@ -180,7 +180,7 @@ export function Library({ bot }: { bot: Bot }) {
             ref={search}
             id="library-search"
             data-input="library"
-            placeholder="Search files and folders"
+            placeholder="Search files"
             aria-label="Search the Library"
             value={query}
             onChange={(event) => view.set({ query: event.target.value })}

@@ -18,7 +18,7 @@ import { openMenu, type Anchor } from "../../ui/overlay-state";
 import { startRoutine } from "../routines/RoutineSetup";
 import { confirmDeleteRoutine, openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
-import { ActivityLog } from "./ActivityLog";
+import { ActivityLog, Pending } from "./ActivityLog";
 import { Section } from "./Section";
 import { openVoiceMenu } from "./VoicePicker";
 
@@ -177,66 +177,75 @@ export function Activity({ bot }: { bot: Bot }) {
   const suggested = !hidden && bot.suggestions.some(({ label }) => label === "Create a routine");
   return (
     <>
-      {bot.about && (
-        <Section
-          id="about"
-          data-key="about"
-          title="About"
-          aside={
-            !quiet && (
-              <button data-action="manage" onClick={manage}>
-                Edit
-              </button>
-            )
-          }
-        >
-          <p className="about" id="about" data-action="edit-about" onClick={manage}>
-            {bot.about}
-          </p>
-        </Section>
-      )}
       <Tasks bot={bot} />
-      {(bot.routines.length > 0 || (!quiet && !suggested)) && (
-        <Section
-          id="routines"
-          data-key="routines"
-          title="Routines"
-          aside={
-            !quiet && (
-              <span>
-                {bot.routines.length > 0 && (
-                  <button data-action="open-routines" onClick={() => openRoutines(bot.id)}>
-                    View all
+      {!quiet && <Pending bot={bot} />}
+      <div className="extras">
+        {(bot.routines.length > 0 || (!quiet && !suggested)) && (
+          <details className="disclose">
+            <summary><Icon name="chevronRight" size={15} />Routines</summary>
+            <Section
+              id="routines"
+              data-key="routines"
+              title="Routines"
+              aside={
+                !quiet && (
+                  <span>
+                    {bot.routines.length > 0 && (
+                      <button data-action="open-routines" onClick={() => openRoutines(bot.id)}>
+                        View all
+                      </button>
+                    )}
+                    <button data-action="add-routine" onClick={() => askRoutine(bot.id)}>
+                      Add
+                    </button>
+                  </span>
+                )
+              }
+            >
+              {bot.routines.length > 0 && (
+                <div className="panel-card">
+                  {bot.routines.map((routine) => (
+                    <RoutineRow key={routine.id} bot={bot} routine={routine} />
+                  ))}
+                </div>
+              )}
+            </Section>
+          </details>
+        )}
+        <details className="disclose">
+          <summary><Icon name="chevronRight" size={15} />More details</summary>
+          {!quiet && <ActivityLog key={bot.id} bot={bot} />}
+          {bot.about && (
+            <Section
+              id="about"
+              data-key="about"
+              title="About"
+              aside={
+                !quiet && (
+                  <button data-action="manage" onClick={manage}>
+                    Edit
                   </button>
-                )}
-                <button data-action="add-routine" onClick={() => askRoutine(bot.id)}>
-                  Add
-                </button>
-              </span>
-            )
-          }
-        >
-          {bot.routines.length > 0 && (
-            <div className="panel-card">
-              {bot.routines.map((routine) => (
-                <RoutineRow key={routine.id} bot={bot} routine={routine} />
-              ))}
-            </div>
+                )
+              }
+            >
+              <p className="about" id="about" data-action="edit-about" onClick={manage}>
+                {bot.about}
+              </p>
+            </Section>
           )}
-        </Section>
-      )}
-      {!quiet && <ActivityLog key={bot.id} bot={bot} />}
-      <Suggestions bot={bot} hidden={hidden} />
-      <Section id="computer" data-key="computer" title="Computer">
-        <button className="panel-card computer" data-action="open-computer" onClick={() => openComputer(bot.id)}>
-          <span>
-            <b>Bot's computer</b>
-            <small>{place ? `On ${place.box}, in the cloud` : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
-          </span>
-          <ComputerThumb bot={bot} />
-        </button>
-      </Section>
-      <VoiceSettings bot={bot} />
+          <Suggestions bot={bot} hidden={hidden} />
+          <Section id="computer" data-key="computer" title="Computer">
+            <button className="panel-card computer" data-action="open-computer" onClick={() => openComputer(bot.id)}>
+              <span>
+                <b>Bot's computer</b>
+                <small>{place ? `On ${place.box}, in the cloud` : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
+              </span>
+              <ComputerThumb bot={bot} />
+            </button>
+          </Section>
+          <VoiceSettings bot={bot} />
+        </details>
+      </div>
     </>
   );
 }

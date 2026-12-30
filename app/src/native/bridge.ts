@@ -501,6 +501,7 @@ export const shell = {
   discardDraftCard: (id: string, revision: number) => invoke<DraftCard>("discard_draft_card", { id, revision }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
+  libraryDocument: (path: string) => invoke<ArrayBuffer>("library_document", { path }),
   libraryVideoThumbnail: (path: string) => invoke<{ data: string | null; duration: number | null }>("library_video_thumbnail", { path }),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),

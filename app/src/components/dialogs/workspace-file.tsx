@@ -5,6 +5,7 @@ import { troubleOf } from "../../native/bridge";
 import { library } from "../../ui/library";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
+import { documentPreview, isDocument, type DocumentPreview } from "../details/document-preview";
 import { FilePreview } from "./FilePreview";
 import { ask } from "./form";
 
@@ -28,11 +29,18 @@ export const askDelete = ({ path, name }: WorkspaceItem) =>
   });
 
 function Body({ item }: { item: WorkspaceItem }) {
+  const [doc, setDoc] = useState<DocumentPreview | null>(null);
   const [shown, setShown] = useState<Previewed | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    library.preview(item.path).then(setShown, (error: unknown) => setTrouble(troubleOf(error)));
+    const original = () => library.preview(item.path).then(setShown, (error: unknown) => setTrouble(troubleOf(error)));
+    if (isDocument(item.path)) {
+      void documentPreview(item.path).then((result) => {
+        if (result.kind === "excerpt" && !result.text) return original();
+        setDoc(result);
+      }, original);
+    } else void original();
   }, [item.path]);
   const save = async () => {
     setSaving(true);
@@ -53,8 +61,10 @@ function Body({ item }: { item: WorkspaceItem }) {
       </header>
       <div className="file-view">
         {trouble && <p className="file-note" role="alert">{trouble}</p>}
+        {doc?.kind === "page" && <img className="file-image" src={doc.src} alt={`First page of ${item.name}`} />}
+        {doc?.kind === "excerpt" && <><p className="file-note">Text preview · Save the file for the original layout and complete contents.</p><pre className="file-text">{doc.text}</pre></>}
         {shown && <FilePreview {...shown} />}
-        {!shown && !trouble && <p className="file-note" role="status">Opening the file…</p>}
+        {!doc && !shown && !trouble && <p className="file-note" role="status">Opening the file…</p>}
       </div>
     </>
   );

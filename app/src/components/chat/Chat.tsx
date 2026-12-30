@@ -5,7 +5,7 @@ import { paths, type IconName } from "../../lib/icon-paths";
 import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
-import { patchReply, useStatus, useView, useWorld, view } from "../../ui/session";
+import { patchReply, useLayout, useStatus, useView, useWorld, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { FollowUpNotice } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
@@ -78,6 +78,7 @@ export function Transcript({ bot, items, offer, inert, showEmpty }: { bot: Bot; 
 
 function BotChat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
+  const { narrow, detailsOpen } = useLayout();
   const accent = useView((v) => v.prefs.accent);
   const items = useChatItems(bot.id);
   const offer = useChatRoutineOffer(bot.id);
@@ -92,12 +93,12 @@ function BotChat({ bot }: { bot: Bot }) {
   const lastReply = pageId && items.findLast((item) => item.kind === "text" && item.from === "bot");
   const excerpt = lastReply ? firstLine(lastReply) : "";
 
-  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null} ${offer?.offer.id}` });
+  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null} ${offer?.offer.id}`, rememberPosition: true });
   const matches = useMatches(items);
   useReading();
 
   return (
-    <main className="chat bot-chat" id="chat" data-accent={accent} style={fill}>
+    <main className="chat bot-chat" id="chat" inert={narrow && detailsOpen} data-accent={accent} style={fill}>
       <Head bot={bot} inert={isStage} />
       <Find matches={matches} />
       <Transcript bot={bot} items={items} offer={offer} inert={isStage} showEmpty={!setup.noProvider && !setup.question && !bot.routines.length} />

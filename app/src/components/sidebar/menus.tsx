@@ -10,6 +10,7 @@ import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-s
 import { botComputers, core, mode, view } from "../../ui/session";
 import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
+import { openUpdates } from "../dialogs/updates";
 import { openAbout } from "../dialogs/about";
 import { confirmDelete } from "../dialogs/bot-dialogs";
 import { openSettings } from "../dialogs/settings";
@@ -145,6 +146,7 @@ export function openAccountMenu(anchor: Anchor) {
   openMenu(
     anchor,
     [
+      { label: "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
       { label: "Invite teammates", icon: "people", run: openShare },
       "-",
       { label: "Settings", icon: "gear", run: () => openSettings() },

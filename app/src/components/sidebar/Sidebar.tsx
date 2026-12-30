@@ -4,12 +4,9 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
-import { build } from "../../ui/build";
-import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openApps } from "../dialogs/apps";
-import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
 import { openUpdates, useUpdateAvailable } from "../dialogs/updates";
 import { Icon } from "../Icon";
@@ -67,7 +64,7 @@ function Pin({ bot, selected }: EntryProps) {
 function Row({ bot, selected }: EntryProps) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
-  // In a shared home, the row says which text only this device has.
+  // Keep status and unsent draft information accessible without adding a second line.
   const draft = useView((v) => (home ? v.drafts[bot.id]?.trim() : "") ?? "");
   return (
     <button
@@ -76,7 +73,7 @@ function Row({ bot, selected }: EntryProps) {
       data-key={bot.id}
       data-action="select-bot"
       data-bot={bot.id}
-      title={bot.name}
+      title={status?.label ?? (draft ? `Draft on this device: ${draft}` : bot.name)}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
@@ -87,9 +84,6 @@ function Row({ bot, selected }: EntryProps) {
         <span className="row-name">
           {bot.name}
           {bot.shared && <Icon name="people" size={14} />}
-        </span>
-        <span className="row-preview">
-          {status ? <span className="shimmer">{status.label}</span> : draft ? <><b className="row-draft">Draft on this device:</b> {draft}</> : bot.preview || "No messages yet"}
         </span>
       </span>
     </button>
@@ -204,16 +198,16 @@ function Toggle() {
 
 function UpdateButton() {
   const available = useUpdateAvailable();
-  if (!build.simulated && !available) return null;
-  const label = build.simulated ? "Updates" : "Update ready";
+  if (!available) return null;
+  const label = "Update ready";
   return (
     <button
-      className={build.simulated ? "round" : "round update"}
+      className="round update"
       data-action="open-update"
       aria-label={label}
       data-tip={label}
       data-tip-end=""
-      onClick={build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates}
+      onClick={openUpdates}
     >
       <Icon name="update" size={18} />
     </button>
@@ -230,9 +224,6 @@ export const Sidebar = () => (
           <Icon name="search" size={18} />
           <span>Search</span><kbd>Ctrl K</kbd>
         </button>
-        <button className="round" data-action="create-bot" aria-label="Create Bot" data-tip="New Bot  Ctrl N" data-tip-end="" onClick={() => openCreateBot()}>
-          <Icon name="plus" size={20} />
-        </button>
       </div>
       <button className="round only-compact" data-action="open-palette" aria-label="Search" onClick={openPalette}>
         <Icon name="search" size={18} />
@@ -240,14 +231,11 @@ export const Sidebar = () => (
     </div>
     <Bots />
     <div className="sidebar-foot">
-      <div className="only-compact">
-        <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
-          <Icon name="plus" size={20} />
-        </button>
-        <button className="rail-button" data-action="open-apps" aria-label="Apps" onClick={openApps}>
-          <Icon name="apps" size={18} />
-        </button>
-      </div>
+      <button className="rail-button" data-action="open-apps" aria-label="Apps" title="Apps" onClick={openApps}>
+        <Icon name="apps" size={18} />
+        <span className="only-full">Apps</span>
+      </button>
+      <UpdateButton />
       <button
         className="account"
         data-action="account-menu"
@@ -258,12 +246,6 @@ export const Sidebar = () => (
         <span className="skydocked-mark" aria-hidden="true" />
         <span className="sidebar-account-name">{mode.kind === "home" ? mode.account.email : account.name}</span>
       </button>
-      <div className="only-full">
-        <button className="pill connect" data-action="open-apps" onClick={openApps}>
-          Apps
-        </button>
-      </div>
-      <UpdateButton />
     </div>
   </>
 );

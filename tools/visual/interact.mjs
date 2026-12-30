@@ -179,7 +179,9 @@ check("a reaction is added to a message", async (t) => {
 });
 for (const [action, title] of [["share", "Share"], ["manage", "Knowledge"], ["open-apps", "Apps"], ["create-bot", "Create"], ["open-computer", ""]]) {
   check(`${action} opens a dialog that Escape closes`, async (t) => {
-    await t.act(action);
+    if (action === "open-computer") await t.reveal('[data-action="open-computer"]');
+    if (action === "create-bot") await t.key("n", { ctrl: true });
+    else await t.act(action);
     await t.see("dialog[open]", title);
     await t.key("Escape");
     await t.gone("dialog[open]");
@@ -187,6 +189,7 @@ for (const [action, title] of [["share", "Share"], ["manage", "Knowledge"], ["op
 }
 for (const action of ["account-menu", "voice-menu"]) {
   check(`${action} opens and closes`, async (t) => {
+    if (action === "voice-menu") await t.reveal('[data-action="voice-menu"]');
     await t.act(action);
     await t.see(".menu", "");
     await t.key("Escape");
@@ -195,7 +198,7 @@ for (const action of ["account-menu", "voice-menu"]) {
 }
 
 check("a new Bot needs a name, then appears selected with an opening question", async (t) => {
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await t.until(`document.querySelector('dialog[open] [type="submit"]').disabled`);
   await t.click('dialog[open] input[name="name"]');
   await t.type("Beacon");
