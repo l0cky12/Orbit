@@ -472,6 +472,8 @@ def detect(conn: Connection) -> "HyprIPC | SwayIPC | WlrWindows | None":
 class IdleWatcher:
     """Wraps ext-idle-notify. `idle` is True once input has been quiet for the timeout."""
 
+    poll_s = 0.05
+
     def __init__(self, conn: Connection, seat: Proxy, timeout_ms: int, on_resumed: Callable[[], None]):
         notifier = conn.bind("ext_idle_notifier_v1", max_version=2)
         self.input_only = notifier.version >= 2  # v1 can be blinded by idle inhibitors

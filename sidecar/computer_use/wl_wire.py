@@ -309,7 +309,7 @@ class Connection:
                 raise NotImplementedError(typ)
         return out
 
-    def wait_until(self, pred: Callable[[], bool], timeout: float) -> bool:
+    def wait_until(self, pred: Callable[[], bool], timeout: float, step: float = 0.05) -> bool:
         deadline = time.monotonic() + timeout
         while True:
             if pred():
@@ -317,7 +317,7 @@ class Connection:
             left = deadline - time.monotonic()
             if left <= 0:
                 return False
-            self.dispatch(min(left, 0.05))
+            self.dispatch(min(left, step))
 
     def roundtrip(self, timeout: float = 5.0) -> None:
         deadline = time.monotonic() + timeout

@@ -2,7 +2,8 @@
 
 Start it from that session with Mousepad installed. The bot's part is scripted. A second set of virtual
 devices plays the person. In a virtual machine, PERSON can name a command that uses the emulated keyboard
-and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape".
+and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape". On a desktop with portals, DIALOG
+names a command that answers the permission dialog.
 """
 
 import json
@@ -41,7 +42,8 @@ def open_titles():
     from computer_use.wl_guard import WlrWindows
     from computer_use.wl_wire import Connection
     conn = Connection()
-    titles = str(WlrWindows(conn).windows())
+    listed = conn.has_global("zwlr_foreign_toplevel_manager_v1")
+    titles = str(WlrWindows(conn).windows()) if listed else None
     conn.close()
     return titles
 
@@ -104,7 +106,10 @@ def exercise(person, picture=None):
         for name in ("First.txt", "Second.txt"):
             (folder / name).write_text("")
             editors.append(subprocess.Popen(["mousepad", "--disable-server", str(folder / name)]))
-            until(lambda: name in open_titles(), f"{name} opens", 40)
+            if open_titles() is None:
+                time.sleep(float(os.environ.get("OPENS_IN", 5)))
+            else:
+                until(lambda: name in open_titles(), f"{name} opens", 40)
         time.sleep(1)
         session = subprocess.Popen([sys.executable, "-B", "-u", "-m", "computer_use.session"], cwd=SIDECAR,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -133,8 +138,30 @@ def exercise(person, picture=None):
         def saved(name, text):
             until(lambda: (folder / name).read_text().strip() == text, f"{name} is {text!r}, not {(folder / name).read_text()!r}", 5)
 
+        def stopped_by_touch():
+            send(action=dict(kind="type", text="z" * 250))
+            assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
+            person("move")
+            assert "you used the mouse" in receive("finished")
+            assert session.wait(timeout=10) == 0
+            person("x")
+            person("ctrl+s")
+            note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
+            assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
+            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 250 letters", flush=True)
+
         send(draft="Write two notes", selection={}, direct_desktop=True)
+        if dialog := os.environ.get("DIALOG"):
+            subprocess.Popen(shlex.split(dialog))
         seen = receive()
+        print("apps:", seen.get("apps"), flush=True)
+        if not seen.get("apps"):  # GNOME keeps its window list private. The last window is in front.
+            act(kind="click", x=.5, y=.5)
+            act(kind="type", text="Thursday, 9:30 é€")
+            act(kind="key", keys=["Control", "s"])
+            saved("Second.txt", "Thursday, 9:30 é€")
+            print("ok   clicks, types and saves", flush=True)
+            return stopped_by_touch()
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):
             act(kind="focus", app=next(i for i, title in enumerate(seen["apps"], 1) if name in title))
             act(kind="type", text=text)
@@ -152,17 +179,7 @@ def exercise(person, picture=None):
         print("ok   clicks each window", flush=True)
 
         if not HYPRLAND and not SWAY:
-            send(action=dict(kind="type", text="z" * 250))
-            assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
-            person("move")
-            assert receive("finished") == "Computer Use stopped."
-            assert session.wait(timeout=10) == 0
-            person("x")
-            person("ctrl+s")
-            note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
-            assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
-            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 250 letters", flush=True)
-            return
+            return stopped_by_touch()
 
         person("move")
         send(action=dict(kind="type", text="Discard this"))

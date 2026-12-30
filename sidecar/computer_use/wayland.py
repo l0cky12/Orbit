@@ -23,7 +23,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import wl_guard
+from . import portal, wl_guard
 from .wl_capture import Capturer, Layout
 from .wl_guard import HyprIPC, IdleWatcher, StopChannel, SwayIPC, WlrWindows
 from .wl_input import BTN_LEFT, BTN_RIGHT, MAX_SCROLL_TICKS, Keyboard, Pointer
@@ -58,8 +58,7 @@ REQUIRED_GLOBALS = (
     "zwp_virtual_keyboard_manager_v1",
     "ext_idle_notifier_v1",
 )
-ONLY_THESE = ("On Wayland, Computer Use supports Hyprland and Sway. "
-              "On other desktops, such as GNOME and KDE Plasma, log in to an X11 session.")
+NOT_HERE = "Computer Use cannot control this Wayland desktop. Log in to an X11 session."
 ACTION_KINDS = ("move", "click", "doubleClick", "rightClick", "drag", "scroll", "type", "key")
 CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compositor says it is
 DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
@@ -114,9 +113,12 @@ class Wayland:
         self._first_move = False
         self._pause_reason = ""
         self._parts: list[Any] = []
+        self._portal: portal.Session | None = None  # Set on desktops that are controlled through portals.
         self._stopper = StopChannel()
+        self.stop_reason = ""
         self.touch_stops = False  # Set for a hands-free session once the person has let go.
         self._keep_at = 0.0
+        self._alone_s = 0.0
 
         self.conn = Connection(opts.socket_path)
         try:
@@ -131,9 +133,9 @@ class Wayland:
         conn = self.conn
         missing = [g for g in REQUIRED_GLOBALS if not conn.has_global(g)]
         if missing:
-            raise WaylandUnsupported(
-                f"{ONLY_THESE} (This one lacks {', '.join(missing)}.)"
-            )
+            if not portal.offered():
+                raise WaylandUnsupported(f"{NOT_HERE} (It lacks {', '.join(missing)} and the RemoteDesktop portal.)")
+            return self._setup_portal(opts)
         self._ipc = opts.ipc or (wl_guard.detect(conn) if opts.detect_ipc else None)
         # Emergency stop first: nothing else is set up if it cannot be armed.
         if opts.stop_channel:
@@ -141,7 +143,7 @@ class Wayland:
         elif self._ipc:
             stopper = self._ipc.arm(conn)
         else:
-            raise WaylandUnsupported(f"{ONLY_THESE} (There is no way to bind an emergency stop here.)")
+            raise WaylandUnsupported(f"{NOT_HERE} (There is no emergency stop here.)")
         self._parts.append(stopper)
         seat = conn.bind("wl_seat", max_version=7)
         self._idle = IdleWatcher(conn, seat, opts.idle_timeout_ms, self._on_resumed)
@@ -154,6 +156,38 @@ class Wayland:
         self._parts.append(self._pointer)
         self._keyboard = Keyboard(conn, seat, self._sleep, self._tick)
         self._parts.append(self._keyboard)
+        self._arm(stopper, opts)
+
+    def _setup_portal(self, opts: WaylandOptions) -> None:
+        """GNOME, KDE Plasma and COSMIC keep the wlroots protocols to themselves and offer portals instead."""
+        remote = portal.RemoteDesktop()
+        self._parts.append(remote)
+        self._portal = session = remote.session
+        self._ipc = portal.window_list(self.conn, session)
+        self._capturer = portal.Capturer(remote)
+        self._parts.append(self._capturer)
+        seat = self.conn.bind("wl_seat", max_version=7)
+        self._idle = portal.idle_watcher(self.conn, seat, session, opts.idle_timeout_ms, self._on_resumed)
+        self._parts.append(self._idle)
+        self._pointer = Pointer(self.conn, seat, self._sleep, self._tick,
+                                portal.PointerDevice(remote, self._capturer.layout()))
+        self._pointer.on_moved = self._after_move
+        self._pointer.before_press = self._before_press
+        self._keyboard = portal.Keyboard(remote, self._sleep, self._tick, portal.layout_has_key())
+        self._parts += [self._pointer, self._keyboard]
+        self._acting = True
+        self._keyboard.warm_up()
+        self._acting = False
+        stopper = opts.stop_channel or portal.stop_channel(session)
+        try:
+            self._arm(stopper, opts)
+        except WaylandUnsupported:
+            if stopper.touch:
+                raise
+            self._arm(portal.TouchStop(), opts)
+
+    def _arm(self, stopper: StopChannel, opts: WaylandOptions) -> None:
+        conn = self.conn
         conn.roundtrip()
         self._acting = True
         stopper.prove(lambda: self._keyboard.chord([resolve_key(k) for k in ("Control", "Alt", "Escape")]))
@@ -161,23 +195,32 @@ class Wayland:
         self._grace_until = time.monotonic() + GRACE_S
         self._stopper = stopper
         # Let the idle clock start so the first action sees a quiet desktop.
-        conn.wait_until(lambda: self._idle.idle, opts.idle_timeout_ms / 1000 + 0.2)
+        self._wait_until(lambda: self._idle.idle, opts.idle_timeout_ms / 1000 + 0.2)
         if stopper.touch:
             self._prove_touch()
+        self._pause = False  # Late echoes of our own checks.
 
     def _prove_touch(self) -> None:
         """Without a stop shortcut, noticing the person is the stop. Check it with a motion of our own."""
         if not self._idle.input_only:
-            raise WaylandUnsupported(f"{ONLY_THESE} (This one can miss your input while a video plays.)")
-        self.conn.wait_until(lambda: self._idle.idle, 5.0)
-        self._acting = True
-        self._pointer.dev.motion(now_ms(), 0.0, 0.0)
-        self._pointer.dev.frame()
-        noticed = self.conn.wait_until(lambda: not self._idle.idle, 1.0)
-        self._acting = False
+            raise WaylandUnsupported(f"{NOT_HERE} (It can miss your input while a video plays.)")
+        waits = []
+        for _ in range(3):
+            self._wait_until(lambda: self._idle.idle, 5.0)
+            self._acting = True
+            for _ in range(16):  # As many requests as a burst of typing.
+                self._pointer.dev.motion(now_ms(), 0.0, 0.0)
+                self._pointer.dev.frame()
+            noticed = self._wait_until(lambda: not self._idle.idle, 1.0)
+            start = time.monotonic()
+            self._wait_until(lambda: self._idle.idle, 1.0)
+            waits.append(time.monotonic() - start)
+            self._acting = False
+            if not noticed:
+                raise WaylandUnsupported("This desktop does not report input, so nothing could stop Computer Use.")
+        # How soon quiet returns after our own input. A slow computer needs more time.
+        self._alone_s = max(waits) + LATE_S
         self._grace_until = time.monotonic() + GRACE_S
-        if not noticed:
-            raise WaylandUnsupported("This desktop does not report input, so nothing could stop Computer Use.")
 
     @property
     def stops_on_touch(self) -> bool:
@@ -241,6 +284,8 @@ class Wayland:
         if identity not in dict(self.apps()):
             raise WaylandError("The application is no longer available on this desktop.")
         self._ipc.focus(identity)
+        if self._ipc.active()[0] is None:
+            return self._sleep(0.3)
         deadline = time.monotonic() + FOCUS_S
         while self._ipc.active()[0] != identity:
             if time.monotonic() > deadline:
@@ -276,6 +321,7 @@ class Wayland:
     def _latch_pause(self, why: str) -> None:
         if self.touch_stops and self._stopper.touch:
             self._stop = True
+            self.stop_reason = "Computer Use stopped because you used the mouse or keyboard."
         if not self._pause:
             self._pause, self._pause_reason = True, why
 
@@ -295,6 +341,12 @@ class Wayland:
             self.conn.dispatch(0)
         except (WaylandDisconnected, WaylandProtocolError) as e:
             self._lost(e)
+        if self._portal:
+            self._portal.pump()
+            self._idle.idle  # GNOME's idle time has to be asked for. A change latches the pause.
+            if self._portal.closed:
+                self._stop = True
+                self.stop_reason = "Computer Use stopped because the desktop ended the sharing."
         if self._stopper.triggered:
             self._stop = True
         elif time.monotonic() >= self._keep_at:
@@ -324,8 +376,11 @@ class Wayland:
                 return
             self.conn.dispatch(min(left, 0.02))
 
+    def _wait_until(self, check, limit: float) -> bool:
+        return self.conn.wait_until(check, limit, self._idle.poll_s)
+
     def _wait_idle(self, limit: float) -> bool:
-        self.conn.wait_until(
+        self._wait_until(
             lambda: self._idle.idle or self._pause or self._stop or self._stopper.triggered, limit
         )
         self._pump()
@@ -336,7 +391,7 @@ class Wayland:
         the person was active too, because their input and ours look the same."""
         start = time.monotonic()
         quiet = self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s)
-        late = time.monotonic() - start > self._opts.idle_timeout_ms / 1000 + LATE_S
+        late = time.monotonic() - start > self._alone_s
         return quiet and not (self._stopper.touch and late)
 
     def _ready(self) -> None:

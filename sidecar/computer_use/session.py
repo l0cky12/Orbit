@@ -8,7 +8,12 @@ import time
 
 WAYLAND = bool(os.getenv("WAYLAND_DISPLAY"))
 if WAYLAND:
-    os.environ["GDK_BACKEND"] = "wayland"  # An AppImage asks for X11, where the controls cannot stay on top.
+    from .wl_wire import Connection
+    connection = Connection()
+    # Layer surfaces keep the controls on top. Without them, as on GNOME, unmanaged X11 windows do.
+    LAYERS = connection.has_global("zwlr_layer_shell_v1")
+    connection.close()
+    os.environ["GDK_BACKEND"] = "wayland" if LAYERS else "x11"
 
 import gi
 gi.require_version("Gdk", "3.0")
@@ -200,6 +205,8 @@ def layer_shell():
 
 
 def float_above(window, *edges, margin=0):
+    if not LAYERS:
+        return None
     shell = layer_shell()
     shell.init_for_window(window)
     shell.set_namespace(window, "skydocked-computer-use")
@@ -211,11 +218,16 @@ def float_above(window, *edges, margin=0):
     return shell
 
 
+# A popup is not managed by the window manager, so it stays on top and keeps its place.
+WINDOW = Gtk.WindowType.POPUP if WAYLAND and not LAYERS else Gtk.WindowType.TOPLEVEL
+
+
 class WaylandBorder:
     """The colored edge on every monitor. Clicks pass through it."""
 
     def __init__(self, color):
-        layer_shell()
+        if LAYERS:
+            layer_shell()
         self.color = color
         self.opacity = 1.0
         self.images = {}
@@ -229,11 +241,16 @@ class WaylandBorder:
         import cairo
         self.clear()
         for index in range(self.display.get_n_monitors()):
-            window = Gtk.Window(app_paintable=True)
+            monitor = self.display.get_monitor(index)
+            window = Gtk.Window(type=WINDOW, app_paintable=True)
             window.set_visual(window.get_screen().get_rgba_visual())
-            shell = float_above(window, "TOP", "BOTTOM", "LEFT", "RIGHT")
-            shell.set_monitor(window, self.display.get_monitor(index))
-            shell.set_exclusive_zone(window, -1)
+            if shell := float_above(window, "TOP", "BOTTOM", "LEFT", "RIGHT"):
+                shell.set_monitor(window, monitor)
+                shell.set_exclusive_zone(window, -1)
+            else:
+                area = monitor.get_geometry()
+                window.move(area.x, area.y)
+                window.set_default_size(area.width, area.height)
             # A child widget would reset this and block every click on the desktop.
             window.input_shape_combine_region(cairo.Region())
             window.connect("draw", self.paint)
@@ -285,7 +302,7 @@ class Monitor:
         self.fade = getattr(backend, "fade", None)
         if WAYLAND and scope == "desktop":
             self.fade = WaylandBorder(color).fade
-        self.window = Gtk.Window(title="Skydocked Computer Use")
+        self.window = Gtk.Window(type=WINDOW, title="Skydocked Computer Use")
         self.window.set_keep_above(True)
         self.window.set_accept_focus(False)
         # Some window managers, such as awesome, give other kinds of window the keyboard focus.
@@ -340,7 +357,7 @@ class Monitor:
             size = box.get_preferred_size().natural_size
             self.window.move(area.x + (area.width - size.width) // 2, area.y + area.height - size.height - 20)
 
-        if WAYLAND and scope == "desktop":
+        if WAYLAND and LAYERS and scope == "desktop":
             float_above(self.window, "BOTTOM", margin=20)
         else:
             place(screen)
@@ -405,7 +422,7 @@ class Monitor:
         pump()
         interrupted = self.backend.interrupted()
         if self.state == "stop" or interrupted == "stop" or os.getppid() != self.parent:
-            raise Stopped()
+            raise Stopped(getattr(self.backend, "stop_reason", ""))
         if isinstance(self.backend, Tab):
             if interrupted == "pause" and self.state in ("active", "review", "approved"):
                 self.state = "paused"
@@ -471,7 +488,7 @@ class Monitor:
             return
         self.state = "review"
         self.pause_button.set_sensitive(False)
-        window = Gtk.Window(title="Review Skydocked input")
+        window = Gtk.Window(type=WINDOW, title="Review Skydocked input")
         window.set_keep_above(True)
         window.set_accept_focus(False)
         window.set_position(Gtk.WindowPosition.CENTER)
@@ -533,6 +550,8 @@ def connect(scope, target):
 def main():
     options = json.loads(sys.stdin.readline())
     color = overlay.parse_color(options.pop("color", None))
+    if Gdk.Display.get_default() is None:
+        raise RuntimeError("Computer Use could not show its controls. Without layer surfaces it needs Xwayland.")
     goal, scope, target, hands_free = setup(**options)
     pump()
     backend = connect(scope, target)
@@ -550,7 +569,7 @@ def main():
 if __name__ == "__main__":
     try:
         emit("finished", message=main())
-    except Stopped:
-        emit("finished", message="Computer Use stopped.")
+    except Stopped as stopped:
+        emit("finished", message=str(stopped) or "Computer Use stopped.")
     except Exception as error:
         emit("failed", message=str(error) or "Computer Use stopped unexpectedly.")

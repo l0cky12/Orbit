@@ -28,11 +28,10 @@ MAX_SCROLL_TICKS = 100
 
 
 class Pointer:
-    def __init__(self, conn: Connection, seat: Proxy, sleep: Callable[[float], None], tick: Callable[[], None]):
-        mgr = conn.bind("zwlr_virtual_pointer_manager_v1", max_version=2)
+    def __init__(self, conn: Connection, seat: Proxy, sleep: Callable[[float], None], tick: Callable[[], None], dev=None):
         self.conn = conn
-        self.dev = mgr.create_virtual_pointer(seat)
-        self.mgr = mgr
+        self.mgr = None if dev else conn.bind("zwlr_virtual_pointer_manager_v1", max_version=2)
+        self.dev = dev or self.mgr.create_virtual_pointer(seat)
         self.sleep, self.tick = sleep, tick
         self.held: set[int] = set()
         self.pos: tuple[int, int] | None = None  # last global position we set
@@ -101,7 +100,8 @@ class Pointer:
         try:
             self.release_all()
             self.dev.destroy()
-            self.mgr.destroy()
+            if self.mgr:
+                self.mgr.destroy()
         except _DESTROY_ERRORS:
             pass
 
