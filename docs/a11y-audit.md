@@ -37,7 +37,7 @@ The browser preview uses the mock conversation and sample providers. Native desk
 - `Ctrl+,` opens Settings and moves focus to the current page button in the settings nav.
 - Tab stays inside an open Settings dialog.
 - Escape closes Settings, the model picker, and the onboarding wizard. Closing the picker returns focus to the model pill.
-- The onboarding wizard moves focus to the step heading (`tabIndex={-1}`).
+- The onboarding wizard moves focus to the name field on its first page, and to its heading (`tabIndex={-1}`) on the page with the AI accounts. Its status is a live region, so a finished sign-in or a stopped background service is spoken.
 - Start chatting closes the wizard and focuses the composer.
 - The model picker keeps arrow keys inside a pane and wraps Tab inside the picker.
 
@@ -119,7 +119,7 @@ axe-core, with WCAG 2 A/AA tags, reported only `color-contrast` violations on th
 - Main chat, light: 9 nodes (green user bubbles and the skipped question card)
 - Model picker: the same conversation nodes behind the picker
 - Settings General, dark: 2 helper-text nodes in the first axe slice; the same token is used on more rows
-- Onboarding: none
+- Onboarding: none. `e2e/onboarding.spec.ts` keeps it at none for the first page and for the trouble, ready and stopped states, in both themes and at 1280 and 420 pixels wide
 - Settings Providers: none
 
 ## Other observations

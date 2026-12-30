@@ -1,5 +1,6 @@
 import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
+import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
@@ -8,6 +9,7 @@ import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, finishDictation, focusComposer, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
+import { useQuestion } from "../../ui/interview";
 import { pendingClarification, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
@@ -93,6 +95,8 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
 }) {
   const items = useItems(bot.id);
   const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
+  const question = useQuestion(bot.id);
+  const hint = question === null ? undefined : QUESTIONS[question]?.hint;
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
     if (dictating) return;
@@ -121,7 +125,7 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
-        placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
+        placeholder={hint ?? (asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`)}
         value={draft}
         onChange={({ target }) => {
           writeMessage(bot.id, target.value);

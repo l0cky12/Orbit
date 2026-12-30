@@ -519,9 +519,16 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Skydocked has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
+| A new Skydocked has one Bot, which asks for your name and then for its own when setup did not | First start, when setup is closed on its first page | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
-| See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
+| Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
+| See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
+| Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |
+| Start with an idea for the first message, which you send yourself | Above the composer of a new Chief of Staff | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See that no provider is set up, and open setup | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to setup" "a signed-in CLI is used at once, without a notice"` |
+| Go from Quick Chat to Provider settings when no provider is set up | Notice in Quick Chat | `node tools/visual/saving.mjs "the notice in Quick Chat leads to the Provider settings"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
 | Keep the Bots of an older Skydocked | Update | `node tools/visual/saving.mjs "a Skydocked from before the Chief of Staff keeps every Bot"` |
 

@@ -219,6 +219,28 @@ test("each startup retry clears the previous error until the provider check sett
   }
 });
 
+test("an overview stays marked as out of date from a failed check until the next one that works", async () => {
+  const answers = [async () => sampleOverview, async () => { throw new Error("no answer"); }, async () => sampleOverview];
+  const providers = createProviders({ providerOverview: () => answers.shift()() }, troubleOf);
+  await providers.load();
+  assert.equal(providers.get().isStale, false);
+  await providers.load();
+  assert.equal(providers.get().isStale, true);
+  const again = providers.load();
+  assert.deepEqual([providers.get().trouble, providers.get().isStale], [null, true]);
+  await again;
+  assert.equal(providers.get().isStale, false);
+});
+
+test("a sign-in that is still polled does not hide that the last check failed", async () => {
+  const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
+  const providers = createProviders({ providerOverview: () => answers.shift()(), loginStatus: async () => loginWith({}) }, troubleOf);
+  await providers.load();
+  await providers.load();
+  await providers.poll();
+  assert.equal(providers.get().trouble, "agentd is not running");
+});
+
 test("a failed check keeps the last overview and shows the trouble", async () => {
   const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
   const providers = createProviders({

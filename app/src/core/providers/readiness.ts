@@ -8,8 +8,9 @@ export type Readiness =
 const READY: Readiness = { state: "ready" };
 
 function cliReadiness(cli: CliStatus): Readiness {
-  const { name, path, signedIn } = cli;
+  const { name, path, problem, signedIn } = cli;
   if (!path) return { state: "missing", reason: `${name} is not installed.` };
+  if (problem) return { state: "missing", reason: problem };
   if (signedIn === null) return { state: "unknown", reason: `${name} did not say whether it is signed in.` };
   return needsSignIn(cli) ? { state: "missing", reason: `${name} is signed out.` } : READY;
 }

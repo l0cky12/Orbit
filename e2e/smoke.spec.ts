@@ -17,10 +17,10 @@ test.describe("Skydocked smoke", () => {
     const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
     await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeVisible();
     await expect(wizard.getByRole("button", { name: "Try the offline demo" })).toBeVisible();
+    await wizard.getByRole("textbox", { name: "Your name" }).fill("Sam");
     await wizard.getByRole("button", { name: "Continue" }).click();
-    await expect(wizard.getByRole("heading", { name: "Check your setup" })).toBeVisible();
-    await expect(wizard.locator('[data-check="model"]')).toBeVisible();
-    await expect(wizard.locator('[data-check="agentd"]')).toContainText("Simulated");
+    await expect(wizard.getByRole("heading", { name: "Sam" })).toBeVisible();
+    await expect(wizard.locator(".onboarding-status")).toContainText("This preview simulates the answers. No model is connected.");
     await wizard.getByRole("button", { name: "Start chatting" }).click();
     await expect(wizard).toHaveCount(0);
     await expect(page.locator("#composer-input")).toBeVisible();

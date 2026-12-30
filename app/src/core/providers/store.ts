@@ -8,6 +8,8 @@ interface Providers {
   readonly configured: Overview | null;
   readonly checkedAt?: number;
   readonly checking: boolean;
+  /** The last check that ended has failed, so the overview is from before it. */
+  readonly isStale: boolean;
   readonly trouble: string | null;
 }
 
@@ -37,7 +39,7 @@ const withKey = (overview: Overview, changed: ApiProvider): Overview => ({
 });
 
 export function createProviders(service: ProviderService, troubleOf: (error: unknown) => string) {
-  const store = createStore<Providers>({ overview: null, configured: null, checking: false, trouble: null });
+  const store = createStore<Providers>({ overview: null, configured: null, checking: false, isStale: false, trouble: null });
   let loading: Promise<void> | null = null;
   let loadingConfigured: Promise<void> | null = null;
   /* An overview takes seconds, so a sign-in or a key can change after agentd answered. What was seen since the request began wins. */
@@ -62,9 +64,9 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     try {
       const answer = await service.providerOverview();
       show(changes.reduce((overview, change) => change(overview), answer));
-      store.set({ checking: false, trouble: null, checkedAt: Date.now() });
+      store.set({ checking: false, isStale: false, trouble: null, checkedAt: Date.now() });
     } catch (error) {
-      store.set({ checking: false, trouble: troubleOf(error) });
+      store.set({ checking: false, isStale: true, trouble: troubleOf(error) });
     }
   }
 
@@ -176,7 +178,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       try {
         const { overview } = store.get();
         await Promise.all([...waitingLogins(overview).map(checkLogin), ...waitingInstalls(overview).map(checkInstall), ...waitingAccounts(overview).map(({ id, provider }) => account(provider, { action: "status", id }))]);
-        store.set({ trouble: null });
+        if (!store.get().isStale) store.set({ trouble: null });
       } catch (error) {
         store.set({ trouble: troubleOf(error) });
       }
