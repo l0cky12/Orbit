@@ -168,6 +168,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_library_files,
         list_memories,
         list_microphones,
+        list_playing_programs,
         list_pulled_skills,
         list_site_logins,
         list_skills,
@@ -181,6 +182,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         looking_at,
         meeting,
         multi_agent,
+        mute_meeting_recording,
         mute_voice_call,
         prepare_voice_call,
         release_voice_call,
@@ -251,10 +253,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_google_login,
         start_install,
         start_login,
+        start_meeting_recording,
         start_microphone_test,
         start_voice_call,
         stop_box,
         stop_cloud_box,
+        stop_meeting_recording,
         stop_run,
         stop_turn,
         stop_voice_call,
@@ -1147,6 +1151,65 @@ async fn start_voice_call(
     };
     shell.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
+
+/// Recording a meeting works on Linux only, like Google Meet.
+#[cfg(unix)]
+mod meeting_recording {
+    use super::*;
+    use crate::{meetings::Action, voice::NewRecording};
+
+    #[tauri::command]
+    pub async fn list_playing_programs(shell: State<'_, Shell>) -> Answer<Vec<String>> {
+        shell.voice.playing_programs().await.map_err(ApiError::Refused)
+    }
+
+    #[tauri::command]
+    pub async fn start_meeting_recording(shell: State<'_, Shell>, bot_id: String, options: NewRecording) -> Answer<Value> {
+        shell.voice.start_recording(&bot_id, options).await.map_err(ApiError::Refused)
+    }
+
+    #[tauri::command]
+    pub async fn stop_meeting_recording(shell: State<'_, Shell>, bot_id: String, id: String) -> Answer<Value> {
+        shell.voice.stop_recording(&id).await;
+        shell.client.meeting(&bot_id, Action::Leave { id }).await
+    }
+
+    #[tauri::command]
+    pub async fn mute_meeting_recording(shell: State<'_, Shell>, bot_id: String, id: String, muted: bool) -> Answer<Value> {
+        shell.voice.mute_recording(&id, muted);
+        shell.client.meeting(&bot_id, Action::Mute { id, muted }).await
+    }
+}
+
+#[cfg(windows)]
+mod meeting_recording {
+    use super::*;
+
+    fn unavailable<T>() -> Answer<T> {
+        Err(ApiError::Refused("Skydocked records meetings on Linux only.".into()))
+    }
+
+    #[tauri::command]
+    pub async fn list_playing_programs() -> Answer<Vec<String>> {
+        unavailable()
+    }
+
+    #[tauri::command]
+    pub async fn start_meeting_recording() -> Answer<Value> {
+        unavailable()
+    }
+
+    #[tauri::command]
+    pub async fn stop_meeting_recording() -> Answer<Value> {
+        unavailable()
+    }
+
+    #[tauri::command]
+    pub async fn mute_meeting_recording() -> Answer<Value> {
+        unavailable()
+    }
+}
+use meeting_recording::*;
 
 client_commands! {
     open_voice_call(call: NewCall) -> Answer<String> => open_voice_call(&call);

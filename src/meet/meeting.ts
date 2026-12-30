@@ -6,6 +6,7 @@ import type { Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
 import { asksToLeave, forChat, MeetingNotes, questionFor, spokenQuestions } from './notes.js';
+import { recap, type Result } from './recap.js';
 import type { Join, MeetTab, Screen } from './tab.js';
 
 const OPEN_MS = 60_000;
@@ -16,7 +17,6 @@ const CHECKPOINT_MS = 10_000;
 const READ_MS = 10_000;
 const RECONNECT_MS = 20_000;
 const REPLY_MS = 25_000;
-const SUMMARY_MS = 3 * 60_000;
 const CHAT_MS = 15_000;
 /** Meet corrects a caption while the person speaks, so a spoken question counts after this pause. */
 const PAUSE_MS = 2_000;
@@ -42,7 +42,6 @@ type Options = {
   checkpoint: (notes: string, captions: string) => void;
   news?: News;
 };
-export type Result = { notes: string; notice: string; summary: boolean };
 
 const STOP_REASON = {
   denied: 'Meet refused entry. Ask the host to allow this Bot or invite its Google account.',
@@ -159,25 +158,12 @@ export class Meeting {
     }
     const withChat = (text: string) => [text, this.#isChatLogged && !this.#hadChat && NO_CHAT].filter(Boolean).join(' ');
     this.#status = 'finishing';
-    const notes = this.#notes.excerpts();
-    if (!notes) {
+    if (!this.#notes.count) {
       const reason = this.#cancelled ? 'Join cancelled.' : 'No captions arrived before the Bot left.';
-      return { notes, summary: false, notice: withChat(notice || reason) };
+      return { notes: '', summary: false, notice: withChat(notice || reason) };
     }
-    checkpoint(notes, this.#notes.transcript());
-    if (this.#summary.signal.aborted) notice = 'Skydocked stopped during the meeting. Only partial notes are available.';
-    else if (model) {
-      const signal = AbortSignal.any([this.#summary.signal, AbortSignal.timeout(SUMMARY_MS)]);
-      try {
-        const summary = await untilAborted(signal, this.#notes.ask(model(), { name: join.name, question: null }, signal));
-        return { notes: summary, summary: true, notice: withChat(notice) };
-      } catch {
-        if (!this.#summary.signal.aborted) {
-          notice = [notice, 'The model could not finish a summary. Skydocked saved caption excerpts.'].filter(Boolean).join(' ');
-        }
-      }
-    }
-    return { notes, summary: false, notice: withChat(notice) };
+    const result = await recap(this.#notes, notice, { name: join.name, model, checkpoint, cancel: this.#summary.signal });
+    return { ...result, notice: withChat(result.notice) };
   }
 
   async #follow(tab: MeetTab): Promise<string> {

@@ -15,7 +15,7 @@ use super::{
     sound::rms,
 };
 
-mod speech;
+pub(super) mod speech;
 use speech::{Detection, Detector, FRAME_BYTES};
 
 #[cfg(all(test, unix))]

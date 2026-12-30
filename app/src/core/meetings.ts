@@ -6,6 +6,12 @@ export interface JoinMeeting {
   signedIn: boolean;
 }
 
+export interface RecordMeeting {
+  /** The program that plays the call, or null for everything the computer plays. */
+  app: string | null;
+  useModel: boolean;
+}
+
 export type MeetingAction =
   | { kind: "overview" | "signIn" | "disconnect" }
   | { kind: "join"; options: JoinMeeting }
@@ -13,6 +19,8 @@ export type MeetingAction =
   | { kind: "leave" | "skipSummary" | "remove" | "notes"; id: string };
 
 export interface LiveMeeting {
+  /** Set when Skydocked records a call on this computer and no Bot is in it. */
+  recording?: { app: string | null };
   id: string;
   startedAt: string;
   name: string;

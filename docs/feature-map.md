@@ -190,6 +190,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Record a call that the user is in, without a Bot in the call | **Add meeting** in the desktop app, `POST /v1/meetings/bots/:bot/record`, `POST /v1/meetings/bots/:bot/:id/captions` | `npx vitest run test/meetings.test.ts -t "recorded on this computer"`, `npm --prefix e2e test -- meetings.spec.ts` |
 | Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
 | Join from the Bot’s chat, answer when someone says its name, and post the notes there | `join_meeting`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
 | Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |

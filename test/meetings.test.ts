@@ -9,6 +9,7 @@ import { FakeProvider } from '../src/fake.js';
 import { createLogger } from '../src/logger.js';
 import type { MeetBrowser } from '../src/meet/browser.js';
 import { Meetings } from '../src/meet/meetings.js';
+import { Recording } from '../src/meet/recording.js';
 import { JoinMeeting } from '../src/meet/routes.js';
 import type { Join, MeetTab, Screen } from '../src/meet/tab.js';
 import { Cast, enlist, gate, syncBots } from './cast.js';
@@ -160,6 +161,95 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await until('the approval', async () => (await sam.view()).approvals.length);
       await sam.decideNext('deny');
       expect(room.opened).toHaveLength(1);
+    });
+  });
+
+  describe('recorded on this computer', () => {
+    const line = (id: number, speaker: string, text: string) => ({ id, speaker, text });
+    async function recording(useModel = false, model?: Cast) {
+      const parts = await setup(model);
+      const { api } = parts;
+      const start = (extra: object = {}) => api.call<View>('POST', path + '/record', { consent: true, app: 'Browser', useModel, ...extra });
+      const { active } = await start();
+      const hear = (captions: object[], extra: object = {}) =>
+        api.call('POST', path + '/' + active!.id + '/captions', { captions, hearsMeeting: true, hearsYou: true, gap: false, ...extra });
+      return { ...parts, start, hear, id: active!.id };
+    }
+
+    it('takes notes without opening a browser, and a longer sentence replaces its line', async ({ expect }) => {
+      const { api, room, view, hear, leave, finish, read, id, start } = await recording();
+      expect((await view()).active).toMatchObject({ status: 'listening', recording: { app: 'Browser' }, chat: 'off', count: 0, warning: '' });
+      await expect(start()).rejects.toThrow('already in a meeting');
+      await expect(api.call('POST', other + '/' + id + '/captions', { captions: [], hearsMeeting: true, hearsYou: true, gap: false })).rejects.toThrow('404');
+      await hear([], { hearsMeeting: false });
+      expect((await view()).active?.warning).toContain('Browser is not playing any sound yet');
+      await hear([line(1, 'Others', 'We agreed to release')]);
+      await hear([line(1, 'Others', 'We agreed to release on Friday.'), line(2, 'You', 'I will tell synthetic-private-value.')]);
+      expect((await view()).active).toMatchObject({ status: 'taking_notes', count: 2, warning: '' });
+      await leave(id);
+      expect(await finish()).toMatchObject({ id, hasNotes: true, summary: false, notice: '' });
+      const notes = await read(id);
+      expect(notes).toContain('Others: We agreed to release on Friday.');
+      expect(notes).toContain('You: I will tell');
+      expect(notes).not.toContain('synthetic-private-value');
+      expect(room.opened).toEqual([]);
+      await expect(hear([line(3, 'You', 'Too late.')])).rejects.toThrow('404');
+    });
+
+    it('needs consent, and accepts words only from the recorder', async ({ expect }) => {
+      const { api, start, hear, join, leave, finish, id } = await recording();
+      await expect(start({ consent: false })).rejects.toThrow('400');
+      await expect(start({ app: '' })).rejects.toThrow('400');
+      await expect(hear([line(1, 'Jo', 'Hello.')])).rejects.toThrow('400');
+      await leave(id);
+      await finish();
+      const call = (await join()).active!;
+      await expect(api.call('POST', path + '/' + call.id + '/captions', { captions: [], hearsMeeting: true, hearsYou: true, gap: false })).rejects.toThrow('This recording is over');
+      await leave(call.id);
+      await finish();
+    });
+
+    it('stops when someone in the call asks for it, and says when words are missing', async ({ expect }) => {
+      const { hear, finish } = await recording();
+      await hear([line(1, 'You', 'Sam will stop recording the numbers.')], { gap: true });
+      await hear([line(2, 'Others', 'Sam, stop recording.')]);
+      const { notice, hasNotes } = await finish() as View['history'][number];
+      expect(hasNotes).toBe(true);
+      expect(notice).toBe('Someone in the call asked to stop the recording. Some words may be missing.');
+    });
+
+    it('writes a summary only when the user chose the model', async ({ expect }) => {
+      const model = new Cast(() => 'Release is on Friday.');
+      const { hear, leave, finish, read, id } = await recording(true, model);
+      await hear([line(1, 'Others', 'We release on Friday.')]);
+      await leave(id);
+      expect(await finish()).toMatchObject({ summary: true });
+      expect(await read(id)).toBe('Release is on Friday.');
+      expect(model.scenes).toHaveLength(1);
+    });
+
+    it('ends when the recorder is gone, but not because the computer slept', async ({ expect }) => {
+      vi.useFakeTimers();
+      try {
+        const start = () => {
+          const checkpoint = vi.fn();
+          const call = new Recording({ name: 'Sam', app: null, model: null, secrets: { redact: (text) => text }, checkpoint });
+          return { call, done: call.run() };
+        };
+        const { call, done } = start();
+        call.hear({ captions: [{ id: 1, speaker: 'Others', text: 'Hello there.' }], hearsMeeting: true, hearsYou: true, gap: false });
+        vi.setSystemTime(Date.now() + 30 * 60_000);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(call.view().warning).toContain('Waiting for the recorder');
+        expect(call.hear({ captions: [], hearsMeeting: true, hearsYou: true, gap: false })).toBe(true);
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(call.view().status).toBe('taking_notes');
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await done).toMatchObject({ notice: expect.stringContaining('lost contact with the recorder'), notes: expect.stringContaining('Hello there.') });
+        expect(call.hear({ captions: [], hearsMeeting: true, hearsYou: true, gap: false })).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

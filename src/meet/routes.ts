@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { addRoutes, HttpError, ok, param, type Route } from '../http.js';
 import type { Roster } from '../multi-agent/roster.js';
 import type { Meetings } from './meetings.js';
+import { Recording } from './recording.js';
 
 const empty = z.strictObject({});
 // Rebuild the address from the code alone. Never open query strings, nicknames or redirect URLs.
@@ -17,6 +18,20 @@ export const JoinMeeting = z.strictObject({
 }).transform(({ link, useModel, replies, signedIn }) => ({
   code: codeOf(link), useModel, replies, signedIn,
 }));
+
+const RecordMeeting = z.strictObject({
+  consent: z.literal(true),
+  app: z.string().trim().min(1).max(200).nullable(),
+  useModel: z.boolean(),
+});
+const Heard = z.strictObject({
+  captions: z.array(z.strictObject({
+    id: z.number().int().positive(), speaker: z.enum(['You', 'Others']), text: z.string().max(20_000),
+  })).max(200),
+  hearsMeeting: z.boolean(),
+  hearsYou: z.boolean(),
+  gap: z.boolean(),
+});
 
 export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster) {
   const bot = (request: Parameters<Route[2]>[0]) => {
@@ -35,6 +50,20 @@ export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster
       const agent = bot(request);
       meetings.join(agent, start);
       return ok(meetings.view(agent.id), 202);
+    }],
+    ['POST', '/v1/meetings/bots/:bot/record', async (request) => {
+      const { app, useModel } = await request.body(RecordMeeting);
+      await request.canStoreText();
+      const agent = bot(request);
+      meetings.record(agent, { app, useModel });
+      return ok(meetings.view(agent.id), 202);
+    }],
+    ['POST', '/v1/meetings/bots/:bot/:id/captions', async (request) => {
+      const heard = await request.body(Heard);
+      await request.canStoreText();
+      const meeting = meetings.active(bot(request).id, param(request, 'id'));
+      if (!(meeting instanceof Recording) || !meeting.hear(heard)) throw new HttpError(409, 'This recording is over.');
+      return ok({});
     }],
     ['POST', '/v1/meetings/bots/:bot/sign-in', async (request) => {
       await request.body(empty);

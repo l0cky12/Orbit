@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use super::super::sound::BYTES_PER_SECOND;
 
 const FRAME_MS: usize = 24;
-pub(super) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
+pub(in crate::voice) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
 const ONSET_FRAMES: usize = 2;
 const PREROLL_FRAMES: usize = 6;
 /// Recognition starts here, so that its text is ready when the sentence turns out to be over.
@@ -19,7 +19,7 @@ const MAX_UTTERANCE_BYTES: usize = 24 * BYTES_PER_SECOND as usize;
 
 type Frame = [u8; FRAME_BYTES];
 
-pub(super) enum Detection {
+pub(in crate::voice) enum Detection {
     Started,
     /// A pause that may be the end. Then `Resumed` or `Ended` follows.
     Paused(Vec<u8>),
@@ -58,7 +58,7 @@ enum Phase {
     Speaking(Speaking),
 }
 
-pub(super) struct Detector {
+pub(in crate::voice) struct Detector {
     phase: Phase,
     noise: f64,
 }
@@ -70,7 +70,18 @@ impl Default for Detector {
 }
 
 impl Detector {
-    pub(super) fn frame(&mut self, frame: &Frame) -> Option<Detection> {
+    /// The words of a sentence that a stop cut off.
+    #[cfg(unix)]
+    pub(in crate::voice) fn finish(self) -> Option<Detection> {
+        match self.phase {
+            Phase::Speaking(speaking) if speaking.open.is_none() && speaking.voiced >= MIN_VOICED_FRAMES => {
+                Some(Detection::Ended { sound: Some(speaking.sound()), goes_on: speaking.goes_on })
+            }
+            _ => None,
+        }
+    }
+
+    pub(in crate::voice) fn frame(&mut self, frame: &Frame) -> Option<Detection> {
         let (rms, speech_band) = signal(frame);
         let voiced = speech_band && rms > (2.5 * self.noise).max(120.0);
         match &mut self.phase {

@@ -5,7 +5,9 @@ import type { Agent } from '../multi-agent/roster.js';
 import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
-import { Meeting, type News, type Result } from './meeting.js';
+import { Meeting, type News } from './meeting.js';
+import type { Result } from './recap.js';
+import { Recording } from './recording.js';
 
 type Options = {
   db: Db;
@@ -15,6 +17,7 @@ type Options = {
   logger: Logger;
 };
 type Start = { code: string; signedIn: boolean; replies: boolean; useModel: boolean };
+type Call = Meeting | Recording;
 type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
 const STOPPED = 'The meeting stopped unexpectedly. These notes may be incomplete.';
 const ACCOUNT_MS = 10 * 60_000;
@@ -23,7 +26,7 @@ const missing = () => new HttpError(404, 'This meeting is no longer available.')
 /** These notes never enter the Bot's chat, memory, workspace or shared pages. */
 export class Meetings {
   readonly #options: Options;
-  readonly #calls = new Map<string, { meeting: Meeting; done: Promise<void> }>();
+  readonly #calls = new Map<string, { meeting: Call; done: Promise<void> }>();
   readonly #logins = new Map<string, { controller: AbortController; done: Promise<void> }>();
   readonly #clearing = new Map<string, Promise<void>>();
   readonly #errors = new Map<string, string>();
@@ -112,6 +115,23 @@ export class Meetings {
       model: useModel ? () => providers.resolve(agent.selection) : null,
       checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
     });
+    return this.#follow(bot, meeting, news);
+  }
+
+  /** Notes of a call that the user is in. No Bot joins it. */
+  record(agent: Agent, { app, useModel }: { app: string | null; useModel: boolean }): string {
+    this.#idle(agent.id);
+    const { db, providers, secrets } = this.#options;
+    const recording: Recording = new Recording({
+      app, secrets, name: agent.name.replace(/\s+/g, ' ').trim().slice(0, 40),
+      model: useModel ? () => providers.resolve(agent.selection) : null,
+      checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, recording.id),
+    });
+    return this.#follow(agent.id, recording);
+  }
+
+  #follow(bot: string, meeting: Call, news?: { ended(result: Result): void }): string {
+    const { db } = this.#options;
     db.prepare('INSERT INTO meet_notes (id, bot, started_at) VALUES (?, ?, ?)').run(meeting.id, bot, meeting.startedAt);
     const done = meeting.run()
       .then((result) => {
@@ -134,7 +154,7 @@ export class Meetings {
     return meeting.id;
   }
 
-  #finish(meeting: Meeting, { notes, notice, summary }: Result) {
+  #finish(meeting: Call, { notes, notice, summary }: Result) {
     this.#options.db.prepare('UPDATE meet_notes SET notes = ?, summary = ?, notice = ?, finished_at = ? WHERE id = ?')
       .run(notes, Number(summary), notice, new Date().toISOString(), meeting.id);
   }
@@ -147,7 +167,7 @@ export class Meetings {
 
   beforeMove() {
     if (this.#calls.size || this.#logins.size) {
-      throw new HttpError(409, 'Leave Google Meet and close any Bot sign-in windows before moving to Skydocked Home.');
+      throw new HttpError(409, 'Leave Google Meet, stop any recording and close any Bot sign-in windows before moving to Skydocked Home.');
     }
   }
 

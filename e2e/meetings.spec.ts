@@ -247,9 +247,10 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
 });
 
 async function openDesktop(page: Page, system: string) {
-  await page.addInitScript(({ userAgent, call }) => {
+  await page.addInitScript(({ userAgent, call, saved }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
     let active: object | null = null;
+    let history: object[] = [];
     const callbacks = new Map<number, (value: unknown) => void>();
     let ready: Promise<void>;
     const hold = () => { ready = new Promise((resolve) => window.addEventListener("register-test-bots", () => resolve(), { once: true })); };
@@ -266,7 +267,23 @@ async function openDesktop(page: Page, system: string) {
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
       meeting: ({ action }: { action: { kind: string } }) => {
         if (action.kind === "join") active = call;
-        return { available: true, canSignIn: true, active, history: [] };
+        return { available: true, canSignIn: true, active, history };
+      },
+      list_playing_programs: () => Reflect.get(window, "programs") ?? [],
+      voice_status: () => ({ engine: { state: "missing", detail: "" }, installed: ["parakeet"] }),
+      start_meeting_recording: ({ options }: { options: { app: string | null; useModel: boolean } }) => {
+        Object.assign(window, { recordingOptions: options });
+        active = { ...call, code: "", chat: "off", status: "listening", recording: { app: options.app }, useModel: options.useModel };
+        return { available: true, canSignIn: true, active, history };
+      },
+      mute_meeting_recording: ({ muted }: { muted: boolean }) => {
+        active = { ...active, muted, status: "taking_notes", count: 1, recent: ["Others: We agreed on Friday."] };
+        return { available: true, canSignIn: true, active, history };
+      },
+      stop_meeting_recording: () => {
+        active = null;
+        history = [saved];
+        return { available: true, canSignIn: true, active, history };
       },
     };
     Object.assign(window, {
@@ -279,7 +296,7 @@ async function openDesktop(page: Page, system: string) {
         invoke: async (command: keyof typeof commands, args: never) => commands[command]?.(args) ?? null,
       },
     });
-  }, { userAgent: `Mozilla/5.0 (${system})`, call });
+  }, { userAgent: `Mozilla/5.0 (${system})`, call, saved });
   await page.goto("/");
   const header = page.locator(".chat-head");
   await expect(header.getByRole("button", { name: "Share" })).toBeVisible();
@@ -305,12 +322,14 @@ test("an open meeting dialog waits while its Bot starts over", async ({ page }) 
   await send("register-test-bots");
   await header.getByRole("button", { name: "Add meeting" }).click();
   const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await page.getByRole("button", { name: /to a Google Meet call instead/ }).click();
   await panel.getByLabel("Google Meet link").fill(link);
   await send("hold-test-bots");
   await startOver(page);
   await expect(panel.getByText(/getting this Bot ready/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
   await send("register-test-bots");
+  await page.getByRole("button", { name: /to a Google Meet call instead/ }).click();
   await expect(panel.getByLabel("Google Meet link")).toHaveValue("");
 });
 
@@ -321,6 +340,7 @@ test("the header follows a call that starts from an open dialog after Start over
   await page.evaluate(() => Object.assign(window, { refuseReset: true }));
   await startOver(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await page.getByRole("button", { name: /to a Google Meet call instead/ }).click();
   await panel.getByLabel("Google Meet link").fill(link);
   await panel.getByRole("checkbox", { name: /I have permission/ }).check();
   await panel.getByRole("button", { name: "Join meeting" }).click();
@@ -345,7 +365,38 @@ test("desktop meeting controls wait for registration and fit beside Share", asyn
     })).toBe(true);
   }
   await open.click();
+  await page.getByRole("button", { name: /to a Google Meet call instead/ }).click();
   await expect(page.getByLabel("Google Meet link")).toBeVisible();
+});
+
+test("record a call on this computer without a link, a preview or a Bot in the call", async ({ page }, info) => {
+  const header = await openDesktop(page, "X11; Linux x86_64");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await header.getByRole("button", { name: "Add meeting" }).click();
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  const program = panel.getByLabel("Where is the call?");
+  await expect(program).toHaveValue("");
+  await expect(panel).toContainText("including music");
+  // The browser appears once the call plays sound.
+  await page.evaluate(() => Object.assign(window, { programs: ["Spotify", "Chromium"] }));
+  await expect(program).toHaveValue("Chromium");
+  await expect(panel).toContainText("Muting yourself in the call does not mute this recording");
+  await page.screenshot({ path: info.outputPath("record.png") });
+  await panel.getByRole("button", { name: "Start recording" }).click();
+  await expect(panel).toContainText("Waiting for the first words");
+  expect(await page.evaluate(() => Reflect.get(window, "recordingOptions"))).toEqual({
+    app: "Chromium", useModel: false, microphones: [], engine: { runtime: "model", id: "parakeet", language: "" },
+  });
+  await expect(header.locator(".meet-open")).toHaveText("Recording");
+  await panel.getByRole("button", { name: "Mute my microphone here" }).click();
+  await expect(panel).toContainText("Others: We agreed on Friday.");
+  await expect(panel).not.toContainText("and your microphone");
+  await page.screenshot({ path: info.outputPath("recording.png") });
+  await panel.getByRole("button", { name: "Stop recording" }).click();
+  await expect(panel.locator(".meet-record")).toBeVisible();
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  await panel.getByRole("button", { name: /Send .* to a Google Meet call instead/ }).click();
+  await expect(panel.getByLabel("Google Meet link")).toBeVisible();
 });
 
 test("set up the browser from the meeting dialog, retry a failure and go on to join", async ({ page }) => {

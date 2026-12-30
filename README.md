@@ -120,9 +120,13 @@ For a fully local call, download both speech models, select an installed Ollama 
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
+## Take notes in a call
+
+Join the call on your Linux computer, open a local Bot’s chat, and choose **Add meeting**, then **Start recording**. Skydocked writes down what you and the others say, with a speech model on your computer, and keeps no audio. Nobody has to let a Bot in. Get everyone’s permission first, because they cannot see that you record. See [Record a call on this computer](docs/google-meet.md#record-a-call-on-this-computer).
+
 ## Send a Bot to Google Meet
 
-Open a local Bot’s chat, choose **Add meeting** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
+Open a local Bot’s chat, choose **Add meeting**, then **Send … to a Google Meet call instead**, and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
 
 The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
 

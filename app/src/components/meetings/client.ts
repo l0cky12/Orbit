@@ -1,8 +1,10 @@
-import type { MeetingAction, Meetings } from "../../core/meetings";
+import type { MeetingAction, Meetings, RecordMeeting } from "../../core/meetings";
+import { speechEngine } from "../../core/voice/config";
 import { createStore } from "../../lib/store";
 import { agentdCall } from "../../native/agentd-call";
 import { isNative, isSimulated, isWindows, shell, troubleOf } from "../../native/bridge";
 import { mode } from "../../ui/session";
+import { voiceOf } from "../../ui/voice";
 
 /** The desktop app for Windows runs an agentd without Google Meet. A browser on Windows can show an agentd on Linux. */
 export const localMeetings = mode.kind === "local" && !isSimulated && !(isNative && isWindows());
@@ -25,6 +27,15 @@ async function request<T>(bot: string, action: MeetingAction): Promise<T> {
   }
 }
 
+/** A meeting is never sent to a speech service, also when dictation uses one. */
+async function localEngine() {
+  const voice = { ...voiceOf(), engine: "local" as const };
+  if (voice.model) return speechEngine(voice);
+  const { installed: [model] } = await shell.voiceStatus(speechEngine(voice));
+  if (!model) throw new Error("Recording needs a speech model on this computer. Choose one in Settings under Voice.");
+  return speechEngine({ ...voice, model });
+}
+
 interface State {
   data: Meetings | null;
   error: string;
@@ -37,14 +48,14 @@ export function trackMeetings(bot: string) {
   let latest = 0;
   let timer: number | undefined;
   let watching = 0;
-  const refresh = async (action: MeetingAction = { kind: "overview" }) => {
+  const refresh = (action: MeetingAction = { kind: "overview" }) => run(() => request<Meetings>(bot, action), action.kind === "overview");
+  const run = async (work: () => Promise<Meetings>, read = false) => {
     if (state.get().busy) return;
-    const read = action.kind === "overview";
     const ticket = ++latest;
     clearTimeout(timer);
     if (!read) state.set({ busy: true, error: "" });
     try {
-      const data = await request<Meetings>(bot, action);
+      const data = await work();
       if (ticket === latest) state.set({ data, error: "", busy: false });
     } catch (error) {
       if (ticket === latest) state.set({ error: troubleOf(error), busy: false });
@@ -60,5 +71,11 @@ export function trackMeetings(bot: string) {
       if (--watching === 0) clearTimeout(timer);
     };
   };
-  return { state, watch, refresh, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
+  // The desktop app records and only sends the words to agentd, so these do not go through its meeting routes.
+  const record = (options: RecordMeeting) => run(async () => shell.startMeetingRecording(bot, {
+    ...options, engine: await localEngine(), microphones: voiceOf().microphones.map(({ id }) => id),
+  }));
+  const stopRecording = (id: string) => run(() => shell.stopMeetingRecording(bot, id));
+  const muteRecording = (id: string, muted: boolean) => run(() => shell.muteMeetingRecording(bot, id, muted));
+  return { state, watch, refresh, record, stopRecording, muteRecording, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
 }

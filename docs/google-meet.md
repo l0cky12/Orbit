@@ -1,6 +1,36 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser, which works in the background and shows no window. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Skydocked can take notes in two ways, both on a Linux computer:
+
+- [Record the call on this computer](#record-a-call-on-this-computer) if you are in it yourself. Nobody has to let a Bot in, and it works with any call that plays sound here.
+- [Send a Bot](#join-from-the-chat) if it should join without you or answer questions in the call. Google can refuse Bots.
+
+## Record a call on this computer
+
+You need the desktop app, `pactl` and `parec` from the PulseAudio tools, and a [speech model](#speech-model-for-recordings) on this computer.
+
+1. Tell everyone that you record, and get their permission. They cannot see it, because no Bot appears in the call.
+2. Join the call as usual, for example in your browser.
+3. Open a Bot’s conversation in Skydocked and choose **Add meeting**. **Where is the call?** picks a browser that plays sound. Check it, or choose **Everything this computer plays**.
+4. Turn on **Use the Bot’s model** if you want a written summary. It sends the transcript to the Bot’s model provider. Without it, Skydocked groups the words into notes on this computer.
+5. Choose **Start recording**. The button in the chat changes to **Recording**, and you can close the dialog.
+6. When the call ends, choose **Recording**, then **Stop recording**. Skydocked writes down the last words and saves the notes under **Past meetings**.
+
+The transcript has two speakers, **You** for the microphone and **Others** for the call. It does not tell the others apart, and it can mishear names and numbers.
+
+- Skydocked records all sound of the chosen program. Another browser tab that plays sound gets into the notes too.
+- Muting yourself in the call does not mute the recording. Choose **Mute my microphone here** for that. The call is still recorded.
+- Use headphones if you can. Skydocked removes the sound of the speakers from the microphone when PipeWire can do that. Otherwise the others can appear a second time as **You**.
+- The recording stops by itself after an hour in which nobody spoke, after eight hours, or when someone says the Bot’s name and “stop recording”.
+- Sound stays in memory until it is text. Skydocked saves no audio.
+
+### Speech model for recordings
+
+Recordings use the model from **Settings > Voice** that also writes down dictation. They never use a speech service, also when dictation does. If you have not chosen a model on this computer, Skydocked uses one that you downloaded.
+
+## Send a Bot to the call
+
+Use a local Bot. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser, which works in the background and shows no window. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
 
 ## Set up the browser
 
@@ -120,7 +150,9 @@ Use the [local daemon’s authentication header](reference.md#http-api). Skydock
 | POST | `/sign-in` | `{}` | Opens Chrome for the Bot. Wait for `signingIn` to become false. |
 | DELETE | `/profile` | | Removes the saved Google profile. |
 | POST | `/join` | `{link, consent, signedIn, replies, useModel}` | Returns 202 while the Bot requests entry. Check `active.status` for progress. |
-| POST | `/:id/leave` | `{}` | Cancels entry or leaves the call and saves notes. |
+| POST | `/record` | `{consent, app, useModel}` | Returns 202 and starts a record for a call on this computer. The daemon does not record. The desktop app sends the words. |
+| POST | `/:id/captions` | `{captions, hearsMeeting, hearsYou, gap}` | Adds words to a recording. Each caption is `{id, speaker, text}` with the speaker `You` or `Others`. A known `id` replaces that line. Send this at least every 40 seconds, also without captions. Returns 409 when the recording is over. |
+| POST | `/:id/leave` | `{}` | Cancels entry, leaves the call or ends the recording, and saves notes. |
 | POST | `/:id/mute` | `{muted}` | Stops or resumes the answers in a call that takes questions. |
 | POST | `/:id/skip-summary` | `{}` | Stops a pending summary and keeps the saved excerpts. |
 | GET | `/notes/:id` | | Returns `{notes, captions}` for a finished call. |
