@@ -16,6 +16,12 @@ Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@ex
 
 On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It uses X11 SHAPE and covers four pixels at the edges. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
+[Watch the 21-second Chromium test](directory/session.mp4) or inspect the [approval](directory/approval-2.png), [account change](directory/enabled.png) and [result after stopping and reloading](directory/reloaded.png).
+
+The recording starts at the local Python supervisor. A script supplied the goal, proposed two clicks and pressed **Allow once** for each. Skydocked moved the X11 pointer in Chrome for Testing on Xvfb. After Ctrl+Alt+Escape, the outline disappeared. Reloading the page confirmed that only Alex Lin was enabled. This exercise used no live service, model or chat client.
+
+To repeat the task, open [the disposable directory](directory/directory.html) from a local checkout in a fresh browser profile. Both accounts should start disabled. Choose **Entire desktop**, review the marked clicks on **View account** for Alex Lin and **Enable account**, then stop and reload. The page stores changes in that browser profile.
+
 ## Choose the smallest scope that works
 
 | Scope | What Skydocked receives and does | Limits |
