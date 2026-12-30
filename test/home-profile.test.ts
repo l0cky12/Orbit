@@ -1,4 +1,4 @@
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import type { Routine } from '../src/routines/routines.js';
 import { makeClockRig } from './clock-rig.js';
 import { call, makeHome, Session, startInProcess } from './helpers.js';
@@ -7,7 +7,7 @@ const path = '/v1/home/profile';
 const bot = {
   id: 'bee', name: 'Bee', instructions: 'Keep it short', selection: null,
   profile: {
-    id: 'bee', name: 'Bee', templateId: 'editor', about: 'Editor', shape: 'bean', color: 'purple', language: 'English',
+    id: 'bee', name: 'Bee', templateId: 'editor', photo: 'data:image/jpeg;base64,/9j/AA==', about: 'Editor', shape: 'bean', color: 'purple', language: 'English',
     tasks: [{ title: 'Draft', step: 'Polish', progress: 0.4 }], suggestions: [], voice: { name: 'Alice', speed: 1, source: 'kokoro', id: 'bf_alice' },
     computer: { state: 'awake', label: 'private-path' }, apps: { mail: true }, preview: 'private draft', unread: true, localToken: 'private-token',
   },
@@ -40,7 +40,7 @@ it('loads names, tasks and the same chat on another device without device permis
   const payload = { revision: 0, bots: [bot] };
   const saved = await api.call<Saved>('PUT', path, payload);
   expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: saved.revision });
-  expect(saved.bots[0]).toMatchObject({ ...bot, sessionId: saved.byBot.bee, profile: { templateId: 'editor', tasks: bot.profile.tasks, computer: { state: 'asleep' }, preview: '', routines: [] } });
+  expect(saved.bots[0]).toMatchObject({ ...bot, sessionId: saved.byBot.bee, profile: { templateId: 'editor', photo: bot.profile.photo, tasks: bot.profile.tasks, computer: { state: 'asleep' }, preview: '', routines: [] } });
   expect(JSON.stringify(saved)).not.toMatch(/private|apps|unread/);
   expect(await api.call('PUT', path, payload)).toEqual(saved);
   expect(await api.call('PUT', path, { revision: 1, bots: saved.bots })).toEqual(saved);
@@ -106,4 +106,26 @@ it('advances past an already recorded scheduled slot when the clock is reset', a
   open().tick(due);
   expect(slots(routine)).toEqual([due.toISOString()]);
   expect(routines.get(routine.id)?.nextRunAt).toBe('2031-07-18T10:02:00.000Z');
+});
+
+it('generates from the description only and rejects invalid pictures', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome({}, { OPENAI_API_KEY: 'example-openai-avatar-key' }));
+  const send = globalThis.fetch;
+  const image = '/9j/AA==';
+  const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    if (String(url) !== 'https://api.openai.com/v1/images/generations') return send(url, options);
+    return Response.json({ data: [{ b64_json: image }] });
+  });
+  try {
+    const generate = (prompt: string) => api.call('POST', '/v1/home/avatar', { prompt });
+    await expect(generate('  ')).rejects.toThrow();
+    expect(await generate('Red fox')).toEqual({ image });
+    expect(provider).toHaveBeenCalledWith('https://api.openai.com/v1/images/generations', expect.objectContaining({
+      body: expect.stringContaining('Red fox'),
+    }));
+    const profile = { ...bot.profile, photo: 'https://example.org/photo.jpg' };
+    await expect(api.call('PUT', path, { revision: 0, bots: [{ ...bot, profile }] })).rejects.toThrow();
+  } finally {
+    provider.mockRestore();
+  }
 });

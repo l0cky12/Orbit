@@ -94,6 +94,7 @@
     "allow-follow-routines",
     "allow-follow-run",
     "allow-forget-bot",
+    "allow-generate-avatar",
     "allow-get-permissions",
     "allow-google-overview",
     "allow-home-login",

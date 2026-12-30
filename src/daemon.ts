@@ -389,7 +389,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
   if (meetings) addMeetRoutes(server, meetings, team.roster);
-  addProfileRoutes(server, profile);
+  addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
   const url = await listen(server, config.port);
   const gateway = await startHomeGateway(owner, { url, token });

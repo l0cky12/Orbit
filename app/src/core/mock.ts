@@ -66,8 +66,8 @@ export interface SavedCopy {
   write(world: SavedWorld): void;
 }
 
-export const freshBot = (id: string, { name, shape, color, instructions, templateId, about = "", suggestions, voice = { name: "", speed: 1 } }: BotDraft): Bot => ({
-  id, name, shape, color, ...(instructions && { instructions }), ...(templateId && { templateId }), preview: "", about, routines: [], tasks: [],
+export const freshBot = (id: string, { name, shape, color, photo, instructions, templateId, about = "", suggestions, voice = { name: "", speed: 1 } }: BotDraft): Bot => ({
+  id, name, shape, color, ...(photo && { photo }), ...(instructions && { instructions }), ...(templateId && { templateId }), preview: "", about, routines: [], tasks: [],
   suggestions: suggestions ?? [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
   voice, language: "Auto-detect",
 });

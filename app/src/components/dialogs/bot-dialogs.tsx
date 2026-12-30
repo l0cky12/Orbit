@@ -18,7 +18,7 @@ import { DraftFace, LookPicker, useDraftLook, type Face } from "./look-picker";
 const findBot = (id: string) => core.snapshot().bots.find((bot) => bot.id === id);
 
 function CreateBot({ first, preset, repository }: { first: Face; preset: Partial<BotDraft>; repository?: string | undefined }) {
-  const { look, choices, choose } = useDraftLook(first);
+  const { look, choices, choose, busy, setBusy } = useDraftLook(first);
   const resetting = useStore(chatChange, (state) => state.pending === "reset");
   const [name, setName] = useState(preset.name ?? "");
   const input = useRef<HTMLInputElement>(null);
@@ -38,13 +38,13 @@ function CreateBot({ first, preset, repository }: { first: Face; preset: Partial
       />
       <div className="field">
         <span>Avatar</span>
-        <LookPicker look={look} onChoose={choose} />
+        <LookPicker look={look} onChoose={choose} busy={busy} setBusy={setBusy} />
       </div>
       {preset.about && <AreaField name="about" label="Description" defaultValue={preset.about} rows={2} maxLength={ABOUT_LIMIT} />}
       {preset.instructions && (
         <AreaField name="instructions" label="Instructions" defaultValue={preset.instructions} rows={5} maxLength={INSTRUCTIONS_LIMIT} />
       )}
-      <FormButtons confirm={resetting ? "Checking chats…" : "Create"} disabled={resetting || !name.trim()} />
+      <FormButtons confirm={resetting ? "Checking chats…" : "Create"} disabled={busy || resetting || !name.trim()} />
     </form>
   );
 }
@@ -65,14 +65,14 @@ export function openBotReview(design: BotDesign) {
 }
 
 function EditAvatar({ bot }: { bot: Bot }) {
-  const { look, choices, choose } = useDraftLook({ shape: bot.shape, color: bot.color });
+  const { look, choices, choose, busy, setBusy } = useDraftLook({ shape: bot.shape, color: bot.color, ...(bot.photo && { photo: bot.photo }) });
   return (
     <form method="dialog" onSubmit={() => core.updateBot({ botId: bot.id, patch: look })}>
       <DraftFace id={bot.id} look={look} choices={choices} />
       <div className="field">
-        <LookPicker look={look} onChoose={choose} />
+        <LookPicker look={look} onChoose={choose} busy={busy} setBusy={setBusy} />
       </div>
-      <FormButtons confirm="Save" />
+      <FormButtons confirm="Save" disabled={busy} />
     </form>
   );
 }

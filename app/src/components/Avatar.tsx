@@ -9,7 +9,7 @@ export const cssVars = (vars: Record<`--${string}`, string>): CSSProperties => v
 const EYES = [-12, 12];
 
 export interface AvatarProps {
-  bot: Pick<Look, "shape" | "color"> & { id: string; templateId?: string };
+  bot: Pick<Look, "shape" | "color" | "photo"> & { id: string; templateId?: string };
   size: string;
   state?: Mood;
   track?: boolean;
@@ -40,6 +40,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }:
         "--pace": `${(5.2 + seed * 3.4).toFixed(2)}s`,
       })}
     >
+      {bot.photo ? <img src={bot.photo} alt="" /> : (
       <svg viewBox="0 0 100 100">
         <g className="avatar-body">
           {ring && (
@@ -81,6 +82,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }:
           <circle cx="83" cy="50" r="11" />
         </g>
       </svg>
+      )}
       <span className="avatar-z" aria-hidden="true">
         <i>z</i>
         <i>z</i>

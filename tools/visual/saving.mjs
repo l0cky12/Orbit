@@ -1307,6 +1307,72 @@ check("a new Bot does not wait for a conversation to load", async (t) => {
 
 const shapes = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).dataset.shape)`);
 const tones = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).style.getPropertyValue("--tone"))`);
+check("AI avatar previews a result and keeps it on failure", async (t) => {
+  await t.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = (path, options) => {
+      if (path !== "/v1/home/avatar") return send(path, options);
+      if (options.body !== JSON.stringify({ prompt: "Red fox" })) return Response.json({ error: "Try again" }, { status: 502 });
+      const canvas = document.createElement("canvas");
+      return Response.json({ image: canvas.toDataURL("image/jpeg").split(",")[1] });
+    };
+  })()`);
+  await t.act("edit-avatar");
+  await t.click(".picture-options [aria-expanded]");
+  await t.click(".picture-prompt textarea");
+  await t.type("Red fox");
+  await t.click(".picture-prompt button");
+  await t.until('document.querySelector(".create-face img")?.naturalWidth === 256');
+  await t.click(".picture-prompt textarea");
+  await t.type("!");
+  await t.click(".picture-prompt button");
+  await t.see(".picture-picker [role=alert]", "Try again");
+  await submit(t);
+  await reload(t);
+  await t.until('document.querySelector("#details .avatar img")?.naturalWidth === 256');
+}, { query: "theme=dark&demo&agentd" });
+check("photo avatars survive creation, cancel, replacement and removal", async (t) => {
+  async function upload(color) {
+    const before = await t.evaluate('document.querySelector(".create-face img")?.src ?? ""');
+    await t.evaluate(`(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 600;
+      canvas.getContext("2d").fillStyle = "${color}";
+      canvas.getContext("2d").fillRect(0, 0, 600, 150);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve));
+      const files = new DataTransfer();
+      files.items.add(new File([blob], "face.png", { type: blob.type }));
+      const input = document.querySelector('dialog[open] input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await t.until(`document.querySelector(".create-face img")?.src !== ${js(before)}`);
+    await t.until('document.querySelector(".create-face img")?.naturalWidth === 256 && !document.querySelector("dialog[open] [type=submit]").disabled');
+    return t.evaluate('document.querySelector(".create-face img").src');
+  }
+  const current = 'document.querySelector(\'#sidebar [aria-current="true"] .avatar img\')';
+  await t.act("create-bot");
+  await fill(t, "name", "Photo");
+  const first = await upload("red");
+  if (!first.startsWith("data:image/jpeg;base64,") || first.length > 24000) throw new Error("Invalid thumbnail");
+  await submit(t);
+  await reload(t);
+  await t.until(`${current}?.src === ${js(first)}`);
+  await t.act("edit-avatar");
+  await upload("blue");
+  await cancel(t);
+  equal(await t.evaluate(`${current}.src`), first, "cancelled photo");
+  await t.act("edit-avatar");
+  const next = await upload("green");
+  await submit(t);
+  await reload(t);
+  await t.until(`${current}?.src === ${js(next)}`);
+  await t.act("edit-avatar");
+  await t.click(".picture-options button:first-child");
+  await submit(t);
+  await reload(t);
+  await t.until('document.querySelector(\'#sidebar [aria-current="true"] .avatar svg\')');
+});
 check("a new shape and color show in every place and survive a reload", async (t) => {
   await t.act("edit-avatar");
   await t.click(`${OPEN_DIALOG} [data-shape="kite"]`);

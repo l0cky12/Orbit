@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import type { ApiKeys } from '../api-keys.js';
 import type { ChatTasks } from '../chat-tasks.js';
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
@@ -20,6 +21,7 @@ const MAX_PROFILE_BYTES = 8 * 1024 * 1024;
 
 function botSchema(selection: z.ZodType<Selection>) {
   const preferences = z.object({
+    photo: z.string().max(24000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/).optional(),
     shape: z.enum(['pebble', 'clover', 'trefoil', 'petal', 'ripple', 'tile', 'gem', 'drop', 'bean', 'crest', 'nova', 'drift', 'kite']),
     color: z.enum(['white', 'brown', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'grey']),
     about: z.string(),
@@ -150,9 +152,16 @@ export class HomeProfile {
   }
 }
 
-export function addProfileRoutes(server: Server, profile: HomeProfile) {
+export function addProfileRoutes(server: Server, profile: HomeProfile, keys: ApiKeys) {
   const Update = z.strictObject({ revision: z.int().nonnegative(), bots: profile.bots });
   addRoutes(server, [
+    ['POST', '/v1/home/avatar', async (request) => {
+      const { prompt } = await request.body(z.strictObject({ prompt: z.string().trim().min(1).max(600) }));
+      const key = keys.find({ kind: 'openai', apiKeyName: 'OPENAI_API_KEY' });
+      if (!key) throw new HttpError(409, 'Add an OpenAI API key in Settings to generate a picture.');
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
+      return ok(await generateAvatar(prompt, key.value, signal));
+    }],
     ['GET', '/v1/home/revision', () => ok({ revision: profile.revision() })],
     ['GET', '/v1/home/profile', () => ok(profile.read())],
     ['PUT', '/v1/home/profile', async (request) => {
@@ -161,4 +170,21 @@ export function addProfileRoutes(server: Server, profile: HomeProfile) {
       return ok(profile.save(revision, bots));
     }],
   ]);
+}
+
+async function generateAvatar(prompt: string, key: string, signal: AbortSignal) {
+  const failed = new HttpError(502, 'OpenAI could not generate a picture. Check your API access or try another description.');
+  const response = await fetch('https://api.openai.com/v1/images/generations', {
+    method: 'POST', redirect: 'error', signal,
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: 'gpt-image-1.5', size: '1024x1024', quality: 'low', output_format: 'jpeg',
+      prompt: `Create a square profile picture. Center the subject for a circular crop. No lettering. ${prompt}`,
+    }),
+  }).catch(() => { throw failed; });
+  if (!response.ok) throw failed;
+  const result = z.object({ data: z.tuple([z.object({ b64_json: z.string().max(8_000_000).regex(/^\/9j\/[A-Za-z0-9+/]+=*$/) })]) })
+    .safeParse(await response.json().catch(() => null));
+  if (!result.success) throw failed;
+  return { image: result.data.data[0].b64_json };
 }
