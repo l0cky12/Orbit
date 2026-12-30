@@ -72,7 +72,7 @@ function above(bots: readonly Placed[], members: readonly Placed[], after: strin
   return bots.slice(0, at + 1).findLast(({ id }) => members.some((member) => member.id === id))?.id ?? null;
 }
 
-/** Call it before a Bot is deleted. Afterwards nothing says where the Bot was, and the rooms under it would lose their place. */
+/** Use the Bot order from before deletion and the latest room layout, including moves made while waiting. */
 export function withoutBot(bots: readonly Bot[], layout: SidebarLayout, botId: string): SidebarLayout {
   const bot = bots.find(({ id }) => id === botId);
   const members = bots.filter((other) => other.id !== botId && !other.hidden && !isPinned(other) && (other.section ?? "") === (bot?.section ?? ""));

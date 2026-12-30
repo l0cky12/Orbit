@@ -28,7 +28,8 @@ export function decide(manifest: Manifest | null, client: Client): Decision {
   if (!gt(version, client.currentVersion)) return { kind: 'current' };
 
   const platform = `${client.target}-${client.arch}`;
-  const build = platforms[`${platform}-${client.bundleType}`] ?? platforms[platform];
+  const bundle = client.bundleType === undefined ? undefined : platforms[`${platform}-${client.bundleType}`];
+  const build = bundle ?? platforms[platform];
   if (!build) return { kind: 'no-build' };
 
   const included = rollout === 100 || (client.bucket !== null && client.bucket < rollout);

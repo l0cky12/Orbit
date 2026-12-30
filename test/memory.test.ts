@@ -189,7 +189,7 @@ describe('all-scopes UI search', () => {
 
     expect(store.search({}, null)).toEqual([shared]);
     expect(store.search({}, 'other')).toEqual([shared]);
-    expect(store.searchFrom({}, 'pip', { isGoogle: () => true, withhold: true })).toEqual({ memories: [], google: false });
+    expect(store.search({}, 'pip')).toEqual([shared, privateFact]);
     expect(store.section('other')).not.toContain('heron');
     expect(reads).toHaveBeenCalledTimes(5);
   });

@@ -478,7 +478,7 @@ impl Message<'_> {
 pub enum FollowUpAction {
     Read,
     Enqueue { id: String, text: String, selection: Option<Selection> },
-    Edit { id: String, text: String },
+    Edit { id: String, text: String, revision: String },
     Cancel { id: String },
     SetPaused { paused: bool },
 }
@@ -579,7 +579,11 @@ impl Client {
     }
 
     pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
-        accepted(self.request(reqwest::Method::GET, path)?.send().await?).await
+        // Bound headers and rejection details only. A successful body has its own idle timeout.
+        let request = self.request(reqwest::Method::GET, path)?;
+        timeout(ANSWER_WITHIN, async { accepted(request.send().await?).await })
+            .await
+            .map_err(|_| ApiError::Unreachable("agentd did not open the event stream in time".into()))?
     }
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
@@ -701,7 +705,7 @@ impl Client {
                 }
                 (Method::POST, path(None), Some(body))
             }
-            FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+            FollowUpAction::Edit { id, text, revision } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text, "revision": revision }))),
             FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
             FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
         };

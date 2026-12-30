@@ -17,6 +17,10 @@ try:
                 time.sleep(0.02)
             with (home / "input.log").open("a") as log:
                 print("end", time.time(), file=log)
+            # Dictation stops the recorder. Don't vary its trailing silence with key timing.
+            if (home / "dictation-fixture").exists():
+                while True:
+                    time.sleep(1)
         sys.stdout.buffer.write(bytes(640))
         sys.stdout.buffer.flush()
         time.sleep(0.02)

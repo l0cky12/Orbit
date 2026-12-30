@@ -95,7 +95,10 @@
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 176)}px`;
     const form = $("composer");
-    form.classList.toggle("has-text", Boolean(input.value.trim()));
+    const hasText = Boolean(input.value.trim());
+    form.classList.toggle("has-text", hasText);
+    form.querySelector(".voice-button").disabled = hasText;
+    form.querySelector(".send-button").disabled = !hasText;
     form.classList.toggle("is-tall", input.scrollHeight > 30);
     $("chat").style.setProperty("--dock-grow", `${$("dock").offsetHeight - Orbit.dockBase()}px`);
   };
@@ -162,16 +165,15 @@
   function matches(query) {
     const found = [];
     if (!query) return found;
-    const needle = query.toLowerCase();
+    const pattern = new RegExp(query.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&"), "giu");
     const walker = document.createTreeWalker($("messages"), NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (!node.parentElement.closest(".bubble, .card-title, .option-label")) continue;
-      const hay = node.data.toLowerCase();
-      for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) {
+      for (const match of node.data.matchAll(pattern)) {
         const range = new Range();
-        range.setStart(node, at);
-        range.setEnd(node, at + needle.length);
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
         found.push(range);
       }
     }
@@ -196,6 +198,11 @@
       $("find-input").focus();
     }
     const ranges = matches(find.query);
+    if (find.messageId) {
+      const target = ranges.findIndex((range) => range.startContainer.parentElement.closest("[data-id]")?.dataset.id === find.messageId);
+      if (target >= 0) find.index = target;
+      delete find.messageId;
+    }
     const index = ranges.length ? ((find.index % ranges.length) + ranges.length) % ranges.length : -1;
     $("find-count").textContent = find.query ? (ranges.length ? `${index + 1}/${ranges.length}` : "No matches") : "";
     if (globalThis.Highlight) {

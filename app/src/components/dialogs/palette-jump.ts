@@ -64,7 +64,7 @@ export const foundInAgentd = ({ hits }: FoundMessages, bots: readonly Bot[]) =>
 const COVERED = { top: 120, bottom: 130 };
 const HIGHLIGHT_MS = 2000;
 
-let endHighlight = () => {};
+let endHighlight: (() => void) | undefined;
 
 export function jumpToMessage(itemId: string) {
   const el = scroller();
@@ -74,12 +74,13 @@ export function jumpToMessage(itemId: string) {
   const spare = el.clientHeight - COVERED.top - COVERED.bottom - box.height;
   jumpBy(el, box.top - COVERED.top - Math.max(0, spare / 2));
 
-  endHighlight();
+  endHighlight?.();
   message.dataset.jumped = "";
-  const timer = setTimeout(() => endHighlight(), HIGHLIGHT_MS);
+  const timer = setTimeout(() => endHighlight?.(), HIGHLIGHT_MS);
   endHighlight = () => {
     clearTimeout(timer);
     delete message.dataset.jumped;
+    endHighlight = undefined;
   };
   return message;
 }

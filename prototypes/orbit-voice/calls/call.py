@@ -33,14 +33,24 @@ def starts():
     return [float(line) for line in log.read_text().split()] if log.exists() else []
 
 
-def say(name):
-    """Queues a recording. Returns when its last voiced sample reached the app."""
-    sound, before = pcm(name), len(starts())
+def queue(name, sound, limit=10):
+    """Return the recorder timestamp for the first sample or fail if capture stopped."""
+    before = len(starts())
+    deadline = time.monotonic() + limit
     (home / "queued").write_bytes(sound)
     (home / "queued").rename(home / "next.pcm")
-    while len(starts()) == before:
+    while time.monotonic() < deadline:
+        times = starts()
+        if len(times) > before:
+            return times[before]
         time.sleep(0.005)
-    return starts()[before] + voiced_until(sound)
+    raise TimeoutError(f"Recorder did not consume {name} within {limit}s in {home}")
+
+
+def say(name):
+    """Return the timestamp of the last voiced sample."""
+    sound = pcm(name)
+    return queue(name, sound) + voiced_until(sound)
 
 
 class Speaker:
@@ -53,8 +63,8 @@ class Speaker:
 
     def blocks(self, limit):
         """(time, loud) for each 10 ms block."""
-        until, rest = time.time() + limit, ""
-        while time.time() < until:
+        until, rest = time.monotonic() + limit, ""
+        while time.monotonic() < until:
             line = self.stream.readline()
             if not line.endswith("\n"):
                 rest += line
@@ -63,6 +73,41 @@ class Speaker:
             at, _, peak = (rest + line).split()
             rest = ""
             yield float(at), int(peak) > LOUD
+
+    def interrupt(self, sound):
+        onset = next((i / 32000 for i in range(0, len(sound) - 319, 320)
+                      if max(map(abs, array.array("h", sound[i : i + 320]))) > LOUD), None)
+        if onset is None:
+            raise ValueError("stop recording has no speech")
+        first = None
+        for at, loud in self.blocks(20):
+            if loud:
+                if first is None:
+                    first = at
+                if at - first >= 0.6 and time.time() - at < 0.05:
+                    last = at
+                    break
+        else:
+            raise TimeoutError(f"No active playback to interrupt in {home}")
+
+        began = queue("stop", sound) + onset
+        # The stop clip starts with silence. Check that the answer was still
+        # audible at speech onset, then require 300 ms of quiet monitor data.
+        quiet = 0
+        for at, loud in self.blocks(3):
+            if at < began:
+                if loud:
+                    last = at
+                continue
+            if last < began - 0.05:
+                raise RuntimeError(f"Playback ended before interruption in {home}")
+            if loud:
+                last, quiet = at, 0
+            else:
+                quiet += 1
+                if quiet >= 30:
+                    return max(0, last - began)
+        raise TimeoutError(f"No sustained silence after interruption in {home}")
 
     def reply(self, limit=40, quiet=1.0):
         first = last = None
@@ -106,7 +151,10 @@ def is_blue(point):
 BUTTON = (1131, 781)  # Beside the icon of the call button: blue before a call, and the red end button during one.
 
 
-def begin(ready=3):
+def begin(ready=3, *, recordings):
+    missing = sorted({f"{name}.wav" for name in recordings if not (lab / "said" / f"{name}.wav").is_file()})
+    if missing:
+        raise FileNotFoundError(f"Run said.py first. Missing from {lab / 'said'}: {', '.join(missing)}")
     until("the chat to open", lambda: is_blue(BUTTON))
     time.sleep(1)
     click(CALL)

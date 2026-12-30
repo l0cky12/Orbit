@@ -29,7 +29,9 @@ const phone: Phone = {
   async show({ title, body, link, sessionId, collapseId }) {
     await Notifications.scheduleNotificationAsync({ identifier: collapseId, content: { title, body, sound: true, data: { link, sessionId } }, trigger: null });
   },
-  watch: () => BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES }),
+  async watch() {
+    if (!(await TaskManager.isTaskRegisteredAsync(TASK))) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
+  },
   async unwatch() {
     if (await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK);
     await Notifications.unregisterForNotificationsAsync();

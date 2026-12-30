@@ -4,8 +4,9 @@ import type { DraftCard, DraftCards } from './cards.js';
 import { Draft, DraftCardProblem } from './draft.js';
 import { FollowUpAction } from './follow-ups.js';
 
-const SaveBody = z.strictObject({ changes: z.record(z.string(), z.string()) });
-const SendBody = z.strictObject({ draft: Draft, revision: z.number().int().nonnegative() });
+const Revision = z.strictObject({ revision: z.int().nonnegative() });
+const SaveBody = Revision.extend({ changes: z.record(z.string(), z.string()) });
+const SendBody = Revision.extend({ draft: Draft });
 
 const STATUS: Record<DraftCardProblem['kind'], number> = { missing: 404, invalid: 400, outdated: 409 };
 
@@ -36,8 +37,8 @@ export const draftCardRoutes = (cards: DraftCards): Route[] => [
     '/v1/draft-cards/:id',
     async ({ params: { id = '' }, body, canStoreText }) => {
       await canStoreText();
-      const { changes } = await body(SaveBody);
-      return answer(() => cards.save(id, changes));
+      const { changes, revision } = await body(SaveBody);
+      return answer(() => cards.save(id, changes, revision));
     },
   ],
   [
@@ -58,5 +59,12 @@ export const draftCardRoutes = (cards: DraftCards): Route[] => [
       return answer(() => cards.send(id, draft, revision));
     },
   ],
-  ['POST', '/v1/draft-cards/:id/discard', ({ params: { id = '' } }) => answer(() => cards.discard(id))],
+  [
+    'POST',
+    '/v1/draft-cards/:id/discard',
+    async ({ params: { id = '' }, body }) => {
+      const { revision } = await body(Revision);
+      return answer(() => cards.discard(id, revision));
+    },
+  ],
 ];

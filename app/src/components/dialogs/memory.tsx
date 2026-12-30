@@ -4,7 +4,7 @@ import { doneIn, factCount, troubleIn, type Outcome } from "../../core/memories/
 import { countEntries, exportMemories, readMemoryFile, type ImportEntry } from "../../core/memories/transfer";
 import { CATEGORY_NAMES, MEMORY_CATEGORIES, type Memory as SavedMemory, type MemoryCategory } from "../../core/memories/types";
 import { troubleOf } from "../../native/bridge";
-import { saveFile } from "../../ui/actions";
+import { saveTransfer } from "./export-parts";
 import { memories, useMemories } from "../../ui/memories";
 import { useWorld } from "../../ui/session";
 import { toast } from "../../ui/overlay-state";
@@ -21,6 +21,7 @@ function AddFact() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     const form = event.currentTarget;
     const typed = new FormData(form);
     const text = textIn(typed, "fact").trim();
@@ -41,10 +42,10 @@ function AddFact() {
     <form className="memory-add" onSubmit={(event) => void onSubmit(event)}>
       <Section title="Add a fact">
         <div className="memory-fields">
-          <Field label="Fact" name="fact" maxLength={500} required />
-          <Field label="Who or what it is about (optional)" name="subject" maxLength={80} />
+          <Field label="Fact" name="fact" maxLength={500} disabled={busy} required />
+          <Field label="Who or what it is about (optional)" name="subject" maxLength={80} disabled={busy} />
         </div>
-        <PickRow label="Category" name="memory-category" choices={CATEGORY_CHOICES} value={category} onPick={setCategory} />
+        <PickRow label="Category" name="memory-category" disabled={busy} choices={CATEGORY_CHOICES} value={category} onPick={setCategory} />
         <Row label="Don't save passwords, keys or card numbers">
           <button className="pill is-solid" disabled={busy}>Save fact</button>
         </Row>
@@ -296,7 +297,7 @@ export function Memory() {
                   Select
                 </button>
                 <button className="pill is-quiet" data-memory-tool="duplicates" onClick={() => void findDuplicates()}>Find duplicates</button>
-                <button className="pill is-quiet" data-memory-tool="export" disabled={!shown?.length} onClick={() => shown && saveFile(exportMemories(shown, new Date()))}>
+                <button className="pill is-quiet" data-memory-tool="export" disabled={!shown?.length} onClick={() => shown && saveTransfer(exportMemories(shown, new Date()))}>
                   <Icon name="download" size={15} />
                   {isFiltered ? "Export shown" : "Export all"}
                 </button>

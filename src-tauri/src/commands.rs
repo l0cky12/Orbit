@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -12,7 +12,7 @@ use tauri::{
 };
 
 use crate::{
-    Followed, Shell,
+    Shell,
     agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
     browser::{BrowserAction, BrowserView, SiteLogins},
@@ -22,7 +22,7 @@ use crate::{
     desktop::{Action, Desktop},
     draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
-    google::{GoogleOverview, GoogleSharing},
+    google::GoogleOverview,
     hardware::{self, Hardware},
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
@@ -44,7 +44,8 @@ use crate::{
     skills::{PackAction, PulledSkills, Skill, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
-    spoken::{PlaybackProvider, Transcript},
+    spoken::{PlaybackProvider, Preparation, Transcript},
+    subscriptions::Followed,
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
@@ -139,9 +140,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_browser,
         follow_routines,
         follow_run,
+        unfollow,
         forget_bot,
         google_overview,
-        google_sharing,
         hide_quick_chat,
         home_login,
         home_move_follow_ups,
@@ -157,6 +158,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_update,
         installed_version,
         kokoro_installed,
+        prepare_cleanup,
         prepare_kokoro,
         list_dictionary,
         list_library_files,
@@ -224,7 +226,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_routine_suggestion_settings,
         rename_google_account,
         set_google_default,
-        set_google_sharing,
         set_obsidian_skills,
         set_open_at_login,
         set_slack_delivery,
@@ -338,8 +339,8 @@ async fn download_bot_template(id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn load_documents(connection: State<'_, Arc<Connection>>) -> Answer<BTreeMap<String, String>> {
-    Ok(connection.documents.load()?)
+async fn load_documents(connection: State<'_, Arc<Connection>>) -> Answer<crate::store::LoadedDocuments> {
+    Ok(connection.documents.load_for_window()?)
 }
 
 #[tauri::command]
@@ -352,11 +353,13 @@ async fn remove_document(connection: State<'_, Arc<Connection>>, key: String) ->
     Ok(connection.documents.remove(&key)?)
 }
 
-fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) {
-    let task = async_runtime::spawn(work);
-    if let Some(earlier) = shell.follows.lock().unwrap().insert((window.label().to_owned(), followed), task) {
-        earlier.abort();
-    }
+fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) -> String {
+    shell.follows.begin(window.label(), followed, work)
+}
+
+#[tauri::command]
+fn unfollow(window: WebviewWindow, shell: State<'_, Shell>, subscription: String) {
+    shell.follows.stop(window.label(), Some(&subscription));
 }
 
 fn decision(allow: bool) -> Decision {
@@ -364,12 +367,11 @@ fn decision(allow: bool) -> Decision {
 }
 
 #[tauri::command]
-async fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, updates: Channel<Update>) -> Answer {
+fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, updates: Channel<Update>) -> String {
     let client = shell.client.clone();
     begin(&window, &shell, Followed::Bot(bot_id.clone()), async move {
         follow_bot(&client, &bot_id, |update| drop(updates.send(update))).await;
-    });
-    Ok(())
+    })
 }
 
 #[tauri::command]
@@ -412,12 +414,11 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: String, updates: Channel<Update>) -> Answer {
+fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: String, updates: Channel<Update>) -> String {
     let client = shell.client.clone();
     begin(&window, &shell, Followed::Run(session_id.clone()), async move {
         follow_one_run(&client, &session_id, |update| drop(updates.send(update))).await;
-    });
-    Ok(())
+    })
 }
 
 client_commands! {
@@ -448,6 +449,7 @@ client_commands! {
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
     remove_dictionary_word(word: String) -> Answer => remove_word(&word);
     clean_transcript(spoken: Transcript) -> Answer<String> => clean_transcript(&spoken);
+    prepare_cleanup(cleanup: Preparation) -> Answer => prepare_cleanup(&cleanup);
 }
 
 #[tauri::command]
@@ -478,10 +480,10 @@ client_commands! {
 client_commands! {
     draft_card(id: String) -> Answer<DraftCard> => draft_card(&id);
     follow_up_draft_card(id: String, action: Value) -> Answer<DraftCard> => follow_up_draft_card(&id, action);
-    save_draft_card(id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> => save_draft_card(&id, &changes);
+    save_draft_card(id: String, changes: BTreeMap<String, String>, revision: u64) -> Answer<DraftCard> => save_draft_card(&id, &changes, revision);
     review_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => review_draft_card(&id, &draft, revision);
     send_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => send_draft_card(&id, &draft, revision);
-    discard_draft_card(id: String) -> Answer<DraftCard> => discard_draft_card(&id);
+    discard_draft_card(id: String, revision: u64) -> Answer<DraftCard> => discard_draft_card(&id, revision);
 }
 
 #[tauri::command]
@@ -660,19 +662,11 @@ client_commands! {
     back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
     restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
     google_overview() -> Answer<GoogleOverview> => google();
-    google_sharing() -> Answer<GoogleSharing> => google_sharing();
-    set_google_sharing(recipient: String, allowed: bool) -> Answer<GoogleSharing> => set_google_sharing(&recipient, allowed);
 }
 
 #[tauri::command]
-async fn start_google_login(
-    shell: State<'_, Shell>,
-    service: String,
-    account: Option<String>,
-    attempt: String,
-    share_with: Option<String>,
-) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt, share_with.as_deref()).await?;
+async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
         windows::open_google_sign_in(page)
             .await
@@ -750,16 +744,17 @@ async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop)
 }
 
 #[tauri::command]
-async fn looking_at(shell: State<'_, Shell>, bot_id: String) -> Answer {
-    *shell.in_quick_chat.lock().unwrap() = Some(bot_id);
+fn looking_at(shell: State<'_, Shell>, bot_id: Option<String>) -> Answer {
+    *shell.in_quick_chat.lock().unwrap() = bot_id;
     Ok(())
 }
 
 #[tauri::command]
 async fn notify(app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
-    let quick_chat_focused = app.get_webview_window(QUICK_CHAT).is_some_and(|window| window.is_focused().unwrap_or(false));
-    let seen = quick_chat_focused && shell.in_quick_chat.lock().unwrap().as_ref() == Some(&notice.thread_id);
-    if seen {
+    let focused = app
+        .get_webview_window(QUICK_CHAT)
+        .is_some_and(|window| window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false));
+    if !crate::quick_chat::should_notify(focused, shell.in_quick_chat.lock().unwrap().as_deref(), &notice.thread_id) {
         return Ok(());
     }
     shell.notifier.show(notice).await.map_err(|error| ApiError::Refused(error.to_string()))
@@ -953,7 +948,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
 
 #[tauri::command]
 async fn detect_hardware() -> Answer<Hardware> {
-    Ok(hardware::detect(Path::new("/")))
+    Ok(hardware::current())
 }
 
 #[tauri::command]

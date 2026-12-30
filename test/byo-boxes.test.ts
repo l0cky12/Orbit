@@ -99,8 +99,32 @@ describe.each(['fly', 'hetzner'] as const)('a box on %s', (cloud) => {
   it('is not created when a cloud server cannot download the image', async () => {
     const { boxes, clouds } = await signedIn(cloud);
     clouds.imageIsPublic = false;
-    await expect(boxes.create(cloud, SPECS[cloud])).rejects.toMatchObject({ kind: 'image_missing', message: expect.stringContaining('Nothing was created') });
+    const refused = await boxes.create(cloud, SPECS[cloud]).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ kind: 'image_missing', message: expect.stringContaining('Nothing was created') });
+    expect(refused).toMatchObject({ message: expect.stringContaining('missing or private') });
     expect(clouds.changes()).toEqual([]);
+  });
+
+  it.each([
+    ['its sign-in is rate limited', '/token', 429],
+    ['its sign-in is down', '/token', 503],
+    ['its sign-in gives no token', '/token', 200],
+    ['the image is rate limited', '/v2/', 429],
+    ['the image cannot be looked up', '/v2/', 500],
+    ['its sign-in gives an empty token', '/token', 200, { token: ' ' }],
+  ])('says to try again, not that the image is private, when %s', async (_, path, status, body?: object) => {
+    const { boxes, clouds } = await signedIn(cloud);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname.startsWith(path) ? { status, body } : undefined);
+    const refused = await boxes.create(cloud, SPECS[cloud]).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ kind: 'unreachable', message: expect.stringMatching(/ghcr\.io.*Nothing was created.*Try again/) });
+    expect(refused).not.toMatchObject({ message: expect.stringContaining('private') });
+    expect(clouds.changes()).toEqual([]);
+  });
+
+  it('is created when the registry calls its token access_token', async () => {
+    const { boxes, clouds } = await signedIn(cloud);
+    clouds.intercept = ({ url }) => (url.host === 'ghcr.io' && url.pathname === '/token' ? { status: 200, body: { access_token: 'pull' } } : undefined);
+    expect(await boxes.create(cloud, SPECS[cloud])).toMatchObject({ name: 'dev' });
   });
 
   it('is created once when the user asks twice at the same time', async () => {
@@ -221,6 +245,30 @@ describe('Fly.io', () => {
 });
 
 describe('Hetzner', () => {
+  it('lists each matching server once across pages and reports a later page failure', async () => {
+    const { clouds, provider } = await signedIn('hetzner');
+    const server = (id: number, name: string, host = name) => ({
+      id, status: 'running', server_type: { name: 'cx23' }, location: { name: 'nbg1' },
+      labels: { 'orbit-box': name, 'orbit-host': `orbit-box-${host}-1234abcd` },
+    });
+    const last = server(1, 'zulu');
+    const pages: string[] = [];
+    let fail = false;
+    clouds.intercept = ({ url }) => {
+      const page = url.searchParams.get('page') ?? '1';
+      pages.push(page);
+      if (url.searchParams.get('label_selector') !== 'orbit-box' || url.searchParams.get('per_page') !== '50') return { status: 400 };
+      if (page === '1') return { status: 200, body: { servers: [last, server(2, 'other', 'wrong')], meta: { pagination: { next_page: 2 } } } };
+      if (fail || page !== '2') return { status: 503 };
+      return { status: 200, body: { servers: [last, server(3, 'alpha'), server(4, 'wrong', 'other')], meta: { pagination: { next_page: null } } } };
+    };
+    expect((await provider.listBoxes()).map(({ name }) => name)).toEqual(['alpha', 'zulu']);
+    expect(pages).toEqual(['1', '2']);
+    fail = true;
+    await expect(provider.listBoxes()).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('HTTP 503') });
+    expect(pages).toEqual(['1', '2', '1', '2']);
+  });
+
   const cloudInitOf = (clouds: FakeClouds) => {
     const [header, ...rest] = (clouds.servers[0]?.userData ?? '').split('\n');
     expect(header).toBe('#cloud-config');

@@ -1,19 +1,20 @@
 """Turn after turn: the time from the caller's last voiced sample to the first sound of the answer, split by stage."""
 import json, statistics, sys, time
 from call import *
+from phrases import turn_names
 
 count = int(sys.argv[1])
-said = ["hear", "pack", "name", "rain", "dry"]
+said = turn_names(count)
 offline = os.environ.get("OFFLINE_MODEL")
-begin(float(sys.argv[2]) if len(sys.argv) > 2 else 6)
+begin(float(sys.argv[2]) if len(sys.argv) > 2 else 6, recordings=said)
 speaker, rows = Speaker(), []
 with (home / "turns.jsonl").open("w") as out:
-    for turn in range(count):
+    for turn, name in enumerate(said):
         speaker.skip()
-        ended = say(said[turn % len(said)])
+        ended = say(name)
         # Slow offline generation can leave several seconds between sentences.
         first, last = speaker.reply(quiet=5.0 if offline else 2.0)
-        row = dict(turn=turn, said=said[turn % len(said)], wait=first - ended, spoke=last - first)
+        row = dict(turn=turn, said=name, wait=first - ended, spoke=last - first)
         if not offline or offline == "fixture":
             steps = {entry["step"]: entry for entry in model(ended - 5) if entry["at"] <= first}
             row.update(heard=steps["asked"]["said"],

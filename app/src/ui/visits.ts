@@ -1,4 +1,4 @@
-/** Only the current Bot survives a restart. The trail belongs to this window. */
+/** The trail belongs to this window and does not survive a restart. */
 export class Visits {
   private back: string[] = [];
   private forward: string[] = [];

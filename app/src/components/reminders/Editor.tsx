@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { localDate, readLocal, type Choices, type ReadSource, type Reminder, type ReminderPlan, type ReminderSource } from "../../core/reminders";
+import { localDate, readLocal, taskMinute, taskTime, type Choices, type ReadSource, type Reminder, type ReminderPlan, type ReminderSource } from "../../core/reminders";
 import { shell, troubleOf } from "../../native/bridge";
 import { localZone } from "../../native/schedule";
 import { openDialog, toast } from "../../ui/overlay-state";
@@ -85,7 +85,7 @@ function Editor({ botId, source, label, item, days }: Entry) {
   const save = async (form: FormData) => {
     if (linked && !pick) throw new Error("Select the item to watch.");
     const timezone = localZone();
-    const at = kind === "task" ? readLocal(localDate(Date.now()).slice(0, 11) + textIn(form, "time"), false)
+    const at = kind === "task" ? old?.at ?? Date.now()
       : linked && pick?.date ? Date.parse(pick.date) : readLocal(date, form.has("later"));
     const selected = form.getAll("day").map(Number);
     if (kind === "remind" && repeat && !selected.length) throw new Error("Choose at least one day.");
@@ -94,6 +94,7 @@ function Editor({ botId, source, label, item, days }: Entry) {
       kind, source, timezone, at, owner: textIn(form, "owner"), lead: Number(textIn(form, "lead")),
       label: kind === "prepare" && words === label.slice(0, 2000) ? "" : words,
       onlyChanges: form.has("changes"),
+      ...(kind === "task" && { taskMinute: taskMinute(textIn(form, "time")) }),
       ...(linked && pick), ...(selected.length && { repeat: selected }),
       ...(quiet && { quiet: { timezone, start: textIn(form, "start"), end: textIn(form, "end") } }),
     };
@@ -113,7 +114,7 @@ function Editor({ botId, source, label, item, days }: Entry) {
       onChange={(e) => { setCalendar(e.target.checked); setPick(null); }} />Link a Google Calendar event</label>}
     {linked && (old?.link ? <p>{old.link.email} · {old.link.container} · {pickDate(old.date ?? null)}</p>
       : <Picker key={kind} botId={botId} service={kind === "task" ? "tasks" : "calendar"} onPick={setPick} />)}
-    {kind === "task" ? <Field type="time" name="time" required label="On the due date at" defaultValue={old ? date.slice(11) : "09:00"} />
+    {kind === "task" ? <Field type="time" name="time" required label="On the due date at" defaultValue={old ? taskTime(old) : "09:00"} />
       : !linked && <Field type="datetime-local" name="at" required value={date} onChange={(e) => setDate(e.target.value)}
         label={kind === "prepare" ? "Event starts" : "Check back"} />}
     {repeated && !linked && <label className="routine-change-alerts"><input type="checkbox" name="later" defaultChecked={old?.at === readLocal(date, true)} />Use the second occurrence after the clock change</label>}

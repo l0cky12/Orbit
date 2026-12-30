@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { defaultBot } from "../core/default-bot";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
@@ -67,7 +68,7 @@ async function readMode(): Promise<HomeStatus | { kind: "error"; message: string
 export const mode = await readMode();
 const shared = mode.kind === "home";
 
-const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
+const shellStorage = isNative ? await openShellStorage(onTrouble) : null;
 
 export const uiStorage = () => shellStorage ?? localStorage;
 /** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
@@ -135,6 +136,13 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
   return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
 }
 
+export function restoreMessage(botId: string, text: string, replyTo?: string | null) {
+  view.set({
+    ...(text && withTextBack(botId, text)),
+    ...(replyTo && !view.get().replyTo && currentBot()?.id === botId && { replyTo }),
+  });
+}
+
 export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
@@ -149,15 +157,11 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
-      opensFirst: () => view.get().selected,
+      opensFirst: (bots) => pick(bots, view.get().selected)?.id,
       ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
-        const { replyTo: newer } = view.get();
-        view.set({
-          ...withTextBack(botId, text),
-          ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
-        });
+        restoreMessage(botId, text, replyTo);
         toast(troubleOf(error));
       },
       onArrived({ botId, text, replyTo }) {
@@ -200,7 +204,8 @@ export const view = createStore<View>({
   callStatus: "",
   voiceMuted: false,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
-  selected: params.bot ?? savedView.selected,
+  // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
+  selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),
 });
 
 function content(): Saved {
@@ -298,7 +303,7 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
+const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? defaultBot(bots);
 
 export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 

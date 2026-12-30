@@ -53,14 +53,33 @@ describe('Gmail', () => {
 });
 
 describe('Google Calendar', () => {
-  it('adds a whole day and a timed event, and escapes the ID of the calendar', async ({ expect }) => {
-    const event = { calendarId: 'team#1@example.com', title: 'Trip', start: '2026-05-01', end: '2026-05-02T10:00:00+02:00', attendees: ['bo@example.com'] };
+  it.for([
+    ['date', '2026-05-01', '2026-05-02'],
+    ['dateTime', '2026-05-01T10:00:00+02:00', '2026-05-02T10:00:00+02:00'],
+  ] as const)('adds an event with two %s endpoints and escapes the calendar ID', async ([kind, start, end], { expect }) => {
+    const event = { calendarId: 'team#1@example.com', title: 'Trip', start, end, attendees: ['bo@example.com'] };
     const { asked } = await run('calendar', 'create_event', event, { id: 'e1' });
-    expect(asked[0]).toMatchObject({
+    const other = kind === 'date' ? 'dateTime' : 'date';
+    expect(asked).toMatchObject([{
+      method: 'POST',
       path: '/calendars/team%231%40example.com/events',
       query: { sendUpdates: 'all' },
-      body: { summary: 'Trip', start: { date: '2026-05-01' }, end: { dateTime: '2026-05-02T10:00:00+02:00' }, attendees: [{ email: 'bo@example.com' }] },
+      body: { summary: 'Trip', start: { [kind]: start, [other]: null }, end: { [kind]: end, [other]: null }, attendees: [{ email: 'bo@example.com' }] },
+    }]);
+  });
+
+  it.for([
+    ['create_event', { title: 'Trip', start: '2026-05-01', end: '2026-05-02T10:00:00+02:00' }],
+    ['update_event', { eventId: 'e1', start: '2026-05-01T10:00:00+02:00', end: '2026-05-02' }],
+  ] as const)('rejects mixed date and timestamp endpoints before dispatch of %s', async ([operation, event], { expect }) => {
+    const tool = TOOLS.calendar.find(({ name }) => name === operation)!;
+    const asked: Request[] = [];
+    const submit = async () => tool.run(event, async (request) => {
+      asked.push(request);
+      return { id: 'e1' };
     });
+    await expect(submit()).rejects.toThrow(/start and end must both be dates or both be timestamps/i);
+    expect(asked).toEqual([]);
   });
 
   it('changes only the fields that it gets', async ({ expect }) => {
@@ -92,6 +111,18 @@ describe('files in Google Drive', () => {
   it('keeps a range with a slash in one part of the path', async ({ expect }) => {
     const { asked } = await run('sheets', 'read_range', { id: 's1', range: "'a/b'!A1:B2" }, { values: [] });
     expect(asked[0]?.path).toBe("/spreadsheets/s1/values/'a%2Fb'!A1%3AB2");
+  });
+
+  it('sums only complete numeric columns without sending the cells back', async ({ expect }) => {
+    const input = { id: 's1', range: 'Orders!B2:B1001', aggregate: 'sum' };
+    const values = Array.from({ length: 1000 }, (_, i) => [1000 + i]);
+    const { asked, result } = await run('sheets', 'read_range', input, { values });
+    expect(asked[0]?.query).toEqual({ valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' });
+    expect(result).toEqual({ range: input.range, rows: 1000, sum: 1499500 });
+    for (const bad of [[[1]], [[1], []], [[1, 2], [3]], [['1,200'], [3]], [[1], [0.5]], [[1], [Number.MAX_SAFE_INTEGER]]]) {
+      await expect(run('sheets', 'read_range', { ...input, range: 'B1:B2' }, { values: bad })).rejects.toThrow(/without aggregate/);
+    }
+    await expect(run('sheets', 'read_range', { ...input, range: 'B1:C2' }, { values: [[1], [2]] })).rejects.toThrow(/single column/);
   });
 });
 

@@ -73,11 +73,11 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
   await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "All", exact: true }).click();
   await dialog.getByRole("button", { name: "Add a custom app" }).click();
-  await expect(details(page, "Your own server").getByRole("heading", { name: "Information" })).toHaveCount(0);
-  await details(page, "Your own server").getByRole("button", { name: "Add server" }).click();
-  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await expect(details(page, "Add a custom connector")).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await closed(page);
+  await expect(dialog.getByRole("button", { name: "Add a custom app" })).toBeFocused();
   await search.fill("meeting notes");
   await dialog.getByRole("button", { name: "Open Meeting notes" }).click();
   await expect(dialog.getByRole("button", { name: "Edit Meeting notes" })).toBeFocused();
@@ -528,18 +528,39 @@ test("Slack uninstall removes all workspaces and preserves Obsidian", async ({ p
   await expect(apps.getByRole("button", { name: "Manage Obsidian" })).toBeVisible();
 });
 
+test("a custom connector at a web address needs only a name and a URL", async ({ page }) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("button", { name: "Add a custom app" }).click();
+  const setup = details(page, "Add a custom connector");
+  const add = setup.getByRole("button", { name: "Add plugin" });
+  await expect(setup.getByLabel("Type", { exact: true })).toHaveValue("http");
+  await expect(add).toBeDisabled();
+  await setup.getByLabel("Name", { exact: true }).fill("t3");
+  await setup.getByLabel("Server URL").fill("http://127.0.0.1:3773/mcp");
+  await expect(add).toBeEnabled();
+  await setup.getByLabel("Header key").fill("X-Api-Key");
+  await expect(add).toBeDisabled();
+  await setup.getByLabel("Header key").clear();
+  await expect(setup.getByLabel("Redirect address")).toHaveCount(0);
+  await setup.getByLabel("Client ID").focus();
+  await expect(setup.getByLabel("Redirect address")).toHaveValue(/oauth\/callback$/);
+  await add.click();
+  await closed(page);
+  await expect(page.locator(".connector-page")).toContainText("Connected, 3 tools");
+});
+
 test("custom connector uninstall keeps other custom servers connected", async ({ page }) => {
   const apps = await marketplace(page);
   for (const name of ["notes-one", "notes-two"]) {
     await apps.getByRole("button", { name: "Add a custom app" }).click();
-    await details(page, "Your own server").getByRole("button", { name: "Add server" }).click();
-    const setup = page.getByRole("dialog", { name: "Add your own server" });
+    const setup = details(page, "Add a custom connector");
     await setup.getByLabel("Name", { exact: true }).fill(name);
+    await setup.getByLabel("Type", { exact: true }).selectOption({ label: "Local command" });
+    await expect(setup.getByRole("button", { name: "Add plugin" })).toBeDisabled();
     await setup.getByLabel("Command", { exact: true }).fill("demo");
-    await setup.getByRole("button", { name: "Connect", exact: true }).click();
+    await setup.getByRole("button", { name: "Add plugin" }).click();
     await expect(page.locator(".connector-page")).toBeVisible();
     await page.keyboard.press("Escape");
-    await details(page, "Your own server").getByRole("button", { name: "Back to apps" }).click();
     await closed(page);
   }
   await apps.getByRole("button", { name: "View notes-one details" }).click();
@@ -632,7 +653,6 @@ for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and kee
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/v1/google") return route.fulfill({ json: { configured: true, services: [], login: null } });
-    if (path === "/v1/google/sharing") return route.fulfill({ json: { recipients: [], defaultId: null } });
     if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
     if (path === "/v1/connectors" && request.method() === "GET") {
       return route.fulfill({ json: { presets: [preset], connectors: added.length ? [{ ...connector, login }] : [] } });

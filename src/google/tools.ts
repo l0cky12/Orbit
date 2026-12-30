@@ -36,15 +36,24 @@ const Range = z.string().min(1).max(300).describe('A range in A1 notation, such 
 const at = (id: string) => encodeURIComponent(id);
 const text = z.string().optional();
 
-type Part = { mimeType?: string | undefined; body?: { data?: string | undefined } | undefined; parts?: Part[] | undefined };
-const Part: z.ZodType<Part> = z.lazy(() => z.object({ mimeType: text, body: z.object({ data: text }).optional(), parts: z.array(Part).optional() }));
 const Header = z.object({ name: z.string(), value: z.string() });
+type Part = {
+  mimeType?: string | undefined;
+  filename?: string | undefined;
+  headers: z.infer<typeof Header>[];
+  body?: { data?: string | undefined } | undefined;
+  parts?: Part[] | undefined;
+};
+const Part: z.ZodType<Part> = z.lazy(() => z.object({
+  mimeType: text, filename: text, headers: z.array(Header).default([]),
+  body: z.object({ data: text }).optional(), parts: z.array(Part).optional(),
+}));
 export const Message = z.object({
   id: z.string(),
   threadId: z.string(),
   snippet: text,
   labelIds: z.array(z.string()).optional(),
-  payload: z.intersection(Part, z.object({ headers: z.array(Header).default([]) })).optional(),
+  payload: Part.optional(),
 });
 export const MessageList = z.object({ messages: z.array(z.object({ id: z.string() })).default([]), nextPageToken: z.string().optional() });
 const SHOWN_HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject', 'Message-ID'];
@@ -58,7 +67,7 @@ export function headersOf({ payload }: z.infer<typeof Message>): Record<string, 
 }
 
 function textIn(part: Part | undefined, mimeType: string): string {
-  if (!part) return '';
+  if (!part || part.filename || part.headers.some(({ name, value }) => /^content-disposition$/i.test(name) && /^\s*attachment\s*(?:;|$)/i.test(value))) return '';
   if (part.mimeType === mimeType && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString();
   return (part.parts ?? []).map((inner) => textIn(inner, mimeType)).filter(Boolean).join('\n');
 }
@@ -189,14 +198,19 @@ export const updateEvent = { calendarId: CalendarId, eventId: EventId, ...eventF
 
 const whenOf = (time: string | undefined) => time && (time.includes('T') ? { dateTime: time, date: null } : { date: time, dateTime: null });
 
-const eventBody = ({ title, start, end, location, description, attendees }: Shape<typeof eventFields>) => ({
-  summary: title,
-  start: whenOf(start),
-  end: whenOf(end),
-  location,
-  description,
-  attendees: attendees?.map((email) => ({ email })),
-});
+const eventBody = ({ title, start, end, location, description, attendees }: Shape<typeof eventFields>) => {
+  if (start && end && start.includes('T') !== end.includes('T')) {
+    throw new Error('Calendar start and end must both be dates or both be timestamps.');
+  }
+  return {
+    summary: title,
+    start: whenOf(start),
+    end: whenOf(end),
+    location,
+    description,
+    attendees: attendees?.map((email) => ({ email })),
+  };
+};
 const tellGuests = { sendUpdates: 'all' };
 
 const calendar: GoogleTool[] = [
@@ -261,6 +275,22 @@ const rangeOf = (id: string, range: string) => `/spreadsheets/${at(id)}/values/$
 const Written = z.object({ updatedRange: text, updatedRows: z.number().optional(), updatedCells: z.number().optional() });
 const asTyped = { valueInputOption: 'USER_ENTERED' };
 
+function sumRange(range: string, values: unknown[][]) {
+  const bounds = /^([A-Z]{1,3})([1-9]\d{0,7}):\1([1-9]\d{0,7})$/i.exec(range.slice(range.lastIndexOf('!') + 1));
+  if (!bounds || !values.length || values.length !== Number(bounds[3]) - Number(bounds[2]) + 1) {
+    throw new Error('Sum needs a complete single column range such as Orders!B2:B501. Read without aggregate to inspect the cells.');
+  }
+  let sum = 0;
+  for (const row of values) {
+    const value = row[0];
+    if (row.length !== 1 || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(sum + value)) {
+      throw new Error('Sum requires nonnegative integer quantities and a safe integer total. Read without aggregate to inspect the cells.');
+    }
+    sum += value;
+  }
+  return { range, rows: values.length, sum };
+}
+
 const sheets: GoogleTool[] = [
   finds('find_spreadsheets', 'spreadsheets', 'spreadsheet'),
   reads('get_spreadsheet', 'Shows the title and the sheets of a spreadsheet.', { id: FileId }, ({ id }, google) =>
@@ -272,9 +302,14 @@ const sheets: GoogleTool[] = [
       google({ api: 'sheets', path: `/spreadsheets/${at(id)}`, query: { fields: 'properties.title,sheets.properties(title,gridProperties(rowCount,columnCount))' } }),
     ),
   ),
-  reads('read_range', 'Reads cells of a spreadsheet.', { id: FileId, range: Range }, ({ id, range }, google) =>
-    asked(z.object({ range: text, values: z.array(z.array(z.unknown())).default([]) }), google({ api: 'sheets', path: rangeOf(id, range) })),
-  ),
+  reads('read_range', 'Reads cells of a spreadsheet.', {
+    id: FileId, range: Range,
+    aggregate: z.literal('sum').optional().describe('For totals of nonnegative integer quantities in one bounded column, return just the count and sum.'),
+  }, async ({ id, range, aggregate }, google) => {
+    const data = await asked(z.object({ range: text, values: z.array(z.array(z.unknown())).default([]) }),
+      google({ api: 'sheets', path: rangeOf(id, range), ...(aggregate && { query: { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' } }) }));
+    return aggregate ? sumRange(range, data.values) : data;
+  }),
   writes('write_range', 'Replaces cells of a spreadsheet.', { id: FileId, range: Range, values: Values }, ({ id, range, values }, google) =>
     asked(Written, google({ api: 'sheets', method: 'PUT', path: rangeOf(id, range), query: asTyped, body: { values } })),
   ),

@@ -14,6 +14,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
+- **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - **Open at login** in the settings, which starts Skydocked in the tray
@@ -41,7 +42,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
-- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer
+- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
@@ -88,12 +89,15 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Daemon and command line
 
 - Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
+- Less text sent twice: a page that a Bot reads again sends only what changed, and a skill you pick again is not repeated. A search with the wrong letter case shows the likely lines instead of a long file, and Bots can add up a spreadsheet column without reading every cell
+- Quoted edits such as `In notes.md change "Friday" to "Monday"` finish in about half the time. Bots change one exact match in a file instead of writing the whole file again
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
+- **Add a custom app** opens a form inside **Apps**, and Skydocked finds out by itself whether a server needs a browser sign-in
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])

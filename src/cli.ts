@@ -83,7 +83,7 @@ function describe(event: AgentEvent): string | null {
     case 'tool_result':
       return `[${event.status}] ${event.output}`;
     case 'turn_ended':
-      return event.status === 'failed' ? `[turn failed] ${event.reason}` : '[turn completed]';
+      return event.status === 'completed' ? '[turn completed]' : `[turn ${event.status}] ${event.reason}`;
     case 'session_created':
     case 'segment_started':
     case 'tool_started':
@@ -106,29 +106,45 @@ const skillPath = (slug: string) => `/v1/skills/${encodeURIComponent(slug)}`;
 const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}`;
 const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
 
-async function follow(api: ApiClient, sessionId: string, after: number): Promise<void> {
-  let session = await getSession(api, sessionId);
-  if (session.status !== 'running' && session.lastSeq <= after) return;
+async function follow(api: ApiClient, sessionId: string, after: number, target: { turnId: string } | { callId: string }): Promise<void> {
+  // The stream merges all topics. An approval decision identifies both its
+  // turn and the session whose status can tell us when that turn is waiting.
+  let turn = 'turnId' in target ? { sessionId, turnId: target.turnId } : undefined;
+  let session: SessionView | undefined;
   const stop = new AbortController();
-  for await (const event of api.events(sessionId, after, stop.signal)) {
-    const line = describe(event);
-    if (line !== null) print(line);
-    if (event.kind === 'turn_ended') {
-      if (event.status === 'failed') process.exitCode = 1;
-      break;
+  try {
+    for await (const event of api.events(sessionId, after, stop.signal)) {
+      const owner = event.task?.id ?? event.sessionId;
+      if (!turn && 'callId' in target && event.kind === 'approval_decided' && event.callId === target.callId) {
+        turn = { sessionId: owner, turnId: event.turnId };
+      }
+      if (!turn || owner !== turn.sessionId) continue;
+      if ('turnId' in event && event.turnId === turn.turnId) {
+        const line = describe(event);
+        if (line !== null) print(line);
+        if (event.kind === 'turn_ended') {
+          if (event.status !== 'completed') process.exitCode = 1;
+          break;
+        }
+        // Voice turns expose tool events only, never their spoken reply or ending.
+        if (event.kind === 'tool_result' && 'callId' in target && event.callId === target.callId && (event.task?.call || session?.origin.kind === 'call')) break;
+      } else if (!session) continue;
+      // An unrelated queue event in the same session can be the last event
+      // in a replay. Reach that cursor before deciding to wait for approval.
+      if (session && event.seq < session.lastSeq) continue;
+      session = await api.call<SessionView>('GET', `${sessionPath(owner)}?single=1`);
+      if (session.status === 'waiting_approval' && session.lastSeq === event.seq) break;
     }
-    if (event.seq < session.lastSeq) continue;
-    session = await getSession(api, sessionId);
-    if (session.status === 'waiting_approval' && session.lastSeq === event.seq) break;
+  } finally {
+    stop.abort();
   }
-  stop.abort();
 }
 
 async function decide(api: ApiClient, sessionId: string, callId: string, decision: 'approve' | 'deny', note = ''): Promise<void> {
   const { lastSeq } = await getSession(api, sessionId);
   const { result } = await api.call<{ result: DecideResult }>('POST', `${sessionPath(sessionId)}/approvals/${encodeURIComponent(callId)}`, { decision, note });
-  if (result === 'already_decided') print(`[already ${decision === 'approve' ? 'approved' : 'denied'}] ${callId}`);
-  await follow(api, sessionId, lastSeq);
+  if (result === 'already_decided') return print(`[already ${decision === 'approve' ? 'approved' : 'denied'}] ${callId}`);
+  await follow(api, sessionId, lastSeq, { callId });
 }
 
 const describeMemory = ({ id, category, subject, text }: Memory) => `${id}  [${category}] ${subject ? `${subject}: ` : ''}${text}`;
@@ -178,8 +194,9 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
       const sessionId = need(first);
       const text = need(second);
       const { lastSeq } = await getSession(api, sessionId);
-      await api.call('POST', `${sessionPath(sessionId)}/messages`, { text, turnId: randomUUID() });
-      return follow(api, sessionId, lastSeq);
+      const turnId = randomUUID();
+      await api.call('POST', `${sessionPath(sessionId)}/messages`, { text, turnId });
+      return follow(api, sessionId, lastSeq, { turnId });
     }
     case 'watch':
       for await (const event of api.events(first ?? null)) print(JSON.stringify(event));

@@ -56,10 +56,16 @@ export function hasNoProvider(own?: Selection): boolean {
   return overview !== null && trouble === null && needsProviders(own);
 }
 
-export function chooseModel(model: Model, wanted: Effort | null, account?: string) {
+// A user pick always has an explicit account choice, even when it follows the provider default.
+export function chooseModel(model: Model, wanted: Effort | null, account = "") {
   const { model: _before, picksModel: _until, ...prefs } = view.get().prefs;
   const choice = choose(model, wanted, account);
   view.set({ prefs: { ...prefs, ...(choice && { model: choice }) } });
+}
+
+export function clearModel() {
+  const { model: _before, ...prefs } = view.get().prefs;
+  view.set({ prefs: { ...prefs, picksModel: true } });
 }
 
 function toggleIn(name: "favorites" | "disabledModels", key: string) {

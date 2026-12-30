@@ -41,7 +41,7 @@ export interface NativeOptions {
   >;
   readonly saved: SavedCopy;
   /** The Bot whose chat the window shows at the start. */
-  opensFirst?(): string;
+  opensFirst?(bots: readonly Bot[]): string | undefined;
   readonly hasSession?: (id: string) => boolean;
   readonly routineSuggestions?: RoutineSuggestions;
   onRefused(message: Outgoing, error: unknown): void;
@@ -74,6 +74,7 @@ export interface CreatedBot extends BotDesign {
 }
 
 interface Link {
+  cancel?: () => Promise<void>;
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   skipped?: boolean;
@@ -272,7 +273,10 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     if (links.has(id)) return;
     const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
     links.set(id, link);
-    start(id, (update) => onUpdate(id, link, update)).catch((error: unknown) => {
+    start(id, (update) => onUpdate(id, link, update)).then((cancel) => {
+      if (links.get(id) !== link) return cancel?.();
+      link.cancel = cancel;
+    }).catch((error: unknown) => {
       onTrouble(error);
       skip(link);
     });
@@ -297,6 +301,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
 
   function unfollow(id: string) {
     routineSuggestions?.invalidate(id);
+    links.get(id)?.cancel?.().catch(onTrouble);
     links.delete(id);
   }
 
@@ -346,8 +351,8 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     },
 
     async load() {
-      viewing = opensFirst?.() ?? "";
       await mock.load();
+      viewing = opensFirst?.(mock.inspect().bots) ?? "";
       followAll();
       showListing();
     },
@@ -362,7 +367,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
         routineSuggestions?.invalidate();
         undelivered.clear();
         refused.clear();
-        links.clear();
+        for (const id of links.keys()) unfollow(id);
         resets++;
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);

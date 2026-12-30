@@ -15,7 +15,7 @@ import { Content } from "../chat/Messages";
 import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
 import { openRoomMenu } from "../sidebar/menus";
 import { client, type Approval, type RoomGather, type RoomMember, type RoomView } from "./client";
-import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, joined, type Mention } from "./state";
+import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, writeRoomDraft, joined, type Mention } from "./state";
 import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 import { WorkerPills } from "./Workers";
 
@@ -265,7 +265,8 @@ function Mentions({ found, chosen, pick }: { found: readonly RoomMember[]; chose
 }
 
 function RoomComposer({ room }: { room: RoomView }) {
-  const [text, setText] = useState("");
+  const text = useTeam((team) => team.drafts.get(room.id) ?? "");
+  const setText = (next: string) => writeRoomDraft(room.id, next);
   const [mention, setMention] = useState<(Mention & { dismissed: boolean }) | null>(null);
   const [chosen, setChosen] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -295,7 +296,6 @@ function RoomComposer({ room }: { room: RoomView }) {
   const send = () => {
     const message = text.trim();
     if (!message || !client) return;
-    setText("");
     setMention(null);
     input.current?.focus();
     void postMessage(room.id, message);

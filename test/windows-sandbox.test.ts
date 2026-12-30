@@ -40,6 +40,54 @@ const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
 /** Windows gives no process an id this high, and it soon reuses the id of one that ended. */
 const NO_PROCESS = 4_000_000_000;
 
+async function stressStorage(command: () => Promise<void>, roundTrip: (round: number) => Promise<void>) {
+  let stopped = false;
+  const errors: unknown[] = [];
+  const workers = [1, 2, 3].map(async () => {
+    try {
+      while (!stopped) await command();
+    } catch (error) {
+      errors.push(error);
+      stopped = true;
+    }
+  });
+  try {
+    for (let round = 0; round < 60 && !stopped; round++) await roundTrip(round);
+  } catch (error) {
+    errors.unshift(error);
+  } finally {
+    stopped = true;
+    await Promise.all(workers);
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, 'Windows storage stress test failed');
+}
+
+it('drains all three command loops after a storage or worker failure', async () => {
+  for (const fault of ['storage', 'command', 'both']) {
+    let started = 0;
+    let completed = 0;
+    const storageError = new Error('storage failed');
+    const commandError = new Error('command failed');
+    const stress = stressStorage(async () => {
+      const index = ++started;
+      try {
+        if (index === 1 && fault !== 'storage') throw commandError;
+        await sleep(0);
+      } finally {
+        completed++;
+      }
+    }, async () => {
+      if (fault !== 'command') throw storageError;
+      await sleep(0);
+    });
+    if (fault === 'both') await expect(stress).rejects.toMatchObject({ errors: [storageError, commandError] });
+    else await expect(stress).rejects.toBe(fault === 'storage' ? storageError : commandError);
+    expect(started).toBe(3);
+    expect(completed).toBe(3);
+  }
+});
+
 describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', () => {
   it('hides every file outside the workspace, also from a command with network access', async ({ expect }) => {
     const home = await openHome();
@@ -216,19 +264,16 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
     const home = await openHome();
     const masterKeys = () => readdirSync(join(process.env.APPDATA ?? '', 'Microsoft/Protect'), { recursive: true }).sort();
     const before = masterKeys();
-    let isDone = false;
-    const commands = Promise.all([1, 2, 3].map(async () => {
-      while (!isDone) expect((await run(home, 'cmd.exe', ['/d', '/c', 'exit'])).outcome).toEqual(succeeded);
-    }));
-    for (let round = 0; round < 60; round++) {
+    const command = async () => {
+      expect((await run(home, 'cmd.exe', ['/d', '/c', 'exit'])).outcome).toEqual(succeeded);
+    };
+    await stressStorage(command, async (round) => {
       const key = randomBytes(32);
       const keyPath = join(home.path, `key-${round}`);
       writeFileSync(keyPath, windowsPrivateStorage([home.path], { action: 'protect', key, secure: false }));
       await sleep(10);
       expect(windowsPrivateStorage([home.path], { action: 'unprotect', keyPath })).toEqual(key);
-    }
-    isDone = true;
-    await commands;
+    });
     expect(masterKeys()).toEqual(before);
   });
 

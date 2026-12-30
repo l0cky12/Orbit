@@ -74,6 +74,8 @@ test("the open chat loads before the history of any other Bot", async () => {
   assert.equal(follows.size, 1);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(follows.size, 2);
+  const last = roster().bots.at(-1).id;
+  assert.deepEqual([...(await openCore({ opensFirst: last })).follows.keys()], [last]);
 });
 
 test("the histories load one at a time until every Bot has one, and a chat that the user opens comes next", async () => {
@@ -620,6 +622,16 @@ test("a Bot keeps a model that runs with an API key after a restart", async () =
   await settled();
   const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
   assert.deepEqual(saved.bots.find(({ id }) => id === bot).selection, selection);
+});
+
+test("tool activity distinguishes edits and full writes", () => {
+  for (const [tool, input, title] of [
+    ["write_file", { path: "a.md", find: "old", replace: "new" }, "Edit a.md"],
+    ["write_file", { path: "a.md", content: "new" }, "Write a.md"],
+  ]) {
+    const chat = addEvents(emptyChat, [started(1, "hi"), { seq: 2, at: at(0), kind: "tool_call", callId: "a", tool, input, access: "safe" }]);
+    assert.equal(chat.items.at(-1).title, title);
+  }
 });
 
 test("a call to the browser names the page, or the control and its site", () => {

@@ -150,7 +150,11 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Skydocked
 
-Open **Settings → General → Updates** to see the installed version, choose a channel, or check now. A standard build defaults to Stable and checks manually. Nightly needs a compatible desktop feed. The Windows Nightly downloads are separate.
+Open **Settings → General → Updates** to see the installed version and choose a channel. Standard builds default to **Stable**, which tracks the latest full release. **Nightly** tracks the rolling `nightly` tag. On either channel, click **Check** to look for updates. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
+
+- **Skydocked is up to date** means the selected channel has no newer version. For a Stable or Nightly update, read the notes and choose **Update and restart** when ready.
+- **This build cannot check for updates** means the build lacks a verification key. [Install an update manually](#install-an-update-manually).
+- **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Check again later or install a package manually when available.
 
 ### Linux Preview
 
@@ -164,9 +168,9 @@ Preview builds default to Preview unless you saved a channel choice. With **Down
 
 Before the switch, the app checks the candidate's version and key and tries its database migration on a disposable copy. The old executable remains next to the AppImage with a `.previous` suffix. The service saves a database backup before changing an existing schema. If startup fails, preserve the current profile and inspect the failure before restoring anything. An older executable may require its matching database, and restoring an earlier database can lose later conversations.
 
-### Update a package manually
+### Install an update manually
 
-Builds without a signing key cannot check for updates. Use the appropriate package manager or follow these steps.
+Use these steps for Arch, which updates through `makepkg`, and for builds without a working updater. [Back up your data](release-runbook.md#a-user-goes-back-to-an-older-version) before updating.
 
 1. Quit Skydocked from its tray menu.
 
@@ -189,7 +193,7 @@ Builds without a signing key cannot check for updates. Use the appropriate packa
 
 ### How Skydocked checks an update
 
-The updater reads the selected channel’s `latest.json` from GitHub over HTTPS. It lists the version, package addresses and signatures for supported platforms. The updater makes these checks:
+The updater reads the selected channel’s `latest.json` from GitHub over HTTPS. It lists the version, package addresses and signatures for supported platforms. Skydocked verifies the following before installing a package.
 
 1. The version in `latest.json` must be newer than the installed one. A beta such as `1.2.0-beta.3` is older than `1.2.0`.
 
@@ -234,9 +238,9 @@ This section is for maintainers. The `Package` workflow builds the three package
 
 Use a GitHub environment named `preview` restricted to the `main` branch. Store the dedicated Tauri private key in the environment secret `SKYDOCKED_PREVIEW_KEY` and its base64 public key in the repository variable `SKYDOCKED_PREVIEW_PUBLIC_KEY`. The workflow uses a key without a password. Protect and back up the original separately. Configure both desktop sign-in clients before enabling releases.
 
-Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `true` to allow public prereleases. The Package workflow checks hourly at minute 17 or on a manual run with Preview selected on main. Set it to `false` to pause future publication.
+Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `true` to allow public prereleases. The Package workflow looks for a new commit when CI or Desktop finishes on main. An hourly schedule and a manual run with Preview selected are backups, because GitHub can start schedules hours late. Changes that merge during a build go into the next one together. Set it to `false` to pause future publication.
 
-The workflow selects the newest first-parent commit with successful main CI and no pending or failed Desktop run, then tests the updater and packaged startup on that commit. It skips unchanged hours. It uses the next patch number with a Preview suffix and the workflow run and attempt numbers. The signing job verifies the signature before uploading the versioned file and signature, then replaces `latest.json` on the Preview prerelease. It retains 64 builds.
+The workflow selects the newest first-parent commit with successful main CI and no pending or failed Desktop run, then tests the updater and packaged startup on that commit. It publishes nothing when there is no new tested commit. It uses the next patch number with a Preview suffix and the workflow run and attempt numbers. The signing job verifies the signature before uploading the versioned file and signature, then replaces `latest.json` on the Preview prerelease. It retains 64 builds.
 
 Fill out **What changes**, **Try it**, **Expected result** and optionally **Test prompt** in each pull request. The guide includes up to 500 first-parent changes and uses commit titles when matching instructions are unavailable. Write **Internal only** under **What changes** to hide maintenance entries.
 
@@ -268,17 +272,4 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 ### Release a version
 
-1. Set the same version in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`, and merge that change into `main`.
-
-2. Push a tag for that version, for example `v1.0.0`. The workflow fails if the tag does not match.
-
-3. When the workflow is done, download its files and publish them. Skydocked looks for `latest.json` in the latest release, so upload it with the packages.
-
-	```sh
-	gh run download <run-id> --dir release
-	gh release create v1.0.0 --verify-tag release/{orbit-desktop,orbit-linux}/* release/updater/latest.json
-	```
-
-The workflow does not make `SHA256SUMS` or its signature yet. Add both to the release, because [Check your download](#check-your-download) tells people to use them.
-
-`latest.json` lists the `.deb` and the AppImage only. The Arch package updates through `makepkg`.
+Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. For a version tag, the workflow builds the packages. The maintainer signs the checksum list and publishes the release. Only [Linux Preview](#publish-linux-preview) publishes automatically.

@@ -2,12 +2,13 @@
 """Offline TTS bakeoff on CPU. One fresh process per trial so load time and memory are real.
 
   bench.py run   [--trials N] [--only NAME,...] [--threads N]   measure, append to results/raw.jsonl
-  bench.py worker NAME TRIAL THREADS                           one trial (called by `run`)
+  bench.py worker NAME TRIAL THREADS [RUN_ID]                           one trial (called by `run`)
   bench.py asr                                                 transcribe saved lines, score word error
   bench.py summary                                             raw.jsonl -> results/summary.{json,md}
 """
 import io, json, os, re, resource, subprocess, sys, time
 from pathlib import Path
+from uuid import uuid4
 from time import perf_counter as clock
 
 import numpy as np
@@ -102,11 +103,10 @@ def lead_silence(x, sr):
     return float(hits[0] / sr) if len(hits) else float("nan")
 
 
-def emit(**row):
-    print(json.dumps(row), flush=True)
+def worker(name, trial, threads, run_id, cycles=int(os.environ.get("BAKEOFF_CYCLES", 2))):
+    def emit(**row):
+        print(json.dumps(dict(run_id=run_id, threads=threads, name=name, trial=trial, **row)), flush=True)
 
-
-def worker(name, trial, threads, cycles=int(os.environ.get("BAKEOFF_CYCLES", 2))):
     t0 = clock()
     import sherpa_onnx
     import_s = clock() - t0
@@ -123,7 +123,7 @@ def worker(name, trial, threads, cycles=int(os.environ.get("BAKEOFF_CYCLES", 2))
         gen.reference_audio = ref
         gen.reference_sample_rate = sr
         gen.num_steps = 5
-    emit(kind="load", name=name, trial=trial, threads=threads, sherpa=sherpa_onnx.__version__, import_s=import_s,
+    emit(kind="load", sherpa=sherpa_onnx.__version__, import_s=import_s,
          load_s=load_s, rss_import_mb=rss_import, rss_loaded_mb=rss_mb(), sample_rate=tts.sample_rate,
          speakers=tts.num_speakers)
     save = AUDIO / name
@@ -145,7 +145,7 @@ def worker(name, trial, threads, cycles=int(os.environ.get("BAKEOFF_CYCLES", 2))
             assert np.isfinite(x).all() and np.max(np.abs(x)) > 0.01, "silent or invalid output"
             dur = len(x) / audio.sample_rate
             lead = lead_silence(x, audio.sample_rate)
-            emit(kind="synth", name=name, trial=trial, cycle=cycle, line=i, chars=len(text), gen_s=gen_s,
+            emit(kind="synth", cycle=cycle, line=i, chars=len(text), gen_s=gen_s,
                  first_chunk_s=chunks[0] if chunks else None, chunks=len(chunks), audio_s=dur, rtf=gen_s / dur, cpu_s=cpu_s, cpu_rtf=cpu_s / dur,
                  lead_s=lead, onset_s=(chunks[0] if chunks else gen_s) + lead if chunks else gen_s + lead,
                  peak=float(np.max(np.abs(x))), rss_mb=rss_mb(), hwm_mb=rss_mb("VmHWM"))
@@ -153,7 +153,7 @@ def worker(name, trial, threads, cycles=int(os.environ.get("BAKEOFF_CYCLES", 2))
                 import soundfile as sf
                 save.mkdir(parents=True, exist_ok=True)
                 sf.write(save / f"line{i}.wav", x, audio.sample_rate, subtype="PCM_16")
-    emit(kind="end", name=name, trial=trial, hwm_mb=rss_mb("VmHWM"), ru_maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    emit(kind="end", hwm_mb=rss_mb("VmHWM"), ru_maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
 
 
 def host():
@@ -164,15 +164,16 @@ def host():
 
 
 def run(trials, only, threads):
+    run_id = uuid4().hex
     RESULTS.mkdir(exist_ok=True)
     names = [n for n in CONFIGS if not only or n in only]
     with (RESULTS / "raw.jsonl").open("a") as out:
-        out.write(json.dumps(dict(kind="host", at=time.strftime("%FT%T%z"), **host())) + "\n")
+        out.write(json.dumps(dict(kind="host", run_id=run_id, threads=threads, at=time.strftime("%FT%T%z"), **host())) + "\n")
         for trial in range(trials):
             for name in names:  # interleave configs so slow drift in machine load hits all of them
                 py = ROOT / f"venv-{CONFIGS[name]['runtime']}/bin/python"
                 load = os.getloadavg()[0]
-                cmd = [str(py), "-I", str(Path(__file__).resolve()), "worker", name, str(trial), str(threads)]
+                cmd = [str(py), "-I", str(Path(__file__).resolve()), "worker", name, str(trial), str(threads), run_id]
                 proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "ORBIT_BAKEOFF": str(ROOT)})
                 if proc.returncode:
                     print(f"FAIL {name} trial {trial}: {proc.stderr[-400:]}", file=sys.stderr)
@@ -227,34 +228,67 @@ def pct(v, q):
     return float(np.percentile(v, q))
 
 
+def trial_groups(rows):
+    # Older workers wrote threads only on load and had no run ID. A repeated
+    # (name, trial) in those data makes every unlabelled measurement ambiguous.
+    legacy = {}
+    groups = {}
+    for row in rows:
+        if row["kind"] != "load":
+            continue
+        name, trial, threads = row["name"], row["trial"], row["threads"]
+        run_id = row.get("run_id")
+        if run_id is None:
+            if (name, trial) in legacy:
+                raise ValueError(f"Ambiguous historical load for {name} trial {trial}")
+            legacy[name, trial] = threads
+        trials = groups.setdefault((name, threads, run_id), {})
+        if trial in trials:
+            raise ValueError(f"Duplicate load for {name} t{threads} run {run_id} trial {trial}")
+        trials[trial] = [row]
+    for row in rows:
+        if row["kind"] not in ("synth", "end"):
+            continue
+        name, trial, run_id = row["name"], row["trial"], row.get("run_id")
+        threads = row.get("threads")
+        if run_id is None and threads is None:
+            threads = legacy.get((name, trial))
+        trials = groups.get((name, threads, run_id), {})
+        if trial not in trials:
+            raise ValueError(f"Missing matching load for {name} t{threads} run {run_id} trial {trial}")
+        trials[trial].append(row)
+    return groups
+
+
 def summary():
     rows = [json.loads(l) for l in (RESULTS / "raw.jsonl").read_text().splitlines()]
-    loads, synth, ends = [r for r in rows if r["kind"] == "load"], [r for r in rows if r["kind"] == "synth"], [r for r in rows if r["kind"] == "end"]
+    groups = trial_groups(rows)
     out = {}
-    for name in dict.fromkeys(r["name"] for r in loads):
-        for th in sorted({r["threads"] for r in loads if r["name"] == name}):
-            L = [r for r in loads if r["name"] == name and r["threads"] == th]
-            S = [r for r in synth if r["name"] == name and any(l["trial"] == r["trial"] and l["threads"] == th for l in L)]
-            E = [r for r in ends if r["name"] == name and any(l["trial"] == r["trial"] and l["threads"] == th for l in L)]
-            cold = [r for r in S if r["cycle"] == 0 and r["line"] == 0]
-            warm = [r for r in S if r["cycle"] >= 1]
-            first_pass = [r for r in S if r["cycle"] == 0]
-            g = lambda rs, k: [r[k] for r in rs if r[k] is not None]
-            out[f"{name} t{th}"] = dict(
-                trials=len(L), sherpa=L[0]["sherpa"], sample_rate=L[0]["sample_rate"],
-                load_s=[pct(g(L, "load_s"), 50), pct(g(L, "load_s"), 95)],
-                cold_first_line_gen_s=[pct(g(cold, "gen_s"), 50), pct(g(cold, "gen_s"), 95)],
-                cold_first_line_onset_s=[pct(g(cold, "onset_s"), 50), pct(g(cold, "onset_s"), 95)],
-                warm_first_line_onset_s=[pct(g([r for r in warm if r["line"] == 0], "onset_s"), 50), pct(g([r for r in warm if r["line"] == 0], "onset_s"), 95)],
-                warm_gen_s=[pct(g(warm, "gen_s"), 50), pct(g(warm, "gen_s"), 95)],
-                warm_cpu_rtf=[pct(g(warm, "cpu_rtf"), 50), pct(g(warm, "cpu_rtf"), 95)],
-                warm_rtf=[pct(g(warm, "rtf"), 50), pct(g(warm, "rtf"), 95)],
-                warm_rtf_by_line=[pct(g([r for r in warm if r["line"] == i], "rtf"), 50) for i in range(5)],
-                cold_pass_rtf=pct(g(first_pass, "rtf"), 50),
-                lead_s_median=pct(g(warm, "lead_s"), 50),
-                rss_loaded_mb=pct(g(L, "rss_loaded_mb"), 50), peak_rss_mb=[pct(g(E, "hwm_mb"), 50), pct(g(E, "hwm_mb"), 95)],
-                audio_s_line=[round(float(np.median([r["audio_s"] for r in warm if r["line"] == i])), 2) for i in range(5)],
-            )
+    for (name, th, run_id), trials in groups.items():
+        def select(kind):
+            return [r for trial in trials.values() for r in trial if r["kind"] == kind]
+
+        L, S, E = select("load"), select("synth"), select("end")
+        label = f"{name} t{th}" + (f" run {run_id}" if run_id else "")
+        cold = [r for r in S if r["cycle"] == 0 and r["line"] == 0]
+        warm = [r for r in S if r["cycle"] >= 1]
+        first_pass = [r for r in S if r["cycle"] == 0]
+        g = lambda rs, k: [r[k] for r in rs if r[k] is not None]
+        out[label] = dict(
+            trials=len(L), sherpa=L[0]["sherpa"], sample_rate=L[0]["sample_rate"],
+            load_s=[pct(g(L, "load_s"), 50), pct(g(L, "load_s"), 95)],
+            cold_first_line_gen_s=[pct(g(cold, "gen_s"), 50), pct(g(cold, "gen_s"), 95)],
+            cold_first_line_onset_s=[pct(g(cold, "onset_s"), 50), pct(g(cold, "onset_s"), 95)],
+            warm_first_line_onset_s=[pct(g([r for r in warm if r["line"] == 0], "onset_s"), 50), pct(g([r for r in warm if r["line"] == 0], "onset_s"), 95)],
+            warm_gen_s=[pct(g(warm, "gen_s"), 50), pct(g(warm, "gen_s"), 95)],
+            warm_cpu_rtf=[pct(g(warm, "cpu_rtf"), 50), pct(g(warm, "cpu_rtf"), 95)],
+            warm_rtf=[pct(g(warm, "rtf"), 50), pct(g(warm, "rtf"), 95)],
+            warm_rtf_by_line=[pct(g([r for r in warm if r["line"] == i], "rtf"), 50) for i in range(5)],
+            cold_pass_rtf=pct(g(first_pass, "rtf"), 50),
+            lead_s_median=pct(g(warm, "lead_s"), 50),
+            rss_loaded_mb=pct(g(L, "rss_loaded_mb"), 50), peak_rss_mb=[pct(g(E, "hwm_mb"), 50), pct(g(E, "hwm_mb"), 95)],
+            audio_s_line=[round(float(np.median([r["audio_s"] for r in warm if r["line"] == i])), 2) for i in range(5)],
+        )
     (RESULTS / "summary.json").write_text(json.dumps(out, indent=1))
     f = lambda v: f"{v[0]:.2f} / {v[1]:.2f}"
     wer = {}
@@ -263,6 +297,10 @@ def summary():
             r = json.loads(l)
             if "word_errors" in r:
                 wer[r["name"]] = wer.get(r["name"], 0) + r["word_errors"]
+    # ASR is scored on the latest saved WAVs, which are named by voice alone.
+    for name, _, _ in groups:
+        if sum(key[0] == name for key in groups) > 1:
+            wer.pop(name, None)
     md = ["| Config | Trials | Load s | Cold 1st line onset s | Warm RTF (wall) | Warm RTF (CPU time) | Warm gen s per line | Peak RSS MiB | ASR word errors /5 lines |", "|---|--:|--:|--:|--:|--:|--:|--:|--:|"]
     for k, v in out.items():
         md.append(f"| {k} | {v['trials']} | {f(v['load_s'])} | {f(v['cold_first_line_onset_s'])} | {f(v['warm_rtf'])} | {f(v['warm_cpu_rtf'])} | {f(v['warm_gen_s'])} | {v['peak_rss_mb'][0]:.0f} / {v['peak_rss_mb'][1]:.0f} | {wer.get(k.rsplit(' t', 1)[0], '')} |")
@@ -290,7 +328,7 @@ def samples():
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "worker":
-        worker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
+        worker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] if len(sys.argv) > 5 else uuid4().hex)
     elif cmd == "run":
         a = sys.argv[2:]
         opt = lambda k, d: a[a.index(k) + 1] if k in a else d

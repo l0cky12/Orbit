@@ -9,7 +9,8 @@ import { matchesObsidian, Skills } from "../dialogs/skills";
 import { CatalogStatus, useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
 import { AppDetailPage, AppRow, type OpenAppDetail } from "./AppDetail";
-import { ConnectorDetail, openServerDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { ConnectorDetail, OWN_SERVER, Tile } from "./ConnectorDetail";
+import { CUSTOM_TITLE, CustomForm } from "./ConnectorForm";
 import { ObsidianButton, openObsidian } from "./ObsidianDetail";
 import { openPack, PackMark } from "../skills/PackDetail";
 import { Group } from "./AppsGroup";
@@ -21,9 +22,8 @@ import { Row } from "../dialogs/setting-rows";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openPreset } from "./ConnectorForm";
-import { GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
-import { GoogleSharingCard } from "./google/Sharing";
-import { sharingOnConnect, useGoogle } from "./google/state";
+import { AI_ACCESS, GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
+import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { openSlack, SlackRow } from "./slack/SlackSection";
 import { useSlack } from "./slack/state";
@@ -80,14 +80,13 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const overview = useOverview();
   const trouble = useTrouble();
   const google = useGoogle();
-  const sharing = sharingOnConnect(google);
   const slack = useSlack();
   const library = useSkills();
   const catalog = useCatalog();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>(skill?.pack ? "All" : initial);
   const [focus, setFocus] = useState<Target | undefined>(skill);
-  const [detail, setDetail] = useState<{ label: string; body: ReactNode }>();
+  const [detail, setDetail] = useState<{ label: string; body: ReactNode; isForm?: boolean }>();
   const results = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -101,6 +100,10 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     setDetail({ label, body });
   };
   const back = useCallback(() => setDetail(undefined), []);
+  const openCustom = () => {
+    origin.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDetail({ label: CUSTOM_TITLE, body: <CustomForm back={back} />, isForm: true });
+  };
 
   useEffect(() => { void skills.load(); }, []);
   useEffect(() => { results.current?.scrollTo(0, 0); }, [category, query]);
@@ -131,7 +134,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       icon: <GoogleTile id={id} />,
       matches: value => appMatches(value, "Google", label, description, ...accounts.map(({ email }) => email)),
       open: () => openGoogleDetail(id, label, openAppDetail),
-      row: <GoogleServiceRow sharing={sharing} service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
+      row: <GoogleServiceRow service={service} login={login} configured={service.configured ?? configured} openDetail={openAppDetail} />,
     });
   }
   if (slack.overview) items.push({
@@ -148,7 +151,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const definition = presets.find(({ id }) => id === preset);
     const label = titleOf(connector, presets);
     const icon = <Tile preset={preset} name={name} />;
-    const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} />);
+    const open = () => openAppDetail(label, <ConnectorDetail presetId={preset} name={name} openCustom={openCustom} />);
     items.push({
       key: `connection:${name}`, label, icon, open, category: presetCategory(definition),
       connected: connector.status === "connected", managed: true, hint: name,
@@ -162,7 +165,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const linked = connectors.some(({ preset: key }) => key === id);
     if (linked && (id === TAILNET || !preset.fields.length && !preset.cli)) continue;
     const icon = <Tile preset={id} />;
-    const open = () => openAppDetail(label, <ConnectorDetail presetId={id} />);
+    const open = () => openAppDetail(label, <ConnectorDetail presetId={id} openCustom={openCustom} />);
     items.push({
       key: `preset:${id}`, label, icon, open, category: presetCategory(preset), recommended: id === "github" && !linked,
       matches: value => appMatches(value, label, description),
@@ -215,7 +218,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   }
   const custom: Suggestion = {
     key: "custom", label: "Add a custom app", icon: <Tile preset={null} />,
-    open: () => openServerDetail(openAppDetail),
+    open: openCustom,
   };
   const all = category === "All";
   const searched = !!query.trim();
@@ -236,10 +239,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const icons = items.filter(item => item.connected);
   const showCustom = all && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
   const showsGoogle = visible.some(item => item.key.startsWith("google:"));
-  const showSharing = !!google.overview && !!(google.sharing || google.sharingTrouble) &&
-    (all || connected && services.some(({ accounts }) => accounts.length > 0) || category === "Productivity") &&
-    matchesCatalog(query, "Google", "AI access", "sharing", "share", "privacy", ...(google.sharing?.recipients.map(({ label }) => label) ?? []));
-  const hasResults = visible.length > 0 || showCustom || showSharing || personal;
+  const hasResults = visible.length > 0 || showCustom || personal;
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
   const suggestions = searched ? [...visible, ...(showCustom ? [custom] : [])] : [];
 
@@ -271,7 +271,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
             {more.includes(category) ? category : "More"} <Icon name="chevronDown" size={16} />
           </button>
         </div>
-        {configured && (showsGoogle || pending) && sharing.note && <p className="google-share-note">{sharing.note}</p>}
+        {configured && (showsGoogle || pending) && <p className="google-share-note">{AI_ACCESS}</p>}
         <div className="apps-results scrolls" ref={results}>
           {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
           {google.trouble && <GoogleTrouble trouble={google.trouble} />}
@@ -290,7 +290,6 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
               </Group>
             );
           })}
-          {showSharing && <Group title="Google data and AI"><GoogleSharingCard sharing={google.sharing} trouble={google.sharingTrouble} /></Group>}
           {(all || personal) && <CatalogStatus />}
           {personal && (
             <>

@@ -7,7 +7,7 @@ const only = async (client) => (await client.overview()).connectors[0];
 export async function testConnectors(load) {
   const { agentdClient } = await load("/src/components/connectors/agentd.ts");
   const { sampleClient } = await load("/src/components/connectors/sample.ts");
-  const { readLines, readPairs, statusOf, summaryOf, titleOf } = await load("/src/components/connectors/words.ts");
+  const { readAuth, readLines, readPairs, statusOf, summaryOf, titleOf } = await load("/src/components/connectors/words.ts");
   globalThis.location = new URL("http://orbit.test/");
   globalThis.requestAnimationFrame = setImmediate;
   const { client: pageClient } = await load("/src/components/connectors/client.ts");
@@ -159,6 +159,17 @@ export async function testConnectors(load) {
     assert.equal(titleOf({ name: "google-calendar", preset: "google-workspace" }, presets), "Calendar");
     assert.equal(titleOf({ name: "tickets", preset: null }, presets), "tickets");
     assert.equal(titleOf({ name: "wiki", preset: "retired" }, presets), "wiki");
+  });
+
+  test("a header, a client ID or nothing decides how a server signs in", () => {
+    const blank = { headerKey: "", headerValue: "", clientId: "", clientSecret: "", scope: "" };
+    assert.deepEqual(readAuth(blank), { type: "none" });
+    assert.deepEqual(readAuth({ ...blank, headerKey: "X-Api-Key", headerValue: "key-12345" }), { type: "token", header: "X-Api-Key", token: "key-12345" });
+    for (const headerValue of ["Bearer key-12345", "bearer  key-12345", "key-12345"])
+      assert.deepEqual(readAuth({ ...blank, headerKey: "Authorization", headerValue }), { type: "token", header: "Authorization", token: "key-12345" });
+    assert.throws(() => readAuth({ ...blank, headerKey: "authorization", headerValue: "Basic dXNlcjpwYXNz" }), /only a Bearer token/);
+    assert.deepEqual(readAuth({ ...blank, clientId: "my-client", scope: "read" }), { type: "oauth", clientId: "my-client", scope: "read" });
+    assert.throws(() => readAuth({ ...blank, headerKey: "X-Api-Key", headerValue: "key-12345", clientId: "my-client" }), /not both/);
   });
 
   test("arguments and environment values are read one on each line", () => {

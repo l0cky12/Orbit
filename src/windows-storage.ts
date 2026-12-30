@@ -5,6 +5,7 @@ import type { Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { errorMessage } from './logger.js';
 
 export const windowsHelper = fileURLToPath(new URL('../dist/orbit-storage.exe', import.meta.url));
@@ -124,16 +125,17 @@ type FileRequest =
   | { op: 'names'; path: string; limit: number }
   | { op: 'metadata' | 'identity' | 'remove' | 'removeFile'; path: string }
   | { op: 'write'; path: string; content: string };
-type FileReply = {
-  code?: string;
-  message?: string;
-  entries?: { name: string; kind: 'file' | 'folder' | 'other' }[];
-  regular: boolean;
-  size: number;
-  modifiedAt: number;
-  volume?: string;
-  index?: string;
-};
+const FileReply = z.object({
+  code: z.string().optional(),
+  message: z.string().optional(),
+  entries: z.array(z.object({ name: z.string(), kind: z.enum(['file', 'folder', 'other']) })).optional(),
+  regular: z.boolean(),
+  size: z.number(),
+  modifiedAt: z.number(),
+  volume: z.string().optional(),
+  index: z.string().optional(),
+});
+type FileReply = z.infer<typeof FileReply>;
 
 /** Runs file operations that no link can redirect. The helper answers in order, and lives as long as this process. */
 class FileHelper {
@@ -145,8 +147,17 @@ class FileHelper {
     this.#child.on('error', (error) => this.#fail(error));
     this.#child.on('close', () => this.#fail(new Error('the Windows file helper stopped')));
     this.#child.stdin.on('error', (error) => this.#fail(error));
-    createInterface({ input: this.#child.stdout }).on('line', (line) => {
-      this.#waiting.shift()?.resolve(JSON.parse(line) as FileReply);
+    const replies = createInterface({ input: this.#child.stdout });
+    replies.on('error', (error) => this.#fail(error));
+    replies.on('line', (line) => {
+      if (this.failure) return;
+      let reply: FileReply;
+      try {
+        reply = FileReply.parse(JSON.parse(line));
+      } catch {
+        return this.#fail(new Error('invalid reply from the Windows file helper'));
+      }
+      this.#waiting.shift()?.resolve(reply);
       if (this.#waiting.length === 0) this.#hold('unref');
     });
     this.#hold('unref');
@@ -165,8 +176,11 @@ class FileHelper {
   }
 
   #fail(error: Error) {
-    this.failure ??= error;
+    if (this.failure) return;
+    this.failure = error;
     for (const { reject } of this.#waiting.splice(0)) reject(this.failure);
+    this.#child.kill();
+    this.#hold('unref');
   }
 }
 

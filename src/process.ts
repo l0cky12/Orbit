@@ -75,7 +75,7 @@ type ProcessSpec = Limits & {
   feed(input: Writable): void;
   onReady?: (stdin: Writable) => void;
   stopsWithInput?: boolean;
-  onOutput?: (chunk: Buffer) => void;
+  onOutput?: (chunk: Buffer, from: 'stdout' | 'stderr') => void;
 };
 
 function capture(stream: Readable, limit: number): () => Captured {
@@ -224,7 +224,8 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     }
     const stdout = capture(outputPipe, spec.captureBytes);
     const stderr = capture(errorPipe, spec.captureBytes);
-    if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
+    outputPipe.on('data', (chunk: Buffer) => spec.onOutput?.(chunk, 'stdout'));
+    errorPipe.on('data', (chunk: Buffer) => spec.onOutput?.(chunk, 'stderr'));
     let stopped = false;
     let cleanup: NodeJS.Timeout | undefined;
     const killAll = () => {

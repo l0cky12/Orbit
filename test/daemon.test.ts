@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, vi } from 'vitest';
+import { describe, it, vi, type TestContext } from 'vitest';
 import { Engine } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
@@ -50,6 +50,15 @@ const COUNT_SERVER = `
     if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: results[method]() }));
   });
 `;
+
+function watchWarnings(onTestFinished: TestContext['onTestFinished']) {
+  const warnings: string[] = [];
+  const recordWarning = (warning: Error) => warnings.push(warning.name);
+  process.on('warning', recordWarning);
+  onTestFinished(() => { process.off('warning', recordWarning); });
+  return warnings;
+}
+
 describe.concurrent('daemon', () => {
   it('lets only one daemon use a home', async ({ expect }) => {
     const home = makeHome();
@@ -254,9 +263,8 @@ describe.concurrent('daemon', () => {
     expect(replay).toEqual(page.events);
   });
 
-  it('resumes a stream from the last event a client saw', async ({ expect }) => {
-    const warnings: string[] = [];
-    process.on('warning', (warning) => warnings.push(warning.name));
+  it.sequential('resumes a stream from the last event a client saw', async ({ expect, onTestFinished }) => {
+    const warnings = watchWarnings(onTestFinished);
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
     const stop = new AbortController();
@@ -264,18 +272,22 @@ describe.concurrent('daemon', () => {
     const following = (async () => {
       for await (const event of api.events(session.id, 0, stop.signal)) live.push(event.seq);
     })().catch(() => {});
+    const stopFollowing = async () => {
+      stop.abort();
+      await following;
+    };
+    onTestFinished(stopFollowing);
     await session.send(Array.from({ length: 30 }, () => call('list_files', {})).join('\n'));
     const all = (await session.events()).map((event) => event.seq);
     await until('the stream to catch up', () => live.length >= all.length);
     expect(live).toEqual(all);
     const late: number[] = [];
-    for await (const event of api.events(session.id, all[50] ?? 0)) {
+    for await (const event of api.events(session.id, all[50] ?? 0, stop.signal)) {
       late.push(event.seq);
       if (event.seq === all.at(-1)) break;
     }
     expect(late).toEqual(all.slice(51));
-    stop.abort();
-    await following;
+    await stopFollowing();
     expect(warnings).not.toContain('MaxListenersExceededWarning');
   });
 });
@@ -323,9 +335,8 @@ describe.concurrent('MCP servers', () => {
     expect(mcpProcesses(home)).not.toContain(pid);
   });
 
-  it('works without a server that does not start, and leaves no process behind', async ({ expect }) => {
-    const warnings: string[] = [];
-    process.on('warning', (warning) => warnings.push(warning.name));
+  it.sequential('works without a server that does not start, and leaves no process behind', async ({ expect, onTestFinished }) => {
+    const warnings = watchWarnings(onTestFinished);
     const provider = new FakeProvider();
     const endless = { command: process.execPath, args: mcpArgs('-e', ENDLESS_SERVER) };
     const mute = { command: process.execPath, args: mcpArgs('-e', 'setTimeout(() => {}, 300000)'), timeoutMs: 500 };

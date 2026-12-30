@@ -228,6 +228,9 @@ export class MockHttpMcp {
       await this.listGate;
       return reply({ tools: tools.map((tool) => ({ ...tool, inputSchema: { type: 'object' } })), ...(this.endless && { nextCursor: 'more' }) });
     }
+    if (request.method !== 'tools/call') {
+      return { status: 200, body: { jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Method not found' } } };
+    }
     const tool = request.params?.name ?? '';
     this.calls.push(tool);
     await this.callGate;

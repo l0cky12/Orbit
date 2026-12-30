@@ -22,13 +22,16 @@ export const parseCleanup = object<Cleanup>(
   { model: parseModelChoice },
 );
 
-export interface SpokenText {
+export interface CleanupSetup {
+  readonly instructions?: string;
+  readonly selection?: Selection;
+}
+
+export interface SpokenText extends CleanupSetup {
   readonly transcript: string;
   readonly draft: string;
   readonly words: readonly string[];
   readonly cue: string;
-  readonly instructions?: string;
-  readonly selection?: Selection;
 }
 
 interface Spoken {
@@ -38,13 +41,12 @@ interface Spoken {
   readonly chatModel: Selection | undefined;
 }
 
-export function spokenText({ instructions, custom, cue, model }: Cleanup, { transcript, draft, words, chatModel }: Spoken): SpokenText {
+export function cleanupSetup({ instructions, custom, model }: Cleanup, chatModel: Selection | undefined): CleanupSetup {
   const own = instructions === "custom" && custom.trim();
   const selection = model ? selectionOf(model) : chatModel;
-  return {
-    transcript, draft, words,
-    cue: cue.trim(),
-    ...(own && { instructions: own }),
-    ...(selection && { selection }),
-  };
+  return { ...(own && { instructions: own }), ...(selection && { selection }) };
+}
+
+export function spokenText(cleanup: Cleanup, { transcript, draft, words, chatModel }: Spoken): SpokenText {
+  return { transcript, draft, words, cue: cleanup.cue.trim(), ...cleanupSetup(cleanup, chatModel) };
 }

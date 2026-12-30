@@ -33,7 +33,7 @@ const Account = z.object({
   endsAt: z.string().nullable(),
   plans: z.array(z.object({ id: PlanId, name: z.string(), boxes: z.number().int().positive() })),
   boxes: z.array(
-    z.object({ id: BoxId, name: z.string(), status: Name, createdAt: z.string(), isHome: z.literal(true).optional() }),
+    z.object({ id: BoxId, name: z.string(), status: Name, createdAt: z.string(), isHome: z.literal(true).optional(), paymentDue: z.literal(true).optional() }),
   ),
 });
 

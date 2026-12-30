@@ -51,7 +51,6 @@ export type HostedVoice = { id: string; name: string };
 type Account = { baseURL: string; key: ApiKey };
 
 const LIST_WITHIN_MS = 10_000;
-const MAX_PAGES = 10;
 const XaiVoices = z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string() })) });
 const ElevenLabsVoices = z.object({
   voices: z.array(z.object({ voice_id: z.string(), name: z.string().nullish() })),
@@ -69,14 +68,17 @@ export async function listVoices(provider: (typeof LISTED)[number], { baseURL, k
     return voices.map(({ voice_id: id, name }) => ({ id, name }));
   }
   const found: HostedVoice[] = [];
+  const seen = new Set<string>();
   let next = '';
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (;;) {
+    signal.throwIfAborted();
     const url = `${baseURL}/v2/voices?page_size=100&include_total_count=false${next && `&next_page_token=${encodeURIComponent(next)}`}`;
     const answer = await getJson({ url, key, authorize: (value) => ({ 'xi-api-key': value }), signal }, ElevenLabsVoices, request);
     // ElevenLabs writes its own description behind the name, as in "Roger - Laid-Back, Casual, Resonant".
     found.push(...answer.voices.map(({ voice_id: id, name }) => ({ id, name: name?.split(' - ')[0]?.trim() || id })));
+    if (!answer.has_more) return found;
     next = answer.next_page_token ?? '';
-    if (!answer.has_more || !next) return found;
+    if (!next.trim() || seen.has(next)) throw new Error('ElevenLabs returned a missing or repeated page token before the voice list was complete.');
+    seen.add(next);
   }
-  return found;
 }

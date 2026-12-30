@@ -6,7 +6,8 @@ import { call, makeHome, spawnDaemon, until } from './helpers.js';
 
 const APPENDS_BEFORE_THE_WORK = 2;
 const APPENDS_OF_THE_WORK = 21;
-const WORK = [call('send_to_agent', { to: 'Quill', message: 'hello from Pip', priority: true }), call('spawn_subagent', { title: 'Research', task: 'look' }), call('send_to_agent', { to: 'Quill', message: 'no hurry', priority: false })].join('\n');
+const QUIET_MESSAGE = 'no hurry from Pip to Quill';
+const WORK = [call('send_to_agent', { to: 'Quill', message: 'hello from Pip', priority: true }), call('spawn_subagent', { title: 'Research', task: 'look' }), call('send_to_agent', { to: 'Quill', message: QUIET_MESSAGE, priority: false })].join('\n');
 
 describe.concurrent('teammates and workers, killed at any event', () => {
   const points = Array.from({ length: APPENDS_OF_THE_WORK }, (_, index) => APPENDS_BEFORE_THE_WORK + index + 1).flatMap((at) => [{ at, when: 'before' }, { at, when: 'after' }]);
@@ -32,7 +33,7 @@ describe.concurrent('teammates and workers, killed at any event', () => {
     const [parent, teammate] = await Promise.all([turnsOf(Pip!), turnsOf(Quill!)]);
     expect(parent.filter(({ from }) => from?.kind === 'subagent')).toHaveLength(1);
     expect(teammate.filter(({ text }) => text === 'hello from Pip')).toHaveLength(1);
-    expect(teammate.filter(({ context }) => context.includes('no hurry'))).toHaveLength(1);
+    expect(teammate.reduce((count, { context }) => count + context.split(QUIET_MESSAGE).length - 1, 0)).toBe(1);
     expect(await workersOf(api, Pip!)).toMatchObject([{ status: 'completed', result: 'ok' }]);
     await kill();
   });

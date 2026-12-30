@@ -271,8 +271,17 @@ describe('a Gmail poll whose connection or routine changed', () => {
     const google = await FakeGoogle.start();
     const rig = await makeRig(google);
     google.unauthorized = (name, nth) => name === route('m2') && nth === 1;
-    google.grantEnded = true;
+    const order: string[] = [];
+    google.onToken = (nth) => {
+      order.push('token');
+      google.grantEnded = nth === 2;
+    };
+    google.duringRead = (name) => void order.push(name);
     await rig.poll(1);
+    expect(order).toEqual(['token', 'history', route('m1'), route('m2'), 'token']);
+    expect(google.tokens).toBe(2);
+    expect(rig.saved()).toBe(0);
+    expect(rig.senders()).toEqual([]);
     expect(rig.problem()).toMatch(/Reconnect/);
     expect(rig.cursor()).toBe(START_HISTORY);
   });

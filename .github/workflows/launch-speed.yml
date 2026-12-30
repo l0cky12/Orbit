@@ -10,15 +10,19 @@ permissions:
 
 env:
   RUSTUP_TOOLCHAIN: 1.98.1
-  BEFORE: 3f0d47acbf7647b74d4b081df1169a35fc00ba49
+  BEFORE: ce29cb402d6639b4db64057e2338d3c2c0ea237d
 
 jobs:
   build:
+    strategy:
+      matrix:
+        side: [before, after]
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.side == 'before' && env.BEFORE || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -41,11 +45,11 @@ jobs:
           Copy-Item src-tauri/target/release/skydocked-nightly.exe, artifacts/bundle/node.exe $app
           Get-ChildItem src-tauri/target/release/*.dll | Copy-Item -Destination $app
           Copy-Item artifacts/bundle/agentd $app -Recurse
-          tar -cf after.tar -C $app .
+          tar -cf ${{ matrix.side }}.tar -C $app .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: app-after
-          path: after.tar
+          name: app-${{ matrix.side }}
+          path: ${{ matrix.side }}.tar
           retention-days: 7
 
   lab:
@@ -58,7 +62,6 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,9 +78,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-before
-          # The unchanged app, built from BEFORE by an earlier run of this workflow.
-          run-id: 52593942959
-          github-token: ${{ github.token }}
           path: built
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

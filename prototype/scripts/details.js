@@ -114,7 +114,6 @@
     const root = $("details");
     if (!root.firstElementChild) root.innerHTML = shell();
     const bot = Orbit.current();
-    root.inert = !state.details;
 
     const hero = $("hero");
     const heroSig = JSON.stringify([bot.id, bot.name, bot.shape, bot.color, Orbit.moodOf(bot.id)]);
