@@ -1226,6 +1226,7 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     const hook = incoming.method === 'POST' ? matchPath('/hooks/:id', url.pathname) : null;
     if (hook) {
+      routeOf.set(incoming, '/hooks');
       // A refused sender must not hold its connection open with a body that nobody reads.
       response.setHeader('connection', 'close');
       const reply = await receiveHook(hook.id ?? '', incoming);
@@ -1246,13 +1247,16 @@ export function createApi(deps: ApiDeps): Server {
     }
     for (const [path, follow] of incoming.method === 'GET' ? (streams.get(server) ?? []) : []) {
       const params = matchPath(path, url.pathname);
-      if (params) return sendStream(response, (closed) => follow({ params, url }, closed));
+      if (!params) continue;
+      routeOf.set(incoming, path);
+      return sendStream(response, (closed) => follow({ params, url }, closed));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
+      routeOf.set(incoming, path);
       if (params.id && params.callId && path.startsWith('/v1/sessions/:id/')) {
         params.id = deps.tasks.call(params.id, params.callId);
         if (!params.id) throw new HttpError(409, 'More than one request in this chat has the same call ID.');
@@ -1269,10 +1273,10 @@ export function createApi(deps: ApiDeps): Server {
 
   const server = createServer({ shouldUpgradeCallback: (incoming) => calledSession(incoming) !== null }, (incoming, response) => {
     const startedAt = performance.now();
-    response.once('close', () => deps.logger.debug?.('request ended', { method: incoming.method, route: (incoming.url ?? '').split('?')[0], status: response.statusCode, ms: Math.round(performance.now() - startedAt) }));
+    response.once('close', () => deps.logger.debug?.('request ended', { method: incoming.method, route: routeOf.get(incoming) ?? 'unknown', status: response.statusCode, ms: Math.round(performance.now() - startedAt) }));
     deps.writing(incoming.method ?? '', incoming.url ?? '', () => handle(incoming, response)).catch((error: unknown) => {
       const known = toHttpError(error);
-      const about = { method: incoming.method, route: (incoming.url ?? '').split('?')[0], ...describeError(error) };
+      const about = { method: incoming.method, route: routeOf.get(incoming) ?? 'unknown', ...describeError(error) };
       if (!known || known.status >= 500) deps.logger.error('request failed', about);
       else if (known.status !== 404) deps.logger.info('request refused', { ...about, status: known.status });
       if (response.headersSent) response.destroy();
@@ -1284,6 +1288,8 @@ export function createApi(deps: ApiDeps): Server {
   return server;
 }
 
+/** The pattern that a request matched. Its address can have names in it, so the log never gets that. */
+const routeOf = new WeakMap<IncomingMessage, string>();
 const tables = new WeakMap<Server, Route[]>();
 
 /** For a feature that keeps its routes in its own folder. */

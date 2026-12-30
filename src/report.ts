@@ -1,4 +1,4 @@
-import { collectDiagnostics, readLogLine, type DiagnosticsReport, type LogEntry } from './diagnostics.js';
+import { collectDiagnostics, createHomeRedactor, readJournalLine, type DiagnosticsReport, type LogEntry } from './diagnostics.js';
 import { defaultHome } from './config.js';
 import { logFolder, readJournal } from './journal.js';
 
@@ -24,8 +24,9 @@ const systemLines = ({ orbitVersion, nodeVersion, os, bwrap, daemon }: Diagnosti
 export async function printReport(folder = logFolder(defaultHome())): Promise<string> {
   const report = await collectDiagnostics({ maxLogLines: 0 });
   const lines = readJournal(folder, REPORT_BYTES).flatMap((line) => {
-    const entry = readLogLine(line);
+    const entry = readJournalLine(line);
     return entry ? [formatEntry(entry)] : [];
   });
-  return ['System', ...systemLines(report), '', `Log, ${lines.length} lines, oldest first, times in UTC`, ...lines, ''].join('\n');
+  const redact = createHomeRedactor(defaultHome());
+  return redact(['System', ...systemLines(report), '', `Log, ${lines.length} lines, oldest first, times in UTC`, ...lines, ''].join('\n'));
 }

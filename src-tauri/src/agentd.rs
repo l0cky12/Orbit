@@ -1,6 +1,5 @@
 use std::{
     env,
-    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -241,21 +240,21 @@ impl Launch {
 
     /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
-    pub async fn diagnostics(&self, home: &Path, log: &Path) -> Result<String, ApiError> {
+    pub async fn diagnostics(&self, home: &Path, log: Option<&Path>) -> Result<String, ApiError> {
         let report = self.ask("diagnostics", home, log).await?;
         serde_json::from_str::<Map<String, Value>>(&report).map(|_| report).map_err(|_| ApiError::Refused("agentd gave no report".to_owned()))
     }
 
     /// The text of a problem report: facts about this computer and the log.
     pub async fn problem_report(&self, home: &Path, logs: &Path) -> Result<String, ApiError> {
-        self.ask("report", home, logs).await
+        self.ask("report", home, Some(logs)).await
     }
 
-    async fn ask(&self, what: &str, home: &Path, path: &Path) -> Result<String, ApiError> {
+    async fn ask(&self, what: &str, home: &Path, path: Option<&Path>) -> Result<String, ApiError> {
         let mut command = tokio::process::Command::new(&self.program);
         #[cfg(windows)]
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        command.args(&self.script).args([OsStr::new(what), path.as_os_str()]).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
+        command.args(&self.script).arg(what).args(path).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
         let output = timeout(DIAGNOSTICS_WITHIN, command.output())
             .await
             .map_err(|_| ApiError::Unreachable("agentd took too long".to_owned()))?

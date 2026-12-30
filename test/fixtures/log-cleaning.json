@@ -16,7 +16,12 @@
     ["",""],
     ["getaddrinfo ENOTFOUND quill.example","getaddrinfo ENOTFOUND …"],
     ["Cannot find module 'left-pad'","Cannot find module left …"],
-    ["status 404 for user Bill Grant","status 404 for user …"]
+    ["status 404 for user Bill Grant","status 404 for user …"],
+    ["mail page@acme.com now","…"],
+    ["see https://drive.google.com/file/page","…"],
+    ["read \"/home/page/mini\" failed","… failed"],
+    ["open C:\\Users\\page\\file","…"],
+    ["text/plain response","… response"]
   ],
   "code": [
     ["run_command","run_command"],
@@ -31,6 +36,10 @@
     ["ERR_STREAM_DESTROYED","ERR_STREAM_DESTROYED"],
     ["connection lost","connection lost"],
     ["chat_follow_ups","chat_follow_ups"],
-    ["Zoë","…"]
+    ["Zoë","…"],
+    ["192.168.1.5","…"],
+    ["123456","…"],
+    ["0.2.0","0.2.0"],
+    ["/v1/sessions/:id/events","/v1/sessions/:id/events"]
   ]
 }

@@ -19,6 +19,10 @@ const KNOWN_REPEATS = 500;
 /** Standard error ends up in a file that nothing limits. */
 const STDERR_BYTES = 1_048_576;
 
+/* A write to a full disk fails later, as an event. Nobody would hear of it, and it must not end agentd. */
+let canWriteStderr = true;
+process.stderr.on('error', () => (canWriteStderr = false));
+
 export function createLogger(redactDeep: <T>(value: T) => T, journal?: Journal): Required<Logger> {
   const repeats = new Map<string, { since: number; count: number }>();
   let stderrLeft = STDERR_BYTES;
@@ -39,11 +43,11 @@ export function createLogger(redactDeep: <T>(value: T) => T, journal?: Journal):
     if (isDebug && !journal?.isDebug) return;
     const now = Date.now();
     const { clean, refused } = cleanFields(redactDeep(fields) as Record<string, unknown>);
-    const more = isDebug ? 0 : skipped([message, clean.step, clean.error, clean.reason, clean.type, clean.code, clean.sessionId, clean.routineId].join('\n'), now);
+    const more = isDebug ? 0 : skipped([message, clean.attempt, clean.step, clean.error, clean.reason, clean.type, clean.code, clean.sessionId, clean.routineId].join('\n'), now);
     if (more === null) return;
     const line = `${JSON.stringify({ time: new Date(now).toISOString(), level, source: 'service', message, ...clean, ...(more > 0 && { repeated: more }), ...(refused > 0 && { refused }) })}\n`;
     journal?.write(line, isDebug ? 'debug' : 'normal');
-    if (isDebug || stderrLeft <= 0) return;
+    if (isDebug || stderrLeft <= 0 || !canWriteStderr) return;
     stderrLeft -= line.length;
     process.stderr.write(line);
   };

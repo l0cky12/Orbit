@@ -1,6 +1,6 @@
 import { defaultHome } from './config.js';
 import { startDaemon } from './daemon.js';
-import { collectDiagnostics } from './diagnostics.js';
+import { collectDiagnostics, redactSecrets } from './diagnostics.js';
 import { logFolder, openJournal } from './journal.js';
 import { cleanText, describeError } from './log-fields.js';
 import { createLogger, errorMessage } from './logger.js';
@@ -45,6 +45,7 @@ try {
   else if (command === 'report') process.stdout.write(await printReport(logFile));
   else await runDaemon();
 } catch (error) {
-  process.stderr.write(`agentd: ${errorMessage(error)}\n`);
+  // The app shows this as the reason, so it names the file and the setting. The next start empties the file that has it.
+  process.stderr.write(`agentd: ${redactSecrets(errorMessage(error))}\n`);
   process.exit(1);
 }

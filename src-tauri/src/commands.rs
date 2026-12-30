@@ -756,7 +756,7 @@ async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<
     let local =
         connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
-    launch.diagnostics(local, &connection.data.join("agentd.log")).await
+    launch.diagnostics(local, None).await
 }
 
 /// The text that the user can read and save. The log also comes along when agentd cannot run.
@@ -773,7 +773,7 @@ async fn problem_report(shell: State<'_, Shell>, connection: State<'_, Arc<Conne
     Ok(format!("{system}\n{}\n", crate::journal::recent(&logs, 2 * 1024 * 1024)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn log_event(event: crate::journal::WindowEvent) {
     crate::journal::write_window(&event);
 }

@@ -10,12 +10,16 @@ import words from './log-words.json' with { type: 'json' };
 const TECHNICAL = new Set(words.technical);
 /** Words of any sentence. In an error text they stay only beside a technical word, so that nothing is left of a private one. */
 const EVERYDAY = new Set(words.everyday);
+/** Parts of the names of models. In an error text they could be anything. */
+const MODELS = new Set(words.models);
 const CODES = new Set([...Object.keys(constants.errno), ...words.codes]);
 const CODE = /^(?:ERR|SQLITE|RTM|CERT|DEPTH)_[A-Z0-9_]{1,48}$/;
 /** A number says something only after one of these words. Elsewhere it can be a part of a phone number or a code. */
 const BEFORE_NUMBER = new Set(['http', 'status', 'code', 'exit', 'errno', 'signal', 'answered']);
 const TEXT_LENGTH = 1_000;
 const HIDDEN = '…';
+/** An email address, a link, or the path of a file, up to the next space. Its parts can be words that Skydocked knows. */
+const ADDRESS = /\S*(?:@|:\/\/|[/\\]\S*[/\\])\S*|(?<!\S)["'(]?[~/\\]\S+/g;
 /** An id in a route. */
 const RANDOM = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
@@ -27,7 +31,7 @@ const isKnown = (word: string) => isTechnical(word) || EVERYDAY.has(word.toLower
  * So a word stays only if Skydocked knows it, and `…` stands for all others. Cleaning a clean text changes nothing.
  */
 export function cleanText(text: string): string {
-  const words = text.slice(0, TEXT_LENGTH).match(/[\p{L}\p{N}_]+|…/gu) ?? [];
+  const words = text.slice(0, TEXT_LENGTH).replace(ADDRESS, ` ${HIDDEN} `).match(/[\p{L}\p{N}_]+|…/gu) ?? [];
   const isKept = (word: string, index: number): boolean => {
     if (/^\d{1,3}$/.test(word)) return BEFORE_NUMBER.has(words[index - 1]?.toLowerCase() ?? '');
     if (isTechnical(word)) return true;
@@ -52,8 +56,8 @@ export function cleanText(text: string): string {
 
 /** For a name such as `run_command` or `claude-opus-5-6`. A part that Skydocked does not know is hidden. */
 export const cleanCode = (code: string): string =>
-  /^-?\d{1,6}$/.test(code) || CODES.has(code) || CODE.test(code) ? code
-    : code.slice(0, 160).replace(RANDOM, HIDDEN).replace(/[\p{L}\p{N}]+/gu, (part) => (isKnown(part) || /^[a-z]?\d{1,3}[a-z]?$/.test(part) ? part : HIDDEN));
+  /^-?\d{1,5}$/.test(code) || CODES.has(code) || CODE.test(code) ? code
+    : /^\d+(?:\.\d+){3}/.test(code) ? HIDDEN : code.slice(0, 160).replace(RANDOM, HIDDEN).replace(/[\p{L}\p{N}]+/gu, (part) => (isKnown(part) || MODELS.has(part.toLowerCase()) || /^[a-z]?\d{1,3}[a-z]?$/.test(part) ? part : HIDDEN));
 
 const ID = /^(?:[0-9a-f]{8,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const PLACE = /^[\w./-]{1,80}:\d{1,6}(?::\d{1,7})?$/;
@@ -61,6 +65,8 @@ const PLACE = /^[\w./-]{1,80}:\d{1,6}(?::\d{1,7})?$/;
 const id = z.string().regex(ID);
 const code = z.string().transform(cleanCode);
 const text = z.string().transform(cleanText);
+/** Where agentd listens on this computer. */
+const ownAddress = z.string().regex(/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/);
 /** The names of classes, which are fixed in the code. */
 const kindOfError = z.string().regex(/^[A-Za-z]\w{1,40}(?:\/[A-Za-z]\w{1,40}){0,4}$/);
 const count = z.number().finite();
@@ -76,6 +82,7 @@ const FIELDS = {
   sessionId: id, turnId: id, jobId: id, routineId: id, subagentId: id,
   // What it was about, in the words of Skydocked.
   provider: code, model: code, tool: code, server: code, service: code, channel: code, kind: code, method: code, route: code, engine: code, mode: code, version: code,
+  url: ownAddress, homeUrl: ownAddress,
   // How much.
   count, tokens: count, bytes: count, tools: count, moved: count, left: count, asked: count, answered: count, attempts: count, repeated: count, lost: count,
   // What was so.
@@ -103,8 +110,11 @@ const ErrorLike = z.object({ code: z.union([z.string(), z.number()]).optional().
 
 /** `file:///…/dist/meet/tab.js:57:11` becomes `meet/tab.js:57`. Lines of packages and of Node.js say little. */
 function placesIn(stack: string): string[] {
-  const own = stack.split('\n').filter((line) => !line.includes('node_modules')).join('\n');
-  return [...own.matchAll(/(?:\/|\\)(?:dist|src)[/\\]([\w./\\-]+\.[jt]s):(\d+)/g)].map(([, file = '', line]) => `${file.replaceAll('\\', '/')}:${line}`).slice(0, 4);
+  return stack.split('\n').flatMap((line) => {
+    // The last such folder is the one of Skydocked. Those above it are folders of the user.
+    const [, file, number] = line.includes('node_modules') ? [] : (/.*[/\\](?:dist|src)[/\\]([\w./\\-]+\.[jt]s):(\d+)/.exec(line) ?? []);
+    return file && number ? [`${file.replaceAll('\\', '/')}:${number}`] : [];
+  }).slice(0, 4);
 }
 
 /** The error and what caused it. `fetch failed` or a friendly message alone does not say what failed. */

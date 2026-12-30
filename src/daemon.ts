@@ -451,7 +451,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const timer = setInterval(tick, CRON_TICK_MS);
   journal.prune();
   const pruning = setInterval(journal.prune, PRUNE_LOG_MS).unref();
-  logger.info('daemon started', { version: ownVersion(), provider: config.provider.kind, online: !!gateway });
+  logger.info('daemon started', { version: ownVersion(), provider: config.provider.kind, url, homeUrl: gateway?.url });
 
   return {
     url,

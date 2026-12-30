@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, it, vi } from 'vitest';
 import { readLogLines } from '../src/cli-logs.js';
 import { collectDiagnostics } from '../src/diagnostics.js';
-import { endedCleanly, KEEP_MS, logFolder, openJournal, readJournal } from '../src/journal.js';
+import { endedCleanly, hasJournal, KEEP_MS, logFolder, openJournal, readJournal } from '../src/journal.js';
 import { cleanCode, cleanFields, cleanText, describeError } from '../src/log-fields.js';
 import { createLogger, startAttempt } from '../src/logger.js';
 import { printReport } from '../src/report.js';
@@ -91,6 +93,29 @@ describe('the log folder', () => {
     expect(read()).toMatchObject([{ count: 4 }]);
   });
 
+  it('goes on in one file when the clock is set back, and after a failure too', ({ expect }) => {
+    const { folder, at, write } = clocked();
+    write();
+    at(START - 3 * DAY);
+    for (let count = 0; count < 50; count++) write({ count });
+    expect(sizes(folder)).toHaveLength(1);
+  });
+
+  it('takes no debug switch for a log', ({ expect }) => {
+    const folder = folderOf();
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'debug-on'), '');
+    expect(hasJournal(folder)).toBe(false);
+  });
+
+  it.skipIf(process.platform !== 'linux')('does not end agentd when standard error is on a full disk', async ({ expect }) => {
+    const script = `import { createLogger } from ${JSON.stringify(join(process.cwd(), 'dist/logger.js'))};
+      const logger = createLogger((value) => value);
+      logger.info('one'); setTimeout(() => { logger.info('two'); console.log('alive'); }, 50);`;
+    const { stdout } = await promisify(execFile)('sh', ['-c', 'exec "$0" --input-type=module -e "$1" 2>/dev/full', process.execPath, script]);
+    expect(stdout).toBe('alive\n');
+  });
+
   it('is private to the user', ({ expect, skip }) => {
     if (process.platform === 'win32') skip();
     const { folder, write } = clocked();
@@ -138,7 +163,7 @@ describe('what a line can hold', () => {
 
   it('knows no first name', ({ expect }) => {
     const names = 'ada alice amy ana andrew anna ben bill bob carol charlie chris dan dave david diana ed emma eve frank george grace hannah harry helen henry hope ian jack jake james jane jen jim joe john josh joy kate ken kim laura leo liam lisa lucy luke maria mark mary matt max mia mike miles nancy nick noah olivia oscar pat paul penny pete rob rose ruth ryan sally sam sara sean sophie steve sue ted tim tina tom victor will zoe'.split(' ');
-    const known = new Set([...words.technical, ...words.everyday]);
+    const known = new Set([...words.technical, ...words.everyday, ...words.models]);
     expect(names.filter((name) => known.has(name))).toEqual([]);
   });
 
@@ -178,6 +203,16 @@ describe('what a line can hold', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps every line of many attempts, and no folder above the program', ({ expect }) => {
+    const folder = folderOf();
+    const logger = createLogger(same, openJournal(folder));
+    for (let count = 0; count < 20; count++) startAttempt(logger, 'tool', { tool: 'read_file' }).finished();
+    expect(readJournal(folder, 1e6)).toHaveLength(40);
+    const error = new Error('x');
+    error.stack = 'Error: x\n at a (/home/jo/src/acme-merger/dist/engine.js:12:3)\n at b (C:\\src\\clientX\\dist\\meet\\tab.js:4:1)\n at c (/x/node_modules/y/dist/z.js:1:1)';
+    expect(describeError(error).at).toEqual(['engine.js:12', 'meet/tab.js:4']);
   });
 
   it('ends an attempt once and repeats no step', ({ expect }) => {

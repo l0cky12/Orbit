@@ -659,11 +659,13 @@ export class Engine {
     try {
       const bodies = await untilAborted(signal, this.#ready().then(work));
       const reply = bodies.find((body) => body.kind === 'assistant_message');
-      log.finished(reply?.kind === 'assistant_message' ? { model: reply.model, outcome: reply.stopReason, tokens: reply.usage.outputTokens } : {});
+      const ended = bodies.at(-1);
+      const isFailed = ended?.kind === 'turn_ended' && ended.status === 'failed';
+      log.finished(reply?.kind === 'assistant_message' ? { model: reply.model, outcome: reply.stopReason, tokens: reply.usage.outputTokens } : isFailed ? { outcome: 'failed' } : {});
       return bodies;
     } catch (error) {
       if (signal.aborted) log.stopped();
-      else log.failed(error);
+      else log.failed(error, error instanceof RateLimited ? { outcome: 'limited', retryMs: error.retryAfterMs } : {});
       if (error instanceof RateLimited && events && error.retryAfterMs <= 300_000) {
         const attempts = events.filter(event => event.kind === 'model_deferred' && event.turnId === turnId).length;
         if (attempts < 2) return [{ kind: 'model_deferred', turnId, retryAt: Date.now() + Math.max(error.retryAfterMs, 500 * 2 ** attempts) }];

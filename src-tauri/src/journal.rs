@@ -9,7 +9,7 @@ use std::{
     io::{self, Write as _},
     panic,
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex, OnceLock},
+    sync::{LazyLock, Mutex, OnceLock, TryLockError},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -36,21 +36,41 @@ struct Words {
     technical: HashSet<String>,
     everyday: HashSet<String>,
     codes: HashSet<String>,
+    models: HashSet<String>,
 }
 
 static WORDS: LazyLock<Words> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../src/log-words.json")).expect("the word list is part of the program"));
 
 fn is_technical(word: &str) -> bool {
-    WORDS.codes.contains(word) || is_errno(word) || is_code(word) || word.to_lowercase().split('_').all(|part| WORDS.technical.contains(part))
+    WORDS.codes.contains(word)
+        || is_errno(word)
+        || is_code(word)
+        || word.to_lowercase().split('_').all(|part| WORDS.technical.contains(part))
 }
 
 /// Node.js names these, and the errors of the shell seldom do.
 fn is_errno(word: &str) -> bool {
     matches!(
         word,
-        "EACCES" | "EADDRINUSE" | "ECONNABORTED" | "ECONNREFUSED" | "ECONNRESET" | "EEXIST" | "EHOSTUNREACH" | "EINVAL" | "EIO" | "EMFILE"
-            | "ENETUNREACH" | "ENOENT" | "ENOSPC" | "ENOTDIR" | "EPERM" | "EPIPE" | "EROFS" | "ETIMEDOUT"
+        "EACCES"
+            | "EADDRINUSE"
+            | "ECONNABORTED"
+            | "ECONNREFUSED"
+            | "ECONNRESET"
+            | "EEXIST"
+            | "EHOSTUNREACH"
+            | "EINVAL"
+            | "EIO"
+            | "EMFILE"
+            | "ENETUNREACH"
+            | "ENOENT"
+            | "ENOSPC"
+            | "ENOTDIR"
+            | "EPERM"
+            | "EPIPE"
+            | "EROFS"
+            | "ETIMEDOUT"
     )
 }
 
@@ -64,6 +84,20 @@ fn is_code(word: &str) -> bool {
 
 fn is_short_number(word: &str) -> bool {
     (1..=3).contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Hides an email address, a link and the path of a file. Their parts can be words that Skydocked knows.
+fn without_addresses(text: &str) -> String {
+    let is_address = |part: &str| {
+        let is_slash = |letter: char| matches!(letter, '/' | '\\');
+        part.contains('@')
+            || part.contains("://")
+            || part.chars().filter(|letter| is_slash(*letter)).count() > 1
+            || (part.chars().count() > 1
+                && part.trim_start_matches(['"', '\'', '(']).starts_with(|letter| letter == '~' || is_slash(letter)))
+    };
+    let parts: Vec<&str> = text.split(char::is_whitespace).map(|part| if is_address(part) { HIDDEN } else { part }).collect();
+    parts.join(" ")
 }
 
 fn words_in(text: &str) -> Vec<&str> {
@@ -90,13 +124,16 @@ fn words_in(text: &str) -> Vec<&str> {
 /// Keeps only technical words, and everyday words beside them. Any other word can be a name or a part of a message.
 pub fn clean_text(text: &str) -> String {
     let text: String = text.chars().take(TEXT_LENGTH).collect();
+    let text = without_addresses(&text);
     let words = words_in(&text);
     let is_everyday = |word: &str| WORDS.everyday.contains(&word.to_lowercase());
-    let is_beside = |mut near: Box<dyn Iterator<Item = &&str> + '_>| near.find(|word| !is_everyday(word)).is_some_and(|word| is_technical(word));
+    let is_beside =
+        |mut near: Box<dyn Iterator<Item = &&str> + '_>| near.find(|word| !is_everyday(word)).is_some_and(|word| is_technical(word));
     let mut kept: Vec<&str> = Vec::new();
     for (index, word) in words.iter().enumerate() {
         let is_kept = if is_short_number(word) {
-            index > 0 && matches!(words[index - 1].to_lowercase().as_str(), "http" | "status" | "code" | "exit" | "errno" | "signal" | "answered")
+            index > 0
+                && matches!(words[index - 1].to_lowercase().as_str(), "http" | "status" | "code" | "exit" | "errno" | "signal" | "answered")
         } else {
             is_technical(word)
                 || (is_everyday(word)
@@ -113,9 +150,14 @@ pub fn clean_text(text: &str) -> String {
 
 /// For a name such as `chat_follow_ups`. A part that Skydocked does not know is hidden.
 pub fn clean_code(code: &str) -> String {
-    let is_number = |text: &str| (1..=6).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+    let is_number = |text: &str| (1..=5).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
     if is_number(code.strip_prefix('-').unwrap_or(code)) || WORDS.codes.contains(code) || is_errno(code) || is_code(code) {
         return code.to_owned();
+    }
+    let numbers: Vec<&str> = code.split('.').take(4).collect();
+    let starts_with_digit = |part: &&str| part.starts_with(|letter: char| letter.is_ascii_digit());
+    if numbers.len() == 4 && numbers.iter().all(starts_with_digit) {
+        return HIDDEN.to_owned();
     }
     let mut clean = String::new();
     let mut part = String::new();
@@ -124,7 +166,10 @@ pub fn clean_code(code: &str) -> String {
             Some(letter) if letter.is_alphanumeric() => part.push(letter),
             _ => {
                 if !part.is_empty() {
-                    let is_known = is_technical(&part) || WORDS.everyday.contains(&part.to_lowercase()) || is_short_name(&part);
+                    let is_known = is_technical(&part)
+                        || WORDS.everyday.contains(&part.to_lowercase())
+                        || WORDS.models.contains(&part.to_lowercase())
+                        || is_short_name(&part);
                     clean.push_str(if is_known { &part } else { HIDDEN });
                     part.clear();
                 }
@@ -280,7 +325,8 @@ impl Lines {
 
     fn append(&mut self, folder: &Path, text: &str, now: u64) -> io::Result<()> {
         let coming = text.len() as u64;
-        let fits = |started: u64, bytes: u64| started <= now && now - started < DAY.as_millis() as u64 && bytes + coming <= SEGMENT_BYTES;
+        // A clock that was set back leaves a file from the future, which goes on.
+        let fits = |started: u64, bytes: u64| now.saturating_sub(started) < DAY.as_millis() as u64 && bytes + coming <= SEGMENT_BYTES;
         if !self.open.as_ref().is_some_and(|open| fits(open.started, open.bytes)) {
             self.open = None;
             create_folder(folder)?;
@@ -401,13 +447,16 @@ impl Journal {
         if is_debug && !self.is_debug() {
             return;
         }
-        let clean: Map<String, Value> =
-            fields.iter().filter(|(_, value)| !value.is_null()).filter_map(|(name, value)| Some((name.clone(), clean_field(name, value)?))).collect();
+        let clean: Map<String, Value> = fields
+            .iter()
+            .filter(|(_, value)| !value.is_null())
+            .filter_map(|(name, value)| Some((name.clone(), clean_field(name, value)?)))
+            .collect();
         let repeated = if is_debug {
             0
         } else {
             let of = |name: &str| clean.get(name).map(Value::to_string).unwrap_or_default();
-            match self.skipped([message, &of("step"), &of("method"), &of("error"), &of("at")].join("\n")) {
+            match self.skipped([message, &of("attempt"), &of("step"), &of("method"), &of("error"), &of("at")].join("\n")) {
                 Some(repeated) => repeated,
                 None => return,
             }
@@ -427,8 +476,13 @@ impl Journal {
             line.insert("repeated".to_owned(), repeated.into());
         }
         let text = with_time(now, line);
-        // The hook of a panic can run while this thread holds the lock.
-        let Ok(mut lines) = self.lines.try_lock().or_else(|_| self.lines.lock().map_err(drop)) else { return };
+        let mut lines = match self.lines.try_lock() {
+            Ok(lines) => lines,
+            Err(TryLockError::Poisoned(broken)) => broken.into_inner(),
+            // This thread can hold the lock itself when its panic comes here.
+            Err(TryLockError::WouldBlock) if std::thread::panicking() => return,
+            Err(TryLockError::WouldBlock) => self.lines.lock().unwrap_or_else(|broken| broken.into_inner()),
+        };
         if is_debug { &mut lines.1 } else { &mut lines.0 }.write(&self.folder, &text, now);
     }
 }
@@ -555,7 +609,12 @@ mod tests {
     #[test]
     fn leaves_out_fields_that_are_not_on_the_list() {
         let (_folder, journal) = journal();
-        journal.write("window", Level::Error, "window error", &fields(json!({ "error": "Zoe wrote marzipan", "title": "Zoe", "at": ["a b", "x.js:1:2"], "ms": 3 })));
+        journal.write(
+            "window",
+            Level::Error,
+            "window error",
+            &fields(json!({ "error": "Zoe wrote marzipan", "title": "Zoe", "at": ["a b", "x.js:1:2"], "ms": 3 })),
+        );
         let [line] = &lines(&journal)[..] else { panic!("one line") };
         assert_eq!((&line["error"], &line["at"], &line["ms"], line.get("title")), (&json!("…"), &json!(["x.js:1:2"]), &json!(3), None));
     }
@@ -614,7 +673,12 @@ mod tests {
 
     #[test]
     fn writes_times_like_javascript() {
-        for (ms, text) in [(0, "1970-01-01T00:00:00.000Z"), (951_782_399_999, "2000-02-28T23:59:59.999Z"), (951_782_400_000, "2000-02-29T00:00:00.000Z"), (1_798_675_200_123, "2026-12-31T00:00:00.123Z")] {
+        for (ms, text) in [
+            (0, "1970-01-01T00:00:00.000Z"),
+            (951_782_399_999, "2000-02-28T23:59:59.999Z"),
+            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (1_798_675_200_123, "2026-12-31T00:00:00.123Z"),
+        ] {
             assert_eq!(iso(ms), text);
         }
     }

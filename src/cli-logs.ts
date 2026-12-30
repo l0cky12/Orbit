@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createHomeRedactor, readLogLine, type LogEntry } from './diagnostics.js';
+import { createHomeRedactor, readJournalLine, readLogLine, type LogEntry } from './diagnostics.js';
 import { hasJournal, journalFiles, logFolder, readJournal } from './journal.js';
 import { formatEntry } from './report.js';
 
@@ -65,12 +65,13 @@ type LogOptions = { home: string; lines: number; follow: boolean };
  */
 export async function* readLogLines(path: string, { home, lines, follow }: LogOptions): AsyncGenerator<string> {
   const redact = createHomeRedactor(home);
+  const isFolder = statSync(path).isDirectory();
   const show = (line: string) => {
-    const entry = readLogLine(line);
+    const entry = isFolder ? readJournalLine(line) : readLogLine(line);
     if (!entry) return [];
     return [formatEntry(Object.fromEntries(Object.entries(entry).map(([name, value]) => [name, typeof value === 'string' ? redact(value) : value])) as LogEntry)];
   };
-  if (statSync(path).isDirectory()) return yield* readFolder(path, show, lines, follow);
+  if (isFolder) return yield* readFolder(path, show, lines, follow);
   const file = openSync(path, 'r');
   try {
     const size = fstatSync(file).size;

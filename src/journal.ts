@@ -35,7 +35,7 @@ function segmentsOf(folder: string, mine: (writer: string, level: string) => boo
   return names.flatMap((name) => {
     const [, writer = '', level = '', time] = NAME.exec(name) ?? [];
     const path = join(folder, name);
-    if (!mine(writer, level)) return [];
+    if (time === undefined || !mine(writer, level)) return [];
     const bytes = statSync(path, { throwIfNoEntry: false })?.size;
     return bytes === undefined ? [] : [{ path, startedAt: Number(time), bytes }];
   }).sort((one, other) => one.startedAt - other.startedAt);
@@ -48,7 +48,7 @@ class Segments {
   readonly #limits: Limits;
   #file: { fd: number; startedAt: number; bytes: number } | null = null;
   #lost = 0;
-  #retryAt = 0;
+  #failedAt = -Infinity;
 
   constructor(folder: string, level: Level, limits: Limits) {
     this.#folder = folder;
@@ -57,7 +57,7 @@ class Segments {
   }
 
   write(line: string, now: number, lostLine: (lost: number) => string): void {
-    if (now < this.#retryAt) return void this.#lost++;
+    if (Math.abs(now - this.#failedAt) < RETRY_MS) return void this.#lost++;
     try {
       const text = this.#lost > 0 ? lostLine(this.#lost) + line : line;
       const file = this.#open(now, Buffer.byteLength(text));
@@ -66,9 +66,10 @@ class Segments {
       while (written < bytes.length) written += writeSync(file.fd, bytes, written);
       file.bytes += bytes.length;
       this.#lost = 0;
+      this.#failedAt = -Infinity;
     } catch {
       this.#lost++;
-      this.#retryAt = now + RETRY_MS;
+      this.#failedAt = now;
       this.close();
     }
   }
@@ -83,7 +84,8 @@ class Segments {
   }
 
   #open(now: number, coming: number) {
-    const fits = (startedAt: number, bytes: number) => bytes + coming <= this.#limits.segment && now - startedAt < SEGMENT_MS && startedAt <= now;
+    // A clock that was set back leaves a file from the future, which goes on.
+    const fits = (startedAt: number, bytes: number) => bytes + coming <= this.#limits.segment && now - startedAt < SEGMENT_MS;
     if (this.#file && fits(this.#file.startedAt, this.#file.bytes)) return this.#file;
     this.close();
     mkdirSync(this.#folder, { recursive: true, mode: 0o700 });
@@ -178,12 +180,14 @@ export function readJournal(folder: string, maxBytes: number, now = Date.now()):
 export const journalFiles = (folder: string): string[] => segmentsOf(folder, () => true).map(({ path }) => path);
 export const hasJournal = (folder: string): boolean => journalFiles(folder).length > 0;
 
-/** False if the newest line of agentd is not its goodbye: it crashed, or something ended it or this computer. */
+const ENDS = ['"message":"daemon stopped"', '"message":"agentd could not start"'];
+/** False if the newest line of agentd is neither its goodbye nor a start that failed: it crashed, or something ended it or this computer. */
 export function endedCleanly(folder: string): boolean {
   const last = segmentsOf(folder, (writer, level) => writer === 'service' && level === 'normal').at(-1);
   if (!last || last.bytes === 0) return true;
   try {
-    return readFileSync(last.path, 'utf8').trimEnd().split('\n').at(-1)?.includes('"message":"daemon stopped"') ?? true;
+    const line = readFileSync(last.path, 'utf8').trimEnd().split('\n').at(-1) ?? '';
+    return ENDS.some((end) => line.includes(end));
   } catch {
     return true;
   }
