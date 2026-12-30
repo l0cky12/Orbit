@@ -47,6 +47,8 @@ export interface NativeOptions {
   onTrouble(error: unknown): void;
   onNews(news: News): void;
   onBotCreated?(): void;
+  /** A Bot's change to a setting may run now. */
+  onSettingRequested?(): void;
   /** Includes stopped turns and routines. During replay, report the first batch with endings and coalesce the rest. */
   onTurnEnded(): void;
 }
@@ -76,6 +78,7 @@ interface Link {
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
+  readonly changing: Set<string>;
 }
 
 const LOADING = { phase: "loading" } as const;
@@ -135,7 +138,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated, onSettingRequested }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -220,12 +223,15 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         finishHistory(link);
         link.deciding.clear();
         link.creating.clear();
+        link.changing.clear();
         break;
       case "events": {
         for (const event of update.events) {
           if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
           if (event.kind === "tool_call" && event.tool === "create_bot") link.creating.add(event.callId);
           if (event.kind === "tool_result" && link.creating.delete(event.callId) && event.status === "ok") onBotCreated?.();
+          if (event.kind === "tool_call" && (event.tool === "change_setting" || event.tool === "request_setting_change")) link.changing.add(event.callId);
+          if (event.kind === "tool_started" && link.changing.delete(event.callId)) onSettingRequested?.();
         }
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
@@ -258,7 +264,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set(), changing: new Set() };
     links.set(id, link);
     start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
   }

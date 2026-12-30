@@ -1,5 +1,6 @@
 import { forgetPlace } from "./arrange";
 import { flushSync } from "react-dom";
+import { primaryOf } from "../core/arrangement";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
 import { skillIn } from "../core/skills/pick";
@@ -108,7 +109,7 @@ export function deleteBot(botId: string) {
     return core.deleteBot(botId);
   };
   return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
-    const next = core.snapshot().bots[0];
+    const next = primaryOf(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};

@@ -49,7 +49,7 @@ export function Overlays() {
       {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
       <SwitchPreview />
       {toast && createPortal(
-        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}</div>,
+        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}{toast.undo && <button data-action="undo-change" onClick={() => { toast.undo?.(); overlays.set({ toast: null }); }}>Undo</button>}</div>,
         toast.host,
         String(toast.id),
       )}

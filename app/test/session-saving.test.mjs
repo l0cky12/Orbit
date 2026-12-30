@@ -42,6 +42,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   assert.deepEqual(JSON.parse(disk.orbit), before);
   second.resolve();
   assert.equal(await retry, true);
+  before.value.view.selected = id;
   before.value.view.drafts[id] = "Final";
   assert.deepEqual(JSON.parse(disk.orbit), before);
 });

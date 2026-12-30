@@ -53,8 +53,11 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | A secret form needs your input | Show form | Show form |
 | Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
 | Ask first matches or a rule check fails | Ask | Ask |
+| A command or a written file gets a Vault value | Ask | Ask |
+| A Bot turns notifications on or off, or renames a Bot | Ask | Ask |
+| A Bot changes another app setting after its chat read text from outside | Ask | Ask |
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
-| The action uses a saved secret | Review the request and destination | Run |
+| Another action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
 | Scheduled network command | Ask | Run |
@@ -72,6 +75,14 @@ An approval covers one call. Scheduled network commands still ask by default. Th
 
 `POST /hooks/:id` also accepts requests without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
 After a crash, `agentd` does not repeat a write or a command that had already started.
+
+### Settings that a Bot can change
+
+A Bot can change a fixed list of app settings with `change_setting` and `request_setting_change`. The list has no permission, rule, reviewer, account or secret, and the daemon refuses any other name.
+
+- Only a turn that your own message started can change a setting. A schedule, an outside event, a worker or a message from another Bot cannot.
+- After the chat has held a file, a web page, a command result or an answer of a connected app, each change shows a card, also in Run everything. The check is in the daemon. It does not depend on the model or the reviewer.
+- Text that you paste into a message yourself counts as yours, so the daemon does not ask about it.
 
 ### The command sandbox
 
@@ -145,9 +156,9 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
-- A Bot can use every entry of the Vault without a question. If you also allow a tool that sends data out, text that the Bot reads somewhere could trick it into sending an entry there.
+- A command or a file that gets a Vault value always shows a card. Read it: a command can print the value in a form that Skydocked does not recognize, and the model then receives it. In Run everything, a connected app or a web page can still get a Vault value without a card.
 - `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. It hides it only in the output of the call that used it. The Vault marks these entries.
-- Bots can read the contacts in the Vault, and the user names and the last four digits of cards.
+- Bots can read the contacts in the Vault, and the names and the last four digits of cards. They do not see the user name of a login in the Vault, but a website or a program can show it.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
 - A web page can mislead a Bot with its text, and a label can say something other than what the control does. A rule that allows `browser_click` or `browser_type` on every site removes your chance to notice.

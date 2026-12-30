@@ -346,6 +346,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Ask a Bot to change an app setting, with a card for a risky change or after it read text from outside | `read_settings`, `change_setting`, `request_setting_change`, `POST /v1/desktop/settings` | `npx vitest run test/app-settings.test.ts`, `node --test app/test/app-settings.test.mjs` |
 | Ask a Bot to create a new Bot with its own chat | `create_bot`, bot list | `npx vitest run test/create-bot.test.ts`, `node --test app/test/created-bots.test.mjs` |
 | A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
 | A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |
@@ -566,6 +567,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Edit a Bot and block connected apps across accounts | Manage | `node tools/visual/saving.mjs "Manage saves the name and description without example switches"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own instructions and default model | Manage | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
+| Make a Bot the primary Bot, which the app opens on | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the primary Bot from its menu, and the one before it stays pinned" "the app opens on the primary Bot"` |
 | Pin, archive or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |

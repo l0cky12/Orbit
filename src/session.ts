@@ -22,7 +22,7 @@ export type Call = {
   finished: boolean;
   status?: ToolStatus;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -36,6 +36,7 @@ export type SessionState = {
   contextTokens: number;
   memory: string | null;
   persona: Persona | null;
+  readOutside: boolean;
 };
 
 export type Step =
@@ -50,8 +51,12 @@ export type Step =
   | { kind: 'record_denial'; call: Call; reason: string }
   | { kind: 'record_interruption'; call: Call };
 
+/* The user or Skydocked wrote everything that these tools answer. Text from any other tool can carry instructions of a stranger. */
+const OWN_ANSWERS = new Set(['read_settings', 'change_setting', 'request_setting_change', 'vault_list', 'request_secret_form', 'ask_question', 'list_teammates', 'create_bot', 'memory_write', 'memory_forget', 'remember']);
+const ATTACHED_FILE = /^Attached file: attachments\//m;
+
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null, readOutside: false };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -74,6 +79,7 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'turn_started':
         state.memory = event.memory ?? state.memory;
         state.persona = event.persona ?? state.persona;
+        if (event.from || ATTACHED_FILE.test(event.text)) state.readOutside = true;
         state.turn = {
           turnId: event.turnId,
           calls: [],
@@ -85,6 +91,7 @@ export function fold(events: AgentEvent[]): SessionState {
           voiceCall: event.voiceCall,
           scope: state.persona?.id ?? null,
           origin: state.origin,
+          readOutside: state.readOutside,
         };
         break;
       case 'assistant_message':
@@ -118,6 +125,7 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'tool_result':
         call(event.callId).finished = true;
         call(event.callId).status = event.status;
+        if (state.turn && !OWN_ANSWERS.has(call(event.callId).tool) && event.status !== 'denied' && event.status !== 'cancelled') state.turn.readOutside = state.readOutside = true;
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':

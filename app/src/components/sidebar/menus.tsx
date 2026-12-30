@@ -72,6 +72,7 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
   openMenu(
     anchor,
     [
+      { label: "Make primary", icon: "star", disabled: primary, run: () => core.makePrimary(bot.id) },
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
       sectionEntry(botEntry(bot), primary),
       ...stepEntries(botEntry(bot)),

@@ -1,3 +1,4 @@
+import { primaryOf } from "../core/arrangement";
 import type { MockWorld } from "../core/mock";
 import type { Bot, Routine, World } from "../core/types";
 import { isSameEvent } from "../core/triggers/words";
@@ -12,10 +13,10 @@ export function withRoutines({ routines, runs }: Listing, keep: (routine: AgentR
   return { routines: kept, runs: runs.filter(({ routineId }) => ids.has(routineId)) };
 }
 
-/** Shows what agentd lists. A routine without a Bot of its own goes to the first one, so that it can still be stopped. */
+/** Shows what agentd lists. A routine without a Bot of its own goes to the primary one, so that it can still be stopped. */
 export function placeListing({ bots, conversations }: MockWorld, { routines, runs }: Listing): Pick<MockWorld, "bots" | "runs" | "conversations"> {
   const ids = new Set(bots.map(({ id }) => id));
-  const ownerOf = ({ botId }: AgentRoutine) => (botId !== null && ids.has(botId) ? botId : bots[0]?.id);
+  const ownerOf = ({ botId }: AgentRoutine) => (botId !== null && ids.has(botId) ? botId : primaryOf(bots)?.id);
   return {
     bots: bots.map((bot) => ({
       ...bot,

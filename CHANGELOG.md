@@ -26,7 +26,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
-- **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards, which Bots use without asking. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
+- **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards for your Bots. A card always asks before a command or a file gets a value from it, and Bots do not see the user name of a login. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
 - [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link to send the Bot to a call, save notes from captions on your computer and optionally answer `@Bot` questions in Meet chat
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
@@ -36,6 +36,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
+- Tell a Bot "make this my primary Bot" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change the primary Bot, pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
+- **Make primary** in the menu of a Bot. The app opens on the primary Bot, and uses it for a routine that has no Bot
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { primaryOf } from "../core/arrangement";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
@@ -139,6 +140,10 @@ export const routineSuggestions = isNative && isMainWindow && params.point === n
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
+/** Counts the changes to settings that a Bot asked for. */
+export const settingRequests = createStore({ revision: 0 });
+export const refreshSettings = () => settingRequests.set({ revision: settingRequests.get().revision + 1 });
+
 export const botCreations = createStore({ revision: 0 });
 export function refreshCreatedBots() {
   if (home) void home.refresh();
@@ -172,6 +177,7 @@ export const native = isNative
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
       onBotCreated: refreshCreatedBots,
+      onSettingRequested: refreshSettings,
       onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;
@@ -199,7 +205,7 @@ export const view = createStore<View>({
   callStatus: "",
   voiceMuted: false,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
-  selected: params.bot ?? savedView.selected,
+  selected: params.bot ?? (isNative && isMainWindow ? saved?.world?.bots.find(({ primary }) => primary)?.id : undefined) ?? savedView.selected,
 });
 
 function content(): Saved {
@@ -297,7 +303,7 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
+const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? primaryOf(bots);
 
 export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 

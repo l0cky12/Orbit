@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { answers, openWindow, settled } from "./shell.mjs";
+import { load } from "./vite.mjs";
+
+openWindow("");
+Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({}) });
+const { core, refreshSettings, start, view } = await load("/src/ui/session.ts");
+const { overlays } = await load("/src/ui/overlay-state.ts");
+const { runMainWindow } = await load("/src/native/desktop.ts");
+
+test("applies a change of a Bot once, saves its id with it, and undoes it", async () => {
+  const syncs = [];
+  const files = [];
+  let waiting = [];
+  answers.multi_agent = ({ action }) => {
+    if (action.kind === "listRooms") return { rooms: [] };
+    if (action.kind !== "syncSettings") return {};
+    syncs.push(action);
+    return { changes: waiting };
+  };
+  answers.save_document = ({ key, text }) => { if (key === "orbit") files.push(JSON.parse(text).value); };
+  await start();
+  const chief = core.snapshot().bots[0].id;
+  const other = core.createBot({ name: "Mail", shape: "pebble", color: "blue" });
+  await runMainWindow();
+  await settled();
+  assert.equal(syncs.at(-1).shown.primaryBot, chief);
+  assert.doesNotMatch(JSON.stringify(syncs), /telemetry|account|email/i);
+
+  const ask = async (...changes) => {
+    waiting = changes;
+    const before = syncs.length;
+    refreshSettings();
+    await settled();
+    return syncs.slice(before);
+  };
+  // agentd repeats a change until it hears that the file holds it.
+  const heard = await (async () => {
+    answers.multi_agent = ({ action }) => {
+      if (action.kind !== "syncSettings") return { rooms: [] };
+      syncs.push(action);
+      if (action.done.length) waiting = [];
+      return { changes: waiting };
+    };
+    return ask({ id: "a", setting: "primary_bot", bot: other }, { id: "b", setting: "theme", value: "light" }, { id: "c", setting: "theme", value: "pink" }, { id: "d", setting: "permissions", value: "run" });
+  })();
+  const told = heard.find(({ done }) => done.length);
+  assert.deepEqual(told.done.map(({ id, problem }) => [id, problem === null]), [["a", true], ["b", true], ["c", false], ["d", false]]);
+  assert.equal(told.shown.primaryBot, other);
+  const bots = () => core.snapshot().bots;
+  assert.deepEqual(bots().filter(({ primary }) => primary).map(({ id }) => id), [other]);
+  assert.equal(bots().find(({ id }) => id === chief).pinned, true);
+  const withId = files.filter(({ view: saved }) => saved.appliedChanges?.includes("a"));
+  assert.ok(withId.length > 0);
+  for (const file of files) assert.equal(file.world.bots.find(({ id }) => id === other)?.primary === true, file.view.appliedChanges?.includes("a") === true);
+
+  overlays.get().toast.undo();
+  assert.equal(view.get().theme, "dark");
+  core.makePrimary(chief);
+  await ask({ id: "a", setting: "primary_bot", bot: other });
+  assert.equal(bots().find(({ primary }) => primary).id, chief, "a repeated change undid a newer choice of the user");
+});
+
+test("does not say that a change is done when the file could not be saved", async () => {
+  const syncs = [];
+  answers.multi_agent = ({ action }) => {
+    if (action.kind !== "syncSettings") return { rooms: [] };
+    syncs.push(action);
+    return { changes: action.done.length ? [] : [{ id: "e", setting: "density", value: "compact" }] };
+  };
+  answers.save_document = () => { throw new Error("the disk is full"); };
+  refreshSettings();
+  await settled();
+  assert.equal(syncs.some(({ done }) => done.length > 0), false);
+  answers.save_document = () => {};
+  refreshSettings();
+  await settled();
+  assert.deepEqual(syncs.find(({ done }) => done.length)?.done, [{ id: "e", problem: null }]);
+  assert.equal(view.get().prefs.density, "compact");
+});

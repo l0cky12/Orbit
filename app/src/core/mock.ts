@@ -1,4 +1,4 @@
-import { arranged } from "./arrangement";
+import { arranged, withPrimary } from "./arrangement";
 import { forgetFiles } from "./attachments/store";
 import { sampleWithRuns } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
@@ -373,6 +373,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),
+    makePrimary: (botId) => update({ bots: withPrimary(world.bots, botId) }),
     arrangeBots: (order) => update({ bots: arranged(world.bots, order) }),
     deleteBot(botId) {
       interrupt(botId);

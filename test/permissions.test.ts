@@ -29,7 +29,7 @@ it('applies the permission table to every combination of rules, mode, origin, se
   ] as const;
   for (const [mode, outside, secret, none, never] of table) {
     const settings = { ...defaults, mode, askFirst: ['ask'], neverAsk: ['allow'], neverAllow: ['block'] };
-    const request = { ...action, outside, secret };
+    const request = { ...action, name: 'write_page', outside, secret };
     expect(decide(settings, request)).toBe('review');
     expect(decide(settings, request, 'unclear')).toBe('ask');
     const expected = { none, never, block: 'deny deny deny', ask: 'ask ask ask' };
@@ -41,6 +41,18 @@ it('applies the permission table to every combination of rules, mode, origin, se
         expect(decide(settings, { ...request, rule: 'deny' }, { match, risk, reason: 'unknown' })).toBe('deny');
         expect(decide(settings, { ...request, name: 'request_secret_form' }, { match, risk, reason: 'unknown' })).toBe(match === 'block' ? 'deny' : 'ask');
       }
+    }
+  }
+});
+
+it('asks before each command and file that gets a Vault value, whatever the mode and the rules say', ({ expect }) => {
+  for (const name of ['run_command', 'run_command_with_network', 'write_file']) {
+    for (const mode of ['auto', 'run'] as const) {
+      for (const match of ['none', 'never'] as const) {
+        const settings = { ...defaults, mode, neverAsk: ['Everything'] };
+        expect(decide(settings, { ...action, name, secret: true, input: { program: 'ls' } }, { match, risk: 'authorized_secret', reason: 'secret' })).toBe('ask');
+      }
+      expect(decide({ ...defaults, mode }, { ...action, name, secret: true, rule: 'deny' })).toBe('deny');
     }
   }
 });

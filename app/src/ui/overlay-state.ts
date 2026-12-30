@@ -60,7 +60,7 @@ export interface OpenDialog extends DialogOptions {
 interface Overlays {
   readonly menus: readonly OpenMenu[];
   readonly dialogs: readonly OpenDialog[];
-  readonly toast: { readonly id: number; readonly text: string; readonly host: Element; readonly age: number } | null;
+  readonly toast: { readonly id: number; readonly text: string; readonly host: Element; readonly age: number; readonly undo?: (() => void) | undefined } | null;
 }
 
 export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null });
@@ -124,14 +124,16 @@ export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get
 
 export const closeDialog = () => topDialog()?.close();
 
+/** Long enough to read the change and to reach the button. */
+const UNDO_SHOWN_MS = 10_000;
 let toastTimer = 0;
 let toastStart = 0;
-export function toast(text: string) {
+export function toast(text: string, undo?: () => void) {
   if (overlays.get().toast?.text !== text) announce(text);
-  overlays.set({ toast: { id: nextId(), text, host: host(), age: 0 } });
+  overlays.set({ toast: { id: nextId(), text, host: host(), age: 0, undo } });
   toastStart = performance.now();
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => overlays.set({ toast: null }), 2600);
+  toastTimer = window.setTimeout(() => overlays.set({ toast: null }), undo ? UNDO_SHOWN_MS : 2600);
 }
 
 /** A closing dialog takes its notices with it. The age lets the toast go on with its animation in the new place. */

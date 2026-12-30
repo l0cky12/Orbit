@@ -22,6 +22,7 @@ pub struct Bot {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Action {
     SyncAgents { bots: Vec<Bot> },
+    SyncSettings { shown: Value, done: Vec<Value> },
     ListRooms {},
     ReadRoom { room: String },
     CreateRoom { title: String, members: Vec<String> },
@@ -45,6 +46,9 @@ impl Client {
         let nothing = || Some(json!({}));
         match action {
             Action::SyncAgents { bots } => self.sync_agents(&bots).await,
+            Action::SyncSettings { shown, done } => {
+                self.call(Method::POST, &path_of(&["desktop", "settings"]), Some(json!({ "shown": shown, "done": done }))).await
+            }
             Action::ListRooms {} => self.call(Method::GET, &path_of(&["rooms"]), None).await,
             Action::ReadRoom { room } => self.call(Method::GET, &path_of(&["rooms", &room]), None).await,
             Action::CreateRoom { title, members } => {

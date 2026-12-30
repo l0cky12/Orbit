@@ -83,6 +83,11 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: "Take a picture of the open web page", app: "globe" };
     case "create_bot":
       return { title: `Create bot ${oneLine(fieldOf(input, "name"))}`, app: "bot" };
+    case "read_settings":
+      return { title: "Read the app settings", app: "gear" };
+    case "change_setting":
+    case "request_setting_change":
+      return { title: "Change an app setting", app: "gear" };
     case "list_teammates":
       return { title: "List teammates", app: "people" };
     case "send_to_agent": {

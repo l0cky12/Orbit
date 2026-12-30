@@ -1,6 +1,9 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
+import { AppSettings } from './app-settings/app-settings.js';
+import { addAppSettingsRoutes } from './app-settings/routes.js';
+import { appSettingsTools } from './app-settings/tools.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
 import { Browser } from './browser/browser.js';
@@ -266,6 +269,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
     browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
+  // Skydocked Home has no single desktop that owns these settings.
+  const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets, eventsOf: (id) => log.read(id) });
+  if (appSettings) tools.add(appSettingsTools(appSettings));
   const cron = new CronScheduler({
     db,
     secrets,
@@ -308,6 +314,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(dispatch.close);
   addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
   if (!accountId) addLocalQueueRoutes(server, followUps);
+  if (appSettings) addAppSettingsRoutes(server, appSettings);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addReminderRoutes(server, reminders);
@@ -352,7 +359,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       resume,
     });
   }
-  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
+  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared(), () => appSettings?.hasWaiting() ?? false);
   writeEndpoint(config.home, url);
   if (!moves.frozen) {
     voiceCalls.recover();

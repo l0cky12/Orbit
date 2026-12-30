@@ -228,6 +228,20 @@ check("pinned, archived and unread Bots survive a reload", async (t) => {
   await reload(t);
   equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
+check("a Bot becomes the primary Bot from its menu, and the one before it stays pinned", async (t) => {
+  await botMenu(t, "juno", "Make primary");
+  await reload(t);
+  await t.until(`document.querySelector('#pinned [data-bot="juno"] .badge-primary')`);
+  equal(await t.evaluate(`document.querySelectorAll(".badge-primary").length`), 1, "stars");
+  equal(await has(t, '#pinned [data-bot="pip"]'), true, "the old primary Bot at the top");
+  await botMenu(t, "pip", "Make primary");
+  await reload(t);
+  await t.until(`document.querySelector('#pinned [data-bot="pip"] .badge-primary')`);
+});
+check("the app opens on the primary Bot", async (t) => {
+  await openUsedDesktop(t);
+  await t.until(`document.querySelector('#pinned [data-bot="pip"][aria-current="true"]')`);
+});
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
   await fill(t, "name", "Travel");
@@ -2882,6 +2896,7 @@ check("Run now says so when a run is still going, and a paused routine says it w
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
   await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
+  await t.click('#sidebar [data-bot="juno"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);

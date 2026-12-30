@@ -716,14 +716,14 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin, voiceCall }: Turn, block: ToolUseBlock, review?: Review): EventBody[] {
+  #admitCall({ turnId, scope, origin, voiceCall, readOutside }: Turn, block: ToolUseBlock, review?: Review): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(review && { review }) };
     if (voiceCall === 'offline') {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
     }
     if (origin.kind === 'call' && block.name === ASK_QUESTION) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: NO_CARDS_IN_CALLS }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope }, review);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope, readOutside }, review);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -741,7 +741,7 @@ export class Engine {
       if (reason !== null) {
         return [
           { ...call, access: 'needs_approval' },
-          { kind: 'waiting_approval', turnId, callId: block.id, reason },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: tool.reasonFor?.(block.input, scope) ?? reason },
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
@@ -793,13 +793,19 @@ export class Engine {
     return parent?.kind === 'session_created' ? parent.origin : origin;
   }
 
+  /** A side conversation starts from the text of its chat, and a room holds the words of other Bots. */
+  #parentReadOutside(origin: SessionOrigin): boolean {
+    if (origin.kind === 'room') return true;
+    return 'parentSessionId' in origin && fold(this.#log.read(origin.parentSessionId)).readOutside;
+  }
+
   #blocked(name: string, scope: Scope, root: SessionOrigin) {
     const settings = this.#tools.permissions ?? defaults;
     const owner = 'botId' in root ? root.botId : undefined;
     return appBlocked(settings, scope, name) || appBlocked(settings, owner ?? null, name);
   }
 
-  #gate(name: string, input: unknown, { origin, scope }: Pick<Turn, 'origin' | 'scope'>, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #gate(name: string, input: unknown, { origin, scope, readOutside }: Pick<Turn, 'origin' | 'scope' | 'readOutside'>, review?: Review): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
@@ -812,7 +818,7 @@ export class Engine {
     if (restricted?.rule === 'deny') return restricted;
     const base = this.#tools.gate(name, root);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
-    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent' };
+    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent', ...(base.tool?.card && { readOutside: readOutside || this.#parentReadOutside(origin) }) };
     const key = reviewKey(settings, action);
     const answer = review && (review.key === key ? review.verdict : 'unclear');
     const rule = decide(settings, action, answer);

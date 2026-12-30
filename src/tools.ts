@@ -28,6 +28,10 @@ export type Tool = {
   owner?: object;
   readOnly?: boolean;
   approvalReason: string;
+  /** Shows a card in every mode: for each call, or once the conversation holds text from outside. */
+  card?: 'always' | 'after_outside_text';
+  /** Says what this call changes, for the card. */
+  reasonFor?(input: unknown, scope: Scope): string;
   prepare?(input: unknown): unknown;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
@@ -41,6 +45,8 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   schema: Schema;
   access: Tool['access'];
   approvalReason?: string;
+  card?: NonNullable<Tool['card']>;
+  reasonFor?(input: z.infer<Schema>, scope: Scope): string;
   isOffered?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
   run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
@@ -52,6 +58,8 @@ export function defineTool<Schema extends z.ZodType>(definition: {
     isOffered: definition.isOffered ?? true,
     access: definition.access,
     approvalReason: definition.approvalReason ?? '',
+    ...(definition.card && { card: definition.card }),
+    ...(definition.reasonFor && { reasonFor: (input: unknown, scope: Scope) => definition.reasonFor?.(schema.parse(input), scope) ?? '' }),
     check: (input, scope) => {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);

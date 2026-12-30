@@ -349,6 +349,8 @@ export interface Core {
 
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
+  /** There is one primary Bot. The one before it stays pinned. */
+  makePrimary(botId: string): void;
   /** Gives these Bots their sections and this order. The other Bots stay where they are, and a pinned Bot stays pinned. */
   arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;
