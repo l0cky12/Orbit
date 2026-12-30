@@ -222,7 +222,7 @@ class HyprlandStop(StopChannel):
 class SwayIPC:
     """Sway's i3-style IPC: length-prefixed JSON messages."""
 
-    RUN, SUBSCRIBE, TREE, STATE = 0, 2, 4, 12
+    RUN, SUBSCRIBE, TREE, STATE, INPUTS = 0, 2, 4, 12, 100
     BINDING = 0x80000005
     KEYS = "Ctrl+Mod1+Escape"
 
@@ -325,14 +325,14 @@ class SwayIPC:
 
 
 class SwayStop(StopChannel):
-    # Sway prefers a binding whose flags match the current state, so a plain one of the user would
-    # win over a single binding of ours. This takes the keys in every state.
+    # Bound for each keyboard by name. Sway prefers that to a general binding, so ours wins and the
+    # user's stays. Among bindings for one keyboard it prefers the flags that match the current state.
     FLAGS = ("", "--locked", "--inhibited", "--locked --inhibited")
 
     def __init__(self, ipc: SwayIPC):
         self.ipc = ipc
         self._pressed = False
-        self.modes: set[str] = set()
+        self.bound: set[tuple[str, str]] = set()
         self.events = ipc._connect()
         try:
             ipc.send(self.events, ipc.SUBSCRIBE, '["binding"]')
@@ -371,15 +371,19 @@ class SwayStop(StopChannel):
         # Binding the same keys again replaces the binding, so this also repairs a reload.
         # A binding belongs to one mode. "resize" and the like need their own.
         mode = self.ipc.ask(self.ipc.STATE).get("name", "default")
-        self.modes.add(mode)
-        if not self._each(mode, "bindsym --no-repeat --no-warn", f" nop {SHORTCUT_ARG}"):
-            raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
+        keyboards = {i["identifier"] for i in self.ipc.ask(self.ipc.INPUTS) if i.get("type") == "keyboard"}
+        for keyboard in keyboards:
+            self.bound.add((mode, keyboard))
+            if not self._each(mode, keyboard, "bindsym --no-repeat --no-warn", f" nop {SHORTCUT_ARG}"):
+                raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
 
-    def _each(self, mode: str, command: str, action: str = "") -> bool:
-        return self.ipc._run("; ".join(f"mode {json.dumps(mode)} {command} {flags} {self.ipc.KEYS}{action}"
-                                       for flags in self.FLAGS))
+    def _each(self, mode: str, keyboard: str, command: str, action: str = "") -> bool:
+        return self.ipc._run("; ".join(
+            f'mode {json.dumps(mode)} {command} {flags} --input-device="{keyboard}" {self.ipc.KEYS}{action}'
+            for flags in self.FLAGS))
 
     def prove(self, press: Callable[[], None]) -> None:
+        self.keep()  # The bot's own keyboard is new.
         press()
         deadline = time.monotonic() + 2.0
         while not self.triggered:
@@ -390,8 +394,8 @@ class SwayStop(StopChannel):
 
     def close(self) -> None:
         try:
-            for mode in self.modes:
-                self._each(mode, "unbindsym")
+            for mode, keyboard in self.bound:
+                self._each(mode, keyboard, "unbindsym")
         finally:
             self.events.close()
             self.ipc.close()

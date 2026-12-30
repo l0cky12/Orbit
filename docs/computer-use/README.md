@@ -41,7 +41,7 @@ Start a session the same way. You do not need to edit your configuration. For th
 
 Wayland has one pointer, so the bot moves yours. If you move the mouse, click or type, the bot waits until you have been quiet for one second, takes a new screenshot and continues from there. Hyprland and Sway do not report a mouse button that you hold still, so let go of it before you pause to think.
 
-If you already use Ctrl+Alt+Escape on Hyprland, both actions run. On Sway, Skydocked replaces your binding. Reload Sway after the session to get it back.
+If you already use Ctrl+Alt+Escape on Hyprland, both actions run. On Sway, only the stop runs. Your own shortcut works again after the session.
 
 ![Computer Use on Hyprland with two editors, a purple border and the pill at the bottom](desktop/hyprland.png)
 

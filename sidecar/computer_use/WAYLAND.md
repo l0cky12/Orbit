@@ -36,7 +36,7 @@ At start-up the backend arms Ctrl+Alt+Escape and proves that it arrives. **If an
 | --- | --- | --- |
 | Bind | `hyprland-global-shortcuts`, bound through IPC with `hl.bind` (Lua) or `keyword bind` (hyprlang) | `bindsym … nop computer-use:emergency-stop`, reported as an IPC `binding` event |
 | Proof | Fires the same dispatcher and waits for the event | Types the chord on the bot's virtual keyboard and waits for the event |
-| After a reload | Missing from `binds`, so it is bound again | Bound again without checking. All four combinations of `--locked` and `--inhibited`, because Sway prefers an exact match |
+| After a reload | Missing from `binds`, so it is bound again | Bound again without checking, for every keyboard that is plugged in by then |
 | In a submap or mode | Works in every submap | Bound in the current mode |
 | At the end | Removed. With hyprlang it stays if the user has a bind on the same keys, because `unbind` removes both | Removed |
 
@@ -44,8 +44,9 @@ At start-up the backend arms Ctrl+Alt+Escape and proves that it arrives. **If an
 configuration, which changes the syntax of every IPC command. `j/status` tells which one is in use.
 A `global, computer-use:emergency-stop` line from an earlier version is no longer needed. It does no harm.
 
-A Sway `bindcode` or `--input-device` binding on the same keys still wins. If it does, the proof fails and
-the session does not start.
+Sway prefers a binding for one keyboard to a general one. The stop is bound to each keyboard by name, so
+it wins over a general binding on the same keys, which works again after the session. A `bindsym` for the
+same keys and the same keyboard is replaced until Sway reloads. A `bindcode` for them would still win.
 
 Both compositors ship the other protocols used (`wlr-screencopy`, `wlr-virtual-pointer`,
 `virtual-keyboard`, `xdg-output`, `ext-idle-notify`, `wlr-layer-shell`). No portal or PipeWire is needed.
