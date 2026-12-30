@@ -19,6 +19,8 @@ export interface VaultForm {
   readonly reason: string;
   readonly fields: readonly VaultField[];
   readonly replace: boolean;
+  /** Skydocked worded this form itself, and the answer goes to a setting instead of the Vault. */
+  readonly app?: { readonly note: string; readonly button: string } | undefined;
 }
 
 const orElse = <T>(parse: Parse<T>, missing: T): Parse<T> => (input, path) => (input === undefined ? missing : parse(input, path));
@@ -30,8 +32,23 @@ export const vaultForm = object<VaultForm>(
     name: shown, title: shown, reason: orElse(shown, ""), replace: orElse(flag, false),
     fields: list(object<VaultField>({ name: text, label: shown, kind: orElse(oneOf(KINDS), "secret"), optional: orElse(flag, false) }, {})),
   },
-  {},
+  { app: object<NonNullable<VaultForm["app"]>>({ note: shown, button: shown }, {}) },
 );
+
+const appForm = object<{ title: string; reason: string; note: string; button: string; fields: readonly { name: string; label: string }[] }>(
+  { title: shown, reason: shown, note: shown, button: shown, fields: list(object<{ name: string; label: string }>({ name: text, label: shown }, {})) }, {},
+);
+
+/** The form that came with an approval, when agentd asks for a value itself. */
+export function appFormFields(input: unknown): Pick<ApprovalItem, "title" | "icon" | "rule" | "vaultForm"> | null {
+  try {
+    const { title, reason, note, button, fields } = appForm(input);
+    const secrets = fields.map((field): VaultField => ({ ...field, kind: "secret", optional: false }));
+    return { title, icon: "shield", rule: title, vaultForm: { name: title, title, reason, replace: false, fields: secrets, app: { note, button } } };
+  } catch {
+    return null;
+  }
+}
 
 /** What an approval shows when a form answers it. Nothing for every other tool. */
 export function vaultFormFields(tool: string, input: unknown): Pick<ApprovalItem, "title" | "icon" | "rule" | "vaultForm"> | null {

@@ -217,6 +217,9 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `list_computers` | safe | |
+| `connect_cloud` | always asks, with a form | `cloud`, `fly` or `hetzner` |
+| `create_cloud_computer` | always asks, with the price | `cloud`, `name`, `region`, `size` |
 | `list_teammates` | safe | |
 | `read_settings` | safe | |
 | `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `primary_bot`, `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |

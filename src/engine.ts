@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from './abort.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Attachments } from './attachments.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import { isRestricted, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
@@ -26,7 +27,8 @@ import { newest } from './voice-calls/transcript.js';
 import { ASIDE_NO_TOOLS, NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, offlineCallSystem, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { chatConcurrency?: number; chatProviderLimits?: Record<string, number>; maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
-export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
+export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string; form?: AppForm };
+const withForm = (form: AppForm | null | undefined) => form && { form };
 export type SessionView = {
   id: string;
   title: string;
@@ -373,7 +375,7 @@ export class Engine {
       status: step === 'idle' ? 'idle' : step === 'wait_for_approval' ? 'waiting_approval' : 'running',
       lastTurn: state.lastTurn,
       lastSeq: last.seq,
-      approvals: awaitingApproval(state.turn).map((call) => ({ sessionId, callId: call.callId, tool: call.tool, input: call.input, reason: call.approvalReason })),
+      approvals: awaitingApproval(state.turn).map((call) => ({ sessionId, callId: call.callId, tool: call.tool, input: call.input, reason: call.approvalReason, ...withForm(call.form) })),
     };
   }
 
@@ -716,7 +718,7 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin, voiceCall, readOutside }: Turn, block: ToolUseBlock, review?: Review): EventBody[] {
+  #admitCall({ turnId, scope, origin, voiceCall, readOutside, byUser }: Turn, block: ToolUseBlock, review?: Review): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(review && { review }) };
     if (voiceCall === 'offline') {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
@@ -737,11 +739,12 @@ export class Engine {
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input, scope);
+      if (tool.userOnly && !byUser) throw new Error('only a message from the user can start this. Tell the user what you would do.');
       const reason = rule === 'ask' && verdict ? reviewReason(verdict) : approvalReason(rule, tool);
       if (reason !== null) {
         return [
           { ...call, access: 'needs_approval' },
-          { kind: 'waiting_approval', turnId, callId: block.id, reason: tool.reasonFor?.(block.input, scope) ?? reason },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: tool.reasonFor?.(block.input, scope) ?? reason, ...withForm(tool.form?.(block.input)) },
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];

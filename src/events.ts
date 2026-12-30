@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -41,7 +42,7 @@ export type EventBody =
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
-  | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
+  | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string; form?: AppForm }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
   | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }

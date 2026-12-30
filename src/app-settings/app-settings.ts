@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { Db } from '../db.js';
-import type { AgentEvent } from '../events.js';
 import type { Agent } from '../multi-agent/roster.js';
 import type { Secrets } from '../secrets.js';
 import { isShown, sentence, Shown, type Change, type DesktopChange } from './change.js';
@@ -36,15 +35,13 @@ export class AppSettings {
   readonly #db: Db;
   readonly #bots: Bots;
   readonly #secrets: Pick<Secrets, 'mentionedIn' | 'redact'>;
-  readonly #eventsOf: (sessionId: string) => AgentEvent[];
   readonly #waitMs: number;
   readonly #waiting = new Map<string, () => void>();
 
-  constructor(deps: { db: Db; bots: Bots; secrets: Pick<Secrets, 'mentionedIn' | 'redact'>; eventsOf: (sessionId: string) => AgentEvent[]; waitMs?: number }) {
+  constructor(deps: { db: Db; bots: Bots; secrets: Pick<Secrets, 'mentionedIn' | 'redact'>; waitMs?: number }) {
     this.#db = deps.db;
     this.#bots = deps.bots;
     this.#secrets = deps.secrets;
-    this.#eventsOf = deps.eventsOf;
     this.#waitMs = deps.waitMs ?? APPLIED_WITHIN_MS;
     this.#db.exec(TABLES);
   }
@@ -68,7 +65,7 @@ export class AppSettings {
   }
 
   async request(change: Change, { sessionId, callId, signal }: Call): Promise<string> {
-    this.#requireUser(sessionId);
+    if (!this.#bots.ofSession(sessionId)) throw new Error('only a Bot can change a setting, in its own chat');
     const resolved = this.#resolved(change, this.#bots.ofSession(sessionId)?.id ?? null);
     const before = this.shown();
     const text = sentence(resolved, before, this.#nameOf);
@@ -99,13 +96,6 @@ export class AppSettings {
       .prepare<[], { id: string; change: string }>('SELECT id, change FROM app_setting_changes WHERE is_done = 0 ORDER BY seq LIMIT 100')
       .all()
       .map(({ id, change }) => ({ ...(JSON.parse(change) as Omit<DesktopChange, 'id'>), id }));
-  }
-
-  /** A web page, a mail, another Bot or a schedule can start a turn too, and none of them may change a setting. */
-  #requireUser(sessionId: string): void {
-    if (!this.#bots.ofSession(sessionId)) throw new Error('only a Bot can change a setting, in its own chat');
-    const turn = this.#eventsOf(sessionId).findLast((event) => event.kind === 'turn_started');
-    if (!turn || turn.from || !turn.userStarted) throw new Error('only a message from the user can change a setting. Tell the user what you would change.');
   }
 
   #resolved(change: Change, self: string | null): Omit<DesktopChange, 'id'> {

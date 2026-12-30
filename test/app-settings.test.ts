@@ -4,7 +4,7 @@ import type { ApiClient } from '../src/client.js';
 import type { DesktopChange, Shown } from '../src/app-settings/change.js';
 import { FakeProvider } from '../src/fake.js';
 import { enlist, Cast, turnWith } from './cast.js';
-import { call, makeHome, runEverything, Session, shell, startInProcess, until } from './helpers.js';
+import { call, makeHome, runEverything, Session, shell, startInProcess } from './helpers.js';
 
 const SHOWN: Shown = { primaryBot: 'bot-quill', pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true };
 const dark = call('change_setting', { change: { setting: 'theme', value: 'dark' } });
@@ -126,8 +126,6 @@ it('refuses a change that another Bot, a worker or a chat without a Bot asks for
   await runEverything(api);
   const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
   await Pip!.send('Tell Quill');
-  const asked = await until('the card of Quill', async () => (await Quill!.view()).approvals[0]);
-  await Quill!.decide(asked.callId, 'approve');
   await turnWith(Quill!, 'Go dark');
   expect(await Quill!.results()).toMatchObject([{ status: 'error', output: expect.stringContaining('only a message from the user') }]);
   const alone = await Session.create(api);

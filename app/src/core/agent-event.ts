@@ -30,7 +30,7 @@ type ShownEvent =
       readonly access: "safe" | "needs_approval" | "rejected";
       readonly policyReason?: string;
     })
-  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string })
+  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string; readonly form?: unknown })
   | (CallEvent & { readonly kind: "approval_decided"; readonly decision: "approve" | "deny" })
   | (CallEvent & { readonly kind: "tool_started" })
   | (CallEvent & {

@@ -11,6 +11,7 @@ export interface Approval {
   readonly tool: string;
   readonly input: unknown;
   readonly reason: string;
+  readonly form?: unknown;
 }
 
 /** A question or a message draft that waits for the user. */

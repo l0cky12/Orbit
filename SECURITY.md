@@ -53,6 +53,7 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | A secret form needs your input | Show form | Show form |
 | Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
 | Ask first matches or a rule check fails | Ask | Ask |
+| A Bot connects a cloud account or creates a computer | Ask, with a form for the key | Ask, with a form for the key |
 | A command or a written file gets a Vault value | Ask | Ask |
 | A Bot turns notifications on or off, or renames a Bot | Ask | Ask |
 | A Bot changes another app setting after its chat read text from outside | Ask | Ask |
@@ -83,6 +84,10 @@ A Bot can change a fixed list of app settings with `change_setting` and `request
 - Only a turn that your own message started can change a setting. A schedule, an outside event, a worker or a message from another Bot cannot.
 - After the chat has held a file, a web page, a command result or an answer of a connected app, each change shows a card, also in Run everything. The check is in the daemon. It does not depend on the model or the reviewer.
 - Text that you paste into a message yourself counts as yours, so the daemon does not ask about it.
+
+### Keys that a setting needs
+
+When a cloud account needs a key, `agentd` writes the text of the form, not the Bot. The value goes from the form to `agentd`, which checks it with the cloud and keeps it in the keychain. It has no `{{secret:NAME}}` name, so no tool call can use it. A Tailscale key is used once and never stored.
 
 ### The command sandbox
 

@@ -5,6 +5,7 @@ import { AppSettings } from './app-settings/app-settings.js';
 import { addAppSettingsRoutes } from './app-settings/routes.js';
 import { appSettingsTools } from './app-settings/tools.js';
 import { Attachments } from './attachments.js';
+import { computerTools } from './boxes/bot-tools.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
 import { Browser } from './browser/browser.js';
 import { findChromium, removeChromiumProfile } from './browser/chromium.js';
@@ -122,6 +123,7 @@ export type Override = {
   speechFetch?: typeof fetch;
   calls?: { leaseMs?: number; retryMs?: readonly number[] };
   vaultFetch?: typeof fetch;
+  cloudFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; desktopClientFile?: URL };
   isBrowsable?: (address: string) => boolean;
@@ -270,7 +272,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
   // Skydocked Home has no single desktop that owns these settings.
-  const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets, eventsOf: (id) => log.read(id) });
+  const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
   if (appSettings) tools.add(appSettingsTools(appSettings));
   const cron = new CronScheduler({
     db,
@@ -282,7 +284,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
-  const vaultForms = new VaultForms({ engine, log, vault });
+  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault, ...(override.cloudFetch && { send: override.cloudFetch }) });
+  // A box has no keychain of the user, and it cannot reach the clouds for them.
+  const computers = accountId ? null : computerTools(byoBoxes);
+  if (computers) tools.add(computers.tools);
+  const vaultForms = new VaultForms({ engine, log, vault, ...(computers && { appForms: computers.forms }) });
   const routines = new Routines({ db, engine, secrets, logger, suggestions });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
@@ -292,7 +298,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
-  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
