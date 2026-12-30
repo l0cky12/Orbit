@@ -229,9 +229,12 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('sends each reply in its own room even when another window has focus', async ({ expect }) => {
-    const first = await fixture(call);
+    // Chrome can consume Enter when focus changes. Meet also offers a Send button.
+    const roomHtml = call + `<button aria-label="Send message"
+      onclick="const field=this.previousElementSibling;document.body.dataset.reply=field.value;field.value=''">Send</button>`;
+    const first = await fixture(roomHtml);
     try {
-      const second = await fixture(call);
+      const second = await fixture(roomHtml);
       try {
         for (const room of [first, second]) {
           await until('opened chat', async () => {
@@ -285,7 +288,9 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
         <div class="Ss4fHf"><span class="poVWob">Jo</span><p jsname="dTKtvb">@Sam before admission</p></div>
       </div>
       <div hidden contenteditable="true" role="textbox" aria-label="Send a message to everyone"
-        onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.textContent;this.textContent=''}"></div>
+        onkeydown="if(event.key==='Enter'){event.preventDefault();this.nextElementSibling.click()}"></div>
+      <button aria-label="Send message"
+        onclick="const field=this.previousElementSibling;document.body.dataset.reply=field.textContent;field.textContent=''">Send</button>
     `, true);
     try {
       await until('chat panel', async () => {
