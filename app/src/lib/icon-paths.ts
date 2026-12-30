@@ -5,6 +5,7 @@ const cog = Array.from({ length: 73 }, (_, i) => {
 }).join("L");
 export const paths = {
   skydocked: '<path transform="scale(.24)" fill="currentColor" stroke="none" d="M75 13.75A44 44 0 1 0 94 50V25L78 37.5Q69 34 59 37.5L43.75 26V50Q43.75 62.5 55 68.75C26 75 20 49 31 32Q44 14 75 13.75Z"/>',
+  share: '<path d="M12 15V3m-5 5 5-5 5 5M5 12H3v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   plus: '<path d="M12 4.8v14.4M4.8 12h14.4"/>',
   close: '<path d="m5 5 14 14M19 5 5 19"/>',

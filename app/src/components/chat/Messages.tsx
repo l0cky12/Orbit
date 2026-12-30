@@ -178,6 +178,9 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
       onContextMenu={onContextMenu}
     >
       <div className="msg-body">
+        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && (
+          <ReplyAvatar botId={botId} />
+        )}
         <Content item={item} botId={botId} />
         {reaction && (
           <button
@@ -247,6 +250,11 @@ function previewCode({ target }: MouseEvent) {
   if (!button || !kind) return;
   closePage();
   openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
+}
+
+function ReplyAvatar({ botId }: { botId: string }) {
+  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
+  return bot && <span className="reply-avatar"><Avatar bot={bot} size="var(--reply-size)" /></span>;
 }
 
 function Byline({ authorId }: { authorId: string }) {
