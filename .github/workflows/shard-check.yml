@@ -1,0 +1,33 @@
+# Temporary. Runs the same test files on main and on this branch, to tell a broken test from a slow neighbour.
+name: Shard check
+on:
+  push:
+    paths: [.github/workflows/shard-check.yml]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: ${{ matrix.side }} ${{ matrix.shard }} ${{ matrix.try }}
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, branch]
+        shard: [3, 5]
+        try: [1, 2, 3, 4]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.side == 'main' && 'ce29cb402d6639b4db64057e2338d3c2c0ea237d' || '2240b9bd1fa8b232733a699c747d787ebbf8fab6' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sidecar/tailnet/go.mod
+          cache-dependency-path: sidecar/tailnet/go.sum
+      - run: npm ci
+      - run: npm test -- ${{ matrix.shard == 3 && '' || '' }}
