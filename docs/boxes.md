@@ -1,11 +1,57 @@
-# Run Bots on a computer that stays on
+# Give Bots their own computers
 
-A box is a small Debian 13 desktop in a container, with its own files and its own `agentd`. Its Bots keep working while your laptop is off.
-You run boxes on your own Docker host. The steps below use a Debian 13 VM on Proxmox, but any Debian 13 machine works.
+A box is a small Debian 13 desktop that Skydocked makes for your Bots. It has its own files and programs, and each Bot in it has its own screen and its own browser.
+Bots can share one box, or a Bot can have a private one. Without a box, a Bot works on this PC.
 
 You manage boxes in **Settings > Boxes**, in the desktop app. [Reference](reference.md#boxes) lists the routes, and [Architecture](architecture.md#boxes) explains how a box is isolated.
 
-## Prepare the VM
+## Add a host
+
+A host is the software that runs the boxes. Skydocked looks for Docker, VirtualBox and Hyper-V on this PC and shows what it finds.
+
+1. Select **Add host**, and choose the platform.
+2. Type a name and the address. Proxmox VE, TrueNAS and VMware vSphere also need an API token or a password, which Skydocked keeps in the keychain of this computer.
+   If the server uses a certificate that it made itself, Skydocked shows the fingerprint before it sends the token. Compare it with the one on the server, then select **Trust this server**.
+   To use a new token or a new certificate later, add the host again with the same name, platform and address.
+3. Select **Check connection**, then **Save host**.
+
+| Host | A box is | Address |
+| --- | --- | --- |
+| Docker | A container | A local socket, or `ssh://user@host` |
+| VirtualBox, Hyper-V | A VM with one container in it | This PC, or `ssh://user@host` |
+| Proxmox VE, TrueNAS, VMware vSphere | A VM with one container in it | `https://host:port` |
+
+[Virtual machine hosts](vm-hosts.md) lists what each platform needs. For another computer that you reach through `ssh`, first run `ssh user@host` in a terminal, check the key of the host, and accept it. Skydocked never accepts a new key for you.
+
+## Create a computer
+
+1. Select **New computer**, type a name, and choose the host.
+2. Check the review, then create it.
+
+Skydocked creates everything and shows what it is doing. Only TrueNAS and vCenter first need [something from you](vm-hosts.md#the-image). The first box on a Docker host takes several minutes, because the host builds the image when it cannot download it. The next ones take seconds. A new VM takes about ten minutes or more, and it needs the internet.
+
+**Stop** keeps the files of a box. **Delete** removes its files and sign-ins. Move the Bots that use a box to another one before you delete it.
+
+## Choose where a Bot works
+
+Open **Bot assignments**, and select a Bot:
+
+- **Use default computer** follows the default. That is this PC until you choose another default.
+- **Use an existing computer** keeps the Bot on one shared box.
+- **Create a private computer** makes a box that no other Bot can use. A Bot can have one.
+
+Bots in one box share its files and programs. Each has its own screen and its own browser sign-ins. To watch a Bot work, or to sign in to a site for it, open its screen.
+
+These things do not move with a Bot:
+
+- Its conversations, memory, approvals and secrets stay on this PC, so this PC must be awake. When a Bot signs in with a saved login, or a call that you approved uses a secret, only that value goes to the box.
+- Its files stay where they are. In a new box it starts without the files it had. Files that you send in the chat are copied to the box, and files that a Bot makes in a box do not appear in the Library.
+
+An approval names the box where the action runs. If you move the Bot before you answer, Skydocked does not run the action. When a box is off, its Bots get an error. Their work never moves to this PC by itself.
+
+## Prepare a server of your own for Docker
+
+You only need this for a Docker host that keeps boxes away from your home network, or that a phone reaches. The steps use a Debian 13 VM on Proxmox, but any Debian 13 machine works.
 
 Use a VM, not an LXC container, because boxes share the kernel of their host. Give it at least 4 GB of memory and 20 GB of disk, and keep nothing else on it.
 
@@ -39,31 +85,12 @@ The script installs Docker and Tailscale, adds the user `orbit`, sets the firewa
 
 The firewall lets a box reach the DNS servers that the VM uses when the script runs. If they change, run the script again.
 
-## Attach the host
+Run the `ssh` command that the script prints once, check the key, and accept it. Then add a **Docker** host with the `ssh://` address that the script printed.
 
-1. In a terminal, run the `ssh` command that the script printed. Check the key of the host, and accept it. Skydocked never accepts a new key for you.
-2. In **Settings > Boxes**, select **Attach** next to **Proxmox VM or another server**.
-3. Type a name, and paste the `ssh://` address that the script printed.
-
-To try boxes without a server, attach **This computer**. [Build the image](#build-the-image-yourself) first.
 When Docker runs directly on Linux, a box shares the kernel of your computer. It can read some facts that Docker hides by default, such as the interrupt counters and the list of SCSI disks, and a bug in the kernel could let it out. So use a VM for Bots that you leave running. [Architecture](architecture.md#how-a-box-is-isolated) has the details.
 
-On a host that the script did not prepare, no firewall stands between a box and your home network, so a box can reach the devices there.
+On a Docker host that the script did not prepare, no firewall stands between a box and your home network, so a box can reach the devices there. The VMs that Skydocked creates have the firewall.
 If the Docker of that host is older than version 28, those devices can also reach the port of a box. They still need its token.
-
-## Create and open a box
-
-1. Select **New box**, and type a name.
-2. When the box says **Running**, select **Connect**, then **Open the desktop**.
-3. In the box, open a terminal and give its `agentd` a model. A box shares no key with your computer.
-
-	```sh
-	(umask 077 && cat > ~/.agentd/secrets.json)
-	```
-
-	Paste `{ "ANTHROPIC_API_KEY": "sk-ant-..." }`, press **Enter**, then **Ctrl+D**. Then restart the box with **Stop** and **Start**.
-
-**Stop** keeps the files of a box. **Delete** removes its files, conversations, and sign-ins.
 
 ## Use a box from your iPhone
 
@@ -72,14 +99,19 @@ The host needs Tailscale, and so does the phone.
 1. Select **Connect** next to the box.
 2. In the Skydocked app on the iPhone, type the address and the token that the dialog shows.
 
-The phone connects to the box itself, so it works while your computer is off.
-The chat window of the desktop app talks to the `agentd` on your own computer. To chat with a Bot in one of these boxes, use the iPhone app, or `agentctl` in the terminal of the box.
+The phone connects to the `agentd` of the box itself, so it works while your computer is off. That `agentd` has its own Bots and conversations, and it needs a model of its own. In a terminal in the box, type:
 
-A Bot of the desktop app can move to a box in your own cloud account, which **BYO Cloud** creates. Ask the Bot, for example "move to my cloud computer dev". These things do not move with it: your Vault, memories, skills, files and connected apps. Its rooms, voice calls and routines still run on your own computer.
+```sh
+(umask 077 && cat > ~/.agentd/secrets.json)
+```
+
+Paste `{ "ANTHROPIC_API_KEY": "sk-ant-..." }`, press **Enter**, then **Ctrl+D**. Then restart the box with **Stop** and **Start**.
+
+A Bot of the desktop app can also move to a box in your own cloud account, which **BYO Cloud** creates. Ask the Bot, for example "move to my cloud computer dev". These things do not move with it: your Vault, memories, skills, files and connected apps. Its rooms, voice calls and routines still run on your own computer.
 
 ## Build the image yourself
 
-From the root of this repository:
+Skydocked builds the image from `boxSource` in the [configuration](reference.md). To use your own changes instead, build it on the host, from the root of this repository:
 
 ```sh
 docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
@@ -91,7 +123,8 @@ docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
 | --- | --- |
 | ssh does not trust the key | Run the `ssh` command from the message once in a terminal, and check the key. |
 | refused your SSH key | Run the script again with the public key of this computer. |
-| no box image | Run the script again, or build the image on the host. |
+| Setup failed | Read the reason next to the box, fix it, delete the box, and create it again. |
+| made by an older version of Skydocked | Create a new box for this Bot. |
 | **Not answering** next to a box | Select **Stop**, then **Start**. `docker logs orbit-box-<name>` on the host shows why. |
 
 If the connection drops while Skydocked makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes. While it is there, Docker also keeps the box image that it was made from, even after you build a new one.

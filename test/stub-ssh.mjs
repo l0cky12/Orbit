@@ -15,5 +15,9 @@ if (message) {
   console.error(message);
   process.exit(code);
 }
+if (args.at(args.indexOf('--') + 2) === 'test') {
+  console.log(process.env.STUB_SAYS ?? '');
+  process.exit(0);
+}
 const far = args.includes('-W') ? connect(Number(process.env.STUB_FAR_PORT), '127.0.0.1') : connect(process.env.STUB_DOCKER_SOCKET);
 pipeline(process.stdin, far, process.stdout, () => process.exit(0));

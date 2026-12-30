@@ -64,6 +64,7 @@
       "go",
       "jq",
       "openssl",
+      "qemu-system-x86_64",
       "xdg-open"
     ],
     "workspaces": {

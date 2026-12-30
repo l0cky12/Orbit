@@ -16,6 +16,8 @@ import { ManagedChrome } from './browser/managed-chrome.js';
 import { startHomeRoute } from './home-route.js';
 import { isBrowsable, startPublicProxy } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
+import { BotComputers } from './boxes/bot-computers.js';
+import { BotBrowsers, botToolRoutes, isOpenBox } from './boxes/box-tools.js';
 import { BoxHosts } from './boxes/hosts.js';
 import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
@@ -42,7 +44,7 @@ import { startHomeGateway } from './home/gateway.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
-import { createApi, HttpError, listen } from './http.js';
+import { addRoutes, createApi, HttpError, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
@@ -261,13 +263,14 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (!hasTools) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
   const browser = new Browser({ ...(homeRoute && { route: homeRoute.dial }), program: () => chrome.find(), args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
+  const botBrowsers = !isOpenBox() ? null : new BotBrowsers({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   reloadBrowserTrust = () => {
     void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', { error: errorMessage(error) }));
   };
   const siteLogins = new SiteLogins(openVault, secrets);
   chrome.onInstalled(() => browser.recheck());
   chrome.keepUpdated();
-  if (hasTools) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
+  tools.add(browserTools({ browser: hasTools ? browser : null, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
   const suggestions = new RoutineSuggestions({
     db, google, tools, providers,
@@ -277,7 +280,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
+  releases.push(() => boxHosts.close());
+  const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
+  const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
@@ -327,8 +333,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const boxHosts = new BoxHosts(config.home);
-  releases.push(() => boxHosts.close());
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
@@ -356,6 +360,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
+  if (isOpenBox()) addRoutes(server, botToolRoutes({ tools: builtIn, browsers: botBrowsers, workspace, config, secrets }));
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
@@ -427,7 +432,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), chrome.close(), meetings?.close()]);
+      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       await cliRunner.close();
       killOwned(config.home);

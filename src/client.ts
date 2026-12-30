@@ -12,7 +12,7 @@ import { readSession } from './home/account.js';
 
 const IDENTITY_TIMEOUT_MS = 10_000;
 
-type Outgoing = { method?: string; headers?: Record<string, string>; body?: string | IncomingMessage; signal?: AbortSignal };
+type Outgoing = { method?: string; headers?: Record<string, string>; body?: string | Buffer | IncomingMessage; signal?: AbortSignal };
 
 /*
  * The identity check. endpoint.json outlives agentd, so any program of any user can be listening on the port it names.
@@ -61,7 +61,7 @@ function send(agent: Agent | false, url: URL, { body, ...options }: Outgoing): P
       .on('response', resolve)
       .on('error', reject)
       .on('close', () => reject(new Error('it closed the connection without an answer')));
-    if (body && typeof body !== 'string') {
+    if (body && typeof body !== 'string' && !Buffer.isBuffer(body)) {
       body.once('error', () => outgoing.destroy());
       body.pipe(outgoing);
     } else outgoing.end(body);
@@ -77,9 +77,12 @@ class UnprovenDaemon extends Error {
 export class ApiClient {
   readonly #url: string;
   readonly #token: string;
+  readonly #identityPort: number | undefined;
   #remote = false;
 
-  constructor(url: string, token: string) {
+  /** `identityPort` is the port that the daemon proves when a tunnel gives it another one here. */
+  constructor(url: string, token: string, identityPort?: number) {
+    this.#identityPort = identityPort;
     this.#url = url;
     this.#token = token;
   }
@@ -129,7 +132,7 @@ export class ApiClient {
     }
   }
 
-  async request(path: string, outgoing: Outgoing): Promise<IncomingMessage> {
+  async request(path: string, outgoing: Outgoing, beforeSend?: () => void): Promise<IncomingMessage> {
     if (!path.startsWith('/')) throw new Error('Expected an absolute API path.');
     const headers = { ...outgoing.headers, authorization: `Bearer ${this.#token}`, connection: 'close' };
     const url = new URL(`${this.#url}${path}`);
@@ -137,6 +140,7 @@ export class ApiClient {
     const connection = new SingleConnection();
     try {
       await this.#checkIdentity(connection, outgoing.signal);
+      beforeSend?.();
       return await send(connection, url, { ...outgoing, headers });
     } catch (error) {
       connection.destroy();
@@ -158,7 +162,7 @@ export class ApiClient {
   async #checkIdentity(connection: SingleConnection, signal?: AbortSignal): Promise<void> {
     const nonce = randomBytes(32).toString('hex');
     const url = new URL(`${this.#url}/identity?nonce=${nonce}`);
-    const wanted = proofOf(this.#token, nonce, url.port || '80');
+    const wanted = proofOf(this.#token, nonce, this.#identityPort?.toString() ?? (url.port || '80'));
     const timeout = AbortSignal.timeout(IDENTITY_TIMEOUT_MS);
     let given = '';
     try {

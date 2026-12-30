@@ -9,15 +9,17 @@ import { RULES, type PersonAction } from './person.js';
 /** Cookies and storage belong to `profile`, one for each Bot. */
 export type Owner = { profile: string; chat: string };
 export const profileOf = (bot: string) => `bot:${bot}`;
+/** A visible window on one screen, with a profile that keeps the sign-ins of its Bot. */
+export type Screen = { profile: string; env: () => Promise<Record<string, string>> };
 /** `program` is asked before each start, because a browser can be installed or updated in between. */
-export type BrowserOptions = Omit<ChromiumOptions, 'program'> & { program(): string | null; idleMs: number; secrets: Pick<Secrets, 'redact'> };
+export type BrowserOptions = Omit<ChromiumOptions, 'program'> & { program(): string | null; idleMs: number; secrets: Pick<Secrets, 'redact'>; screen?: Screen };
 /** `missing` means that this computer has no Chromium. */
 export type BrowserView = { kind: 'missing' } | { kind: 'closed' } | ({ kind: 'page' } & Frame);
 type Act = (page: Page, signal: AbortSignal) => Promise<void>;
 type Work<Result> = (tab: Tab, signal: AbortSignal) => Promise<Result>;
 
 /** A page that a person opened has no chat until a chat uses it. */
-type Tab = { profile: string; chat: string | null; contextId: string; pages: Page[]; uses: number; lastUse: number; queue: Promise<unknown>; idle?: NodeJS.Timeout };
+type Tab = { profile: string; chat: string | null; contextId: string | null; pages: Page[]; uses: number; lastUse: number; queue: Promise<unknown>; idle?: NodeJS.Timeout };
 type Watcher = { profile: string; emit(view: BrowserView): void; page: Page | null | undefined; stop(): void };
 type Attached = { sessionId: string; targetInfo: { type: string; targetId: string; browserContextId?: string; openerId?: string } };
 
@@ -210,13 +212,14 @@ export class Browser {
     if (this.#tabs.size >= MAX_TABS) await this.#closeLeastRecent();
     const chromium = this.#chromium ?? (await this.#start());
     const shared = [...this.#tabs].find((tab) => tab.profile === profile)?.contextId;
-    const contextId = shared ?? (await this.#newContext(chromium));
+    /* The own context of Chromium is the only one that it writes to disk. */
+    const contextId = this.#options.screen ? null : shared ?? (await this.#newContext(chromium));
     const tab: Tab = { profile, chat, contextId, pages: [], uses: 0, lastUse: 0, queue: Promise.resolve() };
     this.#tabs.add(tab);
     this.#opening = tab;
     try {
       // In one window, full Chromium stops drawing a page when another one opens.
-      await chromium.send('Target.createTarget', { url: 'about:blank', browserContextId: contextId, newWindow: true });
+      await chromium.send('Target.createTarget', { url: 'about:blank', ...(contextId !== null && { browserContextId: contextId }), newWindow: true });
       if (tab.pages.length === 0) throw new Error('Chromium did not open a page');
       return tab;
     } catch (error) {
@@ -240,9 +243,10 @@ export class Browser {
 
   async #start(): Promise<Chromium> {
     const { logger } = this.#options;
+    const { screen } = this.#options;
     const program = this.#options.program();
     if (program === null) throw new Error(NO_BROWSER);
-    const chromium = await launchChromium({ ...this.#options, program });
+    const chromium = await launchChromium({ ...this.#options, program }, screen && { profile: screen.profile, keep: true, window: await screen.env() });
     this.#chromium = chromium;
     chromium.onEvent((event) => this.#receive(chromium, event));
     void chromium.exited.then(() => {
@@ -251,6 +255,7 @@ export class Browser {
     });
     try {
       if (this.#isClosed) throw new Error('agentd is stopping');
+      if (screen) await chromium.send('Browser.setDownloadBehavior', { behavior: 'deny' });
       await chromium.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     } catch (error) {
       await chromium.close();
@@ -278,7 +283,7 @@ export class Browser {
   #attach(chromium: Chromium, { sessionId, targetInfo }: Attached): void {
     const { type, targetId, browserContextId, openerId } = targetInfo;
     const tab = openerId === undefined ? this.#opening : [...this.#tabs].find(({ pages }) => pages.some((page) => page.targetId === openerId));
-    if (type === 'page' && tab && tab.contextId === browserContextId) {
+    if (type === 'page' && tab && (tab.contextId === null || tab.contextId === browserContextId)) {
       tab.pages.push(new Page(chromium, targetId, sessionId));
       this.#keepNewest(tab, MAX_PAGES);
       return this.#showNewest();
@@ -304,7 +309,7 @@ export class Browser {
     this.#showNewest();
     if (this.#tabs.size === 0) return this.#stop();
     const isShared = [...this.#tabs].some(({ contextId }) => contextId === tab.contextId);
-    const steps = isShared
+    const steps = isShared || tab.contextId === null
       ? tab.pages.map(({ targetId }) => chromium.send('Target.closeTarget', { targetId }))
       : [chromium.send('Target.disposeBrowserContext', { browserContextId: tab.contextId })];
     await Promise.all(steps).catch((error: unknown) => this.#options.logger.info('a page did not close', { error: errorMessage(error) }));
