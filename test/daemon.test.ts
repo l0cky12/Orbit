@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi, type TestContext } from 'vitest';
 import { Engine } from '../src/engine.js';
@@ -72,6 +72,7 @@ describe.concurrent('daemon', () => {
     const { daemon } = await startInProcess(makeHome());
     const home = makeHome({ port: Number(new URL(daemon.url).port) });
     await expect(startInProcess(home)).rejects.toThrow('EADDRINUSE');
+    expect(readdirSync(home.path).filter((name) => name.endsWith('.sqlite-shm'))).toEqual([]);
     await daemon.stop();
     const { api } = await startInProcess(home);
     expect((await (await Session.create(api)).send('hello')).lastTurn).toMatchObject({ status: 'completed' });
