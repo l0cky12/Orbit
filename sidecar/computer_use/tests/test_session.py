@@ -48,7 +48,7 @@ class SessionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     from computer_use.controller import run, Stopped
-    from computer_use.session import GLib, Gtk, Monitor
+    from computer_use.session import GLib, Gtk, Monitor, setup
     from computer_use.x11 import X11
 
     def allow():
@@ -63,9 +63,16 @@ if __name__ == "__main__":
         return True
 
     surface = X11(None)
-    ui = Monitor(surface, "desktop", hands_free="hands-free" in sys.argv)
+    goal, scope, hands_free = "Play and pause", "desktop", False
+    if "hands-free" in sys.argv:
+        goal, scope, _, hands_free = setup(goal, {}, direct_desktop=True)
+    ui = Monitor(surface, scope, hands_free=hands_free)
+    if hands_free:
+        subprocess.run(["xdotool", "mousemove", "370", "350"], check=True)
     ui.wait(0.5)
     if ui.hands_free:
+        assert ui.state == "paused"
+        ui.resume_button.clicked()
         _, left, top = ui.window.get_window().get_origin()
         x, y = ui.pause_button.translate_coordinates(ui.window, 10, 10)
         subprocess.run(["xdotool", "mousemove", str(left + x), str(top + y)], check=True)
@@ -91,7 +98,7 @@ if __name__ == "__main__":
         return dict(action=next(actions))
 
     try:
-        run(surface, ui, "Play and pause", "desktop", plan, lambda _: [])
+        run(surface, ui, goal, scope, plan, lambda _: [])
     except Stopped:
         pass
     else:

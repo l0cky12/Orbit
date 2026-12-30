@@ -1,26 +1,28 @@
 # Computer Use on Linux
 
-[Watch the native test recording](native.mp4) or see the [separate Chrome extension and its recording](https://github.com/l0cky12/Orbital-Chrome-Extension/tree/0131ce5d40612cc57b99f5efe86f01a18dc5f5b0/docs/proof).
+[Watch the composer start a desktop session](directory/hands-free.mp4) or see the [separate Chrome extension and its recording](https://github.com/l0cky12/Orbital-Chrome-Extension/tree/0131ce5d40612cc57b99f5efe86f01a18dc5f5b0/docs/proof).
 
 ## Start a session
 
 1. Use a local Bot in the Linux app. Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
-2. Type a task in the draft, then open **Computer Use** in the composer menu. You can also open it in desktop settings. Skydocked leaves the draft unsent. The window shows the provider and model before the session starts.
-3. Close private material. Select one scope. For a tab or window, press **Start session**. For the desktop, choose **Start with review** or **Start hands-free**. For a first test, use a disposable editor document and ask Skydocked to type a short word. Check the text yourself.
-4. With review, check the marked point, text or shortcut before pressing **Allow once**. Stop if Skydocked picked the wrong control. Keyboard actions go to the focused application on the desktop. Shortcuts can start applications, switch workspaces or trigger system actions. Do not approve a request for credentials or a security prompt.
+2. Close private content on every monitor. Type a task of up to 2,000 characters in chat without attachments. Leave the application you want to control open behind Skydocked.
+3. In the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
+4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
 5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
 ## Hands-free desktop control
 
-**Start hands-free** authorizes clicks, typing and shortcuts in any app for this session. The control strip says **Hands-free**. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
+The composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip says **Hands-free**. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
 
 Moving the mouse or typing pauses control when detected. **Resume** continues the same session after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
 
-[Watch a hands-free run in Chrome](directory/hands-free.mp4) or [see the blue edge and controls](directory/hands-free.png). The local test script chose hands-free once and proposed two clicks. No approval dialog appeared. After the emergency stop and reload, Alex Lin was enabled and Alex Lee remained disabled. This test used a disposable directory and scripted actions.
+[Watch the direct start in Chrome](directory/hands-free.mp4) or inspect [the composer action](directory/start.png), [the enabled account](directory/hands-free.png) and [the result after reload](directory/verified.png).
+
+The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The X11 pointer operates the disposable directory without a setup or approval dialog. After Ctrl+Alt+Escape and a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
 
 ## Watch the pointer in Chrome
 
-Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Choose **Entire desktop** to watch the system pointer move. Check the full address and proposed change before allowing the click, then verify the result in the directory.
+Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Use desktop control to watch the system pointer move. To inspect each proposed click first, choose **Start with review** in Settings. Verify the full address and final state in the directory.
 
 On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. On a composited X11 desktop, the blue edge fades to transparent within 24 pixels. Without transparency, it uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
@@ -28,7 +30,7 @@ On X11 a blue outline marks the outer edge of the shared desktop, including whil
 
 The recording starts at the local Python supervisor. A script supplied the goal, proposed two clicks and pressed **Allow once** for each. Skydocked moved the X11 pointer in Chrome for Testing on Xvfb. After Ctrl+Alt+Escape, the outline disappeared. Reloading the page confirmed that only Alex Lin was enabled. This exercise used no live service, model or chat client.
 
-To repeat the task, open [the disposable directory](directory/directory.html) from a local checkout in a fresh browser profile. Both accounts should start disabled. Choose **Entire desktop**, review the marked clicks on **View account** for Alex Lin and **Enable account**, then stop and reload. The page stores changes in that browser profile.
+To repeat the task, open [the disposable directory](directory/directory.html) from a local checkout in a fresh browser profile. Both accounts should start disabled. Type “Enable Alex Lin (alex.lin@example.com) only.” in chat and choose **Start Computer Use**. Watch for **View account** on Alex Lin’s row and **Enable account**, then stop and reload. The page stores changes in that browser profile.
 
 ## Choose the smallest scope that works
 
@@ -78,6 +80,8 @@ python3 sidecar/computer_use/tests/benchmark.py
 npm run build
 python3 sidecar/computer_use/tests/demo.py --model qwen2.5vl:3b
 npx vitest run test/computer-use.test.ts
+npm --prefix app run build
+node tools/visual/saving.mjs "Computer Use"
 ```
 
 The [recording](native.mp4) uses scripted actions through the real X11 backend. The script verified Mousepad's saved file, switched back using Alt+Tab, verified the new contents, read 12 from XCalc after 7 + 5, then checked playing and paused states in a silent GTK/GStreamer player. The separate supervisor test clicked the GTK approval buttons on a disposable desktop and measured 22 to 54 ms between launching the stop chord and observing cancellation in three runs.

@@ -102,7 +102,7 @@ export function DesktopSections() {
       </Section>
       <Section title="Computer Use">
         <Row label="Control this computer" note="Choose a Chrome tab, an application window or the desktop. Each session needs your permission. Screenshots go to the selected model.">
-          <button className="pill is-quiet" onClick={() => void openComputerUse()}>Open Computer Use</button>
+          <button className="pill is-quiet" onClick={() => void openComputerUse("setup")}>Open Computer Use</button>
         </Row>
       </Section>
       <Section title="Notifications">

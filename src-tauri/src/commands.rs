@@ -833,8 +833,14 @@ async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
 }
 
 #[tauri::command]
-async fn start_computer_use(shell: State<'_, Shell>, draft: String, selection: Selection) -> Answer<String> {
-    crate::computer_use::start(&shell.client, draft, selection).await
+async fn start_computer_use(
+    shell: State<'_, Shell>,
+    window: WebviewWindow,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+) -> Answer<String> {
+    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop).await
 }
 
 #[tauri::command]

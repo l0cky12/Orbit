@@ -1,12 +1,22 @@
 import os
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
 
 @unittest.skipUnless(os.environ.get("ORBIT_TEST_XVFB") == "1", "requires isolated Xvfb")
 class MonitorTest(unittest.TestCase):
+    def test_direct_desktop_skips_setup_only_with_a_task(self):
+        from computer_use.session import setup
+
+        with patch("computer_use.session.Gtk.Dialog", side_effect=AssertionError("unexpected setup")):
+            self.assertEqual(setup("  Open the editor  ", {}, direct_desktop=True),
+                             ("Open the editor", "desktop", None, True))
+            for draft in ("  ", "a" * 2001):
+                with self.assertRaises(ValueError):
+                    setup(draft, {}, direct_desktop=True)
+
     def test_review_and_interruption(self):
         from computer_use.session import GLib, Gtk, Monitor, Stopped, setup
 

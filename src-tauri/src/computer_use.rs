@@ -23,11 +23,28 @@ enum Event {
     Failed { message: String },
 }
 
-pub async fn start(client: &Client, draft: String, selection: Selection) -> Result<String, ApiError> {
+pub async fn start(
+    client: &Client,
+    window: &tauri::WebviewWindow,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+) -> Result<String, ApiError> {
     let _active = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     if client.sessions.is_home() {
         return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
     }
+    if direct_desktop {
+        window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
+    }
+    let result = run(client, draft, selection, direct_desktop).await;
+    if direct_desktop {
+        window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
+    }
+    result
+}
+
+async fn run(client: &Client, draft: String, selection: Selection, direct_desktop: bool) -> Result<String, ApiError> {
     let folder = tempfile::tempdir()?;
     let package = folder.path().join("computer_use");
     std::fs::create_dir(&package)?;
@@ -44,7 +61,7 @@ pub async fn start(client: &Client, draft: String, selection: Selection) -> Resu
         .spawn()?;
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let setup = json!({ "draft": draft, "selection": selection });
+    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop });
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
         let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;

@@ -76,9 +76,9 @@ Additional API keys are stored in the private, unencrypted `secrets.json` in the
 
 ## Control a local Linux desktop
 
-Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
-Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review each input,
-or choose **Start hands-free** to let the bot operate the entire desktop for one session. [Setup, privacy and test recording](docs/computer-use/README.md)
+Choose a vision model, close private content on every monitor and type a task in chat. **Start Computer Use** in the composer menu immediately gives the bot hands-free control of the full desktop for one session. The model receives screenshots of all monitors. Use **Pause** or **Stop** at any time.
+
+For per-input review or a single Chrome tab or X11 window, use **Settings → Computer Use → Open Computer Use**. [Setup, privacy and test recording](docs/computer-use/README.md)
 
 ## Get a Bot template
 

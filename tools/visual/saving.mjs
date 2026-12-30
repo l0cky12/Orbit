@@ -583,7 +583,7 @@ check("arrow keys move through the accent swatches", async (t) => {
   await t.key("ArrowLeft");
   equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
 });
-check("Computer Use reviews the draft locally without posting a message", async (t) => {
+check("Computer Use starts the full desktop from a draft and keeps setup in settings", async (t) => {
   await openDesktop(t, function computerUse() {
     const { invoke } = globalThis.__TAURI_INTERNALS__;
     globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -595,17 +595,35 @@ check("Computer Use reviews the draft locally without posting a message", async 
   await openPicker(t);
   await press(t, '[data-shelf="anthropic"]');
   await press(t, model("claude-cli:sonnet"));
+  await t.act("composer-menu");
+  await t.see(".composer-menu", "claude-cli / sonnet");
+  await t.pick("Start Computer Use");
+  await seesToast(t, "Type a task in the chat first.");
+  equal(await t.evaluate("!!globalThis.review"), false, "no empty session");
   await t.click("#composer-input");
   await t.type("Open the editor");
   await t.act("composer-menu");
-  await t.pick("Computer Use");
+  await t.pick("Start Computer Use");
   await seesToast(t, "Computer Use stopped.");
-  equal(await t.evaluate("review.draft"), "Open the editor", "reviewed task");
+  equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");
+  equal(await t.evaluate("review.draft"), "Open the editor", "unsent task");
   equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
   equal(await t.evaluate("sent"), [], "messages");
   equal(await composer(t), "Open the editor", "unsent draft");
   await t.key(",", { ctrl: true });
   await t.see("dialog", "Open Computer Use");
+  await t.evaluate(`[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Open Computer Use").click()`);
+  await t.until("review.directDesktop === false");
+});
+check("Computer Use refuses a draft with attachments", async (t) => {
+  await openDesktop(t, keepSaved);
+  await attachInDesktop(t);
+  await t.click("#composer-input");
+  await t.type("Read the file");
+  await t.act("composer-menu");
+  await t.pick("Start Computer Use");
+  await seesToast(t, "Remove attachments before starting Computer Use.");
+  equal(await composer(t), "Read the file", "draft preserved");
 });
 
 check("the desktop app keeps density and accent after a restart", async (t) => {

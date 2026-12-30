@@ -20,7 +20,12 @@ def emit(event, **fields):
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
-def setup(draft, selection):
+def setup(draft, selection, direct_desktop=False):
+    if direct_desktop is True:
+        if not draft.strip() or len(draft) > 2000:
+            raise ValueError("Type a task of up to 2,000 characters in the chat first.")
+        return draft.strip(), "desktop", None, True
+
     dialog = Gtk.Dialog(title="Computer Use")
     dialog.set_default_size(490, -1)
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)

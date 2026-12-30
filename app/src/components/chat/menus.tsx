@@ -1,6 +1,7 @@
 import type { Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
+import { useChoice } from "../../ui/models";
 import { build } from "../../ui/build";
 import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
@@ -133,6 +134,15 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
   ], { width: count ? 252 : 212 });
 }
 
+function ComputerUseNote() {
+  const choice = useChoice();
+  return (
+    <div className="computer-use-note">
+      Clicks and types in any app without asking again. {choice ? `${choice.provider} / ${choice.model}` : "Your model"} receives screenshots of all monitors.
+    </div>
+  );
+}
+
 export function openComposerMenu(anchor: HTMLElement, botId: string) {
   const { notes, openQuickChat } = build;
   openMenu(anchor, [
@@ -141,8 +151,9 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
-    { label: "Computer Use", icon: "pointer", run: () => void openComputerUse(botId) },
+    { label: "Start Computer Use", value: "Full desktop", icon: "pointer", run: () => void openComputerUse("desktop", botId) },
+    { body: <ComputerUseNote /> },
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
-  ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });
+  ], { side: "above", frame: anchor.closest(".composer"), width: 284, className: "composer-menu" });
 }

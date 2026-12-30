@@ -34,6 +34,7 @@
 .menu-item.is-danger, .menu-item.is-danger > .icon:first-child { color: var(--danger); }
 .menu hr { height: 1px; margin: 5px 8px 4px; border: 0; background: var(--menu-separator); }
 .composer-menu .menu-item:last-child > .icon:first-child { color: var(--record); }
+.computer-use-note { padding: 0 8px 6px 31px; overflow-wrap: anywhere; color: var(--text-soft); font-size: var(--label-size); }
 
 .menu-reactions { display: flex; justify-content: space-between; }
 .menu-reactions button, .emoji-grid button {
