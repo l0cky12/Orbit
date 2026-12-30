@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,7 @@ import (
 
 type fileRequest struct {
 	Root, Op, Path string
-	Content        []byte
+	Length         *int64
 	Limit          int
 }
 
@@ -45,15 +46,36 @@ type fileReply struct {
 var errNotRegular = errors.New("not a regular file")
 
 func serveFiles() error {
-	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	// Enough for two maximum-length Windows paths even with JSON escapes.
+	in, out := bufio.NewReaderSize(os.Stdin, 512<<10), json.NewEncoder(os.Stdout)
 	for {
-		var r fileRequest
-		if err := in.Decode(&r); errors.Is(err, io.EOF) {
+		header, err := in.ReadSlice('\n')
+		if errors.Is(err, io.EOF) && len(header) == 0 {
 			return nil
-		} else if err != nil {
+		}
+		if err != nil {
 			return err
 		}
-		reply, err := answer(r)
+		var r fileRequest
+		if err := json.Unmarshal(header, &r); err != nil {
+			return err
+		}
+		body := &io.LimitedReader{R: in}
+		if r.Op == "writeBytes" {
+			if r.Length == nil || *r.Length < 0 {
+				return errors.New("invalid file length")
+			}
+			body.N = *r.Length
+		} else if r.Length != nil {
+			return errors.New("unexpected file body")
+		}
+		reply, err := answer(r, body)
+		// A refused path or failed write can leave bytes ahead of the next header.
+		if body.N > 0 {
+			if _, drainErr := io.CopyN(io.Discard, body, body.N); drainErr != nil {
+				return drainErr
+			}
+		}
 		if err != nil {
 			reply = fileReply{Code: codeOf(err), Message: err.Error()}
 		}
@@ -63,7 +85,7 @@ func serveFiles() error {
 	}
 }
 
-func answer(r fileRequest) (reply fileReply, err error) {
+func answer(r fileRequest, body *io.LimitedReader) (reply fileReply, err error) {
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
 		return reply, err
@@ -80,8 +102,8 @@ func answer(r fileRequest) (reply fileReply, err error) {
 		}
 	case "identity":
 		reply.Volume, reply.Index, err = identity(root, r.Path)
-	case "write":
-		err = write(root, r.Path, r.Content)
+	case "writeBytes":
+		err = write(root, r.Path, body)
 	case "removeFile":
 		if err = checkRegular(root, r.Path); err == nil {
 			err = root.Remove(r.Path)
@@ -144,7 +166,7 @@ func identity(root *os.Root, path string) (volume, index string, err error) {
 	return strconv.FormatUint(uint64(info.VolumeSerialNumber), 10), strconv.FormatUint(uint64(info.FileIndexHigh)<<32|uint64(info.FileIndexLow), 10), nil
 }
 
-func write(root *os.Root, path string, content []byte) (err error) {
+func write(root *os.Root, path string, body *io.LimitedReader) (err error) {
 	if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -161,7 +183,18 @@ func write(root *os.Root, path string, content []byte) (err error) {
 			root.Remove(draft)
 		}
 	}()
-	_, err = file.Write(content)
+	// A full attachment fits in one write. Larger workspace files reuse the same buffer.
+	buf := make([]byte, min(body.N, 10_000_000))
+	for body.N > 0 {
+		var n int
+		n, err = io.ReadFull(body, buf[:min(body.N, int64(len(buf)))])
+		if err != nil {
+			break
+		}
+		if _, err = file.Write(buf[:n]); err != nil {
+			break
+		}
+	}
 	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
 # Chrome for Bots needs alsa-lib and nss, and arrives packed with xz.
 depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
+optdepends=('ffmpeg: Library video thumbnails and durations')
 makedepends=('cargo' 'git' 'go' 'python')
 # Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
 options=('!debug' '!lto')

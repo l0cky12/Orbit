@@ -4,7 +4,7 @@ import { adding, pending, type PendingFile, type OfficeFile, type SavedFile } fr
 import { isOffice, previewOffice, checkedSelection } from "../../core/attachments/office";
 import { findFile, forgetFile, keepFile } from "../../core/attachments/store";
 import { useStore } from "../../lib/store";
-import { isNative, listenForFiles, shell, troubleOf, type DroppedFile } from "../../native/bridge";
+import { isNative, listenForFiles, shell, troubleOf, type DroppedFile, type PickerUpload } from "../../native/bridge";
 import { isMainWindow } from "../../native/documents";
 import { focusComposer, isReady, sendMessage } from "../../ui/actions";
 import { isInterviewing } from "../../ui/interview";
@@ -13,10 +13,11 @@ import { toast } from "../../ui/overlay-state";
 import { scroller } from "./scrolling";
 
 export const PICKER_ID = { files: "attach-files", excerpts: "select-office-text" };
-type Mode = keyof typeof PICKER_ID;
+type Mode = keyof typeof PICKER_ID | "picker";
 
 const NONE: readonly PendingFile[] = [];
 const MAX_PROBLEMS = 3;
+const MAX_UPLOADS = 3;
 const NEAR_END = 40;
 
 const pendingFor = (botId: string) => pending.get().files[botId] ?? NONE;
@@ -31,46 +32,64 @@ function deleteCopy({ path, file }: SavedFile) {
 
 type Chosen = readonly (ChosenFile | Promise<ChosenFile>)[];
 
+// Validation can still refuse a file, so the shell treats the count as a hint.
+function pickerBatch(files: Chosen) {
+  const count = files.filter((file) => "name" in file && file.size > 0).length;
+  return count > 1 ? { id: crypto.randomUUID(), count } : undefined;
+}
+
+async function prepare(chosen: Chosen[number], isReset: () => boolean, mode: Mode, picker?: PickerUpload): Promise<PendingFile | string | undefined> {
+  const file = await chosen;
+  if (isReset()) return;
+  if (mode === "excerpts") {
+    if (!isOffice(file.name)) return "Choose a DOCX, XLSX or PPTX to select text.";
+    try {
+      return { path: crypto.randomUUID(), file, office: await previewOffice(file) };
+    } catch (error) {
+      return file.name + ": " + troubleOf(error);
+    }
+  }
+  const checked = await checkFile(file);
+  if (!checked.ok) return checked.problem;
+  if (isReset()) return;
+  try {
+    const data = file.slice(0);
+    const bytes = isNative ? new Uint8Array(await data.arrayBuffer()) : null;
+    if (isReset()) return;
+    const path = bytes ? await shell.saveAttachment(checked.file.name, bytes, picker) : await keepFile(checked.file, data);
+    return { path, file: checked.file };
+  } catch (error) {
+    return `${file.name} could not be saved. ${troubleOf(error)}`;
+  }
+}
+
 async function addFiles(botId: string, chosen: Chosen, resets: number, mode: Mode) {
   const isReset = () => pending.get().resets !== resets || !adding.has(botId);
   const problems: string[] = [];
-  for await (const file of chosen) {
-    if (pendingFor(botId).length >= MAX_FILES) {
+  const uploads: ReturnType<typeof prepare>[] = [];
+  let next = 0;
+  while (next < chosen.length || uploads.length) {
+    const slots = Math.min(MAX_UPLOADS, MAX_FILES - pendingFor(botId).length);
+    const end = Math.min(chosen.length, next + slots - uploads.length);
+    const pickedBatch = isNative && mode === "picker" && end - next > 1 ? pickerBatch(chosen.slice(next, end)) : undefined;
+    while (!isReset() && next < end) {
+      const picker = mode === "picker" ? { pickedIndex: next, pickedBatch } : undefined;
+      uploads.push(prepare(chosen[next]!, isReset, mode, picker));
+      next++;
+    }
+    if (!uploads.length) {
+      if (isReset()) return;
+      const file = await chosen[next++]!;
       problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
       continue;
     }
-    if (mode === "excerpts") {
-      if (!isOffice(file.name)) {
-        problems.push("Choose a DOCX, XLSX or PPTX to select text.");
-        continue;
-      }
-      try {
-        const office = await previewOffice(file);
-        if (isReset()) return;
-        setPending(botId, [...pendingFor(botId), { path: crypto.randomUUID(), file, office }]);
-      } catch (error) {
-        problems.push(file.name + ": " + troubleOf(error));
-      }
-      continue;
-    }
-    const checked = await checkFile(file);
-    if (isReset()) return;
-    if (!checked.ok) {
-      problems.push(checked.problem);
-      continue;
-    }
-    try {
-      const data = file.slice(0);
-      const bytes = isNative ? new Uint8Array(await data.arrayBuffer()) : null;
-      if (isReset()) return;
-      const path = bytes ? await shell.saveAttachment(checked.file.name, bytes) : await keepFile(checked.file, data);
-      const saved = { path, file: checked.file };
-      if (isReset()) return deleteCopy(saved);
-      setPending(botId, [...pendingFor(botId), saved]);
-    } catch (error) {
-      problems.push(`${file.name} could not be saved. ${troubleOf(error)}`);
-    }
+    const result = await uploads.shift();
+    if (!result) continue;
+    if (typeof result === "string") problems.push(result);
+    else if (!isReset()) setPending(botId, [...pendingFor(botId), result]);
+    else if (!("office" in result)) deleteCopy(result);
   }
+  if (isReset()) return;
   const more = problems.length - MAX_PROBLEMS;
   if (more > 0) problems.splice(MAX_PROBLEMS, more, `${more} more ${more === 1 ? "file was" : "files were"} refused.`);
   if (problems.length) toast(problems.join(" "));
@@ -147,7 +166,7 @@ export function keepEndAboveFiles() {
   if (el && added && el.scrollHeight - el.scrollTop - el.clientHeight < added + NEAR_END) el.scrollTop = el.scrollHeight;
 }
 
-export const pickFiles = (mode: Mode) => document.getElementById(PICKER_ID[mode])?.click();
+export const pickFiles = (mode: keyof typeof PICKER_ID) => document.getElementById(PICKER_ID[mode])?.click();
 
 /** Office apps put a picture of the copied text next to the text. There the text is wanted. A browser calls a picture without a file "image.png". */
 export function onPasteFiles(botId: string, event: ClipboardEvent) {

@@ -1,0 +1,10 @@
+**Exact `files-v2` helper passed the 50% target.** Both candidate source hashes matched the supplied patch.
+
+| Upload workload | Baseline | Candidate | Reduction |
+|---|---:|---:|---:|
+| Three concurrent files | 88.51 ms | 26.02 ms | **70.6%** |
+| Single PDF | 58.36 ms | 13.41 ms | **77.0%** |
+
+30 alternating pairs per workload, including `Buffer.from(content)` snapshots and serialization. Every pair exceeded 50%. All 288 files verified byte-for-byte.
+
+Refused-path recovery, 10 MB boundary, snapshot mutation, empty files, overwrites, missing/negative lengths and truncated bodies passed. Sync, temporary-file cleanup and atomic rename preserved.

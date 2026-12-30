@@ -3255,7 +3255,7 @@ function standInWorkspace() {
   const followed = [];
   const modifiedAt = new Date().toISOString();
   const file = (path, type) => ({ path, type, size: 1200, modifiedAt });
-  globalThis.workspace = { files: null, saved: [], refusal: null };
+  globalThis.workspace = { files: null, saved: [], refusal: null, thumbnails: [] };
   const answers = {
     list_library_files() {
       if (!workspace.files) throw { kind: "unreachable", message: "agentd took too long" };
@@ -3263,9 +3263,18 @@ function standInWorkspace() {
       return { files: workspace.files, truncated: false };
     },
     preview_library_file({ path }) {
+      if (path === "Photos/Lake.jpg") {
+        const image = document.createElement("canvas").toDataURL("image/jpeg").split(",")[1];
+        return { file: workspace.files.find((each) => each.path === path), preview: { kind: "image", data: image } };
+      }
       const damagedImage = { kind: "image", data: "AAAA" };
       const text = { kind: "text", text: `Content of ${path}`, truncated: false };
       return { file: workspace.files.find((each) => each.path === path), preview: path.endsWith(".png") ? damagedImage : text };
+    },
+    library_video_thumbnail({ path }) {
+      workspace.thumbnails.push(path);
+      if (path.endsWith(".mov")) return { data: null, duration: null };
+      return { data: document.createElement("canvas").toDataURL("image/jpeg").split(",")[1], duration: 84 };
     },
     save_library_file({ path }) {
       workspace.saved.push(path);
@@ -3301,6 +3310,28 @@ async function openWorkspaceLibrary(t) {
   await t.see('.library [role="alert"]', "Skydocked cannot reach agentd");
 }
 const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library shows image and video thumbnails and reuses only unchanged previews", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`workspace.files = [
+    ["Plans/Guide.pdf", "application/pdf"], ["Clips/Coast.mp4", "video/mp4"],
+    ["Photos/Lake.jpg", "image/jpeg"], ["Clips/Other.mov", "video/quicktime"]
+  ].map(([path, type]) => ({ path, type, size: 1024, modifiedAt: "2026-01-01T12:00:00Z" }))`);
+  await t.act("library-retry");
+  await t.see(".library-doc", "PDF");
+  await t.see(".library-duration", "1:24");
+  await t.until(`document.querySelectorAll(".library-media img").length === 2 && workspace.thumbnails.length === 2`);
+  await t.until(`document.querySelector('[data-name="Clips/Other.mov"] .library-media .icon')`);
+  await t.click('[data-filter="files"]');
+  await t.gone(".library-media");
+  await t.click('[data-filter="media"]');
+  await t.see(".library-duration", "1:24");
+  equal(await t.evaluate("workspace.thumbnails.length"), 2, "thumbnail requests after filtering");
+  await t.evaluate('workspace.files[1].modifiedAt = "2026-01-01T12:00:01Z"');
+  await t.act("library-refresh");
+  await t.until('workspace.thumbnails.length === 3');
+  equal(await t.evaluate("workspace.thumbnails.at(-1)"), "Clips/Coast.mp4", "the changed video");
+});
 
 check("the desktop Library lists, previews, saves and deletes workspace files", async (t) => {
   await openWorkspaceLibrary(t);

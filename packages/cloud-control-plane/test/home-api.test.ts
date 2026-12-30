@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 import { createRemoteJWKSet } from 'jose';
@@ -43,6 +44,43 @@ it('separates Cloud management credentials, workspace sessions and ordinary box 
   expect((await ask('DELETE', '/v1/home/session', body.token)).body).toEqual({ ok: true });
   expect((await ask('GET', '/v1/home/account', body.token)).status).toBe(401);
   expect((await ask('GET', '/v1/account', ada.token)).status).toBe(200);
+});
+
+it('passes gzip through only for negotiated Library transfers and rejects unexpected encodings', async () => {
+  const { ask, send, customer, service, provider } = await start();
+  const ada = await customer(email);
+  await ada.subscribe('starter');
+  const box = createServer((request, response) => {
+    if (request.url === '/v1/health') return response.end('{"status":"ok"}');
+    const gzip = request.headers['accept-encoding'] === 'gzip';
+    const body = Buffer.from('Library text');
+    if (gzip || request.url?.includes('unexpected')) {
+      response.writeHead(200, { 'content-encoding': 'gzip', 'content-type': 'application/octet-stream' });
+      return response.end(gzipSync(body));
+    }
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': body.length });
+    response.end(body);
+  });
+  box.listen(0, '127.0.0.1');
+  await once(box, 'listening');
+  onTestFinished(() => { box.close(); box.closeAllConnections(); });
+  provider.createBox = async () => ({ url: 'http://127.0.0.1:' + (box.address() as AddressInfo).port });
+  const login = () => ask<Login>('POST', '/v1/home/login', '', credentials);
+  await login();
+  await service.boxes.idle();
+  const { body: { token } } = await login();
+  const read = (path: string, encoding = 'gzip') => send('GET', path, token, undefined, { 'accept-encoding': encoding });
+  for (const route of ['content', 'preview']) {
+    const response = await read('/v1/library/' + route + '?path=file.txt');
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect(await response.text()).toBe('Library text');
+  }
+  for (const response of [await read('/v1/agents'), await read('/v1/library/content?path=file.txt', 'gzip, deflate')]) {
+    expect(response.headers.has('content-encoding')).toBe(false);
+    expect(response.headers.get('content-length')).toBe('12');
+    expect(await response.text()).toBe('Library text');
+  }
+  expect((await read('/v1/library/content?path=unexpected.txt', 'identity')).status).toBe(503);
 });
 
 it('uses an account-bound, single-request grant and closes only that device’s stream on sign-out', async () => {

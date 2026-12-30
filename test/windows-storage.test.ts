@@ -1,6 +1,6 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,8 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isInside, loadConfig, loadOrCreateToken, loadSecrets, readEndpoint, saveSecrets, writeEndpoint } from '../src/config.js';
 import { openKeychain } from '../src/keychain.js';
-import { windowsPrivateStorage } from '../src/windows-storage.js';
+import { windowsHelper, windowsPrivateStorage } from '../src/windows-storage.js';
+import { Workspace } from '../src/workspace.js';
 
 /** The storage helpers that this process started. */
 async function helpers() {
@@ -29,6 +30,39 @@ describe.runIf(process.platform === 'win32')('Windows private storage', () => {
 
   afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('keeps queued file writes in order across a refused path and preserves the submitted bytes', async () => {
+    const home = temporaryHome();
+    const workspace = new Workspace(home);
+    mkdirSync(join(home, 'folder'));
+    const bytes = Buffer.alloc(10_000_001, Buffer.from([0, 10, 13, 255, 123, 125]));
+    const submitted = Buffer.from(bytes);
+    const saved = workspace.write('folder/photo.jpg', bytes);
+    bytes.fill(0);
+    await Promise.all([
+      saved,
+      expect(workspace.write('folder', submitted)).rejects.toThrow('not a regular file'),
+      workspace.write('empty.txt', ''),
+      workspace.write('notes.txt', 'first'),
+      workspace.write('notes.txt', 'été\n'),
+    ]);
+    expect(readFileSync(join(home, 'folder', 'photo.jpg')).equals(submitted)).toBe(true);
+    expect(readFileSync(join(home, 'empty.txt'))).toHaveLength(0);
+    expect(readFileSync(join(home, 'notes.txt'), 'utf8')).toBe('été\n');
+  });
+
+  it('never publishes a partial file if the helper receives an invalid length or a short body', () => {
+    const root = temporaryHome();
+    const path = 'saved.txt';
+    writeFileSync(join(root, path), 'original');
+    for (const length of [undefined, -1, 10]) {
+      const input = JSON.stringify({ root, op: 'writeBytes', path, length }) + '\nshort';
+      const result = spawnSync(windowsHelper, ['files-v2'], { input, windowsHide: true, timeout: 10_000 });
+      expect(result.status).toBe(1);
+      expect(readFileSync(join(root, path), 'utf8')).toBe('original');
+      expect(readdirSync(root)).toEqual([path]);
+    }
   });
 
   it('restricts the home and new files to the user and rejects a public token', () => {

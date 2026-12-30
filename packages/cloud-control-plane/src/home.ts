@@ -101,6 +101,8 @@ export class Homes {
     }, 15_000);
     try {
       const headers: Record<string, string> = { authorization: 'Bearer ' + grant.token, 'content-type': 'application/json' };
+      const gzip = method === 'GET' && /^\/v1\/library\/(?:content|preview)\?/.test(path) && request.headers['accept-encoding'] === 'gzip';
+      if (gzip) headers['accept-encoding'] = 'gzip';
       const cursor = request.headers['last-event-id'];
       if (typeof cursor === 'string' && /^\d+$/.test(cursor)) headers['last-event-id'] = cursor;
       const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -118,6 +120,16 @@ export class Homes {
         throw unavailable();
       }
       const type = upstream.headers['content-type']?.split(';')[0];
+      const encoding = upstream.headers['content-encoding'];
+      if (encoding !== undefined && encoding !== 'identity') {
+        if (!gzip || status !== 200 || encoding !== 'gzip') {
+          upstream.destroy();
+          throw unavailable();
+        }
+        response.setHeader('content-encoding', 'gzip');
+      } else if (type === 'application/octet-stream' && upstream.headers['content-length'] !== undefined) {
+        response.setHeader('content-length', upstream.headers['content-length']);
+      }
       response.writeHead(status, {
         'cache-control': 'no-store',
         'content-type': type === 'text/event-stream' || type === 'application/octet-stream' ? type : 'application/json',

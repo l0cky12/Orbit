@@ -60,7 +60,7 @@ func repairKeychain(directory string) error {
 }
 
 func run() error {
-	if len(os.Args) == 2 && os.Args[1] == "files" {
+	if len(os.Args) == 2 && os.Args[1] == "files-v2" {
 		return serveFiles()
 	}
 	if len(os.Args) == 2 && os.Args[1] == "prepare-sandbox" {

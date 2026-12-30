@@ -1,0 +1,17 @@
+**Direct Windows reads reduced combined save time by 67.4%.** HTML and JPEG saves individually missed the 50% target.
+
+| Workload | HTTP median | Direct median | Reduction |
+|---|---:|---:|---:|
+| HTML save | 12.15 ms | 7.87 ms | 35.2% |
+| JPEG save | 31.38 ms | 16.32 ms | 48.0% |
+| PDF save | 91.60 ms | 34.99 ms | 61.8% |
+| MP4 save | 337.20 ms | 97.66 ms | 71.0% |
+| **Four saves combined** | **494.40 ms** | **160.98 ms** | **67.4%** |
+| HTML preview | 3.12 ms | 0.80 ms | 74.4% |
+| JPEG preview | 39.88 ms | 7.65 ms | 80.8% |
+
+64 paired trials per workload across two counterbalanced runs. CPU load was high, so absolute timings varied. All 576 saved files and 288 preview results verified.
+
+**Validation passed** for nested Unicode paths, mismatched identity, traversal, directory junctions and ADS rejection. The supplied module compiled unchanged using Cargo release and `windows-sys` 0.61.2. No module fixes required.
+
+The benchmark used actual Node directory identity, synced temporary files and rename. Preview measurements used a simplified JSON envelope. Full application and remote performance remain unverified.

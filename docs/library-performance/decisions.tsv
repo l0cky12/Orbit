@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-30T03:44:19+00:00	baseline	Rebuild main	The prior timing fixture required indexed rows that main lacks	7008d2bd:app/src/components/details/Library.tsx	Older UI trials are separate
+2026-12-30T03:44:19+00:00	integration	Keep binary PUT and Office excerpts	Main supports whole files up to 100 MB	6a03f2c2	Transfer estimates are historical
+2026-12-30T03:44:19+00:00	timing	Compare final CSS on the same CPU set	The pilot ran under contention with a superseded build	navigation.jsonl	10 alternating rounds per engine after two warmups
+2026-12-30T03:44:19+00:00	analysis	Sum both actions within each trial	Adding medians would lose the pairing	report.py	All six headline rows matched a second Node calculation
+2026-12-30T03:44:19+00:00	evidence	Report Windows summaries separately	Only component medians were retained	windows-read.txt, windows-write.txt	No fabricated trial ranges

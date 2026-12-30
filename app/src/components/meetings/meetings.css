@@ -24,7 +24,7 @@
   color: var(--text-soft);
   line-height: var(--ui-line);
 }
-.meet-body > * + * { margin-top: 15px; }
+.meet-body > :where(:not(:first-child)) { margin-top: 15px; }
 .meet-body b, .meet-body h3 { color: var(--text); font-weight: var(--weight-medium); }
 .meet-form, .meet-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .meet-form .field > span { padding-left: 0; }
@@ -32,7 +32,7 @@
 .meet-form .setting-row { min-height: 0; padding: 12px 0; }
 .meet-form .setting-row small, .meet-record small { color: var(--text-soft); margin-top: 3px; }
 .meet-account { font-size: var(--label-size); }
-.meet-account > * + * { margin-top: 6px; }
+.meet-account > :where(:not(:first-child)) { margin-top: 6px; }
 .meet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--label-size); }
 .meet-links button, .meet-warning button { color: var(--accent); font-weight: var(--weight-medium); }
 .meet-links button:hover, .meet-warning button:hover { text-decoration: underline; }

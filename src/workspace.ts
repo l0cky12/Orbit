@@ -186,7 +186,7 @@ export class Workspace {
   }
 
   async write(path: string, content: string | Uint8Array): Promise<void> {
-    if (WINDOWS) return void (await windowsFiles(this.root, { op: 'write', path: this.#below(path), content: Buffer.from(content).toString('base64') }));
+    if (WINDOWS) return void (await windowsFiles(this.root, { op: 'writeBytes', path: this.#below(path), content: Buffer.from(content) }));
     await this.#inParent(path, true, async (target, at, directory) => {
       const current = await lstat(target).catch(() => null);
       if (current && !current.isFile()) throw new Error(`${path} is not a regular file`);

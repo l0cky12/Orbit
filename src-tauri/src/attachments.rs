@@ -17,6 +17,16 @@ use crate::{
     windows::MAIN,
 };
 
+#[cfg(target_os = "linux")]
+pub(crate) mod picker;
+
+#[cfg(target_os = "linux")]
+#[derive(Deserialize)]
+pub(crate) struct Batch {
+    pub(crate) id: String,
+    pub(crate) count: usize,
+}
+
 const SAVE_LIMIT: Duration = Duration::from_secs(600);
 
 const MAX_FILES: usize = 10;

@@ -73,6 +73,11 @@ export interface DroppedFile {
   readonly data: Blob | null;
 }
 
+export interface PickerUpload {
+  readonly pickedIndex: number;
+  readonly pickedBatch: { readonly id: string; readonly count: number } | undefined;
+}
+
 /** In `snippet`, every second part is a match. */
 export type FoundMessages = {
   readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
@@ -495,10 +500,14 @@ export const shell = {
   discardDraftCard: (id: string, revision: number) => invoke<DraftCard>("discard_draft_card", { id, revision }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
+  libraryVideoThumbnail: (path: string) => invoke<{ data: string | null; duration: number | null }>("library_video_thumbnail", { path }),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
-  saveAttachment: (name: string, data: Uint8Array) =>
-    invoke<string>("save_attachment", data, { headers: { "x-attachment-name": encodeURIComponent(name) } }),
+  saveAttachment: (name: string, data: Uint8Array, picker?: PickerUpload) =>
+    invoke<string>("save_attachment", data, { headers: {
+      "x-attachment-name": encodeURIComponent(name),
+      ...(picker && { "x-picker": JSON.stringify({ index: picker.pickedIndex, batch: picker.pickedBatch }) }),
+    } }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),

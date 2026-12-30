@@ -284,6 +284,10 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
+    #[cfg(target_os = "linux")]
+    if let Some(window) = app.get_webview_window(MAIN) {
+        attachments::picker::observe(&window);
+    }
     Ok(())
 }
 
