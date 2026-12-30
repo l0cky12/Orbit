@@ -41,10 +41,8 @@
 .sidebar :is(.pin, .row):active { filter: brightness(.85); }
 .sidebar .only-compact { display: none; }
 .sidebar-toggle { position: absolute; top: 10px; right: var(--gutter); z-index: 3; border-radius: 8px; }
-.sidebar-toggle::after { left: auto; right: 0; transform: translateY(-3px); }
-.sidebar-toggle:is(:hover, :focus-visible)::after, .sidebar [data-tip-end]:focus-visible::after { transform: none; }
+.sidebar [data-tip-end]:focus-visible::after { transform: none; }
 .sidebar-foot [data-tip]::after { top: auto; bottom: calc(100% + 7px); }
-.is-compact .sidebar-toggle::after { left: 0; right: auto; }
 .is-compact .sidebar-foot [data-tip]::after { top: 3px; bottom: auto; left: calc(100% + 8px); right: auto; }
 .sidebar-top { flex: none; padding: 14px var(--gutter) 11px; }
 .sidebar-brand { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 20px; letter-spacing: -.9px; font-weight: 670; }
@@ -52,7 +50,7 @@
 .sidebar-top .only-full { display: flex; gap: 8px; margin-top: 13px; }
 .sidebar-top .round { height: 34px; border-radius: 9px; }
 .sidebar-top .only-full [data-action="open-palette"] {
-  flex: 1; min-width: 0; gap: 8px; padding: 0 10px;
+  flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; padding: 0 10px;
   font-size: 13px; border: 1px solid var(--divider); color: var(--text-soft); background: var(--well);
 }
 .sidebar-top kbd { margin-left: auto; font: 11px var(--font-ui); white-space: nowrap; }
@@ -64,10 +62,11 @@
 .pin-heading .icon { color: var(--signal); }
 .pinned {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+  grid-template-columns: repeat(4, minmax(48px, 1fr));
   gap: 5px;
   padding: 3px var(--gutter) 7px;
 }
+.is-single .pinned { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
 .pin {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-width: 0; height: 77px; gap: 9px; border-radius: 10px;
@@ -163,4 +162,4 @@
 .is-compact .sidebar-foot .only-compact { display: contents; }
 .is-compact .account { margin: 0; }
 .is-compact .account:last-of-type:not(:has(+ button)) { grid-column: 1/-1; }
-@media (max-width: 370px) { .sidebar-top kbd { display: none; } }
+@media (max-width: 300px) { .sidebar-top kbd { display: none; } }

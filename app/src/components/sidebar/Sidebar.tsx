@@ -193,7 +193,7 @@ function Toggle() {
       aria-label="Toggle sidebar"
       aria-expanded={!compact}
       aria-controls="sidebar"
-      data-tip={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
+      title={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
       onClick={toggleSidebar}
     >
       <Icon name="columns" size={18} />
