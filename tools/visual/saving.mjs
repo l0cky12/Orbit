@@ -4882,6 +4882,7 @@ check("the microphone test ends the dictation of the composer, and closing or hi
   await hearsVoice(t);
   await openVoice(t);
   await voiceTab(t, "microphone");
+  await t.see('[data-action="test-microphone"]:enabled', "Test");
   await t.act("test-microphone");
   await t.see('[data-action="test-microphone"]', "Stop");
   await t.gone(".composer-note");
