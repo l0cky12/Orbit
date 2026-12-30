@@ -1,0 +1,19 @@
+id	status	artifacts	observed
+H1	DISPROVEN	progress.test.ts protocols.py	single, lock at reply, only turn_started after duplicate, one terminal after restart
+H2	DISPROVEN	progress.test.ts protocols.py	accepted typed task, two model invocations separated by restart, one terminal
+H3	DISPROVEN	restore.mjs	child 73, reopened [], control [new]
+H4	DISPROVEN	continuity.test.ts continuity.py protocols.py ../test/home-continuity.test.ts ../test/home-move-retired.test.ts ../test/moved-bots.test.ts	after restore retry ok, source 409, remote 404 and empty profile
+H5	DISPROVEN	effect-key.mjs continuity.test.ts continuity.py delivery.mjs ../test/concurrent-chat.test.ts ../test/draft-send.test.ts	busy and disconnect each produce 1 customer with retained receipt and 2 after expiry, draft replay after restore produces two sends
+H6	DISPROVEN	call-cut.mjs continuity.test.ts continuity.py ../test/voice-calls.test.ts	4 in-place controls converge, backup cut reopens twice with writing and no speech or pending work, API failure becomes writing after restore
+H7	DISPROVEN	continuity.test.ts continuity.py replay.mjs ../app/test/native.test.mjs ../apps/mobile/test/chat.test.ts	equal Last-Event-ID skips NEW, TAIL delivered on live connection
+H8	DISPROVEN	cloud.mjs ../packages/cloud-control-plane/test/quota.test.ts	late case 4 HTTP calls, 1 live remote, no local row, zero calls over 3 audit and sweep cycles. Early case 7 calls, 0 live
+H9	DISPROVEN	wire.py	Linux normal fd -1, EOF then two closes retains a valid fd
+H10	DISPROVEN	shutdown.mjs linux.sh progress.test.ts	Linux busy, both stops reject SQLITE_BUSY, lock held until process exit. Normal Linux and Windows stop release it
+H11	DISPROVEN	box-image.sh box-layout.sh bundle.mjs	full Linux amd64 Docker build passed, installed CLI and preset present, required helper absent, clean application rebuild agrees
+H12	DISPROVEN	progress.test.ts	open and disconnected variants, acknowledgment read after late retirement, enqueue 409, second restore works
+H13	DISPROVEN	migration-history.mjs restore.mjs ../test/db.test.ts	v11 to v14 rejected update enabled with 0 ms gap, disabled at 1 ms
+H14	PROVEN	protocols.py ../test/step-reader.test.ts	3 SAT premises and 3 UNSAT negations, differential tests including rollback and masking passed
+H15	DISPROVEN	delivery.mjs	static control 51, moving issue 50 after both polls, successful cursor commits
+H16	PROVEN	protocols.py	11 states 36 edges, no second issue in epoch
+H17	DISPROVEN	uploads.test.mjs	native client repeated draw, old.txt appears on second bot, then old.txt and new.txt. Ordinary reset controls clean
+H18	DISPROVEN	progress.test.ts protocols.py	overlap, voice completed and report saved while typed remained at turn_started. Control completed before voice released

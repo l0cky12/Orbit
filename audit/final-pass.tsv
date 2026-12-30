@@ -1,0 +1,23 @@
+id	prior	status	artifacts	observed
+D1	TESTED	PROVEN	induction.mjs lemmas.py	14 migrations. Reopened 199 events with complete structural equality.
+D3	TESTED	PROVEN	checks.mjs	Stop refusal preserved 8 relations. All 8 empty on success.
+E3	TESTED	PROVEN	induction.mjs lemmas.py	Two sessions shared a turn ID. Cancel and start removed only their keys.
+E4	TESTED	PROVEN	induction.mjs lemmas.py	192 differential prefixes after interleaving two sessions.
+C2	BOUNDED	PROVEN	checks.mjs lemmas.py	1024 traces plus 9 per-job states and 11 edges.
+C4	TESTED	DISPROVEN	boundaries.mjs	Default abort, earlier listener stops propagation, wrapper resolves.
+F1	BOUNDED	PROVEN	induction.mjs lemmas.py	174 abstract queue states and 2088 implementation edges with 3 IDs.
+F3	TESTED	DISPROVEN	boundaries.mjs	Old review refused after A to B and accepted again after B to A.
+I2	TESTED	PROVEN	checks.mjs lemmas.py	Duplicate and unresolved front checked with two messages.
+I3	TESTED	PROVEN	checks.mjs lemmas.py	Five busy picks and increasing then decreasing watermark input.
+I4	TESTED	DISPROVEN	last.test.ts repeat-inbox.mjs ../test/crashing-daemon.mjs	Before append 3, repeated teammate draw drops quiet item, control delivered once.
+L1	TESTED	PROVEN	checks.mjs lemmas.py	Successful scoped saves then promotion gave counts 1, 2, 1.
+Q4	TESTED	PROVEN	induction.mjs	12 duplicate insert positions restored both pre-existing subscriptions.
+T1	TESTED	DISPROVEN	boundaries.mjs	Year 10000 immediate duplicate becomes a second run, failed post rolls back.
+T2	TESTED	DISPROVEN	boundaries.mjs	Year 10000 two matches within 202 ms, including 201 filtered events.
+V3	TESTED	PROVEN	checks.mjs	One call, specific text restored then erased, global empty and chat turn omitted.
+V4	TESTED	DISPROVEN	dictionary-skew.mjs checks.mjs	U+A7CE and U+A7CF yield 2 versus 1 spellings. Overflow control rolled back.
+B1	TESTED	PROVEN	induction.mjs lemmas.py	Six group counts including 9 and 10 with safe aggregate boundary.
+S1	BOUNDED	PROVEN	checks.mjs	4096 string partitions yielded one data item.
+S2	BOUNDED	PROVEN	native.py lemmas.py	8192 byte partitions yielded one data item and empty tail.
+U1	BOUNDED	PROVEN	checks.mjs lemmas.py	10201 cases, 5051 offers including one anonymous.
+G1	TESTED	DISPROVEN	answer-cut.py ../sidecar/tailnet/node_test.go	Ordinary fixture passed. Writer delay past fixture timeout allowed nil return.

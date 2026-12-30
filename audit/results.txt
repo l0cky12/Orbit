@@ -1,0 +1,83 @@
+Revision 8bbc1424c624e21603fda7f020e8ea1121a8769c
+v24.24.0
+Python 3.12.10
+rustc 1.101.0 (4fe83d837 2026-12-22)
+go version go1.27.4 windows/amd64
+inventory 2096 {'control': 23, 'delivery': 125, 'desktop': 523, 'fixtures': 474, 'historical': 239, 'image': 11, 'mobile': 172, 'platform': 96, 'runtime': 290, 'sidecar': 30, 'support': 61, 'worker': 52} {'call': 166511, 'dataFiles': 412, 'error': 9, 'goFiles': 17, 'jsFiles': 232, 'line': 6021, 'linesFiles': 88, 'pyFiles': 64, 'rsFiles': 116, 'sql': 733, 'suspend': 61435, 'tsFiles': 926, 'tsxFiles': 241, 'write': 49168}
+C1 none BFS verdict/states/edges/depth ('closed', 50, 266, None) median ms BFS/SMT 0.232 20.292
+C1 global BFS verdict/states/edges/depth ('found', 50, 199, 5) median ms BFS/SMT 0.175 9.13
+C1 key BFS verdict/states/edges/depth ('found', 15, 31, 3) median ms BFS/SMT 0.05 8.673
+C1 leak BFS verdict/states/edges/depth ('found', 6, 8, 2) median ms BFS/SMT 0.024 13.288
+R2 integer slot premise SAT, violation unsat
+R1 stale preview premise SAT, violation sat
+R1 lag 0 premise SAT, violation unsat
+R1 lag 1 premise SAT, violation sat
+V2 two lines sum <= 3998 premise SAT, violation unsat
+V2 two lines sum <= 3999 premise SAT, violation sat
+V1 exact fit premise SAT, violation sat
+W1 pad premise SAT, violation unsat
+W1 implementation 65536 lengths OK
+Q1 newer tail preserved premise SAT, violation unsat
+F2 base premise SAT, violation unsat
+F2 insert premise SAT, violation unsat
+F2 consume premise SAT, violation unsat
+F2 retire premise SAT, violation unsat
+F2 final premise SAT, violation unsat
+F2 restore premise SAT, violation unsat
+F2 unchanged premise SAT, violation unsat
+
+running 4 tests
+test all_boundaries ... ok
+test tests::gives_the_same_events_wherever_the_chunks_end ... ok
+test tests::holds_an_unfinished_event_back ... ok
+test tests::reads_events_and_skips_heartbeats ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+S2 8192 byte partitions OK
+D1 E1 E2 E3 E4 V3 migration, rollback, triggers, 40 prefixes, reopen OK
+L1 memory scope promotion OK
+P2 page replay and stale write OK
+I1 I2 I3 budget, FIFO route barrier, lane count and watermark OK
+Q3 Q4 two handles, Home quota and replacement rollback OK
+V4 dictionary, rollback OK
+F1 F2 F3 4680 nonempty paths plus stale edit and multi-retire OK
+R3 T1 T2 injected post failure, retry, retention, hour edge, backwards edit OK
+R2 48 interval cases OK
+E5 E6 288 step inputs including unreachable combinations OK
+N2 M3 P1 B1 X1 notification cases, captions, 100 charts, usage, clips OK
+U1 10201 rollout decisions, 5051 offers OK
+S1 4096 mobile chunk partitions OK
+C4 abort interleavings OK
+Q1 Q2 same-key rejection, parallel key and nested idle OK
+C1 C2 C3 1024 capacity traces OK
+N1 {"actual":null,"expected":"Nothing to report. 火"}
+R1 {"actual":"2026-01-01T00:03:00.000Z","expected":"2026-01-01T00:02:59.999Z"}
+R4 {"actual":"2026-03-15T08:00:00.000Z","expected":"2026-03-15T07:30:00.000Z"}
+V1 {"actual":false,"expected":true}
+V2 {"actual":1,"expected":0}
+M1 {"actual":false,"expected":true}
+M2 {"actual":false,"expected":true}
+A1 {"actual":[true,"Qg==","Qg=="],"expected":[false,"QQ==","Qg=="]}
+A2 {"actual":[true,"B","B"],"expected":[false,"A","B"]}
+Regression exit 1
+AssertionError [ERR_ASSERTION]: Violated contracts: N1, R1, R4, V1, V2, M1, M2, A1, A2
+ok  	github.com/l0cky12/grok-bot-clone/sidecar/tailnet	10.604s
+?   	github.com/l0cky12/grok-bot-clone/sidecar/tailnet/cmd/orbit-storage	[no test files]
+?   	github.com/l0cky12/grok-bot-clone/sidecar/tailnet/internal/private	[no test files]
+?   	github.com/l0cky12/grok-bot-clone/sidecar/tailnet/testnet	[no test files]
+?   	github.com/l0cky12/grok-bot-clone/sidecar/tailnet/testnet/serve	[no test files]
+ Test Files  9 passed (9)
+      Tests  228 passed (228)
+   Start at  00:47:49
+   Duration  133.67s (transform 19.20s, setup 0ms, import 64.83s, tests 174.27s, environment 1ms)
+
+D2 D3 seven cascades, explicit run deletion, stop rejection and orphan refusal OK
+D2 schema objects 118 FK column pairs 11 routine cascades 7
+ ✓ audit/schema.test.ts > D2 records actual main schema and requires seven routine cascades 324ms
+ ✓ audit/voice.test.ts > receives the interjection through daemon HTTP and engine (V1) 966ms
+ ✓ audit/voice.test.ts > receives the interjection through daemon HTTP and engine (V2) 616ms
+ ✓ audit/voice.test.ts > receives the interjection through daemon HTTP and engine (control) 578ms
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Duration  15.30s (transform 6.44s, setup 0ms, import 17.76s, tests 2.50s, environment 0ms)
