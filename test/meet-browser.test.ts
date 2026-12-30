@@ -1,9 +1,10 @@
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
+import { avatarBrowser } from '../src/meet/avatar-video.js';
 import { launchForMeet } from '../src/meet/browser.js';
 import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
@@ -144,6 +145,31 @@ it.runIf(process.platform === 'linux')('does not start a second browser if the a
   }, guests, { ...meeting, entry: 'automatic' }, AbortSignal.timeout(5000));
   await expect(failed).rejects.toThrow('could not start');
   expect(logger.info).not.toHaveBeenCalled();
+  expect(readdirSync(guests)).toEqual([]);
+});
+
+it.runIf(process.platform === 'linux')('mounts just the temporary avatar as the guest video source in a private device tree', ({ expect }) => {
+  const folder = makeHome().path;
+  const file = join(folder, 'avatar.y4m');
+  const frame = Buffer.alloc(640 * 360 * 3 / 2, 96);
+  const launch = avatarBrowser(folder, '/usr/bin/chromium', ['--lang=en-US'], frame.toString('base64'));
+  expect(launch.program).toBe('/usr/bin/bwrap');
+  expect(launch.args.join(' ')).toContain('--dev /dev --ro-bind ' + file + ' /dev/skydocked-avatar.y4m -- /usr/bin/chromium');
+  expect(launch.args).toContain('--use-file-for-fake-video-capture=/dev/skydocked-avatar.y4m');
+  expect(launch.args).not.toContain('--use-fake-ui-for-media-stream');
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  const contents = readFileSync(file);
+  expect(contents.subarray(0, -frame.length).toString()).toBe('YUV4MPEG2 W640 H360 F5:1 Ip A1:1 C420jpeg\nFRAME\n');
+  expect(contents.subarray(-frame.length).equals(frame)).toBe(true);
+});
+
+it.runIf(process.platform === 'linux')('cleans up the frame when the avatar browser cannot start', async ({ expect }) => {
+  const home = makeHome().path;
+  const guests = join(home, 'guests');
+  const failed = guestWindow({
+    program: join(home, 'missing'), args: [], home, logger: createLogger(value => value), isAllowed: () => false,
+  }, guests, { ...meeting, avatarFrame: Buffer.alloc(640 * 360 * 3 / 2).toString('base64') }, AbortSignal.timeout(5000));
+  await expect(failed).rejects.toThrow('could not start');
   expect(readdirSync(guests)).toEqual([]);
 });
 

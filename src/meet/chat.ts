@@ -7,6 +7,7 @@ import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
 import type { ToolRegistry } from '../tools.js';
+import { AvatarFrame } from './avatar-video.js';
 import type { ChatNotes } from './chat-notes.js';
 import type { Meetings } from './meetings.js';
 
@@ -17,6 +18,7 @@ export const Decision = z.discriminatedUnion('mode', [
     useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic']).optional(),
     // Previous desktops send manual:true for a single manual invitation.
     manual: z.literal(true).optional(),
+    avatarFrame: AvatarFrame.optional(),
   }).refine(choice => !choice.manual || !choice.entry, 'Choose a single guest entry method'),
 ]);
 
@@ -106,7 +108,7 @@ export class MeetChat {
     const pending = this.#pending.get(bot);
     if (!pending || pending.id !== id || !this.offer(bot)) throw expired();
     if (choice.mode === 'cancel') return this.forget(bot);
-    const { token, code, useModel } = choice;
+    const { token, code, useModel, avatarFrame } = choice;
     if (pending.token !== token || !pending.codes.includes(code)) throw expired();
     const replies = choice.mode === 'replies';
     const settings = tools.permissions ?? defaults;
@@ -114,9 +116,9 @@ export class MeetChat {
     if (settings.neverAllow.length || settings.neverAsk.some((rule) => /\bnever\s+allow\b/i.test(rule))) {
       const selection = settings.reviewer === undefined ? reviewer : settings.reviewer;
       const provider = providers.resolve(selection ?? (selection === null ? agent.selection : providers.reviewerFor(agent.selection)));
-      const input = { link: 'https://meet.google.com/' + code, replies, signedIn: false, useModel };
+      const input = { link: 'https://meet.google.com/' + code, replies, signedIn: false, useModel, ...(avatarFrame && { avatarVideo: true }) };
       const verdict = await reviewAction(provider, secrets.redactDeep(settings), { name: 'join_meeting', input, secret: false },
-        ['Join this Google Meet now as a guest and take notes' + (replies ? ' with public chat replies.' : ' without chat.')], AbortSignal.timeout(60_000));
+        ['Join this Google Meet now as a guest and take notes' + (replies ? ' with public chat replies.' : ' without chat.') + (avatarFrame ? ' Share the Bot’s avatar as video.' : '')], AbortSignal.timeout(60_000));
       if (verdict === 'unclear' || verdict.match === 'block') throw new HttpError(403, 'Could not clear this meeting under your Never allow rules.');
     }
     // Recheck after any asynchronous review. Claim and start synchronously, so two clicks cannot both win.
@@ -124,7 +126,7 @@ export class MeetChat {
     if (tools.ruleFor('join_meeting') === 'deny') throw new HttpError(403, denied);
     const session = pending.session;
     const entry = choice.manual ? 'manual' : choice.entry;
-    meetings.join(agent, { code, signedIn: false, replies, useModel, ...(entry && { entry }) }, {
+    meetings.join(agent, { code, signedIn: false, replies, useModel, ...(entry && { entry }), ...(avatarFrame && { avatarFrame }) }, {
       id, session,
       request: (question) => chat.post(session, 'For your review, someone asked in Meet, “' + question + '”\nI haven’t taken any action. Please confirm the details privately if you want to follow up.'),
       ended: ({ notes, notice }) => {

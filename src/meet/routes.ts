@@ -4,6 +4,7 @@ import { addRoutes, HttpError, ok, param, type Route } from '../http.js';
 import type { Roster } from '../multi-agent/roster.js';
 import type { Meetings } from './meetings.js';
 import { codeOf, MeetLink } from './invitation.js';
+import { AvatarFrame } from './avatar-video.js';
 import { Decision, type MeetChat } from './chat.js';
 
 const empty = z.strictObject({});
@@ -13,8 +14,9 @@ export const JoinMeeting = z.strictObject({
   useModel: z.boolean(),
   replies: z.boolean(),
   signedIn: z.boolean(),
-}).transform(({ link, useModel, replies, signedIn }) => ({
-  code: codeOf(link), useModel, replies, signedIn,
+  avatarFrame: AvatarFrame.optional(),
+}).transform(({ link, useModel, replies, signedIn, avatarFrame }) => ({
+  code: codeOf(link), useModel, replies, signedIn, ...(avatarFrame && { avatarFrame }),
 }));
 
 export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster, chat: MeetChat) {

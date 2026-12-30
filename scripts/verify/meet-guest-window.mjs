@@ -106,13 +106,13 @@ try {
     assert.fail('Fixture ' + fixture + ' expected ' + state + ', got ' + value.state + ', local requests ' + events.length);
   };
   let automatic;
-  const open = async (html, replies = false, entry = 'manual') => {
+  const open = async (html, replies = false, entry = 'manual', avatarFrame) => {
     automatic = entry === 'automatic';
     electronPage = undefined;
     fixture++;
     events.length = network.length = 0;
     page = '<!doctype html><title>' + title + '</title><body>' + html;
-    tab = await browser.open('fixture', { name: 'Pip', code: 'abc-defg-hij', signedIn: false, replies, entry }, AbortSignal.timeout(25_000))
+    tab = await browser.open('fixture', { name: 'Pip', code: 'abc-defg-hij', signedIn: false, replies, entry, avatarFrame }, AbortSignal.timeout(25_000))
       .catch(cause => { throw new Error('Could not start guest fixture ' + fixture, { cause }); });
   };
   const close = async () => {
@@ -132,6 +132,49 @@ try {
     assert.equal(x('getwindowfocus'), win);
     return win;
   };
+  // Check actual pixels, not just permission state or command-line flags.
+  const pixels = Buffer.alloc(640 * 360 * 3 / 2);
+  pixels.fill(81, 0, 640 * 360);
+  pixels.fill(90, 640 * 360, 640 * 360 * 5 / 4);
+  pixels.fill(240, 640 * 360 * 5 / 4);
+  const avatarFrame = pixels.toString('base64');
+  await open(`
+    <div role="dialog"><button onclick="fetch('/disabled-video');this.parentNode.remove()">Continue without microphone and camera</button></div>
+    <input placeholder="Your name"><button onclick="fetch('/knock')">Ask to join</button>
+    <video muted autoplay></video>
+    <script>
+      (async () => {
+        const mic = await navigator.permissions.query({ name: 'microphone' });
+        const camera = await navigator.permissions.query({ name: 'camera' });
+        await fetch('/access-' + mic.state + '-' + camera.state);
+        if (mic.state !== 'denied') return;
+        await navigator.mediaDevices.getUserMedia({ audio: true }).then(
+          () => { throw new Error('Unexpected microphone'); },
+          error => fetch('/mic-' + error.name));
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        if (stream.getAudioTracks().length || stream.getVideoTracks().length !== 1) throw new Error('Unexpected tracks');
+        const video = document.querySelector('video');
+        video.srcObject = stream;
+        await video.play();
+        const ctx = document.createElement('canvas').getContext('2d');
+        for (let i = 0; i < 4; i++) {
+          await new Promise(resolve => video.requestVideoFrameCallback(resolve));
+          ctx.drawImage(video, 0, 0, 1, 1);
+          const [r,g,b] = ctx.getImageData(0, 0, 1, 1).data;
+          if (r < 220 || g > 30 || b > 30) return fetch('/wrong-pixel-' + [r,g,b].join('-'));
+        }
+        stream.getTracks().forEach(track => track.stop());
+        await fetch('/avatar-frames');
+      })().catch(error => fetch('/avatar-error-' + error.name));
+    </script>`, false, 'assisted', avatarFrame);
+  await wait('guest_window', 'media');
+  for (let i = 0; i < 60 && !events.includes('/avatar-frames'); i++) await delay(100);
+  assert(events.includes('/access-denied-granted') && events.includes('/mic-NotAllowedError') &&
+    events.includes('/avatar-frames') && !events.includes('/knock'), events.join(', '));
+  await wait('guest_window', 'media');
+  assert(!events.includes('/disabled-video'));
+  await close();
+  console.info('Isolated avatar video frames and denied microphone verified');
   // A user can interact with a visible automatic window between two reads.
   // Neither that nor a second press on an unchanged form may send a second knock.
   for (const submit of ['auto', 'click', 'enter', 'enter-again', 'disabled']) {
@@ -600,7 +643,7 @@ try {
     assert.deepEqual(events.filter(url => url.startsWith('/reply')), replies ? ['/reply-hello'] : []);
     assert(!events.includes('/unsafe'));
   }
-  await verifyInvitations(browser, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
+  await verifyInvitations(browser, avatarFrame, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
     const win = focusWindow();
     x('mousemove', '--window', win, '180', '450', 'click', '1');
     x('type', '--delay', '5', 'Pip (AI Bot) - transcribing');
@@ -616,7 +659,7 @@ try {
 
 // Run the compiled daemon and the guest reader together with a temporary
 // database. Only the HTTPS fixture and the model's text response are simulated.
-async function verifyInvitations(browser, lookup, focusWindow, closeChrome, submitManually, clickPrepared) {
+async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, closeChrome, submitManually, clickPrepared) {
   // This is the private Xvfb child. Keep desktop skills and credentials out
   // of this daemon just as we keep the browser in its disposable profile.
   process.env.HOME = home;
@@ -720,11 +763,13 @@ async function verifyInvitations(browser, lookup, focusWindow, closeChrome, subm
       const link = 'https://meet.google.com/abc-defg-hij';
       let id;
       if (mode === 'manual') {
-        await api.call('POST', path + '/join', { link, consent: true, signedIn: false, replies: false, useModel: false });
+        await api.call('POST', path + '/join', { link, avatarFrame, consent: true, signedIn: false, replies: false, useModel: false });
         const { active } = await until('manual guest form', state =>
           state.active?.status === 'guest_window' && state.active.guestPrompt === 'name');
         id = active.id;
         assert.equal(active.useModel, false);
+        assert.equal(active.avatarVideo, true);
+        assert(!('avatarFrame' in active));
         assert(!events.some(url => url.startsWith('/knock')));
         submitManually();
       } else {
@@ -737,6 +782,7 @@ async function verifyInvitations(browser, lookup, focusWindow, closeChrome, subm
         id = offer.id;
         const decide = () => api.call('POST', path + '/' + id + '/decide', {
           ...(automatic && { entry: 'automatic' }),
+          ...(mode === 'assisted' && { avatarFrame }),
           ...(mode === 'assisted-refused' && { entry: 'assisted' }),
           ...(mode.startsWith('manual-') && { manual: true }),
           mode: mode === 'replies' ? 'replies' : 'notes', token: offer.token, code: offer.codes[0], useModel: true,
@@ -747,6 +793,8 @@ async function verifyInvitations(browser, lookup, focusWindow, closeChrome, subm
           const { active } = await until('prepared guest name', state =>
             state.active?.status === 'guest_window' && state.active.guestPrompt === 'ready');
           assert.equal(active.assisted, true);
+          assert.equal(active.avatarVideo, true);
+          assert(!('avatarFrame' in active));
           await delay(1000);
           assert(!events.some(url => url.startsWith('/knock')));
           clickPrepared();

@@ -15,6 +15,7 @@ import { Icon } from "../Icon";
 import { openReminder } from "../reminders/Editor";
 import { enabled as remindersEnabled, refreshReminders } from "../reminders/client";
 import { Switch } from "../Switch";
+import { useAvatarVideo } from "./AvatarVideo";
 import { localMeetings, trackMeetings } from "./client";
 import "./meetings.css";
 
@@ -122,7 +123,7 @@ function MeetingIdentity({ botId, children, editable }: { botId: string; childre
         {children}
         {bot && editable && <div className="meet-links">
           <button type="button" onClick={() => openEditAvatar(botId)}>Change avatar</button>
-          <span>Avatar only shown in Skydocked</span>
+          <span>Shown in Skydocked</span>
         </div>}
       </div>
     </div>
@@ -143,6 +144,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   const [useProfile, setUseProfile] = useState(false);
   if (useProfile && !data.hasProfile) setUseProfile(false);
   const signedIn = data.hasProfile && useProfile;
+  const video = useAvatarVideo(bot.id, !!data.guestWindow && !signedIn && data.available, link.trim(), busy);
   const name = bot.name.trim().replace(/\s+/g, " ").slice(0, 40);
   const disconnect = () => ask({
     title: "Remove Google profile?",
@@ -158,8 +160,8 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   return (
     <form className="meet-form" onSubmit={(event) => {
       event.preventDefault();
-      if (!consent || !link.trim() || data.signingIn || busy) return;
-      void tracker.refresh({ kind: "join", options: { link: link.trim(), signedIn, consent, replies, useModel } });
+      if (!consent || !link.trim() || data.signingIn || busy || video.blocked) return;
+      void tracker.refresh({ kind: "join", options: { link: link.trim(), signedIn, consent, replies, useModel, ...video.options } });
     }}>
       <Field label="Google Meet link" name="meeting" placeholder="https://meet.google.com/abc-defg-hij" type="url" autoFocus
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
@@ -167,6 +169,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
         {signedIn
           ? <p>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</p>
           : <GuestIdentity botId={bot.id} name={name} />}
+        {video.control}
         {data.guestWindow && !signedIn && <p>You’ll enter this name and click Join in a separate guest window. Keep it open during the call.</p>}
         {(data.canSignIn || data.hasProfile || data.signingIn) && <details>
           <summary>Profile options</summary>
@@ -207,7 +210,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
         <input type="checkbox" required checked={consent} onChange={() => setConsent(!consent)} />
         I have permission to save captions and notes on this computer.
       </label>
-      <button className="pill is-solid" type="submit" disabled={!link.trim() || !consent || busy || data.signingIn}>Join meeting</button>
+      <button className="pill is-solid" type="submit" disabled={!link.trim() || !consent || busy || data.signingIn || video.blocked}>Join meeting</button>
     </form>
   );
 }
@@ -229,7 +232,7 @@ const automaticProgress = {
   ready: "Guest name ready",
 };
 
-function GuestSteps({ name, guestPrompt, assisted }: LiveMeeting) {
+function GuestSteps({ name, guestPrompt, assisted, avatarVideo }: LiveMeeting) {
   if (assisted) return <>
     <p role="status">
       {guestPrompt === "ready" ? <>Check <b>{guestName(name)}</b> in Chrome. </> :
@@ -241,9 +244,9 @@ function GuestSteps({ name, guestPrompt, assisted }: LiveMeeting) {
   </>;
   return <>
     <p role="status">
-      {guestPrompt === "media" && <>Choose <b>Continue without microphone and camera</b> in Meet. </>}
+      {!avatarVideo && guestPrompt === "media" && <>Choose <b>Continue without microphone and camera</b> in Meet. </>}
       {guestPrompt === "guest" && <>Choose <b>Continue as guest</b> in Meet. </>}
-      {!guestPrompt && <>Continue without the microphone and camera. Choose <b>Continue as guest</b> if asked. </>}
+      {!avatarVideo && !guestPrompt && <>Continue without the microphone and camera. Choose <b>Continue as guest</b> if asked. </>}
       Paste <b>{guestName(name)}</b> into <b>Your name</b> and choose <b>Ask to join</b> or <b>Join now</b> within five minutes.
     </p>
     <button className="pill" onClick={() => void copyText(guestName(name), "Copied guest name")}>Copy guest name</button>
@@ -274,6 +277,9 @@ function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveM
         <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : automatic ? automaticProgress[automatic] : progress[status]}</p>
         <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
       </MeetingIdentity>
+      {meeting.avatarVideo && !ending && <p>{status === "guest_window"
+        ? "Continue without the microphone. If video is off, turn it on in this guest window and check for the avatar before joining."
+        : "Avatar video was selected. Check Meet’s camera control to see if it’s on or to stop sharing."}</p>}
       {automatic && <p>Keep the guest window open. The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
       {status === "guest_window" && <GuestSteps {...meeting} />}
       {status === "requesting" && <p>Meet hasn’t confirmed entry yet. The host may not see a request.</p>}
@@ -406,9 +412,10 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const [code, setCode] = useState(codes.length === 1 ? codes[0]! : "");
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
-  const disabled = busy || !code || data.signingIn;
+  const video = useAvatarVideo(botId, !!data.guestWindow && entry !== "automatic" && data.available, code, busy);
+  const disabled = busy || !code || data.signingIn || video.blocked;
   const choose = (mode: "notes" | "replies") => void tracker.refresh({
-    kind: "decide", id, choice: { mode, token, code, useModel: true, ...(canChoose && { entry }) },
+    kind: "decide", id, choice: { mode, token, code, useModel: true, ...(canChoose && { entry }), ...video.options },
   });
   return <>
     {codes.length === 1 ? <span>{code}</span> : (
@@ -430,13 +437,14 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
           </label>
         ))}
       </fieldset>}
+      {video.control}
       {data.guestWindow && <p>{!canChoose || entry === "manual"
         ? "You’ll finish joining in a guest window on this computer. Keep it open during the call."
         : entry === "assisted"
           ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
           : "I’ll request entry automatically. Google may refuse the request. Keep the guest window open."}</p>}
       <b>Can people talk to me in this call?</b>
-      <p>My mic and camera stay off. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
+      <p>The microphone and physical camera stay blocked. If allowed, I’ll answer spoken or typed questions in public Meet chat.</p>
       <p>I save notes and captions here. I send captions to {offer.provider || "my model provider"} for your recap, plus questions if enabled. Get everyone’s permission first.</p>
       {data.signingIn && <p role="status">Waiting for the other browser window to close…</p>}
       <button className="pill is-solid" disabled={disabled} onClick={() => choose("notes")}>Just take notes</button>

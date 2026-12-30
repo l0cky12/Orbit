@@ -119,6 +119,7 @@ export class Meeting {
       id: this.id, startedAt: this.startedAt, name: join.name, signedIn: join.signedIn, code: join.code, status: this.#status,
       ...((this.#status === 'guest_window' || (this.#status === 'opening' && join.entry === 'automatic')) &&
         this.#guestPrompt && { guestPrompt: this.#guestPrompt }),
+      ...(join.avatarFrame && { avatarVideo: true }),
       ...(this.#status === 'guest_window' && join.entry === 'assisted' && { assisted: true }),
       chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model, muted: this.#isMuted,
       count: this.#notes.count, recent: this.#notes.recent(),
@@ -209,6 +210,7 @@ export class Meeting {
         else this.#options.logger.info('Google Meet reader stopped', { stage: this.#status, failures: this.#readFailures });
         notice = tab
           ? 'Skydocked lost contact with Meet. Check the connection and the meeting window.'
+          : join.avatarFrame ? 'Could not open the isolated avatar window. Check Bubblewrap and Chrome, or turn off avatar video.'
           : browser.guestWindow && !join.signedIn
             ? 'Could not start the guest window. Check the desktop and the configured guest browser.'
             : 'Could not open Google Meet. Check that Chrome can start and that you are online.';

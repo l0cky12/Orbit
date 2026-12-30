@@ -3,7 +3,7 @@
  * Keep Google's changing labels and caption markup out of the daemon state machine.
  * A meeting of a Workspace account can have its chat in a frame of Google Chat. There, `panel` is true and only the chat works.
  */
-export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, maxText, panel, entry = 'background') {
+export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, maxText, panel, entry = 'background', avatarVideo = false) {
   const assisted = entry === 'assisted';
   const userSubmits = entry === 'manual' || assisted;
   const filled = new WeakSet();
@@ -421,7 +421,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     // Meet hides the lobby from accessibility while this dialog is open, but
     // body.innerText still includes the screen underneath it.
     if (userSubmits && !asked && noMedia && noMedia.closest('[role=dialog],dialog')) {
-      if (assisted && active(noMedia) && matches(noMedia, /^continue /i) && !matches(noMedia, joinLabel)) {
+      // With an avatar, leave any choice that could disable video to the user.
+      if (assisted && (!avatarVideo || !matches(noMedia, /camera|video/i)) && active(noMedia) && matches(noMedia, /^continue /i) && !matches(noMedia, joinLabel)) {
         mediaClick ??= performance.now();
         press(noMedia, false);
       }

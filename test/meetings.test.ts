@@ -365,6 +365,38 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(await finish()).toMatchObject({ hasNotes: false, notice: 'Join cancelled.' });
     });
 
+    it('accepts only one fixed-size avatar for an attended signed-out window and keeps pixels out of status', async ({ expect }) => {
+      const { bots, room, view, join, decide, finish, leave, model } = await setup();
+      const avatarFrame = Buffer.alloc(640 * 360 * 3 / 2, 128).toString('base64');
+      for (const invalid of [true, '/tmp/avatar.y4m', avatarFrame.slice(1), avatarFrame.slice(1) + '!']) {
+        expect(JoinMeeting.safeParse({ ...options, avatarFrame: invalid }).success).toBe(false);
+      }
+      await expect(join({ avatarFrame })).rejects.toThrow('signed-out');
+      room.guestWindow = true;
+      room.profiles.add('bot-sam');
+      room.rest = { state: 'guest_window', prompt: 'name' };
+      await expect(join({ avatarFrame, signedIn: true })).rejects.toThrow('signed-out');
+      await bots.Sam!.post(link);
+      const offer = (await view()).offer!;
+      await expect(decide(offer, { avatarFrame, entry: 'automatic' })).rejects.toThrow('signed-out');
+      await expect(decide(offer, { avatarFrame: 'invalid' })).rejects.toThrow();
+      await expect(decide(offer, { mode: 'cancel', avatarFrame })).rejects.toThrow();
+      expect(room.opened).toHaveLength(0);
+      await decide(offer, { avatarFrame, entry: 'assisted' });
+      expect(room.opened[0]?.avatarFrame === avatarFrame).toBe(true);
+      const current = await view();
+      expect(current.active?.avatarVideo).toBe(true);
+      expect(JSON.stringify(current).includes(avatarFrame)).toBe(false);
+      await leave(offer.id);
+      await finish();
+      const next = await join();
+      expect(next.active?.avatarVideo).toBeUndefined();
+      expect(room.opened[1]?.avatarFrame).toBeUndefined();
+      await leave(next.active!.id);
+      await finish();
+      expect(model.scenes).toEqual([]);
+    });
+
     it('automates a guest window only for an approved chat invitation', async ({ expect }) => {
       const { bots, room, model, view, decide, finish, leave, join } = await setup();
       room.guestWindow = true;

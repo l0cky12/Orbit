@@ -19,12 +19,17 @@ export interface AvatarProps {
   mouth?: boolean;
 }
 
+export function avatarGeometry(bot: AvatarProps["bot"]) {
+  const egg = bot.templateId === "dr-eggbot" && bot.shape === "pebble" && bot.color === "amber";
+  const d = egg ? "M50 2C74 2 93 38 93 61C93 85 76 98 50 98S7 85 7 61C7 38 26 2 50 2Z" : outline(bot.shape);
+  const [ex, ey] = egg ? [50, 55] : shapes[bot.shape].eyes;
+  return { egg, d, ex, ey };
+}
+
 export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }: AvatarProps) {
   const seed = seedOf(bot.id);
   const [mountedAt] = useState(() => (params.frozen ? 0 : performance.now()));
-  const egg = bot.templateId === "dr-eggbot" && bot.shape === "pebble" && bot.color === "amber";
-  const d = egg ? "M50 2C74 2 93 38 93 61C93 85 76 98 50 98S7 85 7 61C7 38 26 2 50 2Z" : outline(bot.shape);
-  const [ex, ey] = shapes[bot.shape].eyes;
+  const { egg, d, ex, ey } = avatarGeometry(bot);
   return (
     <span
       className="avatar"
@@ -53,7 +58,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }:
             <path className="avatar-shape" d={d} />
             <path className="avatar-sheen" d={d} />
           </g>
-          <g transform={egg ? "translate(50 55)" : `translate(${ex} ${ey})`}>
+          <g transform={`translate(${ex} ${ey})`}>
             {egg && (
               <g fill="ivory" stroke="#211e1b" strokeWidth="3.5">
                 <path d="M11 -3L7 -6M45 -2h10M89 -3l4 -3" transform="translate(-50)" />

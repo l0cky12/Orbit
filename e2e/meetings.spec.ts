@@ -11,7 +11,7 @@ const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasN
 
 async function setup(page: Page) {
   const data = {
-    available: true, canSignIn: true, signingIn: false, hasProfile: false, error: "",
+    available: true, guestWindow: false, canSignIn: true, signingIn: false, hasProfile: false, error: "",
     active: null as typeof call | null, history: [] as typeof saved[],
   };
   const joins: unknown[] = [];
@@ -123,7 +123,7 @@ test("changing the Bot’s avatar preserves the guest form and keeps the photo o
   await consent.check();
   const avatar = panel.getByRole("img", { name: "Pip’s Skydocked avatar" });
   await expect(avatar.locator("svg")).toBeVisible();
-  await expect(panel).toContainText("Avatar only shown in Skydocked");
+  await expect(panel).toContainText("Shown in Skydocked");
   const png = await avatar.screenshot({ animations: "disabled" });
   await panel.getByRole("button", { name: "Change avatar" }).click();
   const editor = page.getByRole("dialog", { name: "Pip's avatar" });
@@ -140,6 +140,51 @@ test("changing the Bot’s avatar preserves the guest form and keeps the photo o
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
   await expect(photo).toHaveAttribute("src", savedPhoto!);
   expect(joins).toEqual([{ link, consent: true, useModel: false, signedIn: false, replies: false }]);
+});
+
+test("Add meeting shares the previewed photo only with the selected signed-out guest call", async ({ page }) => {
+  const { panel, open, data, field, consent, join, joins } = await setup(page);
+  data.guestWindow = data.hasProfile = true;
+  await open.click();
+  await field.fill(link);
+  const share = panel.getByRole("checkbox", { name: "Share avatar as video in Meet" });
+  await share.check();
+  await field.fill("https://meet.google.com/aaa-bbbb-ccc");
+  await expect(share).not.toBeChecked();
+  await field.fill(link);
+  await share.check();
+  await panel.getByText("Profile options").click();
+  const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
+  await profile.check();
+  await expect(share).toHaveCount(0);
+  await profile.uncheck();
+  await expect(share).not.toBeChecked();
+  const red = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 80;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 80, 80);
+    return canvas.toDataURL().split(",")[1]!;
+  });
+  await panel.getByRole("button", { name: "Change avatar" }).click();
+  const editor = page.getByRole("dialog", { name: "Pip's avatar" });
+  await editor.getByLabel("Choose photo").setInputFiles({ name: "red.png", mimeType: "image/png", buffer: Buffer.from(red, "base64") });
+  await expect(editor.locator(".create-face img")).toBeVisible();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await share.check();
+  await expect(panel.getByRole("img", { name: "Avatar video preview" })).toBeVisible();
+  await consent.check();
+  await join.click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  expect(joins).toHaveLength(1);
+  const frame = Buffer.from((joins[0] as { avatarFrame: string }).avatarFrame, "base64");
+  const area = 640 * 360;
+  expect(frame.length).toBe(area * 3 / 2);
+  const center = 74 * 320 + 160;
+  expect(frame[148 * 640 + 320]).toBeCloseTo(81, -1);
+  expect(frame[area + center]).toBeCloseTo(90, -1);
+  expect(frame[area * 5 / 4 + center]).toBeCloseTo(240, -1);
 });
 
 test("a refused guest can inspect the result and close the window without another join", async ({ page }) => {
@@ -297,7 +342,7 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
 async function openDesktop(page: Page, system: string, guestWindow = false, guestEntry = "assisted") {
   await page.addInitScript(({ userAgent, call, saved, guestWindow, guestEntry }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
-    let active: (typeof call & { guestPrompt?: string; assisted?: boolean }) | null = null;
+    let active: (typeof call & { guestPrompt?: string; assisted?: boolean; avatarVideo?: boolean }) | null = null;
     let offer: { id: string; codes: string[]; name: string; token: string } | null = null;
     let emit: (event: object) => void;
     let history: typeof saved[] = [];
@@ -336,7 +381,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
       },
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
-      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string }; muted?: boolean } }) => {
+      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string; avatarFrame?: string }; muted?: boolean } }) => {
         if (action.kind === "join") active = guestWindow ? { ...call, status: "guest_window" } : call;
         if (action.kind === "signIn") throw new Error("Unexpected sign-in");
         if (action.kind === "decide") {
@@ -344,7 +389,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           offer = null;
           if (action.choice?.mode !== "cancel") active = guestEntry === "manual" || action.choice?.entry === "manual"
             ? { ...call, status: "guest_window", guestPrompt: "guest", useModel: true }
-            : action.choice?.entry === "assisted" ? { ...call, status: "guest_window", assisted: true, guestPrompt: "ready", useModel: true }
+            : action.choice?.entry === "assisted" ? { ...call, status: "guest_window", assisted: true, avatarVideo: !!action.choice.avatarFrame, guestPrompt: "ready", useModel: true }
             : guestWindow ? { ...call, status: "opening", guestPrompt: "media", useModel: true }
             : { ...call, status: "waiting", useModel: true };
         }
@@ -542,6 +587,39 @@ test("manual chat entry shows the guest choice and name before waiting for admis
   await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
   await expect(card).toContainText("Taking notes");
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
+});
+
+test("assisted avatar video needs a fresh choice after switching modes or editing the avatar", async ({ page }, info) => {
+  await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  const share = card.getByRole("checkbox", { name: "Share avatar as video in Meet" });
+  const preview = card.getByRole("img", { name: "Avatar video preview" });
+  await expect(share).not.toBeChecked();
+  await share.check();
+  await expect(preview).toBeVisible();
+  await card.getByRole("radio", { name: /Automatic/ }).check();
+  await expect(share).toHaveCount(0);
+  await card.getByRole("radio", { name: /Assisted/ }).check();
+  await expect(share).not.toBeChecked();
+  await share.check();
+  await card.getByRole("button", { name: "Change avatar" }).click();
+  const editor = page.getByRole("dialog", { name: /'s avatar$/ });
+  await editor.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { checked: false }).first().click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(share).not.toBeChecked();
+  await share.check();
+  await expect(preview).toBeVisible();
+  await card.screenshot({ path: info.outputPath("avatar-video.png"), animations: "disabled" });
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  const choice = await page.evaluate(() => Reflect.get(window, "decision").choice);
+  expect(choice.entry).toBe("assisted");
+  expect(choice.avatarFrame.length).toBe(460800);
+  expect(Buffer.from(choice.avatarFrame, "base64")[148 * 640 + 320]).toBeGreaterThan(80);
+  await expect(card).toContainText("check for the avatar before joining");
 });
 
 test("assisted entry defaults to a user click, then waits for the host", async ({ page }) => {

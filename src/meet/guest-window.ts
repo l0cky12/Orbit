@@ -11,6 +11,7 @@ import { browserFlags, desktopEnvironment, installCAs, type ChromiumOptions } fr
 import { startPublicProxy } from '../browser/proxy.js';
 import { kill, ownerEnv } from '../process.js';
 import { trustedCAs } from '../trusted-ca.js';
+import { avatarBrowser } from './avatar-video.js';
 import { installElectronGuest } from './electron-guest.js';
 import { LocalSpeech, transcribeLocal, type AudioChunk, type SpeechConfig } from './local-speech.js';
 import { MAX_TEXT } from './notes.js';
@@ -19,9 +20,9 @@ import { screenReader, type Join, type LeaveResult, type MeetTab, type Screen } 
 
 const HOST = 'org.skydocked.meet';
 
-function guestReader({ code, name, replies, entry = 'manual' }: Join, speech: boolean) {
+function guestReader({ code, name, replies, avatarFrame, entry = 'manual' }: Join, speech: boolean) {
   return `
-    const reader = (${MEET_PAGE})(...${JSON.stringify([code, name, false, replies, MAX_TEXT, false, entry])});
+    const reader = (${MEET_PAGE})(...${JSON.stringify([code, name, false, replies, MAX_TEXT, false, entry, !!avatarFrame])});
     port.onMessage.addListener(async ({id, action, text}) => {
       try {
         let result = false;
@@ -48,7 +49,7 @@ function guestReader({ code, name, replies, entry = 'manual' }: Join, speech: bo
 
 // A fresh extension has access only to this meeting's top-level document.
 // It never attaches to an existing browser. A reload ends the connection.
-function install(profile: string, socketPath: string, pages: string[], reader: string) {
+function install(profile: string, socketPath: string, pages: string[], reader: string, video: boolean) {
   const extension = join(profile, 'companion');
   const id = hash('sha256', extension).slice(0, 32).replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
   const hosts = join(profile, 'NativeMessagingHosts');
@@ -57,7 +58,10 @@ function install(profile: string, socketPath: string, pages: string[], reader: s
   mkdirSync(join(profile, 'Default'));
   writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({
     signin: { allowed: false }, credentials_enable_service: false,
-    profile: { default_content_setting_values: { media_stream_mic: 2, media_stream_camera: 2, notifications: 2, automatic_downloads: 2 } },
+    profile: {
+      default_content_setting_values: { media_stream_mic: 2, media_stream_camera: 2, notifications: 2, automatic_downloads: 2 },
+      ...(video && { content_settings: { exceptions: { media_stream_camera: { 'https://meet.google.com:443,*': { setting: 1 } } } } }),
+    },
   }));
   writeFileSync(join(extension, 'manifest.json'), JSON.stringify({
     manifest_version: 3, version: '1.0', name: 'Skydocked guest notes',
@@ -213,6 +217,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
   };
   try {
     const entry = request.entry ?? 'manual';
+    if (request.avatarFrame && entry === 'automatic') throw new Error('Avatar video requires user submission');
     const electron = entry === 'automatic' && options.guestElectron;
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
@@ -230,17 +235,20 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     } else {
       const socketPath = join(profile, 'notes.sock');
       if (Buffer.byteLength(socketPath) >= 108) throw new Error('Guest folder path too long');
-      const extension = install(profile, socketPath, pages, script);
+      const extension = install(profile, socketPath, pages, script, !!request.avatarFrame);
       server = createServer();
       server.listen(socketPath);
       await once(server, 'listening');
       args = [...options.args, ...flags.filter(flag => flag !== '--disable-extensions'), '--disable-background-mode',
-        '--disable-extensions-except=' + extension, '--load-extension=' + extension, 'about:blank'];
+        '--disable-extensions-except=' + extension, '--load-extension=' + extension];
     }
     signal.throwIfAborted();
-    const child = spawn(electron || options.program, args, {
+    const launch = request.avatarFrame ? avatarBrowser(profile, options.program, args, request.avatarFrame)
+      : { program: electron || options.program, args, env: {} };
+    if (!electron) launch.args.push('about:blank');
+    const child = spawn(launch.program, launch.args, {
       stdio: electron ? ['ignore', 'ignore', 'ignore', 'ipc'] : 'ignore', cwd: profile, detached: true,
-      env: { PATH: dirname(process.execPath) + ':/usr/bin:/bin', ...desktopEnvironment(), HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(options.home, 'meet') },
+      env: { PATH: dirname(process.execPath) + ':/usr/bin:/bin', ...desktopEnvironment(), ...launch.env, HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(options.home, 'meet') },
     });
     // Chromium helpers can outlive the main process and recreate the
     // disposable profile. As in launchChromium, stop this window's own
@@ -261,7 +269,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
           if (connection) return socket.destroy();
           connection = socket;
           server?.close();
-          options.logger.info('Google Meet guest window', { engine: 'chromium', entry });
+          options.logger.info('Google Meet guest window', { engine: 'chromium', entry, avatarVideo: !!request.avatarFrame });
           resolve(chromeChannel(socket));
         });
       } else {

@@ -1,6 +1,6 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot uses a separate browser. The default participant runs in the background. On desktops configured for the [local guest window](#local-guest-window), the card tells you who completes the guest form. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot uses a separate browser. The default participant runs in the background. On desktops configured for the [local guest window](#local-guest-window), the card tells you who completes the guest form. It reads Meet’s live captions with the microphone and physical camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
 
 ## Set up the browser
 
@@ -26,13 +26,24 @@ The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete t
 
 ### Change the Bot’s avatar
 
-On the invitation or in **Add meeting**, choose **Change avatar** next to the guest name. Pick a shape and colour or choose **Upload photo**, then **Save**. This updates the Bot throughout Skydocked, including the live meeting card. You can change the avatar without losing your meeting choices.
+On the invitation or in **Add meeting**, choose **Change avatar** next to the guest name. Pick a shape and colour or choose **Upload photo**, then **Save**. This updates the Bot throughout Skydocked, including the live meeting card. Changing the avatar keeps the meeting link and clears any selection to share the old image.
 
-Other participants see the guest name in Meet. [Google’s signed-out guest form](https://support.google.com/meet/answer/9303069?hl=en) has no documented photo option. Skydocked keeps the camera off and sends no avatar to Meet. If you use a [saved Google profile](#google-sign-in), Google manages its [profile picture](https://support.google.com/accounts/answer/27442?hl=en) separately.
+Other participants see the guest name in Meet. [Google’s signed-out guest form](https://support.google.com/meet/answer/9303069?hl=en) has no documented photo option. By default Skydocked keeps video off and sends no avatar to Meet. If you use a [saved Google profile](#google-sign-in), Google manages its [profile picture](https://support.google.com/accounts/answer/27442?hl=en) separately.
+
+### Share the avatar as video
+
+On Linux with a [local guest window](#local-guest-window), you can show the Bot’s avatar in its video tile. The image includes the label **AI note taker**. Google still controls the guest’s profile picture and whether other participants see video.
+
+1. Paste the link and select **Assisted** or **Manual**. You can also use **Add meeting** while signed out.
+2. Choose **Share avatar as video in Meet**. Review the preview before continuing. Only use an image you have permission to share with Google and the participants. Sharing starts off for each meeting.
+3. Choose your notes or replies option. Continue without the microphone. If video is off, use the camera control in the Bot’s guest window to turn it on. Check that you see the avatar before clicking **Ask to join** or **Join now**. If the preview is wrong, close the guest window.
+4. To stop showing the avatar, turn off video in that guest window. The image stays fixed for this call, even if you edit the Bot later.
+
+Avatar video requires Bubblewrap at `/usr/bin/bwrap` with user namespaces and a compatible Chromium browser. Chrome loops a still image from the temporary guest profile. The physical camera and microphone remain blocked. If the isolated window fails to open, Skydocked stops. You can choose to start without video. Automatic entry, background meetings and saved Google profiles do not offer this option.
 
 ### Local guest window
 
-The signed-out window opens on the Linux desktop running Skydocked. Keep it open on that meeting.
+The signed-out window opens on the Linux desktop running Skydocked. Keep it open on that meeting. The device instructions below apply with video off. If you selected [avatar video](#share-the-avatar-as-video), follow the preview instructions above.
 
 - **Assisted (recommended)** is the default for chat with a local guest window. Skydocked tries to continue without devices, selects guest access if offered and fills an empty name field once. If a prompt remains, continue without devices as a guest. Check the full name against the card and click **Ask to join** or **Join now** yourself within five minutes. If the name is missing or different, choose **Copy guest name** and paste it into **Your name**.
 - **Manual** and **Add meeting** leave the form to you. Choose **Continue without microphone and camera**, then **Continue as guest** if offered. Choose **Copy guest name** on the Skydocked card and paste the complete name into **Your name**. Click **Ask to join** or **Join now** once within five minutes. The Bot waits for you to do this.
@@ -150,7 +161,7 @@ ORBIT_MEET_ELECTRON=/absolute/path/to/electron ORBIT_CHROMIUM=/absolute/path/to/
 
 The Electron check uses an in-page audio stream and a simulated recognizer. To test real local recognition on synthetic English speech, install `espeak-ng` and `/usr/bin/whisper-cli` and add `ORBIT_MEET_WHISPER_MODEL=/absolute/path/to/ggml-base.en.bin` to the command.
 
-The check builds the daemon and runs a private virtual display in a network namespace with only loopback. The browser connects to a local HTTPS fixture. Set `ORBIT_MEET_STARTUP_CHECKS=40` with Electron to check the local proxy on 40 fresh sessions before running the rest of the suite. A disposable profile trusts the fixture certificate. No Google account, meeting link or model key is needed. It checks all three guest entry options, denied device permissions, a simulated lookup refusal, waiting, caption corrections, reply consent, the private recap and cleanup. The last checks use the compiled daemon, a temporary database and a simulated model. A pass cannot establish that Google will deliver a request or admit the Bot.
+The check builds the daemon and runs a private virtual display in a network namespace with only loopback. The browser connects to a local HTTPS fixture. Set `ORBIT_MEET_STARTUP_CHECKS=40` with Electron to check the local proxy on 40 fresh sessions before running the rest of the suite. A disposable profile trusts the fixture certificate. No Google account, meeting link or model key is needed. It checks all three guest entry options, denied device permissions, looping avatar pixels with microphone capture denied, a simulated lookup refusal, waiting, caption corrections, reply consent, the private recap and cleanup. The last checks use the compiled daemon, a temporary database and a simulated model. A pass cannot establish that Google will deliver a request or admit the Bot.
 
 ## Test guest access
 

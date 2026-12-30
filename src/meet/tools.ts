@@ -22,7 +22,7 @@ export function meetingTools({ meetings, botOf, secrets, outputLimitBytes }: Dep
     // Keep the existing permission name configurable. Only the desktop can open or settle an invitation.
     defineTool({
       name: 'join_meeting',
-      description: 'Explain how to join Google Meet. The user sends the link directly in private chat and chooses notes only or public text replies. Join as a guest with the microphone and camera off. Never request an account. Meet can block guests before the host sees a request. You cannot select a mode, open Meet yourself, or join later.',
+      description: 'Explain how to join Google Meet. The user sends the link directly in private chat and chooses notes only or public text replies. Join as a guest with the microphone and physical camera off. Never request an account. Meet can block guests before the host sees a request. You cannot select a mode, open Meet yourself, or join later.',
       schema: z.strictObject({}),
       access: 'safe',
       userOnly: true,

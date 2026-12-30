@@ -1,4 +1,5 @@
 export interface JoinMeeting {
+  avatarFrame?: string;
   link: string;
   consent: boolean;
   useModel: boolean;
@@ -18,7 +19,7 @@ export type GuestEntry = "assisted" | "manual" | "automatic";
 
 export type MeetingDecision =
   | { mode: "cancel" }
-  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; entry?: GuestEntry };
+  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; avatarFrame?: string; entry?: GuestEntry };
 
 export type MeetingAction =
   | { kind: "decide"; id: string; choice: MeetingDecision }
@@ -28,6 +29,7 @@ export type MeetingAction =
   | { kind: "leave" | "skipSummary" | "remove" | "notes"; id: string };
 
 export interface LiveMeeting {
+  avatarVideo?: boolean;
   assisted?: boolean;
   guestPrompt?: "loading" | "media" | "guest" | "sign_in" | "name" | "ready";
   id: string;

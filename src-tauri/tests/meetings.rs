@@ -8,11 +8,11 @@ use stand_in::Daemon;
 async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let daemon = Daemon::answering(|_| (200, json!({ "history": [] }))).await;
     let join = json!({
-        "link": "https://meet.google.com/abc-defg-hij", "consent": true, "signedIn": false, "replies": true, "useModel": false
+        "link": "https://meet.google.com/abc-defg-hij", "consent": true, "signedIn": false, "replies": true, "useModel": false, "avatarFrame": "pixels"
     });
     let choice = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t"});
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
-    let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted"});
+    let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
     let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic"});
     for (action, expected, body) in [
         (json!({"kind":"overview"}), "GET /v1/meetings/bots/a%2Fb", json!(null)),
@@ -44,6 +44,8 @@ fn meeting_requests_need_an_explicit_choice_and_cannot_name_a_route() {
         json!({"kind":"decide","id":"abc","choice":{"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","signedIn":true}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","manual":"true"}}),
         json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"account"}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"cancel","avatarFrame":"pixels"}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","avatarFrame":true}}),
         json!({"kind":"signIn","url":"https://example.com"}),
         json!({"kind":"notes","id":"r","bot":"other"}),
     ] {

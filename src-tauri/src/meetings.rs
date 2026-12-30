@@ -12,6 +12,8 @@ pub struct Join {
     signed_in: bool,
     use_model: bool,
     replies: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar_frame: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -35,6 +37,8 @@ pub enum Decision {
         manual: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         entry: Option<GuestEntry>,
+        #[serde(rename = "avatarFrame", skip_serializing_if = "Option::is_none")]
+        avatar_frame: Option<String>,
     },
     Replies {
         token: String,
@@ -45,6 +49,8 @@ pub enum Decision {
         manual: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         entry: Option<GuestEntry>,
+        #[serde(rename = "avatarFrame", skip_serializing_if = "Option::is_none")]
+        avatar_frame: Option<String>,
     },
 }
 

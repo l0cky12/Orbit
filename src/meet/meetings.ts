@@ -16,7 +16,7 @@ type Options = {
   secrets: Pick<Secrets, 'redact' | 'redactDeep'>;
   logger: Logger;
 };
-type Start = { code: string; entry?: GuestEntry; signedIn: boolean; replies: boolean; useModel: boolean };
+type Start = { code: string; avatarFrame?: string; entry?: GuestEntry; signedIn: boolean; replies: boolean; useModel: boolean };
 type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
 const STOPPED = 'The meeting stopped unexpectedly. These notes may be incomplete.';
 const ACCOUNT_MS = 10 * 60_000;
@@ -107,7 +107,7 @@ export class Meetings {
   }
 
   /** `news` tells the chat that sent the Bot. A call that the user started in the meeting window stays out of the chat. */
-  join(agent: Agent, { code, signedIn, replies, useModel, entry }: Start, news?: News & { ended(result: Result): void }): string {
+  join(agent: Agent, { code, signedIn, replies, useModel, entry, avatarFrame }: Start, news?: News & { ended(result: Result): void }): string {
     const bot = agent.id;
     const browser = this.#idle(bot);
     if (!browser.available) throw new HttpError(409, 'There is no browser for Bots on this computer yet. Set one up, then join the meeting.');
@@ -117,10 +117,13 @@ export class Meetings {
     if (entry && !windowInvite) throw new HttpError(409, 'Entry selection needs a local guest window invitation.');
     if (entry && entry !== 'manual' && guestEntry === 'manual') throw new HttpError(409, 'This desktop requires manual entry.');
     const method = windowInvite ? entry ?? guestEntry : 'manual';
+    if (avatarFrame && (!browser.guestWindow || signedIn || method === 'automatic')) {
+      throw new HttpError(409, 'Avatar video needs a signed-out Assisted or Manual guest window.');
+    }
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
     const meeting = new Meeting({
       bot, browser, secrets, logger: this.#options.logger,
-      join: { code, name, signedIn, replies, ...(method !== 'manual' && { entry: method }) },
+      join: { code, name, signedIn, replies, ...(avatarFrame && { avatarFrame }), ...(method !== 'manual' && { entry: method }) },
       ...(news && { news }),
       model: useModel ? () => providers.resolve(agent.selection) : null,
       checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
