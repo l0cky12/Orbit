@@ -276,6 +276,7 @@ class Monitor:
         self.state = "active"
         self.tab_paused = False
         self.touched = None  # Hands-free: when the user last clicked or typed.
+        self.let_go = self.hands_free and getattr(backend, "stops_on_touch", False)
         if self.hands_free:
             backend.ignore_motion = True
         if scope == "desktop" and hasattr(backend, "show_desktop_border"):
@@ -439,6 +440,14 @@ class Monitor:
         self.require_visible(self.window)
         return paused
 
+    def wait_for_hands_off(self):
+        """Some Wayland desktops have no stop shortcut. There, any input of the user ends the session."""
+        if self.let_go:
+            self.label.set_text("Touch anything to stop")
+            self.touched = time.monotonic()
+            self.checkpoint()
+            self.backend.touch_stops = True
+
     def wait(self, seconds):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -530,6 +539,7 @@ def main():
     try:
         ui = Monitor(backend, scope, hands_free=hands_free, color=color)
         ui.wait(0.4)
+        ui.wait_for_hands_off()
     except BaseException:
         backend.close()
         raise

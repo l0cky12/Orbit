@@ -25,7 +25,7 @@ from PIL import Image
 
 from . import wl_guard
 from .wl_capture import Capturer, Layout
-from .wl_guard import HyprIPC, IdleWatcher, StopChannel, SwayIPC
+from .wl_guard import HyprIPC, IdleWatcher, StopChannel, SwayIPC, WlrWindows
 from .wl_input import BTN_LEFT, BTN_RIGHT, MAX_SCROLL_TICKS, Keyboard, Pointer
 from .wl_keys import resolve_key
 from .wl_wire import (
@@ -34,6 +34,7 @@ from .wl_wire import (
     WaylandError,
     WaylandProtocolError,
     WaylandUnsupported,
+    now_ms,
 )
 
 __all__ = [
@@ -64,6 +65,7 @@ CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compo
 DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
 KEEP_STOP_S = 1.0  # how often to check that the stop shortcut is still bound
 FOCUS_S = 1.0  # how long a compositor may take to bring a window to the front
+LATE_S = 0.05  # the desktop goes quiet at most this much late if only the bot was active
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
 
@@ -85,7 +87,7 @@ class WaylandOptions:
     # None means "bind one in the compositor, and refuse to start if that fails".
     stop_channel: StopChannel | None = None
     # Injected compositor IPC. None means "detect from the environment".
-    ipc: HyprIPC | SwayIPC | None = None
+    ipc: HyprIPC | SwayIPC | WlrWindows | None = None
     detect_ipc: bool = True
     socket_path: str | None = None  # Wayland socket override; default WAYLAND_DISPLAY
     idle_timeout_ms: int = 100
@@ -113,6 +115,7 @@ class Wayland:
         self._pause_reason = ""
         self._parts: list[Any] = []
         self._stopper = StopChannel()
+        self.touch_stops = False  # Set for a hands-free session once the person has let go.
         self._keep_at = 0.0
 
         self.conn = Connection(opts.socket_path)
@@ -131,7 +134,7 @@ class Wayland:
             raise WaylandUnsupported(
                 f"{ONLY_THESE} (This one lacks {', '.join(missing)}.)"
             )
-        self._ipc = opts.ipc or (wl_guard.detect() if opts.detect_ipc else None)
+        self._ipc = opts.ipc or (wl_guard.detect(conn) if opts.detect_ipc else None)
         # Emergency stop first: nothing else is set up if it cannot be armed.
         if opts.stop_channel:
             stopper = opts.stop_channel
@@ -159,6 +162,26 @@ class Wayland:
         self._stopper = stopper
         # Let the idle clock start so the first action sees a quiet desktop.
         conn.wait_until(lambda: self._idle.idle, opts.idle_timeout_ms / 1000 + 0.2)
+        if stopper.touch:
+            self._prove_touch()
+
+    def _prove_touch(self) -> None:
+        """Without a stop shortcut, noticing the person is the stop. Check it with a motion of our own."""
+        if not self._idle.input_only:
+            raise WaylandUnsupported(f"{ONLY_THESE} (This one can miss your input while a video plays.)")
+        self.conn.wait_until(lambda: self._idle.idle, 5.0)
+        self._acting = True
+        self._pointer.dev.motion(now_ms(), 0.0, 0.0)
+        self._pointer.dev.frame()
+        noticed = self.conn.wait_until(lambda: not self._idle.idle, 1.0)
+        self._acting = False
+        self._grace_until = time.monotonic() + GRACE_S
+        if not noticed:
+            raise WaylandUnsupported("This desktop does not report input, so nothing could stop Computer Use.")
+
+    @property
+    def stops_on_touch(self) -> bool:
+        return self._stopper.touch
 
     # -- public API --------------------------------------------------------
 
@@ -251,6 +274,8 @@ class Wayland:
             raise WaylandError("Wayland must be used from the thread that created it")
 
     def _latch_pause(self, why: str) -> None:
+        if self.touch_stops and self._stopper.touch:
+            self._stop = True
         if not self._pause:
             self._pause, self._pause_reason = True, why
 
@@ -306,6 +331,14 @@ class Wayland:
         self._pump()
         return self._idle.idle and not self._pause and not self._stop
 
+    def _wait_idle_alone(self) -> bool:
+        """Wait for quiet after our own input. Where touching is the stop, quiet that comes late means that
+        the person was active too, because their input and ours look the same."""
+        start = time.monotonic()
+        quiet = self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s)
+        late = time.monotonic() - start > self._opts.idle_timeout_ms / 1000 + LATE_S
+        return quiet and not (self._stopper.touch and late)
+
     def _ready(self) -> None:
         """Pre-flight: a working stop shortcut, no stop, no pause, and the desktop is quiet."""
         self._keep_at = 0.0
@@ -325,7 +358,7 @@ class Wayland:
         self.conn.roundtrip()
         self._acting = False
         try:
-            ok = self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s)
+            ok = self._wait_idle_alone()
         finally:
             self._acting = True
         if self._stop:
@@ -351,7 +384,7 @@ class Wayland:
 
     def _settle(self) -> None:
         """After an action the desktop must go quiet again; if it never does, someone is using it."""
-        if self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s):
+        if self._wait_idle_alone():
             return
         if not self._stop and not self._pause:
             self._latch_pause("input devices did not go quiet after the action")
@@ -507,8 +540,8 @@ def diagnose() -> list[tuple[str, bool, str]]:
     rows.append(("wayland socket", True, "connected"))
     for g in REQUIRED_GLOBALS:
         rows.append((f"protocol {g}", conn.has_global(g), ""))
-    ipc = wl_guard.detect()
-    rows.append(("Hyprland or Sway IPC", ipc is not None, ipc.path if ipc else "HYPRLAND_INSTANCE_SIGNATURE or SWAYSOCK not set, or socket missing"))
+    ipc = wl_guard.detect(conn)
+    rows.append(("window list", ipc is not None, ipc.path if ipc else ""))
     conn.close()
     report = wl_portal.probe()
     rows.append(("portal ScreenCast", report.offers("screencast"), "probe only; not used by this backend"))

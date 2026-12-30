@@ -1,4 +1,4 @@
-"""Run the real supervisor inside a disposable Hyprland or Sway session.
+"""Run the real supervisor inside a disposable Hyprland, Sway or other wlroots session.
 
 Start it from that session with Mousepad installed. The bot's part is scripted. A second set of virtual
 devices plays the person. In a virtual machine, PERSON can name a command that uses the emulated keyboard
@@ -17,6 +17,8 @@ import time
 
 SIDECAR = Path(__file__).resolve().parents[2]
 HYPRLAND = "HYPRLAND_INSTANCE_SIGNATURE" in os.environ
+SWAY = "SWAYSOCK" in os.environ
+sys.path.insert(0, str(SIDECAR))
 
 
 def control(*args):
@@ -31,8 +33,23 @@ def until(check, what, seconds=20):
     return value
 
 
+def open_titles():
+    if HYPRLAND:
+        return control("clients")
+    if SWAY:
+        return control("-t", "get_tree")
+    from computer_use.wl_guard import WlrWindows
+    from computer_use.wl_wire import Connection
+    conn = Connection()
+    titles = str(WlrWindows(conn).windows())
+    conn.close()
+    return titles
+
+
 def inside(name):
     """A point in the window, as a share of the whole desktop."""
+    if not HYPRLAND and not SWAY:
+        return {"x": .5, "y": .5}
     if HYPRLAND:
         screens = [(m["x"], m["y"], m["width"] / m["scale"], m["height"] / m["scale"])
                    for m in json.loads(control("monitors", "-j"))]
@@ -87,7 +104,7 @@ def exercise(person, picture=None):
         for name in ("First.txt", "Second.txt"):
             (folder / name).write_text("")
             editors.append(subprocess.Popen(["mousepad", "--disable-server", str(folder / name)]))
-            until(lambda: name in control(*(["clients"] if HYPRLAND else ["-t", "get_tree"])), f"{name} opens", 40)
+            until(lambda: name in open_titles(), f"{name} opens", 40)
         time.sleep(1)
         session = subprocess.Popen([sys.executable, "-B", "-u", "-m", "computer_use.session"], cwd=SIDECAR,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -125,12 +142,27 @@ def exercise(person, picture=None):
             saved(name, text)
         print("ok   switches apps, types and saves", flush=True)
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):
+            if not HYPRLAND and not SWAY:  # Windows overlap and their places are unknown.
+                seen = act(kind="focus", app=next(i for i, title in enumerate(seen["apps"], 1) if name in title))
             act(kind="click", **inside(name))
             act(kind="key", keys=["End"])
             act(kind="type", text="!")
             act(kind="key", keys=["Control", "s"])
             saved(name, text + "!")
         print("ok   clicks each window", flush=True)
+
+        if not HYPRLAND and not SWAY:
+            send(action=dict(kind="type", text="z" * 250))
+            assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
+            person("move")
+            assert receive("finished") == "Computer Use stopped."
+            assert session.wait(timeout=10) == 0
+            person("x")
+            person("ctrl+s")
+            note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
+            assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
+            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 250 letters", flush=True)
+            return
 
         person("move")
         send(action=dict(kind="type", text="Discard this"))
