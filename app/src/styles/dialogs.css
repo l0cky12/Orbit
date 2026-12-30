@@ -250,7 +250,8 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .report-content li .pill { height: 30px; }
 .report-content h3 { margin-top: 18px; font-size: inherit; font-weight: 600; }
 .report-file summary { margin-top: 10px; cursor: pointer; }
-.report-file pre { max-height: 220px; margin: 8px 0 0; overflow: auto; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.report-text { max-height: 220px; margin-top: 8px; overflow: auto; }
+.report-text pre { margin: 0; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .dialog-palette { top: 136px; bottom: auto; width: var(--palette-width); border-color: var(--menu-border); background: var(--menu); }
 .palette-field { display: flex; align-items: center; gap: 13.4px; height: 51px; padding: 0 15.6px; }

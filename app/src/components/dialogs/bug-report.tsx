@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { describeDetails, hasHiddenCharacters, looksPrivate, reportFile, type BugReport, type IssueState, type ReportDetails, type Submission } from "../../core/bug-report";
+import { describeDetails, hasHiddenCharacters, looksPrivate, reportHead, type BugReport, type IssueState, type ReportDetails, type Submission } from "../../core/bug-report";
 import { list, number } from "../../lib/parse";
 import { openDocument } from "../../lib/storage";
 import { createStore, useStore } from "../../lib/store";
@@ -82,7 +82,7 @@ function SavedReport({ text, description }: { text: string | null; description: 
   const save = () => {
     if (text === null) return;
     const name = `skydocked-report-${new Date().toLocaleDateString("en-CA")}.txt`;
-    saveFile({ name, type: "text/plain", text: reportFile(description, text) });
+    saveFile({ name, type: "text/plain", text: reportHead(description) + text });
   };
   return (
     <fieldset className="report-file">
@@ -94,7 +94,11 @@ function SavedReport({ text, description }: { text: string | null; description: 
       {text === null ? <p role="status">Reading the log…</p> : (
         <details>
           <summary>Read it first</summary>
-          <pre tabIndex={0} aria-label="What the report contains">{reportFile(description, text)}</pre>
+          {/* The log can be long, so it is a block of its own that typing leaves alone. */}
+          <div className="report-text" tabIndex={0} role="region" aria-label="What the report contains">
+            <pre>{reportHead(description)}</pre>
+            <pre>{text}</pre>
+          </div>
         </details>
       )}
     </fieldset>

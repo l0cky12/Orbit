@@ -90,5 +90,5 @@ export function describeDetails(details: ReportDetails) {
 }
 
 /** The words of the user come first, because they say where to look in the log. */
-export const reportFile = (description: string, log: string): string =>
-  `Skydocked problem report\n\nWhat went wrong\n${description.trim() || "(not described)"}\n\n${log}`;
+export const reportHead = (description: string): string =>
+  `Skydocked problem report\n\nWhat went wrong\n${description.trim() || "(not described)"}\n\n`;
