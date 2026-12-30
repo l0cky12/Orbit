@@ -1,0 +1,814 @@
+{
+  "version": 14,
+  "edges": [
+    {
+      "child": "chat_follow_ups",
+      "id": 0,
+      "seq": 0,
+      "field": "owner",
+      "parent": "chat_follow_up_queues",
+      "target": "owner",
+      "action": "NO ACTION"
+    },
+    {
+      "child": "chat_follow_ups",
+      "id": 0,
+      "seq": 1,
+      "field": "session_id",
+      "parent": "chat_follow_up_queues",
+      "target": "session_id",
+      "action": "NO ACTION"
+    },
+    {
+      "child": "gmail_follow_ups",
+      "id": 0,
+      "seq": 0,
+      "field": "card_id",
+      "parent": "draft_cards",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "routine_alerts",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "routine_health",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "routine_owners",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "routine_read_bindings",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "skill_pack_files",
+      "id": 0,
+      "seq": 0,
+      "field": "slug",
+      "parent": "skill_pack_sources",
+      "target": "slug",
+      "action": "CASCADE"
+    },
+    {
+      "child": "trigger_events",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "trigger_polls",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    },
+    {
+      "child": "trigger_seen",
+      "id": 0,
+      "seq": 0,
+      "field": "routine_id",
+      "parent": "routines",
+      "target": "id",
+      "action": "CASCADE"
+    }
+  ],
+  "schema": [
+    {
+      "type": "index",
+      "name": "chat_by_turn",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX chat_by_turn ON events (session_id,json_extract(body,'$.turnId'))\n      WHERE kind IN ('turn_started','chat_pending')"
+    },
+    {
+      "type": "index",
+      "name": "collecting_gathers",
+      "tbl_name": "room_gathers",
+      "sql": "CREATE INDEX collecting_gathers ON room_gathers (request_id) WHERE state = 'collecting'"
+    },
+    {
+      "type": "index",
+      "name": "decision_persona",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX decision_persona ON events(session_id, seq)\n      WHERE kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL"
+    },
+    {
+      "type": "index",
+      "name": "decision_run",
+      "tbl_name": "routine_runs",
+      "sql": "CREATE INDEX decision_run ON routine_runs(session_id)"
+    },
+    {
+      "type": "index",
+      "name": "decision_turn",
+      "tbl_name": "decision_calls",
+      "sql": "CREATE INDEX decision_turn ON decision_calls(session_id, turn_id)"
+    },
+    {
+      "type": "index",
+      "name": "events_by_session",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_by_session ON events (session_id, seq)"
+    },
+    {
+      "type": "index",
+      "name": "gathers_by_room",
+      "tbl_name": "room_gathers",
+      "sql": "CREATE INDEX gathers_by_room ON room_gathers (room_id)"
+    },
+    {
+      "type": "index",
+      "name": "gmail_checks_due",
+      "tbl_name": "gmail_follow_ups",
+      "sql": "CREATE INDEX gmail_checks_due ON gmail_follow_ups(due_at) WHERE status = 'scheduled'"
+    },
+    {
+      "type": "index",
+      "name": "lanes_by_room",
+      "tbl_name": "room_lanes",
+      "sql": "CREATE INDEX lanes_by_room ON room_lanes (room_id, agent_id)"
+    },
+    {
+      "type": "index",
+      "name": "messages_by_room",
+      "tbl_name": "room_messages",
+      "sql": "CREATE INDEX messages_by_room ON room_messages (room_id, seq)"
+    },
+    {
+      "type": "index",
+      "name": "model_calls_at",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX model_calls_at ON events (created_at) WHERE seq > 0 AND (kind = 'assistant_message' OR (kind = 'segment_started' AND json_extract(body, '$.summary') IS NOT NULL)\n  OR kind = 'call_closed' OR (kind = 'turn_ended' AND json_extract(body, '$.failedCall') IS NOT NULL))"
+    },
+    {
+      "type": "index",
+      "name": "one_approved_version_per_skill",
+      "tbl_name": "skill_decisions",
+      "sql": "CREATE UNIQUE INDEX one_approved_version_per_skill ON skill_decisions (slug) WHERE decision = 'approved'"
+    },
+    {
+      "type": "index",
+      "name": "one_memory_per_fact_in_scope",
+      "tbl_name": "memories",
+      "sql": "CREATE UNIQUE INDEX one_memory_per_fact_in_scope ON memories (COALESCE(scope, ''), fact_key)"
+    },
+    {
+      "type": "index",
+      "name": "one_step_per_call",
+      "tbl_name": "events",
+      "sql": "CREATE UNIQUE INDEX one_step_per_call ON events (session_id, kind, json_extract(body, '$.callId'))\n  WHERE kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_started', 'tool_result')"
+    },
+    {
+      "type": "index",
+      "name": "one_turn_per_id",
+      "tbl_name": "events",
+      "sql": "CREATE UNIQUE INDEX one_turn_per_id ON events (session_id, json_extract(body, '$.turnId')) WHERE kind = 'turn_started'"
+    },
+    {
+      "type": "index",
+      "name": "open_agent_inbox",
+      "tbl_name": "agent_inbox",
+      "sql": "CREATE INDEX open_agent_inbox ON agent_inbox (state, session_id, seq) WHERE state != 'done'"
+    },
+    {
+      "type": "index",
+      "name": "open_drafts",
+      "tbl_name": "draft_cards",
+      "sql": "CREATE INDEX open_drafts ON draft_cards(session_id) WHERE state IN ('pending', 'failed')"
+    },
+    {
+      "type": "index",
+      "name": "pending_chat_follow_ups",
+      "tbl_name": "chat_follow_ups",
+      "sql": "CREATE INDEX pending_chat_follow_ups ON chat_follow_ups (owner, session_id, position) WHERE text IS NOT NULL"
+    },
+    {
+      "type": "index",
+      "name": "reminder_cleanup",
+      "tbl_name": "reminders",
+      "sql": "CREATE INDEX reminder_cleanup ON reminders(owner,undo_until) WHERE undo_until>0"
+    },
+    {
+      "type": "index",
+      "name": "reminder_local",
+      "tbl_name": "reminders",
+      "sql": "CREATE INDEX reminder_local ON reminders(owner,next) WHERE next IS NOT NULL AND json_type(data,'$.plan.link') IS NULL"
+    },
+    {
+      "type": "index",
+      "name": "reminder_notices",
+      "tbl_name": "reminders",
+      "sql": "CREATE INDEX reminder_notices ON reminders(owner) WHERE pending=1"
+    },
+    {
+      "type": "index",
+      "name": "reminder_wake",
+      "tbl_name": "reminders",
+      "sql": "CREATE INDEX reminder_wake ON reminders(owner,next) WHERE next IS NOT NULL"
+    },
+    {
+      "type": "index",
+      "name": "reports_by_request",
+      "tbl_name": "room_reports",
+      "sql": "CREATE INDEX reports_by_request ON room_reports (request_id, seq)"
+    },
+    {
+      "type": "index",
+      "name": "routes_by_room",
+      "tbl_name": "room_routes",
+      "sql": "CREATE INDEX routes_by_room ON room_routes (room_id)"
+    },
+    {
+      "type": "index",
+      "name": "routine_slots",
+      "tbl_name": "routine_runs",
+      "sql": "CREATE INDEX routine_slots ON routine_runs(routine_id, scheduled_for) WHERE scheduled_for IS NOT NULL"
+    },
+    {
+      "type": "index",
+      "name": "running_subagents",
+      "tbl_name": "subagents",
+      "sql": "CREATE INDEX running_subagents ON subagents (status) WHERE status = 'running'"
+    },
+    {
+      "type": "index",
+      "name": "runs_by_routine",
+      "tbl_name": "routine_runs",
+      "sql": "CREATE INDEX runs_by_routine ON routine_runs(routine_id)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_day_expiry",
+      "tbl_name": "routine_suggestion_days",
+      "sql": "CREATE INDEX suggestion_day_expiry ON routine_suggestion_days(until)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_offer_expiry",
+      "tbl_name": "routine_suggestion_offers",
+      "sql": "CREATE INDEX suggestion_offer_expiry ON routine_suggestion_offers(expires)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_offers_by_account",
+      "tbl_name": "routine_suggestion_offers",
+      "sql": "CREATE INDEX suggestion_offers_by_account ON routine_suggestion_offers(account, service)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_read_expiry",
+      "tbl_name": "routine_suggestion_reads",
+      "sql": "CREATE INDEX suggestion_read_expiry ON routine_suggestion_reads(at)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_reads_by_account",
+      "tbl_name": "routine_suggestion_reads",
+      "sql": "CREATE INDEX suggestion_reads_by_account ON routine_suggestion_reads(account, service)"
+    },
+    {
+      "type": "index",
+      "name": "suggestion_repetition",
+      "tbl_name": "routine_suggestion_reads",
+      "sql": "CREATE INDEX suggestion_repetition ON routine_suggestion_reads(recipe, day, minute, at)"
+    },
+    {
+      "type": "index",
+      "name": "tasks_of_chat",
+      "tbl_name": "chat_tasks",
+      "sql": "CREATE INDEX tasks_of_chat ON chat_tasks(parent,session_id)"
+    },
+    {
+      "type": "index",
+      "name": "timed_routines_by_google_prompt",
+      "tbl_name": "routines",
+      "sql": "CREATE INDEX timed_routines_by_google_prompt ON routines(substr(prompt, 1, 500))\n      WHERE json_extract(schedule, '$.kind') != 'event'\n        AND (prompt GLOB 'Summarize the open Google Tasks in list *' OR prompt GLOB 'Summarize today''s Google Calendar agenda in *')"
+    },
+    {
+      "type": "index",
+      "name": "trigger_events_by_routine",
+      "tbl_name": "trigger_events",
+      "sql": "CREATE INDEX trigger_events_by_routine ON trigger_events (routine_id, received_at)"
+    },
+    {
+      "type": "index",
+      "name": "turns_by_id",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX turns_by_id ON events (json_extract(body, '$.turnId')) WHERE kind = 'turn_started'"
+    },
+    {
+      "type": "index",
+      "name": "waiting_setting_changes",
+      "tbl_name": "app_setting_changes",
+      "sql": "CREATE INDEX waiting_setting_changes ON app_setting_changes (seq) WHERE is_done = 0"
+    },
+    {
+      "type": "table",
+      "name": "agent_chains",
+      "tbl_name": "agent_chains",
+      "sql": "CREATE TABLE agent_chains (\n  id TEXT PRIMARY KEY,\n  hops INTEGER NOT NULL DEFAULT 0,\n  spawns INTEGER NOT NULL DEFAULT 0\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "agent_inbox",
+      "tbl_name": "agent_inbox",
+      "sql": "CREATE TABLE agent_inbox (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  id TEXT NOT NULL UNIQUE,\n  dedupe_key TEXT NOT NULL UNIQUE,\n  ref TEXT,\n  session_id TEXT NOT NULL,\n  kind TEXT NOT NULL CHECK (kind IN ('teammate', 'room', 'subagent', 'steer')),\n  source TEXT,\n  text TEXT NOT NULL,\n  wakes INTEGER NOT NULL,\n  chain_id TEXT NOT NULL,\n  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'running', 'done')),\n  turn_id TEXT,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "agents",
+      "tbl_name": "agents",
+      "sql": "CREATE TABLE agents (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  about TEXT NOT NULL DEFAULT '',\n  instructions TEXT NOT NULL,\n  selection TEXT,\n  session_id TEXT NOT NULL UNIQUE,\n  position INTEGER NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "app_setting_changes",
+      "tbl_name": "app_setting_changes",
+      "sql": "CREATE TABLE app_setting_changes (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  id TEXT NOT NULL UNIQUE,\n  change TEXT NOT NULL,\n  problem TEXT,\n  is_done INTEGER NOT NULL DEFAULT 0\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "app_settings_shown",
+      "tbl_name": "app_settings_shown",
+      "sql": "CREATE TABLE app_settings_shown (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), shown TEXT NOT NULL) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "chat_follow_up_queues",
+      "tbl_name": "chat_follow_up_queues",
+      "sql": "CREATE TABLE chat_follow_up_queues (\n      owner TEXT NOT NULL,\n      session_id TEXT NOT NULL,\n      paused INTEGER NOT NULL CHECK (paused IN (0, 1)),\n      PRIMARY KEY (owner, session_id)\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "chat_follow_ups",
+      "tbl_name": "chat_follow_ups",
+      "sql": "CREATE TABLE chat_follow_ups (\n      position INTEGER PRIMARY KEY,\n      owner TEXT NOT NULL,\n      session_id TEXT NOT NULL,\n      id TEXT NOT NULL,\n      text TEXT,\n      selection TEXT,\n      UNIQUE (owner, session_id, id),\n      FOREIGN KEY (owner, session_id) REFERENCES chat_follow_up_queues (owner, session_id)\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "chat_pending",
+      "tbl_name": "chat_pending",
+      "sql": "CREATE TABLE chat_pending (\n      seq INTEGER PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL,\n      UNIQUE(session_id,turn_id)\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "chat_tasks",
+      "tbl_name": "chat_tasks",
+      "sql": "CREATE TABLE chat_tasks (\n      session_id TEXT PRIMARY KEY, parent TEXT NOT NULL, bot TEXT, original TEXT NOT NULL,\n      created_at TEXT NOT NULL, call INTEGER NOT NULL DEFAULT 0, UNIQUE(parent,original)\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "cron_jobs",
+      "tbl_name": "cron_jobs",
+      "sql": "CREATE TABLE cron_jobs (\n  id TEXT PRIMARY KEY,\n  expression TEXT NOT NULL,\n  timezone TEXT NOT NULL,\n  prompt TEXT NOT NULL,\n  next_run_at TEXT,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "cron_runs",
+      "tbl_name": "cron_runs",
+      "sql": "CREATE TABLE cron_runs (\n  job_id TEXT NOT NULL,\n  scheduled_for TEXT NOT NULL,\n  fired_at TEXT NOT NULL,\n  session_id TEXT NOT NULL,\n  PRIMARY KEY (job_id, scheduled_for)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "decision_calls",
+      "tbl_name": "decision_calls",
+      "sql": "CREATE TABLE decision_calls (\n      session_id TEXT NOT NULL, call_id TEXT NOT NULL, turn_id TEXT NOT NULL,\n      kind TEXT NOT NULL, call_seq INTEGER NOT NULL, opened INTEGER, valid INTEGER,\n      PRIMARY KEY (session_id, call_id, kind)\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "dictionary_words",
+      "tbl_name": "dictionary_words",
+      "sql": "CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "draft_cards",
+      "tbl_name": "draft_cards",
+      "sql": "CREATE TABLE draft_cards (\n  id TEXT PRIMARY KEY,\n  session_id TEXT NOT NULL,\n  call_id TEXT NOT NULL,\n  draft TEXT NOT NULL,\n  state TEXT NOT NULL CHECK (state IN ('pending', 'sending', 'sent', 'discarded', 'failed')),\n  revision INTEGER NOT NULL DEFAULT 0,\n  error TEXT CHECK ((error IS NOT NULL) = (state = 'failed')),\n  unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (unconfirmed = 0 OR state IN ('sending', 'failed', 'discarded')),\n  sent_at TEXT CHECK ((sent_at IS NOT NULL) = (state = 'sent')),\n  slack_delivery TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (session_id, call_id)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "events",
+      "tbl_name": "events",
+      "sql": "CREATE TABLE events (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  session_id TEXT NOT NULL,\n  kind TEXT NOT NULL,\n  body TEXT NOT NULL,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "gmail_follow_ups",
+      "tbl_name": "gmail_follow_ups",
+      "sql": "CREATE TABLE gmail_follow_ups (\n        card_id TEXT PRIMARY KEY REFERENCES draft_cards(id) ON DELETE CASCADE,\n        receipt TEXT NOT NULL,\n        status TEXT NOT NULL DEFAULT 'available',\n        revision INTEGER NOT NULL DEFAULT 0,\n        due_at TEXT,\n        body TEXT NOT NULL DEFAULT ''\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "home_departure",
+      "tbl_name": "home_departure",
+      "sql": "CREATE TABLE home_departure (\n        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n        operationId TEXT NOT NULL,\n        accountId TEXT NOT NULL,\n        server TEXT NOT NULL,\n        payload TEXT\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "home_profile",
+      "tbl_name": "home_profile",
+      "sql": "CREATE TABLE home_profile (\n        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n        revision INTEGER NOT NULL,\n        preferences TEXT NOT NULL\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "memories",
+      "tbl_name": "memories",
+      "sql": "CREATE TABLE memories (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  text TEXT NOT NULL,\n  session_id TEXT NOT NULL,\n  call_id TEXT NOT NULL,\n  created_at TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'world' CHECK (category IN ('user_profile', 'world', 'behavior', 'workstream')), subject TEXT, updated_at TEXT NOT NULL DEFAULT '', fact_key TEXT NOT NULL DEFAULT '', scope TEXT,\n  UNIQUE (session_id, call_id)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "message_index",
+      "tbl_name": "message_index",
+      "sql": "CREATE VIRTUAL TABLE message_index USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')"
+    },
+    {
+      "type": "table",
+      "name": "message_index_config",
+      "tbl_name": "message_index_config",
+      "sql": "CREATE TABLE 'message_index_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "message_index_content",
+      "tbl_name": "message_index_content",
+      "sql": "CREATE TABLE 'message_index_content'(id INTEGER PRIMARY KEY, c0)"
+    },
+    {
+      "type": "table",
+      "name": "message_index_data",
+      "tbl_name": "message_index_data",
+      "sql": "CREATE TABLE 'message_index_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "message_index_docsize",
+      "tbl_name": "message_index_docsize",
+      "sql": "CREATE TABLE 'message_index_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "message_index_idx",
+      "tbl_name": "message_index_idx",
+      "sql": "CREATE TABLE 'message_index_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "moved_bots",
+      "tbl_name": "moved_bots",
+      "sql": "CREATE TABLE moved_bots (\n  bot_id TEXT PRIMARY KEY,\n  cloud TEXT NOT NULL,\n  box TEXT NOT NULL,\n  session_id TEXT NOT NULL,\n  provider TEXT NOT NULL,\n  model TEXT NOT NULL,\n  last_seq INTEGER NOT NULL DEFAULT 0,\n  delivered_turn TEXT\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "page_revisions",
+      "tbl_name": "page_revisions",
+      "sql": "CREATE TABLE page_revisions (\n  page_id TEXT NOT NULL,\n  version INTEGER NOT NULL,\n  title TEXT NOT NULL,\n  content TEXT NOT NULL,\n  session_id TEXT NOT NULL,\n  call_id TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  PRIMARY KEY (page_id, version),\n  UNIQUE (session_id, call_id)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "page_shares",
+      "tbl_name": "page_shares",
+      "sql": "CREATE TABLE page_shares (\n  page_id TEXT PRIMARY KEY,\n  token TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "pending_desktop_bots",
+      "tbl_name": "pending_desktop_bots",
+      "sql": "CREATE TABLE pending_desktop_bots (\n  id TEXT PRIMARY KEY\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "reminders",
+      "tbl_name": "reminders",
+      "sql": "CREATE TABLE reminders (\n        id TEXT PRIMARY KEY, owner TEXT NOT NULL, bot TEXT NOT NULL, session TEXT NOT NULL,\n        selection TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,\n        data TEXT NOT NULL, next INTEGER, pending INTEGER NOT NULL DEFAULT 0,\n        previous TEXT, undo_until INTEGER NOT NULL DEFAULT 0,\n        UNIQUE(owner,session,selection)\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "retired_chat_queues",
+      "tbl_name": "retired_chat_queues",
+      "sql": "CREATE TABLE retired_chat_queues (\n        owner TEXT NOT NULL,\n        session_id TEXT NOT NULL,\n        operation_id TEXT,\n        PRIMARY KEY (owner, session_id)\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_gathers",
+      "tbl_name": "room_gathers",
+      "sql": "CREATE TABLE room_gathers (\n  request_id TEXT PRIMARY KEY,\n  room_id TEXT NOT NULL,\n  speaker_id TEXT NOT NULL,\n  round INTEGER NOT NULL DEFAULT 1,\n  state TEXT NOT NULL DEFAULT 'collecting' CHECK (state IN ('collecting', 'asked', 'closed'))\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_lanes",
+      "tbl_name": "room_lanes",
+      "sql": "CREATE TABLE room_lanes (\n  session_id TEXT PRIMARY KEY,\n  room_id TEXT NOT NULL,\n  agent_id TEXT NOT NULL,\n  seen_seq INTEGER NOT NULL DEFAULT 0\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_members",
+      "tbl_name": "room_members",
+      "sql": "CREATE TABLE room_members (\n  room_id TEXT NOT NULL,\n  agent_id TEXT NOT NULL,\n  session_id TEXT NOT NULL UNIQUE,\n  position INTEGER NOT NULL,\n  seen_seq INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (room_id, agent_id)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_messages",
+      "tbl_name": "room_messages",
+      "sql": "CREATE TABLE room_messages (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  id TEXT NOT NULL UNIQUE,\n  room_id TEXT NOT NULL,\n  kind TEXT NOT NULL CHECK (kind IN ('user', 'agent', 'note')),\n  author_id TEXT,\n  author_name TEXT NOT NULL,\n  text TEXT NOT NULL,\n  chain_id TEXT NOT NULL,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_reports",
+      "tbl_name": "room_reports",
+      "sql": "CREATE TABLE room_reports (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  id TEXT NOT NULL UNIQUE,\n  request_id TEXT NOT NULL,\n  kind TEXT NOT NULL CHECK (kind IN ('agent', 'note')),\n  author_id TEXT NOT NULL,\n  author_name TEXT NOT NULL,\n  text TEXT NOT NULL,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_routes",
+      "tbl_name": "room_routes",
+      "sql": "CREATE TABLE room_routes (\n  message_id TEXT PRIMARY KEY,\n  room_id TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "room_speakers",
+      "tbl_name": "room_speakers",
+      "sql": "CREATE TABLE room_speakers (\n  room_id TEXT PRIMARY KEY,\n  agent_id TEXT\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "rooms",
+      "tbl_name": "rooms",
+      "sql": "CREATE TABLE rooms (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  created_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_alerts",
+      "tbl_name": "routine_alerts",
+      "sql": "CREATE TABLE routine_alerts (\n      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,\n      value TEXT,\n      generation TEXT\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_health",
+      "tbl_name": "routine_health",
+      "sql": "CREATE TABLE routine_health (\n      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,\n      checked_at TEXT,\n      failed INTEGER NOT NULL DEFAULT 0,\n      incident TEXT CHECK (incident IN ('failing', 'reconnect', 'recovering')),\n      blocked_by TEXT,\n      skipped INTEGER NOT NULL DEFAULT 0,\n      reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed BETWEEN 0 AND skipped)\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_owners",
+      "tbl_name": "routine_owners",
+      "sql": "CREATE TABLE routine_owners (\n        routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,\n        bot_id TEXT NOT NULL\n      ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_read_bindings",
+      "tbl_name": "routine_read_bindings",
+      "sql": "CREATE TABLE routine_read_bindings (\n      routine_id TEXT PRIMARY KEY REFERENCES routines(id) ON DELETE CASCADE,\n      match_key TEXT NOT NULL UNIQUE,\n      binding TEXT\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_runs",
+      "tbl_name": "routine_runs",
+      "sql": "CREATE TABLE routine_runs (\n  id TEXT PRIMARY KEY,\n  routine_id TEXT NOT NULL,\n  trigger TEXT NOT NULL,\n  scheduled_for TEXT,\n  started_at TEXT NOT NULL,\n  session_id TEXT NOT NULL\n, alert_generation TEXT) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_days",
+      "tbl_name": "routine_suggestion_days",
+      "sql": "CREATE TABLE routine_suggestion_days (\n      account TEXT NOT NULL,\n      day INTEGER NOT NULL,\n      until INTEGER NOT NULL,\n      PRIMARY KEY (account, day)\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_dismissals",
+      "tbl_name": "routine_suggestion_dismissals",
+      "sql": "CREATE TABLE routine_suggestion_dismissals (key TEXT PRIMARY KEY) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_offers",
+      "tbl_name": "routine_suggestion_offers",
+      "sql": "CREATE TABLE routine_suggestion_offers (\n      id TEXT PRIMARY KEY,\n      session TEXT NOT NULL,\n      bot TEXT NOT NULL,\n      account TEXT NOT NULL,\n      connection TEXT NOT NULL,\n      call_seq INTEGER NOT NULL,\n      service TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      timezone TEXT NOT NULL,\n      approval TEXT NOT NULL,\n      route TEXT NOT NULL,\n      dismissal TEXT NOT NULL,\n      expires INTEGER NOT NULL,\n      state TEXT NOT NULL DEFAULT 'open'\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_reads",
+      "tbl_name": "routine_suggestion_reads",
+      "sql": "CREATE TABLE routine_suggestion_reads (\n      turn TEXT PRIMARY KEY,\n      account TEXT NOT NULL,\n      service TEXT NOT NULL,\n      recipe TEXT NOT NULL,\n      day INTEGER NOT NULL,\n      minute INTEGER NOT NULL,\n      at INTEGER NOT NULL\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_settings",
+      "tbl_name": "routine_suggestion_settings",
+      "sql": "CREATE TABLE routine_suggestion_settings (\n      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n      consent TEXT NOT NULL\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "routine_suggestion_starters",
+      "tbl_name": "routine_suggestion_starters",
+      "sql": "CREATE TABLE routine_suggestion_starters (\n      account TEXT NOT NULL,\n      service TEXT NOT NULL,\n      PRIMARY KEY (account, service)\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "routines",
+      "tbl_name": "routines",
+      "sql": "CREATE TABLE routines (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  prompt TEXT NOT NULL,\n  schedule TEXT NOT NULL,\n  paused INTEGER NOT NULL,\n  next_run_at TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "skill_access",
+      "tbl_name": "skill_access",
+      "sql": "CREATE TABLE skill_access (\n      source TEXT NOT NULL CHECK (source IN ('provider', 'obsidian')),\n      slug TEXT NOT NULL,\n      category TEXT,\n      summary TEXT,\n      described TEXT,\n      enabled INTEGER NOT NULL DEFAULT 1,\n      bots TEXT,\n      PRIMARY KEY (source, slug)\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "skill_decisions",
+      "tbl_name": "skill_decisions",
+      "sql": "CREATE TABLE skill_decisions (\n      id TEXT PRIMARY KEY,\n      slug TEXT NOT NULL,\n      provider TEXT NOT NULL,\n      decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),\n      decided_at TEXT NOT NULL\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "skill_groups",
+      "tbl_name": "skill_groups",
+      "sql": "CREATE TABLE skill_groups (\n      id TEXT PRIMARY KEY,\n      enabled INTEGER NOT NULL,\n      bots TEXT NOT NULL\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "skill_pack_downloads",
+      "tbl_name": "skill_pack_downloads",
+      "sql": "CREATE TABLE skill_pack_downloads (\n        repository TEXT NOT NULL, pack_id TEXT NOT NULL, manifest TEXT NOT NULL, revision TEXT NOT NULL,\n        selected TEXT NOT NULL, bots TEXT NOT NULL, PRIMARY KEY (repository, pack_id)\n      ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "skill_pack_files",
+      "tbl_name": "skill_pack_files",
+      "sql": "CREATE TABLE skill_pack_files (\n        slug TEXT NOT NULL REFERENCES skill_pack_sources(slug) ON DELETE CASCADE,\n        name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (slug, name)\n      ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "skill_pack_sources",
+      "tbl_name": "skill_pack_sources",
+      "sql": "CREATE TABLE skill_pack_sources (\n        slug TEXT PRIMARY KEY, repository TEXT NOT NULL, pack_id TEXT NOT NULL, source TEXT NOT NULL\n      ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "subagents",
+      "tbl_name": "subagents",
+      "sql": "CREATE TABLE subagents (\n  id TEXT PRIMARY KEY,\n  parent_session TEXT NOT NULL,\n  call_id TEXT NOT NULL,\n  session_id TEXT NOT NULL UNIQUE,\n  title TEXT NOT NULL,\n  chain_id TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'failed', 'stopped')),\n  stopping TEXT CHECK (stopping IN ('parent', 'user', 'forgotten')),\n  result TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL,\n  finished_at TEXT,\n  UNIQUE (parent_session, call_id)\n) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "trigger_events",
+      "tbl_name": "trigger_events",
+      "sql": "CREATE TABLE trigger_events (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      routine_id TEXT NOT NULL REFERENCES routines (id) ON DELETE CASCADE,\n      source TEXT NOT NULL,\n      type TEXT NOT NULL,\n      payload TEXT NOT NULL,\n      received_at TEXT NOT NULL,\n      outcome TEXT NOT NULL CHECK (outcome IN ('matched', 'filtered', 'cooldown', 'rate_limited', 'paused')),\n      reason TEXT NOT NULL,\n      session_id TEXT\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "trigger_polls",
+      "tbl_name": "trigger_polls",
+      "sql": "CREATE TABLE trigger_polls (\n      routine_id TEXT PRIMARY KEY REFERENCES routines (id) ON DELETE CASCADE,\n      cursor TEXT NOT NULL\n    ) STRICT"
+    },
+    {
+      "type": "table",
+      "name": "trigger_seen",
+      "tbl_name": "trigger_seen",
+      "sql": "CREATE TABLE trigger_seen (\n      routine_id TEXT NOT NULL REFERENCES routines (id) ON DELETE CASCADE,\n      dedupe_key TEXT NOT NULL,\n      seen_at TEXT NOT NULL,\n      PRIMARY KEY (routine_id, dedupe_key)\n    ) STRICT, WITHOUT ROWID"
+    },
+    {
+      "type": "trigger",
+      "name": "call_created",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER call_created AFTER INSERT ON events\n      WHEN NEW.kind='session_created' AND json_extract(NEW.body,'$.origin.kind')='call'\n      BEGIN\n        INSERT INTO chat_tasks (session_id,parent,bot,original,created_at,call) VALUES (NEW.session_id,json_extract(NEW.body,'$.origin.parentSessionId'),\n          json_extract(NEW.body,'$.origin.botId'),NEW.session_id,NEW.created_at,1);\n      END"
+    },
+    {
+      "type": "trigger",
+      "name": "chat_consumed",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER chat_consumed AFTER INSERT ON events WHEN NEW.kind IN ('turn_started','chat_cancel')\n      BEGIN\n        DELETE FROM chat_pending WHERE session_id=NEW.session_id AND turn_id=json_extract(NEW.body,'$.turnId');\n      END"
+    },
+    {
+      "type": "trigger",
+      "name": "chat_task_created",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER chat_task_created AFTER INSERT ON events\n      WHEN NEW.kind='session_created' AND json_extract(NEW.body,'$.origin.kind')='task'\n      BEGIN\n        INSERT INTO chat_tasks (session_id,parent,bot,original,created_at) VALUES (NEW.session_id,json_extract(NEW.body,'$.origin.parentSessionId'),\n          json_extract(NEW.body,'$.origin.botId'),json_extract(NEW.body,'$.origin.original'),NEW.created_at);\n      END"
+    },
+    {
+      "type": "trigger",
+      "name": "chat_waiting",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER chat_waiting AFTER INSERT ON events\n      WHEN NEW.kind='chat_pending' AND json_extract(NEW.body,'$.notice') IS NULL\n      BEGIN\n        INSERT INTO chat_pending VALUES (NEW.seq,NEW.session_id,json_extract(NEW.body,'$.turnId'));\n      END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_approval",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_approval AFTER INSERT ON events WHEN NEW.kind = 'tool_call' AND json_extract(NEW.body, '$.access') = 'needs_approval' AND EXISTS (\n    SELECT 1 FROM events WHERE session_id = NEW.session_id AND kind = 'turn_started'\n      AND json_extract(body, '$.turnId') = json_extract(NEW.body, '$.turnId')\n      AND json_extract(body, '$.voiceCall') IS NOT 'offline'\n    ) BEGIN \n    INSERT OR IGNORE INTO decision_calls(session_id, call_id, turn_id, kind, call_seq)\n    VALUES (NEW.session_id, json_extract(NEW.body, '$.callId'), json_extract(NEW.body, '$.turnId'), 'approval', NEW.seq); END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_decided",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_decided AFTER INSERT ON events WHEN NEW.kind = 'approval_decided' BEGIN \n    DELETE FROM decision_calls WHERE session_id = NEW.session_id AND call_id = json_extract(NEW.body, '$.callId') AND kind = 'approval'; END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_end",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_end AFTER INSERT ON events WHEN NEW.kind = 'turn_ended' BEGIN \n    DELETE FROM decision_calls WHERE session_id = NEW.session_id AND turn_id = json_extract(NEW.body, '$.turnId')\n      AND (kind = 'approval' OR opened IS NULL); END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_forget",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_forget AFTER DELETE ON events WHEN OLD.kind = 'session_created'\n    BEGIN DELETE FROM decision_calls WHERE session_id = OLD.session_id; END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_question",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_question AFTER INSERT ON events WHEN NEW.kind = 'tool_call' AND json_extract(NEW.body, '$.tool') = 'ask_question' BEGIN \n    INSERT OR IGNORE INTO decision_calls(session_id, call_id, turn_id, kind, call_seq)\n    VALUES (NEW.session_id, json_extract(NEW.body, '$.callId'), json_extract(NEW.body, '$.turnId'), 'question', NEW.seq); END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_result",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_result AFTER INSERT ON events WHEN NEW.kind = 'tool_result' BEGIN \n    DELETE FROM decision_calls WHERE session_id = NEW.session_id AND call_id = json_extract(NEW.body, '$.callId')\n      AND (kind = 'approval' OR json_extract(NEW.body, '$.status') IS NOT 'ok');\n    UPDATE decision_calls SET opened = NEW.seq\n    WHERE session_id = NEW.session_id AND call_id = json_extract(NEW.body, '$.callId') AND kind = 'question'; END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_settle",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_settle AFTER INSERT ON events WHEN NEW.kind = 'turn_started' AND json_extract(NEW.body, '$.card.callId') IS NOT NULL BEGIN \n    DELETE FROM decision_calls WHERE session_id = NEW.session_id AND kind = 'question'\n      AND call_id = json_extract(NEW.body, '$.card.callId'); END"
+    },
+    {
+      "type": "trigger",
+      "name": "decision_wait",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER decision_wait AFTER INSERT ON events WHEN NEW.kind = 'waiting_approval' BEGIN \n    UPDATE decision_calls SET opened = NEW.seq\n    WHERE session_id = NEW.session_id AND call_id = json_extract(NEW.body, '$.callId') AND kind = 'approval'; END"
+    },
+    {
+      "type": "trigger",
+      "name": "events_no_delete",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END"
+    },
+    {
+      "type": "trigger",
+      "name": "events_no_update",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END"
+    },
+    {
+      "type": "trigger",
+      "name": "forget_deleted_message",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER forget_deleted_message AFTER DELETE ON events BEGIN\n      DELETE FROM message_index WHERE rowid = OLD.seq;\n    END"
+    },
+    {
+      "type": "trigger",
+      "name": "forget_reminder_habits",
+      "tbl_name": "routine_suggestion_settings",
+      "sql": "CREATE TRIGGER forget_reminder_habits AFTER DELETE ON routine_suggestion_settings BEGIN\n        UPDATE reminders SET data=json_remove(data,'$.suggestedDays'), previous=NULL, undo_until=0\n          WHERE json_type(data,'$.suggestedDays') IS NOT NULL OR json_type(previous,'$.suggestedDays') IS NOT NULL;\n      END"
+    },
+    {
+      "type": "trigger",
+      "name": "index_new_message",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER index_new_message AFTER INSERT ON events BEGIN\n      INSERT INTO message_index (rowid, text) SELECT seq, text FROM messages WHERE seq = NEW.seq AND text <> '';\n    END"
+    },
+    {
+      "type": "view",
+      "name": "messages",
+      "tbl_name": "messages",
+      "sql": "CREATE VIEW messages AS\n      SELECT seq, session_id, iif(kind = 'turn_started', 'user', 'assistant') AS role, created_at,\n        iif(kind IN ('turn_started', 'call_result'), json_extract(body, '$.text'), (\n          SELECT group_concat(json_extract(value, '$.text'), char(10, 10)) FROM json_each(body, '$.content') WHERE json_extract(value, '$.type') = 'text'\n        )) AS text\n      FROM events WHERE kind IN ('turn_started', 'assistant_message', 'call_result')"
+    },
+    {
+      "type": "view",
+      "name": "room_seats",
+      "tbl_name": "room_seats",
+      "sql": "CREATE VIEW room_seats AS\n  SELECT room_id, agent_id, session_id, seen_seq, 0 AS lane FROM room_members\n  UNION ALL SELECT room_id, agent_id, session_id, seen_seq, rowid AS lane FROM room_lanes"
+    }
+  ]
+}
