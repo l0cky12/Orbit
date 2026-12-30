@@ -16,7 +16,7 @@ import { installElectronGuest } from './electron-guest.js';
 import { LocalSpeech, transcribeLocal, type AudioChunk, type SpeechConfig } from './local-speech.js';
 import { MAX_TEXT } from './notes.js';
 import { MEET_PAGE } from './page.js';
-import { screenReader, type Join, type LeaveResult, type MeetTab, type Screen, type TabAction, type TabView } from './tab.js';
+import { isIntegrated, screenReader, type Join, type LeaveResult, type MeetTab, type Screen, type TabAction, type TabView } from './tab.js';
 
 const HOST = 'org.skydocked.meet';
 
@@ -218,10 +218,11 @@ export async function guestWindow(options: GuestOptions, guests: string, request
   try {
     // Pick the browser before starting the guest. All automatic choices
     // use the same disclosed, single-submit reader and automation flag.
-    const integrated = request.entry === 'integrated';
+    const integrated = isIntegrated(request.entry);
     const electron = (integrated || request.entry === 'automatic') && options.guestElectron;
     if (integrated && !electron) throw new Error('Integrated guest requires Electron');
-    const entry = integrated || request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
+    const assisted = request.entry === 'integratedAssisted';
+    const entry = assisted ? 'assisted' : integrated || request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
     const pages = ['https://meet.google.com/' + request.code, 'https://meet.google.com/meet/' + request.code];
@@ -229,14 +230,14 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     installCAs(profile, trustedCAs(options.home));
     proxy = await startPublicProxy(options.isAllowed, options.route);
     const flags = [...browserFlags(profile, proxy.url), '--lang=en-US', '--password-store=basic', '--deny-permission-prompts'];
-    if (entry === 'automatic') flags.push('--enable-automation');
+    if (electron || entry === 'automatic') flags.push('--enable-automation');
     let args: string[];
     let main: string | undefined;
     if (electron) {
       // Only the public proxy resolves destinations. A direct connection
       // during Electron network startup must not resolve the meeting host.
       args = [...flags, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
-      main = installElectronGuest(profile, pages, script, request.name, !!speech, !!request.avatarFrame, integrated);
+      main = installElectronGuest(profile, pages, script, request.name, !!speech, !!request.avatarFrame, { integrated, assisted });
     } else {
       const socketPath = join(profile, 'notes.sock');
       if (Buffer.byteLength(socketPath) >= 108) throw new Error('Guest folder path too long');
@@ -281,18 +282,20 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       } else {
         child.once('message', (message: { electron?: string }) => {
           if (typeof message?.electron !== 'string' || !/^\d+\.\d+\.\d+$/.test(message.electron)) return reject(new Error('Invalid guest runtime'));
-          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: request.entry, privateTab: true, localSpeech: !!speech, avatarVideo: !!request.avatarFrame });
+          options.logger.info('Google Meet guest window', { engine: 'electron', version: message.electron, entry: request.entry, privateTab: true, httpCache: integrated ? 'memory' : 'off', localSpeech: !!speech, avatarVideo: !!request.avatarFrame });
           resolve(electronChannel(child));
         });
       }
     });
     let visible = false;
-    if (electron) child.on('message', (event: { network?: string; status?: number; revoked?: boolean; visible?: boolean }) => {
+    if (electron) child.on('message', (event: { network?: string; status?: number; failure?: string; revoked?: boolean; visible?: boolean }) => {
       if (integrated && typeof event.visible === 'boolean') visible = event.visible;
       if (event.revoked) speech?.reset();
-      if ((event.network === 'document' || event.network === 'lookup') && Number.isInteger(event.status) &&
-          event.status && event.status >= 100 && event.status < 600) {
+      if (event.network !== 'document' && event.network !== 'lookup') return;
+      if (Number.isInteger(event.status) && event.status && event.status >= 100 && event.status < 600) {
         options.logger.info('Google Meet guest network', { stage: event.network, status: event.status });
+      } else if (event.failure && ['proxy', 'tls', 'connection'].includes(event.failure)) {
+        options.logger.info('Google Meet guest network', { stage: event.network, failure: event.failure });
       }
     });
     const channel = await untilAborted(signal, Promise.race([ready, exited.then(() => null)]));

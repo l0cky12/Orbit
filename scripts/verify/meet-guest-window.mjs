@@ -57,8 +57,11 @@ try {
     }
     const step = steps.get(request.url);
     if (step) return void step.promise.then((status = 200) => response.writeHead(status).end());
+    if (request.url === '/cacheable') return response.writeHead(200, { 'Cache-Control': 'private, max-age=600' }).end('fixture');
+    if (request.url.endsWith('?private=error')) return response.destroy();
     if (request.url === '/slow-read') interrupt.abort();
     if (request.url === '/refusal-shown') refusalShown.resolve(true);
+    if (request.url.endsWith('?private=stalled')) return void response.writeHead(403).flushHeaders();
     if (request.url.endsWith('?private=slow')) {
       response.writeHead(403).write('Refused');
       return void slowLookup.promise.then(() => response.end(' details'));
@@ -107,7 +110,7 @@ try {
   };
   let automatic;
   const open = async (html, replies = false, entry = 'manual', avatarFrame) => {
-    automatic = entry === 'automatic';
+    automatic = entry === 'automatic' || entry === 'integrated';
     electronPage = undefined;
     fixture++;
     events.length = network.length = 0;
@@ -132,6 +135,49 @@ try {
     assert.equal(x('getwindowfocus'), win);
     return win;
   };
+  const lookup = '/$rpc/google.rtc.meetings.v1.MeetingSpaceService/ResolveMeetingSpace';
+  if (process.env.ORBIT_MEET_ELECTRON) {
+    // Reuse cacheable assets within one integrated session only. The
+    // standalone window remains a control with the HTTP cache disabled.
+    for (const entry of ['integrated', 'integrated', 'automatic']) {
+      await open(`<script>
+        (async () => {
+          if (navigator.webdriver !== true || document.cookie) return;
+          document.cookie = 'fixture=temporary; Secure';
+          for (let i = 0; i < 2; i++) await (await fetch('/cacheable')).text();
+          document.body.innerHTML = '<h1>Your browser is not supported</h1>';
+        })();
+      </script>`, false, entry);
+      await wait('unsupported');
+      await close();
+      assert.equal(events.filter(url => url === '/cacheable').length, entry === 'integrated' ? 1 : 2);
+      assert.deepEqual(network, [{ stage: 'document', status: 200 }]);
+    }
+    await open(`<script>
+      fetch('${lookup}?private=error', { method: 'POST' }).catch(() => {
+        document.body.innerHTML = '<h1>You can’t join this video call</h1><button>Return to home screen</button>';
+      });
+    </script>`, false, 'integrated');
+    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry' });
+    assert.deepEqual(network, [{ stage: 'document', status: 200 }, { stage: 'lookup', failure: 'connection' }]);
+    await close();
+  }
+  // Chrome observes a completed lookup. Electron can also stop while the
+  // denial body is still streaming. Neither may interact with a stale form.
+  for (const outcome of process.env.ORBIT_MEET_ELECTRON ? ['stalled', 'forbidden'] : ['forbidden']) {
+    await open(`<script>
+      fetch('${lookup}?private=${outcome}').then(() => {
+        document.body.innerHTML = '<input placeholder="Your name" oninput="fetch(&quot;/filled&quot;)"><button onclick="fetch(&quot;/knock&quot;)">Ask to join</button>';
+        fetch('/stale-form');
+      });
+    </script>`, false, 'automatic');
+    for (let i = 0; i < 50 && !events.includes('/stale-form'); i++) await delay(100);
+    assert(events.includes('/stale-form'));
+    assert.deepEqual(await tab.read(AbortSignal.timeout(3000)), { state: 'no_guest_entry', lookupStatus: 403 });
+    await close();
+    assert(!events.includes('/filled') && !events.includes('/knock'));
+    assert.equal(events.filter(url => url.startsWith(lookup)).length, 1);
+  }
   // Check actual pixels, not just permission state or command-line flags.
   const pixels = Buffer.alloc(640 * 360 * 3 / 2);
   pixels.fill(81, 0, 640 * 360);
@@ -354,6 +400,22 @@ try {
       assert(!events.includes(target));
       redirect = undefined;
     }
+    // Only the main document's own lookup can stop a pending guest. An
+    // unrelated frame and a lookup after submission cannot undo a request.
+    await open(`<iframe srcdoc="<script>fetch('${lookup}?private=forbidden').then(() => parent.postMessage('done', '*'))</script>"></iframe>
+      <script>
+        addEventListener('message', () => {
+          document.body.innerHTML = '<input placeholder="Your name"><button>Ask to join</button>';
+          document.querySelector('button').onclick = async () => {
+            await fetch('/knock');
+            await fetch('${lookup}?private=forbidden');
+            document.body.innerHTML = '<h1>Waiting for the host</h1>';
+          };
+        });
+      </script>`, false, 'integrated');
+    await wait('waiting');
+    await close();
+    assert.equal(events.filter(url => url === '/knock').length, 1);
     // Keep the page out of Node, deny popups and stop on a reload or a
     // change of meeting. No new navigation can submit a second request.
     for (const navigation of ['location.reload()', 'location.replace("/xyz-abcd-efg")']) {
@@ -432,7 +494,6 @@ try {
     await close();
     assert(!events.includes('/unexpected-leave'), 'Interacted with a stale control after a pre-form refusal');
   }
-  const lookup = '/$rpc/google.rtc.meetings.v1.MeetingSpaceService/ResolveMeetingSpace';
   // fetch() can show the refusal as soon as response headers arrive. The
   // browser only publishes a resource timing once the body has finished.
   await open(`<script>
@@ -451,7 +512,7 @@ try {
   assert.equal(events.filter(url => url.startsWith(lookup)).length, 1);
   // The refusal may already be behind the media dialog, or the lookup
   // may still be in flight when the Bot dismisses it. Both log "media".
-  for (const [order, autoJoin] of [['complete', true], ['pending', true], ['complete', false]]) {
+  for (const [order, autoJoin] of [['complete', true], ['pending', true], ['complete', false], ['pending', false]]) {
     const resource = lookup + '?private=' + (order === 'complete' ? 'forbidden' : 'delayed');
     const held = Promise.withResolvers();
     if (order === 'pending') steps.set(resource, held);
@@ -472,10 +533,13 @@ try {
         };
         (${order === 'complete'} ? lookup : fetch('/started')).then(() => media.hidden = false);
       </script>`, false, autoJoin ? 'automatic' : 'manual');
-    await wait(autoJoin ? 'opening' : 'guest_window', 'media');
-    if (!autoJoin) x('mousemove', '--window', focusWindow(), '400', '450', 'click', '1');
+    const earlyStop = order === 'complete';
+    if (!earlyStop) {
+      await wait(autoJoin ? 'opening' : 'guest_window', 'media');
+      if (!autoJoin) x('mousemove', '--window', focusWindow(), '400', '450', 'click', '1');
+    }
     held.resolve(403);
-    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry', lookupStatus: 403, lookupAtMedia: order });
+    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry', lookupStatus: 403, ...(!earlyStop && { lookupAtMedia: order }) });
     await close();
     if (process.env.ORBIT_MEET_ELECTRON && autoJoin) {
       assert.deepEqual(network, [{ stage: 'document', status: 200 }, { stage: 'lookup', status: 403 }]);
@@ -761,12 +825,12 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       }
       assert.fail('Expected ' + label + ', got ' + (state.active?.status ?? state.history[0]?.notice));
     };
-    const integratedModes = process.env.ORBIT_MEET_ELECTRON ? ['integrated', 'integrated-refused'] : [];
+    const integratedModes = process.env.ORBIT_MEET_ELECTRON ? ['integrated', 'integrated-refused', 'integratedAssisted', 'integratedAssisted-refused'] : [];
     for (const mode of [...integratedModes, 'chrome', 'chrome-refused', 'refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
       const refused = mode.endsWith('refused');
       const chrome = mode.startsWith('chrome');
       const integrated = mode.startsWith('integrated');
-      const assisted = mode.startsWith('assisted');
+      const assisted = mode.startsWith('assisted') || mode.startsWith('integratedAssisted');
       const automatic = !assisted && !mode.startsWith('manual');
       inputs.length = events.length = 0;
       steps.clear();
@@ -857,6 +921,7 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
         assert.deepEqual(events, []);
         id = offer.id;
         const decide = () => api.call('POST', path + '/' + id + '/decide', {
+          ...(assisted && integrated && { entry: 'integratedAssisted' }),
           ...(automatic && { entry: integrated ? guestEntry : chrome ? 'automaticChrome' : 'automatic' }),
           ...((mode === 'assisted' || mode === 'notes' || mode === 'chrome' || integrated) && { avatarFrame }),
           ...(mode === 'assisted-refused' && { entry: 'assisted' }),
@@ -870,13 +935,14 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
           assert(!('avatarFrame' in active));
         }
         await assert.rejects(decide(), /expired/);
-        if (mode === 'assisted') {
+        if (assisted && !refused) {
           const { active } = await until('prepared guest name', state =>
             state.active?.status === 'guest_window' && state.active.guestPrompt === 'ready');
           assert.equal(active.assisted, true);
           assert.equal(active.avatarVideo, true);
           assert(!('avatarFrame' in active));
-          await delay(1000);
+          if (integrated) assert.equal(active.tabVisible, true);
+          await delay(1350);
           assert(!events.some(url => url.startsWith('/knock')));
           clickPrepared();
         }
@@ -892,7 +958,8 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       if (integrated) {
         const { active } = await until('integrated tab', state => state.active?.status === (refused ? 'refused' : 'waiting'));
         assert.equal(active.integrated, true);
-        assert.equal(active.tabVisible, false);
+        assert.equal(active.tabVisible, assisted);
+        if (assisted) assert.deepEqual(await control('dock'), { visible: false });
         assert(!('jpeg' in active));
         const frame = await control('preview');
         waitingFrame = frame.jpeg;
@@ -951,11 +1018,11 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       }
       const { history: [saved] } = await until('saved meeting', state => !state.active);
       assert.equal(saved.id, id);
-      assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic && !chrome);
+      assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && (integrated || (automatic && !chrome)));
       if (integrated) await assert.rejects(control('preview'), /no longer available/);
-      if (mode === 'chrome' || mode === 'integrated') {
+      if (mode === 'chrome' || (integrated && !refused)) {
         assert.deepEqual(events.filter(url => url === '/filled' || url === '/wrong-control'), ['/filled']);
-        console.info(mode, 'filled the guest name once, submitted once and waited for admission');
+        console.info(mode, 'filled the guest name once and waited for admission after', assisted ? 'a user click' : 'one automatic click');
       }
       const record = await api.call('GET', path + '/notes/' + id);
       const chat = await api.call('GET', session + '/events');

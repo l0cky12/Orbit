@@ -439,6 +439,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           if (action.choice?.mode !== "cancel") active = guestEntry === "manual" || action.choice?.entry === "manual"
             ? { ...call, status: "guest_window", guestPrompt: "guest", useModel: true }
             : action.choice?.entry === "assisted" ? { ...call, status: "guest_window", assisted: true, avatarVideo: !!action.choice.avatarFrame, guestPrompt: "ready", useModel: true }
+            : action.choice?.entry === "integratedAssisted" ? { ...call, status: "guest_window", guestPrompt: "ready", assisted: true, integrated: true, tabVisible: true, useModel: true }
             : action.choice?.entry === "integrated" ? { ...call, integrated: true, tabVisible: false, useModel: true }
             : guestWindow ? { ...call, status: "opening", guestPrompt: "media", avatarVideo: !!action.choice?.avatarFrame, useModel: true }
             : { ...call, status: "waiting", useModel: true };
@@ -451,7 +452,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
         }
         if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
-        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, integrated: guestWindow, guestElectron: guestWindow, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
+        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, integrated: guestWindow, integratedAssisted: guestWindow, guestElectron: guestWindow, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -659,7 +660,7 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   const before = await pixels();
   await card.getByRole("radio", { name: /Automatic in Electron/ }).check();
   await expect(share).toBeChecked();
-  await card.getByRole("radio", { name: /Assisted/ }).check();
+  await card.getByRole("radio", { name: "Assisted", exact: true }).check();
   await expect(share).toBeChecked();
   await card.getByRole("button", { name: "Change avatar" }).click();
   const editor = page.getByRole("dialog", { name: /'s avatar$/ });
@@ -694,7 +695,7 @@ test("an explicit assisted default waits for a user click, then waits for the ho
   await draft.fill(link);
   await draft.press("Enter");
   const card = page.locator(".meet-card");
-  await expect(card.getByRole("radio", { name: "Assisted" })).toBeChecked();
+  await expect(card.getByRole("radio", { name: "Assisted", exact: true })).toBeChecked();
   await expect(card).toContainText("You click Ask to join");
   await card.getByRole("button", { name: "Let people talk to me" }).click();
   expect(await page.evaluate(() => Reflect.get(window, "decision"))).toMatchObject({
@@ -745,6 +746,26 @@ test("a single invitation can use manual guest entry with the same private recap
   await expect(avatar).toHaveAttribute("data-shape", chosen!);
   await card.getByRole("button", { name: "Leave meeting" }).click();
   await expect(page.locator(".meet-message").filter({ hasText: "Private recap. Friday." })).toBeVisible();
+});
+
+test("the owner can submit in the same private browser without authorizing an automatic click", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64", true, "integrated");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await card.getByRole("radio", { name: "Assisted in the private tab" }).check();
+  await expect(card).toContainText("You click Ask to join");
+  expect(await page.evaluate(() => "decision" in window)).toBe(false);
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card).toContainText("in the private tab");
+  await expect(card).toContainText("yourself within five minutes");
+  await expect(card).not.toContainText(/Chrome|Waiting for the host/);
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.entry)).toBe("integratedAssisted");
+  await card.getByRole("button", { name: "Dock tab" }).click();
+  await expect(card).toContainText("Pop out tab to finish joining");
 });
 
 test("the integrated private browser waits for approval and keeps one tab through preview, pop out and docking", async ({ page }) => {

@@ -14,6 +14,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
     let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
     let integrated = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"integrated"});
+    let prepared = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"integratedAssisted"});
     let chrome = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automaticChrome","avatarFrame":"pixels"});
     let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic","avatarFrame":{"background":"scene","body":"bot","poses":[{"x":210,"y":38,"gazeX":-7,"gazeY":2,"eyeRows":60}],"eyes":{"pixels":"eyes","x":38,"y":75}}});
     for (action, expected, body) in [
@@ -26,6 +27,7 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
         (json!({"kind":"decide","id":"c/d","choice":assisted}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", assisted),
         (json!({"kind":"decide","id":"c/d","choice":chrome}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", chrome),
         (json!({"kind":"decide","id":"c/d","choice":automatic}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", automatic),
+        (json!({"kind":"decide","id":"c/d","choice":prepared}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", prepared),
         (json!({"kind":"decide","id":"c/d","choice":integrated}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", integrated),
         (json!({"kind":"privateTab","id":"c/d","action":"popOut"}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/private-tab", json!({"action":"popOut"})),
         (json!({"kind":"leave","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/leave", json!({})),

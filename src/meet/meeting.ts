@@ -6,7 +6,7 @@ import type { Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
 import { asksForAction, asksToLeave, forChat, MeetingNotes, promisesAction, questionFor, spokenQuestions } from './notes.js';
-import type { GuestPrompt, Join, MeetTab, Screen } from './tab.js';
+import { isIntegrated, type GuestPrompt, type Join, type MeetTab, type Screen } from './tab.js';
 
 const OPEN_MS = 60_000;
 const WAIT_MS = 5 * 60_000;
@@ -121,9 +121,9 @@ export class Meeting {
       id: this.id, startedAt: this.startedAt, name: join.name, signedIn: join.signedIn, code: join.code, status: this.#status,
       ...((this.#status === 'guest_window' || (this.#status === 'opening' && (join.entry === 'automatic' || join.entry === 'automaticChrome' || join.entry === 'integrated'))) &&
         this.#guestPrompt && { guestPrompt: this.#guestPrompt }),
-      ...(join.entry === 'integrated' && { integrated: true, tabVisible: this.privateTab?.visible }),
+      ...(isIntegrated(join.entry) && { integrated: true, tabVisible: this.privateTab?.visible }),
       ...(join.avatarFrame && { avatarVideo: true }),
-      ...(this.#status === 'guest_window' && join.entry === 'assisted' && { assisted: true }),
+      ...(this.#status === 'guest_window' && (join.entry === 'assisted' || join.entry === 'integratedAssisted') && { assisted: true }),
       chat: join.replies ? (this.#chat ? 'ready' : 'unavailable') : 'off', useModel: !!model, muted: this.#isMuted,
       count: this.#notes.count, recent: this.#notes.recent(),
       warning: this.#readFailures ? 'Waiting for Google Meet to respond.'
@@ -133,7 +133,7 @@ export class Meeting {
         : manualCaptions && this.#speechStatus === 'failed' ? 'Local speech stopped. Turn on CC in the guest tab to keep taking notes.'
         : this.#speechStatus === 'active' && !this.#warning && (this.#status === 'listening' || this.#status === 'taking_notes')
           ? 'Using local speech recognition. Check the transcript for errors. Speakers are not identified.'
-        : manualCaptions && join.entry === 'integrated' ? 'If captions stay off, choose Pop out tab and turn on CC in Meet.'
+        : manualCaptions && isIntegrated(join.entry) ? 'If captions stay off, choose Pop out tab and turn on CC in Meet.'
         : manualCaptions ? 'If captions stay off, turn on CC in the guest window.' : this.#warning,
     };
   }
@@ -207,7 +207,7 @@ export class Meeting {
     try {
       const opening = AbortSignal.any([this.#capture.signal, AbortSignal.timeout(OPEN_MS)]);
       tab = await browser.open(bot, join, opening);
-      if (join.entry === 'integrated') this.privateTab = tab.privateTab;
+      if (isIntegrated(join.entry)) this.privateTab = tab.privateTab;
       notice = await this.#follow(tab);
     } catch {
       if (!this.#capture.signal.aborted) {
@@ -215,7 +215,7 @@ export class Meeting {
         else this.#options.logger.info('Google Meet reader stopped', { stage: this.#status, failures: this.#readFailures });
         notice = tab
           ? 'Skydocked lost contact with Meet. Check the connection and the meeting window.'
-          : join.entry === 'integrated' ? 'Could not start the private Meet tab. Check Electron and, for avatar video, Bubblewrap. No other browser was opened.'
+          : isIntegrated(join.entry) ? 'Could not start the private Meet tab. Check Electron and, for avatar video, Bubblewrap. No other browser was opened.'
           : join.avatarFrame ? 'Could not open the isolated avatar window. Check Bubblewrap and Chrome, or turn off avatar video.'
           : browser.guestWindow && !join.signedIn
             ? 'Could not start the guest window. Check the desktop and the configured guest browser.'
@@ -388,7 +388,7 @@ export class Meeting {
           }
           if (screen.state === 'no_guest_entry') {
             const message = screen.lookupStatus === 403
-              ? 'Meet stopped me before I could ask to join. Google denied the meeting lookup (HTTP 403). There’s no request to admit. Google can block signed-out bots even when the host allows requests.'
+              ? 'Meet stopped me before I could ask to join. Google denied the meeting lookup (HTTP 403). There’s no request to admit. This can happen even when the host allows requests. The status code doesn’t tell us why.'
               : STOP_REASON.no_guest_entry;
             return refused(screen.state, message, screen);
           }
