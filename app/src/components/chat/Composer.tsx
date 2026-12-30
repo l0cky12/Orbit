@@ -9,6 +9,7 @@ import {
   cancelDictation, finishDictation, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
 import { useItems, useView, view } from "../../ui/session";
+import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
 import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
@@ -39,6 +40,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const files = usePending(bot.id);
+  const setup = useView(v => v.routineSetups?.[bot.id]);
   const followUps = useChatFollowUps(bot, draft);
   useFileDrop(bot.id);
   useLayoutEffect(fitComposer);
@@ -50,11 +52,19 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
     // The answer to a typed message shows in the chat, which an open call would hide.
     foldCall();
     if (followUps.isRetry) void followUps.change("enqueue");
-    else sendWithFiles(bot.id, draft);
+    else if (setup && !setup.request) submitRoutine(bot, setup, draft);
+    else {
+      if (setup?.saved && draft.trim()) cancelSetup(bot.id);
+      sendWithFiles(bot.id, draft);
+    }
   };
   return (
     <>
       {mode === "dictate" && <DictationStatus />}
+      {setup && !setup.request && <div className="setup-mode">
+        {setup.edit ? "Edit routine" : "Create routine"}
+        <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
+      </div>}
       <PendingFiles botId={bot.id} files={files} />
       {mode === "idle" && <ChatFollowUpList {...followUps} />}
       {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}

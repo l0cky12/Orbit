@@ -10,7 +10,7 @@ import { core, mode, useWorld } from "../../ui/session";
 import { fitComposer } from "../chat/fit-composer";
 import { openApps } from "../dialogs/apps";
 import { askRoutine } from "../dialogs/bot-dialogs";
-import { ask } from "../dialogs/form";
+import { SubmitForm } from "../dialogs/form";
 import { Icon } from "../Icon";
 import { triggers } from "./events/client";
 import { warningFor } from "./health";
@@ -25,13 +25,16 @@ const NOTICES = {
   busy: "The last run is still going, so Skydocked did not start another. Wait for it to end, or stop it, then try again.",
 } satisfies Record<RunNow, string>;
 
-const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) =>
-  ask({
-    title: `Delete ${title}?`,
-    text: "Its run history goes too, and a run in progress is stopped. You can't undo this.",
-    confirm: "Delete",
-    danger: true,
-    onSubmit: () => core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt }),
+export const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) =>
+  openDialog({
+    className: "dialog-small routine-delete",
+    title: `Delete “${title}”`,
+    body: (
+      <SubmitForm confirm="Delete" busyLabel="Deleting…" danger lockFields troubleClass="routine-error"
+        submit={async () => core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt })}>
+        <p>This deletes the routine and its history and stops all runs. This can't be undone.</p>
+      </SubmitForm>
+    ),
   });
 
 export function RoutineHealthNotice({ bot }: { bot: Bot }) {

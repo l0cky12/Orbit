@@ -67,6 +67,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Save the skill ${oneLine(fieldOf(input, "slug"))}`, app: "edit" };
     case "skill_delete":
       return { title: `Delete the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
+    case "weather_forecast":
+      return { title: `Check the weather in ${oneLine(fieldOf(input, "city"))}`, app: "globe" };
     case "web_search":
       return { title: "Search the public web", app: "globe" };
     case "browser_open":

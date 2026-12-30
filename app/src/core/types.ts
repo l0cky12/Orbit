@@ -361,7 +361,7 @@ export interface Core {
   arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;
   saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
-  deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;
+  deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void | Promise<void>;
   /** Starts a run now. Does nothing while the routine's last run is still active. */
   runRoutine(routine: { botId: string; routineId: string }): void;
   removeLibraryItem(change: { botId: string; name: string }): void;

@@ -155,7 +155,7 @@ const routinesFlow = {
       await press('delete-routine');
       await becomes('document.querySelectorAll("dialog[open]").length === 2');
       await shoot('11-delete-routine');
-      await tab.key('Enter');
+      await tab.click('.routine-delete [type=submit]');
       await becomes(`Orbit.current().routines.length === ${before - 1}`);
     });
   }),

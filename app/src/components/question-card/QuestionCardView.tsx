@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { answerTo, type QuestionCard, type Settlement } from "../../core/question-card";
+import { answerTo, type Question, type QuestionCard, type Settlement } from "../../core/question-card";
 import { troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
 import { native, useStatus } from "../../ui/session";
@@ -8,6 +8,7 @@ import "./question-card.css";
 
 interface CardProps {
   readonly botId: string;
+  readonly guided?: { validate(question: Question, custom: string): string | undefined };
   readonly card: QuestionCard;
   readonly source?: { busy: boolean; settle(settlement: Settlement): Promise<void> };
 }
@@ -23,10 +24,11 @@ const Row = ({ at, children }: { at: number; children: ReactNode }) => (
 
 export const QuestionCardView = (props: CardProps) => {
   const { card } = props;
+  if (props.guided && card.settlement) return <Review card={card} />;
   return card.settlement ? <Settled card={card} dismissed={card.settlement.state === "dismissed"} /> : <Open {...props} />;
 };
 
-function Open({ botId, card: { callId, questions }, source }: CardProps) {
+function Open({ botId, card: { callId, questions }, source, guided }: CardProps) {
   const key = `${botId} ${callId}`;
   const draft = useDraft(key);
   const [sending, setSending] = useState(false);
@@ -50,6 +52,7 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
   const last = draft.step === questions.length - 1;
   const pick = pickOf(draft, question);
 
+  const problem = pick.custom?.trim() ? guided?.validate(question, pick.custom.trim()) : undefined;
   const settle = async (settlement: Settlement) => {
     setSending(true);
     try {
@@ -61,7 +64,8 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
     }
   };
   const goOn = (from: Draft) => {
-    if (busy || !isAnswered(pickOf(from, question))) return;
+    const answer = pickOf(from, question);
+    if (busy || !isAnswered(answer) || (answer.custom && problem)) return;
     if (last) void settle({ state: "answered", answers: answersIn(from, questions) });
     else saveDraft(key, { ...from, step: from.step + 1 });
   };
@@ -70,6 +74,11 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
     saveDraft(key, next);
     if (!multiple && !(stepped && last)) goOn(next);
   };
+  const skip = (
+    <button className={guided ? "pill is-quiet" : "pill is-bare question-skip"} data-action="skip-question" disabled={busy} onClick={() => void settle({ state: "dismissed" })}>
+      {stepped && !guided ? "Skip all" : "Skip"}
+    </button>
+  );
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -77,10 +86,10 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
   };
 
   return (
-    <section className="card question question-card" data-state="open" aria-label="Question" aria-busy={sending}>
-      {stepped && <p className="question-step">Question {draft.step + 1} of {questions.length}</p>}
+    <section className="card question question-card" data-state="open" aria-label={guided ? "Routine setup" : "Question"} aria-busy={sending}>
+      {stepped && !guided && <p className="question-step">Question {draft.step + 1} of {questions.length}</p>}
       <h3 className="card-title" ref={title} tabIndex={-1}>{prompt}</h3>
-      {multiple && <p className="card-subtitle">Pick as many as you like</p>}
+      {multiple && <p className="card-subtitle">{guided ? "Choose all that apply" : "Pick as many as you like"}</p>}
       <div className="options" role={multiple ? "group" : "radiogroup"} aria-label={prompt}>
         {options.map(({ id, label, style }, i) => (
           <button
@@ -104,7 +113,7 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
             <Row at={options.length}>
               <input
                 className="option-input"
-                placeholder="Other"
+                placeholder={guided ? "Something else" : "Other"}
                 aria-label="Other"
                 maxLength={CUSTOM_LIMIT}
                 disabled={busy}
@@ -116,18 +125,18 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
           </label>
         )}
       </div>
+      {problem && <p role="alert">{problem}</p>}
       <footer className="card-actions">
-        <button className="pill is-bare question-skip" data-action="skip-question" disabled={busy} onClick={() => void settle({ state: "dismissed" })}>
-          {stepped ? "Skip all" : "Skip"}
-        </button>
+        {guided ? <Dots step={draft.step} questions={questions} /> : skip}
         {draft.step > 0 && (
           <button className="pill is-quiet" data-action="question-back" disabled={busy} onClick={() => saveDraft(key, { ...draft, step: draft.step - 1 })}>
             Back
           </button>
         )}
+        {guided && skip}
         {(stepped || multiple || allowCustom) && (
-          <button className="pill is-solid" data-action="question-next" disabled={busy || !isAnswered(pick)} onClick={() => goOn(draft)}>
-            {last ? "Submit" : "Next"}
+          <button className="pill is-solid" data-action="question-next" disabled={busy || !!problem || !isAnswered(pick)} onClick={() => goOn(draft)}>
+            {sending && guided ? "Creating…" : last ? (guided ? "Done" : "Submit") : "Next"}
           </button>
         )}
       </footer>
@@ -135,7 +144,7 @@ function Open({ botId, card: { callId, questions }, source }: CardProps) {
   );
 }
 
-const Settled = ({ card, dismissed }: { card: QuestionCard; dismissed: boolean }) => (
+const Settled = ({ card, dismissed, children }: { card: QuestionCard; dismissed: boolean; children?: ReactNode }) => (
   <section className="card question question-card" data-state={dismissed ? "skipped" : "answered"} aria-label={dismissed ? "Skipped question" : "Answered question"}>
     {card.questions.map((question) => {
       const answer = answerTo(card, question);
@@ -153,6 +162,28 @@ const Settled = ({ card, dismissed }: { card: QuestionCard; dismissed: boolean }
         </div>
       );
     })}
+    {children}
     {dismissed && <p className="card-subtitle">Skipped</p>}
   </section>
 );
+
+function Dots({ step, questions }: { step: number; questions: QuestionCard["questions"] }) {
+  return <span className="setup-steps" role="img" aria-label={`Question ${step + 1} of ${questions.length}`}>
+    {questions.map(({ id }, index) => <i key={id} data-current={index === step} />)}
+  </span>;
+}
+
+function Review({ card }: { card: QuestionCard }) {
+  const [step, setStep] = useState(0);
+  const question = card.questions[step];
+  if (!question) return null;
+  return (
+    <Settled card={{ ...card, questions: [question] }} dismissed={false}>
+      <footer className="card-actions setup-review">
+        <Dots step={step} questions={card.questions} />
+        <button className="pill is-quiet" disabled={!step} onClick={() => setStep(step - 1)}>Back</button>
+        <button className="pill is-quiet" disabled={step === card.questions.length - 1} onClick={() => setStep(step + 1)}>Next</button>
+      </footer>
+    </Settled>
+  );
+}

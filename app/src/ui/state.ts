@@ -1,3 +1,4 @@
+import type { Settlement } from "../core/question-card";
 import { KITTEN_SPEAKERS, PACKS, SPEAKERS, type KittenSpeaker, type Speaker, type VoicePack } from "../core/voice/local-speech";
 import { flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
@@ -120,7 +121,16 @@ export interface Find {
   readonly moved?: boolean;
 }
 
+export interface RoutineSetupState {
+  readonly id: string;
+  readonly edit?: { id: string; prefix: string };
+  readonly request?: string;
+  readonly saving?: boolean;
+  readonly saved?: { title: string; when: string; settlement: Settlement };
+}
+
 export interface View extends SavedView {
+  readonly routineSetups?: Readonly<Record<string, RoutineSetupState | undefined>>;
   readonly drawer: "sidebar" | "details" | null;
   readonly query: string;
   readonly filter: Filter;

@@ -20,6 +20,8 @@ export const paths = {
   shrink: '<path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/>',
   voice: '<path d="M3.4 9.5v5M7.7 3v18M12 7v10M16.3 3v18M20.6 9.5v5" stroke-width="2.7"/>',
   arrowUp: '<path d="M12 20V4.5M5 11.5l7-7 7 7" stroke-width="2.2"/>',
+  chatOutline: '<path d="M4 20v-8a8 8 0 1 1 8 8Z"/>',
+  playOutline: '<path d="M6 5a1 1 0 0 1 1.5-.86l12 7a1 1 0 0 1 0 1.72l-12 7A1 1 0 0 1 6 19Z"/>',
   play: '<path d="M8.5 6.2v11.6a.7.7 0 0 0 1.07.6l9.1-5.8a.7.7 0 0 0 0-1.2l-9.1-5.8a.7.7 0 0 0-1.07.6z" fill="currentColor"/>',
   pause: '<path d="M9 6v12m6-12v12"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
