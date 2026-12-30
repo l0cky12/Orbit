@@ -382,7 +382,7 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
 async function openDesktop(page: Page, system: string, guestWindow = false, guestEntry = "automaticChrome") {
   await page.addInitScript(({ userAgent, call, saved, guestWindow, guestEntry }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
-    let active: (typeof call & { guestPrompt?: string; assisted?: boolean; avatarVideo?: boolean }) | null = null;
+    let active: (typeof call & { guestPrompt?: string; assisted?: boolean; avatarVideo?: boolean; integrated?: boolean; tabVisible?: boolean }) | null = null;
     let offer: { id: string; codes: string[]; name: string; token: string } | null = null;
     let emit: (event: object) => void;
     let history: typeof saved[] = [];
@@ -392,7 +392,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
     });
     for (const status of ["requesting", "waiting"]) {
       window.addEventListener("meet-" + status, () => {
-        if (active) active = { ...call, status, useModel: true };
+        if (active) active = { ...active, status, useModel: true };
       });
     }
     window.addEventListener("meet-captions", () => {
@@ -421,7 +421,16 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
       },
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
-      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string; avatarFrame?: unknown }; muted?: boolean } }) => {
+      meeting: ({ action }: { action: { kind: string; action?: string; choice?: { mode: string; entry?: string; avatarFrame?: unknown }; muted?: boolean } }) => {
+        if (action.kind === "privateTab") {
+          if (!active?.integrated) throw new Error("No private tab");
+          if (action.action === "preview") {
+            const jpeg = document.createElement("canvas").toDataURL("image/jpeg").split(",")[1];
+            return { visible: active.tabVisible, jpeg };
+          }
+          active.tabVisible = action.action === "popOut";
+          return { visible: active.tabVisible };
+        }
         if (action.kind === "join") active = guestWindow ? { ...call, status: "guest_window" } : call;
         if (action.kind === "signIn") throw new Error("Unexpected sign-in");
         if (action.kind === "decide") {
@@ -430,6 +439,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           if (action.choice?.mode !== "cancel") active = guestEntry === "manual" || action.choice?.entry === "manual"
             ? { ...call, status: "guest_window", guestPrompt: "guest", useModel: true }
             : action.choice?.entry === "assisted" ? { ...call, status: "guest_window", assisted: true, avatarVideo: !!action.choice.avatarFrame, guestPrompt: "ready", useModel: true }
+            : action.choice?.entry === "integrated" ? { ...call, integrated: true, tabVisible: false, useModel: true }
             : guestWindow ? { ...call, status: "opening", guestPrompt: "media", avatarVideo: !!action.choice?.avatarFrame, useModel: true }
             : { ...call, status: "waiting", useModel: true };
         }
@@ -441,7 +451,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
         }
         if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
-        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, guestElectron: guestWindow, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
+        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, integrated: guestWindow, guestElectron: guestWindow, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -735,6 +745,36 @@ test("a single invitation can use manual guest entry with the same private recap
   await expect(avatar).toHaveAttribute("data-shape", chosen!);
   await card.getByRole("button", { name: "Leave meeting" }).click();
   await expect(page.locator(".meet-message").filter({ hasText: "Private recap. Friday." })).toBeVisible();
+});
+
+test("the integrated private browser waits for approval and keeps one tab through preview, pop out and docking", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64", true, "integrated");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await expect(card.getByRole("radio", { name: "Integrated private browser (Electron)" })).toBeChecked();
+  await expect(card.getByRole("radio", { name: "Automatic in Chrome" })).not.toBeChecked();
+  await expect(card).toContainText("request entry once");
+  expect(await page.evaluate(() => "decision" in window)).toBe(false);
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card).toContainText("Waiting for the host");
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.entry)).toBe("integrated");
+  const preview = card.getByRole("img", { name: /Live preview/ });
+  await expect(preview).toHaveCount(0);
+  await card.getByRole("button", { name: "Show preview" }).click();
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(300);
+  await card.getByRole("button", { name: "Hide preview" }).click();
+  await expect(preview).toHaveCount(0);
+  await card.getByRole("button", { name: "Pop out tab" }).click();
+  await card.getByRole("button", { name: "Dock tab" }).click();
+  await expect(card.getByRole("button", { name: "Pop out tab" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await expect(card).toContainText("Taking notes");
+  await card.getByRole("button", { name: "Leave meeting" }).click();
+  await expect(page.locator(".meet-private")).toHaveCount(0);
 });
 
 test("the local guest window submits a chat invitation without an account or manual join step", async ({ page }) => {

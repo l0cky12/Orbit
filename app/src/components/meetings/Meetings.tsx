@@ -253,15 +253,73 @@ function GuestSteps({ name, guestPrompt, assisted, avatarVideo }: LiveMeeting) {
   </>;
 }
 
+function PrivateTab({ id, tracker, visible }: { id: string; tracker: Tracker; visible: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const [frame, setFrame] = useState("");
+  const [moving, setMoving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!expanded || moving) return;
+    let done = false;
+    let timer: number;
+    const paint = async () => {
+      if (document.hidden) setFrame("");
+      else {
+        try {
+          const next = await tracker.privateTab(id, "preview");
+          if (done) return;
+          setFrame(document.hidden ? "" : next.jpeg ?? "");
+          setError("");
+        } catch {
+          if (done) return;
+          setFrame("");
+          setError("Preview unavailable. You can still open the Meet controls.");
+          return;
+        }
+      }
+      timer = window.setTimeout(paint, 1000);
+    };
+    void paint();
+    return () => { done = true; clearTimeout(timer); };
+  }, [id, tracker, expanded, moving]);
+  const move = async () => {
+    setMoving(true);
+    try {
+      await tracker.privateTab(id, visible ? "dock" : "popOut");
+      tracker.sync();
+      setError("");
+    } catch (reason) { setError(troubleOf(reason)); }
+    finally { setMoving(false); }
+  };
+  return <div className="meet-private">
+    <b>Private tab · meet.google.com</b>
+    {expanded && (frame
+      ? <img src={"data:image/jpeg;base64," + frame} alt="Live preview of the private Google Meet tab" />
+      : !error && <span>Loading preview…</span>)}
+    <div className="meet-links">
+      <button aria-expanded={expanded} onClick={() => { setFrame(""); setError(""); setExpanded(!expanded); }}>
+        {expanded ? "Hide preview" : "Show preview"}
+      </button>
+      <button disabled={moving} onClick={() => void move()}>{visible ? "Dock tab" : "Pop out tab"}</button>
+    </div>
+    {error && <span role="status" className="meet-warning">{error}</span>}
+    {visible ? <span>Dock to hide the window. Closing it ends the call.</span>
+      : <span>Pop out for Meet controls and local speech options.</span>}
+    {!expanded && <span>The preview may show participants and shared screens.</span>}
+  </div>;
+}
+
 function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveMeeting; tracker: Tracker; busy: boolean }) {
   const { status, code, name, chat, warning, recent, count } = meeting;
+  const tab = meeting.tabVisible !== undefined && <PrivateTab key={meeting.id} id={meeting.id} tracker={tracker} visible={meeting.tabVisible} />;
   if (status === "refused") return (
     <section className="meet-live">
       <p className="meet-title" role="status">{progress.refused}</p>
       <p className="meet-warning">{warning}</p>
-      <p>The guest window is offline so you can read Meet’s message. The Bot won’t try again.</p>
+      {tab}
+      <p>{meeting.integrated ? "The private tab is offline." : "The guest window is offline so you can read Meet’s message."} The Bot won’t try again.</p>
       <button className="pill" disabled={busy} onClick={() => void tracker.refresh({ kind: "leave", id: meeting.id })}>
-        Close guest window
+        {meeting.integrated ? "Close private tab" : "Close guest window"}
       </button>
     </section>
   );
@@ -280,7 +338,8 @@ function Live({ botId, meeting, tracker, busy }: { botId: string; meeting: LiveM
       {meeting.avatarVideo && !ending && <p>{status === "guest_window"
         ? "I’ll start avatar video if Meet allows it. Continue without the microphone and check for the avatar before joining."
         : "Avatar video is selected. Meet controls whether other participants see it."}</p>}
-      {automatic && <p>Keep the guest window open. The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
+      {!ending && tab}
+      {automatic && <p>{!meeting.integrated && "Keep the guest window open. "}The Bot will request entry once as <b>{guestName(name)}</b>.</p>}
       {status === "guest_window" && <GuestSteps {...meeting} />}
       {status === "requesting" && <p>Meet hasn’t confirmed entry yet. The host may not see a request.</p>}
       {status === "waiting" && <p>{meeting.signedIn
@@ -413,6 +472,7 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const [entry, setEntry] = useState<GuestEntry>(data.guestEntry ?? "assisted");
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
   const methods: [GuestEntry, string][] = [];
+  if (data.integrated) methods.push(["integrated", "Integrated private browser (Electron)"]);
   // Older daemons have a single automatic mode and do not report the browser.
   if (data.guestElectron === undefined) methods.push(["automatic", "Automatic (experimental)"]);
   else {
@@ -449,6 +509,8 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
       {video.control}
       {data.guestWindow && <p>{!canChoose || entry === "manual"
         ? "You’ll finish joining in a guest window on this computer. Keep it open during the call."
+        : entry === "integrated"
+          ? <>I’ll open a private tab in Skydocked, fill in my name and request entry once. The host may need to admit me. You can preview the tab here.</>
         : entry === "assisted"
           ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
           : <>I’ll fill in my name and click <b>Ask to join</b> or <b>Join now</b> automatically, once. Keep the guest window open. The host may need to admit me.</>}</p>}

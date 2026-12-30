@@ -1,4 +1,4 @@
-import type { MeetingAction, Meetings } from "../../core/meetings";
+import type { MeetingAction, Meetings, TabAction } from "../../core/meetings";
 import { createStore } from "../../lib/store";
 import { agentdCall } from "../../native/agentd-call";
 import { isNative, isSimulated, isWindows, shell, troubleOf } from "../../native/bridge";
@@ -18,6 +18,7 @@ async function request<T>(bot: string, action: MeetingAction): Promise<T> {
     case "disconnect": return send("DELETE", "/profile");
     case "join": return send("POST", "/join", action.options);
     case "decide": return send("POST", "/" + encodeURIComponent(action.id) + "/decide", action.choice);
+    case "privateTab": return send("POST", "/" + encodeURIComponent(action.id) + "/private-tab", { action: action.action });
     case "leave": return send("POST", "/" + encodeURIComponent(action.id) + "/leave", {});
     case "mute": return send("POST", "/" + encodeURIComponent(action.id) + "/mute", { muted: action.muted });
     case "skipSummary": return send("POST", "/" + encodeURIComponent(action.id) + "/skip-summary", {});
@@ -73,5 +74,8 @@ export function trackMeetings(bot: string) {
       if (--watching === 0) clearTimeout(timer);
     };
   };
-  return { state, watch, refresh, sync, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
+  // Keep tab pixels out of the shared meeting store, message history and model.
+  const privateTab = (id: string, action: TabAction) =>
+    request<{ visible: boolean; jpeg?: string }>(bot, { kind: "privateTab", id, action });
+  return { state, watch, refresh, sync, privateTab, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
 }

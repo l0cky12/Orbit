@@ -15,7 +15,7 @@ export const Decision = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('cancel') }),
   z.strictObject({
     mode: z.enum(['notes', 'replies']), token: z.uuid(), code: z.string(),
-    useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome']).optional(),
+    useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome', 'integrated']).optional(),
     // Previous desktops send manual:true for a single manual invitation.
     manual: z.literal(true).optional(),
     avatarFrame: AvatarFrame.optional(),
@@ -66,11 +66,12 @@ export class MeetChat {
     const { meetings, tools } = this.options;
     const { active, history } = meetings.view(bot.id);
     if (active?.status === 'refused') {
+      const surface = active.integrated ? 'private tab' : 'guest window';
       if (command === 'finish' && meetings.inChat(active.id, bot.sessionId) && tools.ruleFor('control_meeting') !== 'deny') {
         meetings.active(bot.id, active.id).leave();
-        return { notice: 'I’m closing the guest window. I didn’t join the call.' };
+        return { notice: `I’m closing the ${surface}. I didn’t join the call.` };
       }
-      return { notice: 'I couldn’t join. Close the guest window when you’ve finished reading Meet’s message.' };
+      return { notice: `I couldn’t join. Close the ${surface} when you’ve finished reading Meet’s message.` };
     }
     if (codes.length) {
       if (tools.ruleFor('join_meeting') === 'deny') return { notice: denied };

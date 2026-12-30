@@ -761,9 +761,11 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       }
       assert.fail('Expected ' + label + ', got ' + (state.active?.status ?? state.history[0]?.notice));
     };
-    for (const mode of ['chrome', 'chrome-refused', 'refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
+    const integratedModes = process.env.ORBIT_MEET_ELECTRON ? ['integrated', 'integrated-refused'] : [];
+    for (const mode of [...integratedModes, 'chrome', 'chrome-refused', 'refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
       const refused = mode.endsWith('refused');
       const chrome = mode.startsWith('chrome');
+      const integrated = mode.startsWith('integrated');
       const assisted = mode.startsWith('assisted');
       const automatic = !assisted && !mode.startsWith('manual');
       inputs.length = events.length = 0;
@@ -784,7 +786,7 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
           });
         </script>` : `<!doctype html><title>${title}</title><body>
         <style>input,#ask { position:fixed; top:30%; height:50%; width:40% } input { left:0 } #ask { left:50% }</style>
-        ${chrome ? `
+        ${chrome || integrated ? `
           <h2 id="name">Enter your name to join</h2>
           <input maxlength="60" aria-labelledby="name">
           <button id="ask" disabled><span>Ask to join</span></button>
@@ -849,14 +851,14 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
         const text = mode === 'refused' ? 'join this metting' + link : link;
         await api.call('POST', session + '/messages', { text });
         const { offer, guestEntry } = await view();
-        if (chrome) assert.equal(guestEntry, 'automaticChrome');
+        assert.equal(guestEntry, process.env.ORBIT_MEET_ELECTRON ? 'integrated' : 'automaticChrome');
         assert.deepEqual(offer?.codes, ['abc-defg-hij']);
         assert.deepEqual(inputs, []);
         assert.deepEqual(events, []);
         id = offer.id;
         const decide = () => api.call('POST', path + '/' + id + '/decide', {
-          ...(automatic && { entry: chrome ? guestEntry : 'automatic' }),
-          ...((mode === 'assisted' || mode === 'notes' || mode === 'chrome') && { avatarFrame }),
+          ...(automatic && { entry: integrated ? guestEntry : chrome ? 'automaticChrome' : 'automatic' }),
+          ...((mode === 'assisted' || mode === 'notes' || mode === 'chrome' || integrated) && { avatarFrame }),
           ...(mode === 'assisted-refused' && { entry: 'assisted' }),
           ...(mode.startsWith('manual-') && { manual: true }),
           mode: mode === 'replies' ? 'replies' : 'notes', token: offer.token, code: offer.codes[0], useModel: true,
@@ -885,14 +887,36 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
           submitManually();
         }
       }
+      const control = action => api.call('POST', path + '/' + id + '/private-tab', { action });
+      let waitingFrame;
+      if (integrated) {
+        const { active } = await until('integrated tab', state => state.active?.status === (refused ? 'refused' : 'waiting'));
+        assert.equal(active.integrated, true);
+        assert.equal(active.tabVisible, false);
+        assert(!('jpeg' in active));
+        const frame = await control('preview');
+        waitingFrame = frame.jpeg;
+        assert.equal(frame.visible, false);
+        assert(Buffer.from(frame.jpeg, 'base64').length > 2000);
+        assert.equal((await control('preview')).visible, false);
+        assert.throws(() => execFileSync('xdotool', ['search', '--onlyvisible', '--name', title]), { status: 1 });
+        assert.deepEqual(await control('popOut'), { visible: true });
+        const win = focusWindow();
+        assert.equal((await view()).active.tabVisible, true);
+        if (refused) assert.deepEqual(await control('dock'), { visible: false });
+        else execFileSync('xdotool', ['mousemove', '--window', win, '1190', '34', 'click', '1']);
+        await until('return to Skydocked', state => state.active?.tabVisible === false);
+        assert.equal((await control('preview')).visible, false);
+        console.info('Integrated Electron tab stayed docked for preview and survived pop out and return', active.status);
+      }
       const sent = () => events.filter(url => url.startsWith('/sent-')).map(url => decodeURIComponent(url.slice(6)));
       if (refused) {
         const { active } = await until('refusal left visible', state => state.active?.status === 'refused');
         assert.match(active.warning, /HTTP 403/);
         assert.equal(active.count, 0);
-        const win = focusWindow();
+        const win = !integrated && focusWindow();
         await delay(1700);
-        assert.equal(focusWindow(), win);
+        if (!integrated) assert.equal(focusWindow(), win);
         assert.equal((await view()).active?.status, 'refused');
         assert.equal(readdirSync(guests).length, 1);
         if (mode === 'manual-refused') closeChrome();
@@ -908,6 +932,11 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
         steps.get('/correct').resolve();
         await until('correction and optional reply', state =>
           state.active?.recent[0] === 'Jo: We agreed on Friday.' && (mode !== 'replies' || sent().length >= 2));
+        if (integrated) {
+          const frame = await control('preview');
+          assert.equal(frame.visible, false);
+          assert(frame.jpeg && frame.jpeg !== waitingFrame, 'docked preview should update after admission');
+        }
         if (mode === 'replies') {
           steps.get('/update').resolve();
           await until('next draft', state => state.active?.recent[0] === 'Jo: We agreed on Friday at eleven.');
@@ -923,9 +952,10 @@ async function verifyInvitations(browser, avatarFrame, lookup, focusWindow, clos
       const { history: [saved] } = await until('saved meeting', state => !state.active);
       assert.equal(saved.id, id);
       assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic && !chrome);
-      if (mode === 'chrome') {
+      if (integrated) await assert.rejects(control('preview'), /no longer available/);
+      if (mode === 'chrome' || mode === 'integrated') {
         assert.deepEqual(events.filter(url => url === '/filled' || url === '/wrong-control'), ['/filled']);
-        console.info('Automatic Chrome filled the guest name once, submitted once and waited for admission');
+        console.info(mode, 'filled the guest name once, submitted once and waited for admission');
       }
       const record = await api.call('GET', path + '/notes/' + id);
       const chat = await api.call('GET', session + '/events');

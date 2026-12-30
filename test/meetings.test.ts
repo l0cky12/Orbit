@@ -30,6 +30,7 @@ const live = (text = '', messages: string[] = []): Screen => ({
 class Room implements MeetBrowser {
   guestWindow = false;
   guestElectron = false;
+  privateTab: MeetTab['privateTab'];
   supportsAvatarVideo = false;
   available = true;
   canSignIn = true;
@@ -55,6 +56,7 @@ class Room implements MeetBrowser {
   async open(_bot: string, join: Join): Promise<MeetTab> {
     this.opened.push(join);
     return {
+      ...(this.privateTab && { privateTab: this.privateTab }),
       ...(this.refusalWindow && { holdRefusal: () => this.refusalWindow! }),
       read: async () => {
         const screen = this.screens.shift() ?? this.rest;
@@ -290,6 +292,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     });
 
     it('requires a trusted absolute Electron path alongside the manual browser', ({ expect }) => {
+      expect(() => readConfigFile(makeHome({ browser: { meetGuestWindow: '/usr/bin/chrome', meetGuestEntry: 'integrated' } }).path)).toThrow('meetGuestElectron');
       for (const browser of [{ meetGuestElectron: '/usr/bin/electron' }, { meetGuestWindow: '/usr/bin/chrome', meetGuestElectron: 'electron' }]) {
         expect(() => readConfigFile(makeHome({ browser }).path)).toThrow('meetGuestElectron');
       }
@@ -335,6 +338,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await expect(decide(offer, { mode, entry: 'assisted' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'automatic' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'automaticChrome' })).rejects.toThrow('manual entry');
+      await expect(decide(offer, { mode, entry: 'integrated' })).rejects.toThrow('manual entry');
       await decide(offer, { mode });
       await expect(decide(offer, { mode })).rejects.toThrow();
       expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: mode === 'replies' }]);
@@ -408,7 +412,43 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       expect(model.scenes).toEqual([]);
     });
 
-    it.for(['automaticChrome', 'automatic'])('automates %s only for an approved chat invitation', async (entry, { expect }) => {
+    it('scopes browser controls to the approved integrated tab and keeps pixels out of meeting state', async ({ expect }) => {
+      const { api, bots, room, view, decide, leave, finish, model } = await setup();
+      room.guestWindow = true;
+      room.rest = { state: 'waiting' };
+      await bots.Sam!.post(link);
+      const offer = (await view()).offer!;
+      await expect(decide(offer, { entry: 'integrated' })).rejects.toThrow('needs Electron');
+      expect(room.opened).toHaveLength(0);
+      room.guestElectron = true;
+      const control = vi.fn(async () => ({ visible: false, jpeg: 'private-pixels' }));
+      room.privateTab = { visible: false, control };
+      const send = (body: object, bot = path, id = offer.id) => api.call('POST', bot + '/' + id + '/private-tab', body);
+      const preview = { action: 'preview' };
+      await decide(offer, { entry: 'integrated' });
+      await until('docked', async () => (await view()).active?.tabVisible === false);
+      await expect(send({ action: 'navigate' })).rejects.toThrow();
+      await expect(send({ ...preview, url: link })).rejects.toThrow();
+      await expect(send(preview, other)).rejects.toThrow('no longer available');
+      await expect(send(preview, path, 'expired')).rejects.toThrow('no longer available');
+      expect(control).not.toHaveBeenCalled();
+      expect(await send(preview)).toEqual({ visible: false, jpeg: 'private-pixels' });
+      expect(JSON.stringify(await view())).not.toContain('private-pixels');
+      await leave(offer.id);
+      await finish();
+      await expect(send(preview)).rejects.toThrow('no longer available');
+      await bots.Sam!.post(link);
+      const next = (await view()).offer!;
+      await decide(next, { entry: 'automatic' });
+      await until('waiting', async () => (await view()).active?.status === 'waiting');
+      await expect(send(preview, path, next.id)).rejects.toThrow('unavailable');
+      await leave(next.id);
+      await finish();
+      expect(control).toHaveBeenCalledTimes(1);
+      expect(model.scenes).toEqual([]);
+    });
+
+    it.for(['automaticChrome', 'automatic', 'integrated'])('automates %s only for an approved chat invitation', async (entry, { expect }) => {
       const { bots, room, model, view, decide, finish, leave, join } = await setup();
       room.guestWindow = true;
       room.rest = { state: 'opening', prompt: 'name' };
@@ -416,7 +456,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       const offer = (await view()).offer!;
       expect(await view()).toMatchObject({ guestWindow: true, guestElectron: false, guestEntry: 'automaticChrome' });
       room.guestElectron = true;
-      expect(await view()).toMatchObject({ guestElectron: true, guestEntry: 'automaticChrome' });
+      expect(await view()).toMatchObject({ guestElectron: true, integrated: true, guestEntry: 'integrated' });
       expect(room.opened).toHaveLength(0);
       await decide(offer, { entry });
       expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry }]);

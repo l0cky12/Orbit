@@ -188,7 +188,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Google Meet
 
-The offline guest-window check runs on Linux. Set `ORBIT_CHROMIUM` to a Chrome for Testing or Chromium executable with unpacked extension support. Set `ORBIT_MEET_ELECTRON` as well to exercise the private Electron window for automatic entry. See [the test setup](google-meet.md#verify-the-guest-window-offline).
+The offline guest-window check runs on Linux. Set `ORBIT_CHROMIUM` to a Chrome for Testing or Chromium executable with unpacked extension support. Set `ORBIT_MEET_ELECTRON` as well to exercise both the docked private tab and the separate Electron window. See [the test setup](google-meet.md#verify-the-guest-window-offline).
 
 | Feature | Reached through | Check |
 |---|---|---|
@@ -197,6 +197,7 @@ The offline guest-window check runs on Linux. Set `ORBIT_CHROMIUM` to a Chrome f
 | Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |
 | Leave when everyone else left, nobody came or nobody spoke | Automatic | `npx vitest run test/meetings.test.ts -t "leaves when it is alone"` |
 | Choose assisted, manual or automatic guest entry from private chat. Add meeting keeps guest entry manual. Check admission, corrected captions and private recaps offline. | `browser.meetGuestWindow`, `browser.meetGuestEntry`, `browser.meetGuestElectron`, `src/meet/guest-window.ts`, `src/meet/electron-guest.ts` | `npm run verify:meet` |
+| Preview, pop out or dock a signed-out Electron tab during the approved call | `POST /v1/meetings/bots/:bot/:id/private-tab` | `npx vitest run test/meetings.test.ts -t "scopes browser controls"`, `npm run verify:meet` |
 | Take part in a call without a browser window | Default when the guest window is disabled | `npx vitest run test/meet-browser.test.ts -t "without a window"` |
 | Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
 | Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |

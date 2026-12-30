@@ -54,6 +54,15 @@ pub enum GuestEntry {
     Manual,
     Automatic,
     AutomaticChrome,
+    Integrated,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabAction {
+    Preview,
+    PopOut,
+    Dock,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -94,6 +103,7 @@ pub enum Action {
     Disconnect {},
     Join { options: Join },
     Decide { id: String, choice: Decision },
+    PrivateTab { id: String, action: TabAction },
     Leave { id: String },
     Mute { id: String, muted: bool },
     SkipSummary { id: String },
@@ -113,6 +123,7 @@ impl Client {
             Action::Disconnect {} => (Method::DELETE, path(&["profile"]), None),
             Action::Join { options } => (Method::POST, path(&["join"]), Some(json!(options))),
             Action::Decide { id, choice } => (Method::POST, path(&[&id, "decide"]), Some(json!(choice))),
+            Action::PrivateTab { id, action } => (Method::POST, path(&[&id, "private-tab"]), Some(json!({ "action": action }))),
             Action::Leave { id } => (Method::POST, path(&[&id, "leave"]), Some(json!({}))),
             Action::Mute { id, muted } => (Method::POST, path(&[&id, "mute"]), Some(json!({ "muted": muted }))),
             Action::SkipSummary { id } => (Method::POST, path(&[&id, "skip-summary"]), Some(json!({}))),
