@@ -98,7 +98,13 @@ export class FakeClouds {
     const machinePath = `${route}/machines/${id}`;
     const machine = app.machines.find((each) => each.id === id);
     if (!machine) return answer(404, { error: 'machine not found' });
-    if (method === 'GET' && path === machinePath) return answer(200, machine);
+    if (path === machinePath) {
+      if (method === 'GET') return answer(200, machine);
+      if (method !== 'POST') return unknown();
+      if (!Array.isArray((body.config as Json | undefined)?.mounts)) return answer(400, { error: 'a partial config would drop the volume' });
+      machine.config = body.config as Json;
+      return answer(200, machine);
+    }
     if (method !== 'POST' || (action !== 'start' && action !== 'stop') || path !== `${machinePath}/${action}`) return unknown();
     if (machine.state !== (action === 'start' ? 'stopped' : 'started')) return answer(412, { error: `unable to ${action} machine from current state: '${machine.state}'` });
     machine.state = action === 'start' ? 'starting' : 'stopping';

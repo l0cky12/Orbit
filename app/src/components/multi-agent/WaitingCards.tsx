@@ -1,4 +1,4 @@
-import { vaultFormFields } from "../../core/cards/vault-form";
+import { appFormFields, vaultFormFields } from "../../core/cards/vault-form";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { QuestionCardView } from "../question-card/QuestionCardView";
@@ -24,7 +24,7 @@ export function WaitingCardView({ card, busy, onChange }: { card: WaitingCard; b
 }
 
 /** agentd refuses a plain Allow for a Vault form, because only its values answer it. */
-export const vaultFormOf = ({ tool, input }: Approval) => vaultFormFields(tool, input)?.vaultForm;
+export const vaultFormOf = ({ tool, input, form }: Approval) => (vaultFormFields(tool, input) ?? appFormFields(form))?.vaultForm;
 
 export function VaultApproval({ approval: { sessionId, callId }, form, onChange }: { approval: Approval; form: NonNullable<ReturnType<typeof vaultFormOf>>; onChange: () => Promise<void> }) {
   return (

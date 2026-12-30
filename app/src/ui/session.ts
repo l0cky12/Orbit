@@ -15,7 +15,7 @@ import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
-import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
+import { firstView, freshChat, NO_CALL, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
   unreadable: "Saved data could not be read. Skydocked started over and kept the old copy.",
@@ -147,6 +147,17 @@ export const routineSuggestions = isNative && isMainWindow && params.point === n
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
+export interface Place {
+  readonly cloud: string;
+  readonly box: string;
+}
+/** The Bots that live on a cloud computer. agentd owns the list. */
+export const botComputers = createStore<{ readonly places: Readonly<Record<string, Place>> }>({ places: {} });
+
+/** Counts the changes to settings that a Bot asked for. */
+export const settingRequests = createStore({ revision: 0 });
+export const refreshSettings = () => settingRequests.set({ revision: settingRequests.get().revision + 1 });
+
 export const botCreations = createStore({ revision: 0 });
 export function refreshCreatedBots() {
   if (home) void home.refresh();
@@ -177,6 +188,7 @@ export const native = isNative
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
       onBotCreated: refreshCreatedBots,
+      onSettingRequested: refreshSettings,
       onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;
@@ -200,9 +212,7 @@ const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
-  voiceChat: null,
-  callStatus: "",
-  voiceMuted: false,
+  ...NO_CALL,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
   // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
   selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),

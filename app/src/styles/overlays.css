@@ -112,7 +112,7 @@
 
 .toast {
   position: fixed;
-  bottom: calc(84px + var(--call-space, 0px));
+  bottom: 84px;
   left: 50%;
   z-index: 30;
   max-width: calc(100vw - 32px);
@@ -125,5 +125,7 @@
   transform: translateX(-50%);
   animation: toast-in 220ms var(--ease-out) backwards;
 }
+.toast button { margin-left: 10px; padding: 2px 8px; border-radius: 10px; color: var(--text); font-weight: 600; }
+.toast button:hover { background: var(--menu-hover); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 

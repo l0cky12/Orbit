@@ -49,6 +49,8 @@ export interface NativeOptions {
   onTrouble(error: unknown): void;
   onNews(news: News): void;
   onBotCreated?(): void;
+  /** A Bot's change to a setting may run now. */
+  onSettingRequested?(): void;
   /** Includes stopped turns and routines. During replay, report the first batch with endings and coalesce the rest. */
   onTurnEnded(): void;
 }
@@ -82,6 +84,8 @@ interface Link {
   readonly unseen: AgentEvent[];
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
+  readonly changing: Set<string>;
+  readonly moving: Set<string>;
 }
 
 const LOADING = { phase: "loading" } as const;
@@ -143,7 +147,7 @@ export const withoutMessage = (draft: string, text: string): string =>
 
 const HISTORY_STALLS_AFTER_MS = 3_000;
 
-export function createNative({ shell, saved, opensFirst, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, opensFirst, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated, onSettingRequested }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -246,12 +250,19 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
         finishHistory(link);
         link.deciding.clear();
         link.creating.clear();
+        link.changing.clear();
+        link.moving.clear();
         break;
       case "events": {
         for (const event of update.events) {
           if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
           if (event.kind === "tool_call" && event.tool === "create_bot") link.creating.add(event.callId);
           if (event.kind === "tool_result" && link.creating.delete(event.callId) && event.status === "ok") onBotCreated?.();
+          if (event.kind === "tool_call" && (event.tool === "change_setting" || event.tool === "request_setting_change")) link.changing.add(event.callId);
+          // The Bot is on its new computer only when the call is over.
+          if (event.kind === "tool_call" && event.tool === "use_cloud_computer") link.moving.add(event.callId);
+          if (event.kind === "tool_result" && link.moving.delete(event.callId)) onSettingRequested?.();
+          if (event.kind === "tool_started" && link.changing.delete(event.callId)) onSettingRequested?.();
         }
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
@@ -284,7 +295,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, unseen: [], deciding: new Set(), creating: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, unseen: [], deciding: new Set(), creating: new Set(), changing: new Set(), moving: new Set() };
     links.set(id, link);
     // Before the first chat opens, agentd can still be starting.
     if (openedAt) limitWait(link);

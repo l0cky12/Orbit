@@ -358,6 +358,9 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Ask a Bot to change an app setting, with a card for a risky change or after it read text from outside | `read_settings`, `change_setting`, `request_setting_change`, `POST /v1/desktop/settings` | `npx vitest run test/app-settings.test.ts`, `node --test app/test/app-settings.test.mjs` |
+| Ask a Bot to connect a cloud account or create a computer in it, with the key typed in a form of Skydocked | `list_computers`, `connect_cloud`, `create_cloud_computer`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/cloud-from-chat.test.ts`, `node --test app/test/app-forms.test.mjs` |
+| Move a Bot to a cloud computer, which works while this computer is off, and bring it back | `use_cloud_computer`, Bot menu, `DELETE /v1/desktop/bots/:id/computer` | `npx vitest run test/moved-bots.test.ts`, `npx vitest run test/moved-bots-live.test.ts`. Set the variable that the file names to run it on a real box image |
 | Ask a Bot to create a new Bot with its own chat | `create_bot`, bot list | `npx vitest run test/create-bot.test.ts`, `node --test app/test/created-bots.test.mjs` |
 | A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
 | A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |
@@ -547,6 +550,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Call a Bot, interrupt it and open the report | Voice button, then **Open** on the call | `node --test app/test/voice-call.test.mjs` |
+| Open a call over the chat, fold it, and take it to other chats and Settings | The island at the top during a call | `npm --prefix e2e test -- voice-call.spec.ts` |
 | Voice chat, simulated in the browser | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
 | Read a reply aloud with a hosted voice, in the desktop app | Play, on a Bot with a voice from xAI, Gemini, ElevenLabs or Deepgram | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
@@ -578,6 +582,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Edit a Bot and block connected apps across accounts | Manage | `node tools/visual/saving.mjs "Manage saves the name and description without example switches"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own instructions and default model | Manage | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
+| Make a Bot the default Bot | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the default Bot from its menu"` |
 | Pin, archive or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |

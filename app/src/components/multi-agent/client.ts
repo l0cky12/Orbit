@@ -1,7 +1,7 @@
 import type { Question, Settlement } from "../../core/question-card";
 import { isNative, shell } from "../../native/bridge";
 import type { TeamAction } from "../../native/roster";
-import { refreshCreatedBots } from "../../ui/session";
+import { refreshCreatedBots, refreshSettings } from "../../ui/session";
 
 export type Activity = "idle" | "running" | "waiting_approval";
 
@@ -11,6 +11,7 @@ export interface Approval {
   readonly tool: string;
   readonly input: unknown;
   readonly reason: string;
+  readonly form?: unknown;
 }
 
 /** A question or a message draft that waits for the user. */
@@ -123,8 +124,9 @@ function desktopClient(): TeamClient {
   const room = async (action: TeamAction) => (await call<{ room: RoomView }>(action)).room;
   return {
     rooms: async () => {
-      const { rooms, pendingBots } = await call<{ rooms: RoomSummary[]; pendingBots?: boolean }>({ kind: "listRooms" });
+      const { rooms, pendingBots, pendingSettings } = await call<{ rooms: RoomSummary[]; pendingBots?: boolean; pendingSettings?: boolean }>({ kind: "listRooms" });
       if (pendingBots) refreshCreatedBots();
+      if (pendingSettings) refreshSettings();
       return rooms;
     },
     room: (id) => room({ kind: "readRoom", room: id }),

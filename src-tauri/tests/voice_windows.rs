@@ -21,7 +21,7 @@ async fn windows_reports_missing_recording_support_without_starting_a_program() 
     let address = format!("http://{}/inference", server.local_addr().unwrap());
     for id in [2, 3] {
         let engine = Engine::Server { address: address.clone(), model: "small".into() };
-        let refused = voice.start_call(id, engine, &[], |_| panic!("a refused call emitted an event")).await.unwrap_err();
+        let refused = voice.start_call(id, engine, &[], |_| panic!("a refused call emitted an event"), |_| {}).await.unwrap_err();
         assert_eq!(refused, "Dictation is unavailable on Windows.");
     }
     for address in

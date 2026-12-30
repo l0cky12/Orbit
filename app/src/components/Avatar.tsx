@@ -15,9 +15,11 @@ export interface AvatarProps {
   track?: boolean;
   ring?: boolean;
   label?: string;
+  /** Stays hidden until a call opens it. */
+  mouth?: boolean;
 }
 
-export function Avatar({ bot, size, state = "idle", track, ring, label }: AvatarProps) {
+export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }: AvatarProps) {
   const seed = seedOf(bot.id);
   const [mountedAt] = useState(() => (params.frozen ? 0 : performance.now()));
   const egg = bot.templateId === "dr-eggbot" && bot.shape === "pebble" && bot.color === "amber";
@@ -69,6 +71,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label }: Avatar
               </g>
               <path className="face-lids" d="M-19 -1q7 8 14 0M5 -1q7 8 14 0" />
               <path className="face-smile" d="M-19 4q7 -11 14 0M5 4q7 -11 14 0" />
+              {mouth && <ellipse className="face-mouth" cx="0" cy="20" rx="8" ry="6.5" />}
             </g>
           </g>
         </g>

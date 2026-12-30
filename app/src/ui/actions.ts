@@ -21,7 +21,7 @@ import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } 
 import { params } from "./params";
 import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
-import { freshChat, type View } from "./state";
+import { freshChat, NO_CALL, type View } from "./state";
 import { Visits } from "./visits";
 import { voiceOf } from "./voice";
 
@@ -309,7 +309,7 @@ export function startVoiceChat() {
   if (view.get().voiceChat) return;
   if (params.quick || params.point) return toast("Call in the main Skydocked window");
   const bot = currentBot();
-  if (build.simulated && bot) return view.set({ voiceChat: { botId: bot.id, mode: "standard", speech: "off" } });
+  if (build.simulated && bot) return view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode: "standard", speech: "off" }, callSince: Date.now() });
   if (!bot || !canSendAgain(bot.id) || isInterviewing(bot.id)) return toast("Finish the current conversation step first");
   if (view.get().prefs.offlineCalls) return offerCall(bot);
   onceModelIsKnown(bot.id, () => {
@@ -325,7 +325,7 @@ export function toggleMute() {
 export function endVoiceChat() {
   if (!build.simulated) return hangUp();
   const { voiceChat } = view.get();
-  view.set({ voiceChat: null, voiceMuted: false });
+  view.set(NO_CALL);
   if (voiceChat) core.endVoiceChat(voiceChat.botId);
 }
 

@@ -5,7 +5,7 @@ import { cycle } from "../../ui/cycle";
 import { useWorld } from "../../ui/session";
 import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
-import { CallBar } from "./CallBar";
+import { CallIsland } from "./CallIsland";
 import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 
@@ -37,11 +37,11 @@ export function Overlays() {
   useMenusCloseOutside();
   return (
     <>
-      {!dialogs.length && <CallBar />}
+      {!dialogs.length && <CallIsland />}
       {createPortal(
         dialogs.map((dialog) => (
           <div style={{ display: "contents" }} key={dialog.id}>
-            <Dialog {...dialog}>{dialog === dialogs.at(-1) && <CallBar />}</Dialog>
+            <Dialog {...dialog}>{dialog === dialogs.at(-1) && <CallIsland inDialog />}</Dialog>
           </div>
         )),
         overlayRoot(),
@@ -49,7 +49,7 @@ export function Overlays() {
       {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
       <SwitchPreview />
       {toast && createPortal(
-        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}</div>,
+        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}{toast.undo && <button data-action="undo-change" onClick={() => { toast.undo?.(); overlays.set({ toast: null }); }}>Undo</button>}</div>,
         toast.host,
         String(toast.id),
       )}
