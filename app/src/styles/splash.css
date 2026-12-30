@@ -1,0 +1,70 @@
+/* The eclipse that shows while Skydocked opens. It is plain CSS in index.html, so it starts before any script has run.
+   It is always night, because the theme is not known yet. */
+@property --hole { syntax: "<length>"; inherits: false; initial-value: 0px; }
+#splash { --moon: #b7a8ff; --sky: #121212; }
+#splash, #splash * { pointer-events: none; }
+.splash-sky { position: fixed; inset: 0; z-index: 8; background: var(--sky); }
+/* The hole is in the sky, not in Skydocked, so Skydocked takes clicks everywhere at once. */
+.is-open .splash-sky {
+  background: radial-gradient(circle, transparent var(--hole), var(--moon) calc(var(--hole) + 1px) calc(var(--hole) + 4px), var(--sky) calc(var(--hole) + 5px));
+  animation: splash-open 320ms cubic-bezier(0.5, 0, 0.2, 1) both;
+}
+.splash-moon { position: fixed; inset: 0; z-index: 9; width: 170px; height: 170px; margin: auto; }
+.splash-moon * { position: absolute; }
+.splash-moon svg { inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+.splash-glow {
+  inset: -70%;
+  background: radial-gradient(circle, rgb(183 168 255 / 0.55) 34%, rgb(183 168 255 / 0.16) 46%, transparent 68%);
+  opacity: 0.35;
+  animation: splash-dim 200ms 130ms ease-in-out backwards, splash-breathe 900ms 1s ease-in-out infinite alternate;
+}
+/* The disc, and the tip of the ear that stands out of it. */
+.splash-lit { inset: 0; clip-path: path("M85 10.2A74.8 74.8 0 1 0 85 159.8A74.8 74.8 0 1 0 85 10.2ZM136 34V85H161.5V34Z"); }
+.splash-disc { inset: 6%; border-radius: 50%; background: var(--moon); }
+.splash-night { inset: 0; clip-path: circle(44%); }
+.splash-bite { fill: var(--sky); animation: splash-in 40ms 80ms linear backwards; }
+.splash-shadow {
+  inset: 6.9%;
+  border-radius: 50%;
+  background: var(--sky);
+  transform: translate(21%, -7%) scale(0.64);
+  animation: splash-pass 240ms 40ms var(--ease-in-out) backwards;
+}
+.splash-cat { fill: var(--moon); animation: splash-rise 230ms 110ms var(--ease-out) backwards; }
+.splash-flare {
+  left: -45px;
+  top: 49px;
+  width: 120px;
+  height: 120px;
+  background: radial-gradient(circle, #fff 0 5%, #c5b9ff 12%, rgb(183 168 255 / 0.25) 30%, transparent 62%);
+  opacity: 0;
+  animation: splash-flare 260ms ease-in-out;
+}
+.splash-label {
+  position: fixed;
+  inset: calc(50% + 128px) 0 auto;
+  z-index: 9;
+  text-align: center;
+  color: var(--text-soft);
+  animation: splash-in 240ms 2.2s ease-out backwards;
+}
+
+.is-open .splash-moon { opacity: 0; transform: scale(1.18); transition: opacity 120ms ease-out, transform 120ms ease-out; }
+.is-open .splash-label { display: none; }
+
+@keyframes splash-in { from { opacity: 0; } }
+@keyframes splash-dim { from { opacity: 0.95; } }
+@keyframes splash-breathe { to { opacity: 0.8; } }
+@keyframes splash-pass { from { transform: none; } }
+@keyframes splash-rise { from { transform: translateY(70%); } }
+@keyframes splash-flare {
+  0% { opacity: 0; transform: scale(0.5); }
+  35% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(0.7); }
+}
+@keyframes splash-open { from { --hole: 75px; } to { --hole: 71vmax; } }
+@media (prefers-reduced-motion: reduce) {
+  .splash-moon, .splash-moon * { animation-delay: 0s !important; }
+  .splash-flare { display: none; }
+}

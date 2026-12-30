@@ -1,7 +1,10 @@
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
-use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
+use tauri::{
+    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder,
+    webview::{Color, NewWindowResponse},
+};
 
 pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
@@ -10,6 +13,9 @@ pub const POINT_AND_CHAT: &str = "point-and-chat";
 pub struct WebviewData(pub std::path::PathBuf);
 
 const LONGEST_LINK: usize = 4096;
+
+/// The sky of the startup animation, so the window does not flash white before the page draws it.
+const NIGHT: Color = Color(0x12, 0x12, 0x12, 0xff);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -86,7 +92,14 @@ pub fn builder<'a, R: Runtime>(
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {
-    builder(app, MAIN, &[]).title(&app.package_info().name).inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
+    builder(app, MAIN, &[])
+        .title(&app.package_info().name)
+        .inner_size(1280.0, 820.0)
+        .background_color(NIGHT)
+        .decorations(decorated)
+        .visible(visible)
+        .build()
+        .map(drop)
 }
 
 pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Result<()> {
