@@ -21,7 +21,9 @@
     ["see https://drive.google.com/file/page","…"],
     ["read \"/home/page/mini\" failed","… failed"],
     ["open C:\\Users\\page\\file","…"],
-    ["text/plain response","… response"]
+    ["text/plain response","… response"],
+    ["was not ready within 3500 ms","was not ready within 3500 ms"],
+    ["call 5551234 or 555 1234","…"]
   ],
   "code": [
     ["run_command","run_command"],

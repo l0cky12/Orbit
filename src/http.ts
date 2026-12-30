@@ -1277,8 +1277,9 @@ export function createApi(deps: ApiDeps): Server {
     deps.writing(incoming.method ?? '', incoming.url ?? '', () => handle(incoming, response)).catch((error: unknown) => {
       const known = toHttpError(error);
       const about = { method: incoming.method, route: routeOf.get(incoming) ?? 'unknown', ...describeError(error) };
-      if (!known || known.status >= 500) deps.logger.error('request failed', about);
-      else if (known.status !== 404) deps.logger.info('request refused', { ...about, status: known.status });
+      // An error is what nobody expected. A missing key or a server that is off is an answer, with its reason.
+      if (!known) deps.logger.error('request failed', about);
+      else if (known.status !== 404) deps.logger.info('request refused', { ...about, status: about.status ?? known.status });
       if (response.headersSent) response.destroy();
       else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });

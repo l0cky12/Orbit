@@ -263,6 +263,6 @@ await import(${JSON.stringify(join(process.cwd(), 'dist/main.js'))});`);
     await api.call('PUT', '/v1/speech-providers/openai/key', { value: 'sk-synthetic-placeholder-000000' }).catch(() => {});
     await api.call('POST', '/v1/transcriptions', { provider: 'openai', sound: Buffer.from(SAID).toString('base64') }).catch(() => {});
     await daemon.stop();
-    check(await logOf('case-10', home.path), home.path, /request failed .*route=\/v1\/transcriptions/, /ENOTFOUND/);
+    check(await logOf('case-10', home.path), home.path, /request refused .*route=\/v1\/transcriptions/, /ENOTFOUND/);
   });
 });

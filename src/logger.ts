@@ -65,6 +65,8 @@ export type Attempt = {
   /** For an end that someone asked for. */
   stopped(fields?: LogFields): void;
   failed(error: unknown, fields?: LogFields): void;
+  /** For a failure that is part of ordinary work, such as a tool that tells its Bot what went wrong. */
+  refused(error: unknown, fields?: LogFields): void;
 };
 
 type Area = 'meeting' | 'model request' | 'tool' | 'voice call' | 'Google sign-in';
@@ -95,6 +97,7 @@ export function startAttempt(logger: Logger, area: Area, fields: LogFields = {})
     finished: (more = {}) => end('info', 'finished', more),
     stopped: (more = {}) => end('info', 'stopped', more),
     failed: (error, more = {}) => end('error', 'failed', { ...describeError(error), ...more }),
+    refused: (error, more = {}) => end('info', 'failed', { ...describeError(error), ...more }),
   };
 }
 

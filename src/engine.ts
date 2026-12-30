@@ -1064,7 +1064,7 @@ export class Engine {
       );
       if (read && result.status === 'ok' && !signal.aborted) observe(read);
     } catch (error) {
-      if (!signal.aborted) log.failed(error);
+      if (!signal.aborted) log.refused(error);
       if (origin.kind === 'task' && call.tool.startsWith('mcp__') && call.access !== 'safe') return this.#uncertain(sessionId, turn, call);
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }

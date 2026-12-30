@@ -16,6 +16,7 @@ const CODES = new Set([...Object.keys(constants.errno), ...words.codes]);
 const CODE = /^(?:ERR|SQLITE|RTM|CERT|DEPTH)_[A-Z0-9_]{1,48}$/;
 /** A number says something only after one of these words. Elsewhere it can be a part of a phone number or a code. */
 const BEFORE_NUMBER = new Set(['http', 'status', 'code', 'exit', 'errno', 'signal', 'answered']);
+const BEFORE_UNIT = new Set(['ms', 'seconds', 'minutes', 'bytes', 'mb']);
 const TEXT_LENGTH = 1_000;
 const HIDDEN = '…';
 /** An email address, a link, or the path of a file, up to the next space. Its parts can be words that Skydocked knows. */
@@ -33,7 +34,7 @@ const isKnown = (word: string) => isTechnical(word) || EVERYDAY.has(word.toLower
 export function cleanText(text: string): string {
   const words = text.slice(0, TEXT_LENGTH).replace(ADDRESS, ` ${HIDDEN} `).match(/[\p{L}\p{N}_]+|…/gu) ?? [];
   const isKept = (word: string, index: number): boolean => {
-    if (/^\d{1,3}$/.test(word)) return BEFORE_NUMBER.has(words[index - 1]?.toLowerCase() ?? '');
+    if (/^\d{1,6}$/.test(word)) return (word.length <= 3 && BEFORE_NUMBER.has(words[index - 1]?.toLowerCase() ?? '')) || BEFORE_UNIT.has(words[index + 1]?.toLowerCase() ?? '');
     if (isTechnical(word)) return true;
     // Reaches over up to two other everyday words, as in "check the internet connection".
     return EVERYDAY.has(word.toLowerCase()) && [-1, 1].some((step) => {

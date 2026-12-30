@@ -131,9 +131,16 @@ pub fn clean_text(text: &str) -> String {
         |mut near: Box<dyn Iterator<Item = &&str> + '_>| near.find(|word| !is_everyday(word)).is_some_and(|word| is_technical(word));
     let mut kept: Vec<&str> = Vec::new();
     for (index, word) in words.iter().enumerate() {
-        let is_kept = if is_short_number(word) {
-            index > 0
-                && matches!(words[index - 1].to_lowercase().as_str(), "http" | "status" | "code" | "exit" | "errno" | "signal" | "answered")
+        let is_number = (1..=6).contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_digit());
+        let is_unit = |unit: &&str| matches!(unit.to_lowercase().as_str(), "ms" | "seconds" | "minutes" | "bytes" | "mb");
+        let is_kept = if is_number {
+            words.get(index + 1).is_some_and(is_unit)
+                || is_short_number(word)
+                    && index > 0
+                    && matches!(
+                        words[index - 1].to_lowercase().as_str(),
+                        "http" | "status" | "code" | "exit" | "errno" | "signal" | "answered"
+                    )
         } else {
             is_technical(word)
                 || (is_everyday(word)
