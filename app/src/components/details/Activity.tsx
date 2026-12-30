@@ -9,7 +9,7 @@ import { useCapture } from "../../ui/capture";
 import { isNative } from "../../native/bridge";
 import { botComputers, mode, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
-import { askRoutine, openManage } from "../dialogs/bot-dialogs";
+import { askRoutine, useManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
 import { Icon } from "../Icon";
 import { useOpenMeetings } from "../meetings/Meetings";
@@ -173,7 +173,7 @@ export function Activity({ bot }: { bot: Bot }) {
   const hidden = useView((v) => v.hiddenSuggestions.includes(bot.id));
   const quiet = useCapture((c) => c.quiet);
   const place = useStore(botComputers, ({ places }) => places[bot.id]);
-  const manage = () => openManage(bot.id);
+  const manage = useManage(bot, "knowledge");
   const suggested = !hidden && bot.suggestions.some(({ label }) => label === "Create a routine");
   return (
     <>
