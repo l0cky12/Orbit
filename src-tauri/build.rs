@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "attach_box_host",
     "back_up_vault",
     "box_overview",
+    "browser_setup",
     "bug_report_status",
     "bug_reporting_enabled",
     "byo_clouds",

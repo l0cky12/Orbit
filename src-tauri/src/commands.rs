@@ -75,6 +75,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         attach_box_host,
         back_up_vault,
         box_overview,
+        browser_setup,
         bug_report_status,
         bug_reporting_enabled,
         byo_clouds,
@@ -408,6 +409,7 @@ macro_rules! client_commands {
 client_commands! {
     act_in_browser(bot_id: String, page: Option<String>, action: BrowserAction) -> Answer =>
         act_in_browser(&bot_id, page.as_deref(), &action);
+    browser_setup(install: bool) -> Answer<Value> => browser_setup(install);
     list_site_logins() -> Answer<SiteLogins> => site_logins();
     save_site_login(site: String, username: String, password: String) -> Answer => save_site_login(&site, &username, &password);
     delete_site_login(site: String) -> Answer => delete_site_login(&site);

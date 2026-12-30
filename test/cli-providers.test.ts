@@ -232,7 +232,7 @@ describe('Claude Code dictation', () => {
   });
 
   it('rejects partial replies and hides the account details in a rate limit', ({ expect }) => {
-    const read = (fields: object) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, ...fields }), '', true);
+    const read = (fields: object) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, ...fields }), '', 'dictation');
     expect(() => read({ stop_reason: 'max_tokens' })).toThrow('cut off');
     expect(() => read({ stop_reason: 'tool_use' })).toThrow('cut off');
     expect(read({ stop_reason: 'refusal' }).refused).toBe(true);
@@ -242,6 +242,28 @@ describe('Claude Code dictation', () => {
 });
 
 describe.concurrent('a turn on a CLI subscription', () => {
+  it('tells Claude Code how to call a tool of agentd, and asks for bare text when a step has none', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('fine')] } });
+    const provider = new CliProvider(claudeCli, new CliRunner(home.path, [stubs.directory]), {});
+    const tools = [{ name: 'read_file', description: '', inputSchema: {} }];
+    for (const allowTools of [true, false]) {
+      expect((await provider.complete({ ...request, tools, allowTools }, AbortSignal.timeout(5_000))).content).toEqual([{ type: 'text', text: 'fine' }]);
+    }
+    const [withTools, without] = stubs.recorded('claude');
+    expect(withTools!.args).toContain('--json-schema');
+    expect(withTools!.instructions).toContain('return it with StructuredOutput');
+    expect(withTools!.instructions).not.toContain('must not call any');
+    expect(without!.args).not.toContain('--json-schema');
+    expect(without!.instructions).not.toMatch(/StructuredOutput|tool_calls|read_file/);
+  });
+
+  it('refuses an answer of bare text that was cut off', ({ expect }) => {
+    const read = (stop_reason: string) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, stop_reason }), '', 'text');
+    expect(() => read('max_tokens')).toThrow('the answer was cut off');
+    expect(read('end_turn').answer).toEqual({ text: 'partial', tool_calls: [] });
+  });
+
   it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
     const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')], review: says('ask') } });
     const session = await createSession(daemon.api);

@@ -150,7 +150,7 @@ npx eas-cli@latest submit --platform ios --latest
 
 ## Notifications
 
-Turn them on in **Settings > Notifications**. You then hear when a Bot replies, when a routine starts, and when a card needs your approval. The same screen has quiet hours, a switch for each Bot, and a test.
+Turn them on in **Settings > Notifications**. You then hear when a Bot replies, when a routine finishes or fails, and when a card needs your approval. A routine that has nothing to report stays silent. When quiet hours end, you get one message about everything they held back. The same screen has quiet hours, a switch for each Bot, and a test.
 
 Skydocked on your computer picks the first way that works for your phone:
 

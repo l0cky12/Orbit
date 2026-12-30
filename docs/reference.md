@@ -34,7 +34,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
+| `approvalReviewer` | Current model, or Sonnet for a Bot on Claude Haiku | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
@@ -44,7 +44,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
-| `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
+| `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -231,6 +231,9 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
+| `join_meeting` | auto-review | `link` of a Google Meet call and `replies`, which lets people in the call talk to the Bot. On Linux only. See [Google Meet](google-meet.md#join-from-the-chat). |
+| `control_meeting` | safe | `action`, which is `leave`, `mute` or `unmute` |
+| `read_meeting_notes` | safe | Optional `id` of a past call |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -245,7 +248,7 @@ If a signal ends the program, the exit code is 128 plus the signal number.
 On Windows, the program runs in an AppContainer. It sees the workspace as the drive `W:`, Windows, most programs in `Program Files`, and an empty `TEMP`. A program that is installed for one user only, such as in `AppData`, can fail. `run_command` refuses a batch file, because `cmd.exe` would read its arguments again. Run `cmd.exe` with `/d /c` instead.
 The daemon does not offer `run_command` when the sandbox cannot start.
 
-The browser tools open pages in a Chromium without a window. The daemon offers them only when it finds a Chromium at start. It looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
+The browser tools open pages in a Chromium without a window. The daemon offers them when it finds a Chromium at start, and always on a 64-bit x86 Linux desktop, where the user can [set up a browser](google-meet.md#set-up-the-browser) at any time. Without a downloaded browser, it looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
 Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
 At most six chats have a page open at once. A seventh closes the page that was used longest ago, or is refused while all six are in use.
 `browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
@@ -448,7 +451,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
-| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -554,6 +557,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
 | `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |
+| `GET /v1/browser/setup` | | `{state}`: `ready`, `missing`, `unsupported`, `installing` with `received` and `total` in bytes, or `failed` with `error`. `unsupported` means that the user has to install a browser. |
+| `POST /v1/browser/setup` | | 202 and the same answer. Starts the download when the state is `missing` or `failed`. |
 | `GET /v1/browser/logins` | | `{store, logins}`. `store` is `secret-service` or `encrypted-file`. Each login has a `site` and a `username`. |
 | `PUT /v1/browser/logins/:site` | `{username, password}` | `{site}` |
 | `DELETE /v1/browser/logins/:site` | | `{removed}` |
@@ -782,7 +787,9 @@ Then set `publicUrl` in `config.json` to the address that Funnel prints, without
 
 ### Notifications
 
-The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+The daemon tells each registered iPhone about a reply, a turn that failed, and a card that needs approval. It drops the message for a Bot in `mutedBots`. During `quietHours` it holds every message back. When they end, it sends a single held message as it is, and several as one `summary`, without the cards that were decided meanwhile.
+
+A scheduled run whose whole reply is `Nothing to report.` sends no message, unless one of its steps failed. A routine that fails again for the same reason sends no second message. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
 
 The daemon tries these channels in order, and takes the next one when a channel fails:
 

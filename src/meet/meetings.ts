@@ -5,7 +5,7 @@ import type { Agent } from '../multi-agent/roster.js';
 import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
-import { Meeting, type Result } from './meeting.js';
+import { Meeting, type News, type Result } from './meeting.js';
 
 type Options = {
   db: Db;
@@ -16,6 +16,7 @@ type Options = {
 };
 type Start = { code: string; signedIn: boolean; replies: boolean; useModel: boolean };
 type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
+const STOPPED = 'The meeting stopped unexpectedly. These notes may be incomplete.';
 const ACCOUNT_MS = 10 * 60_000;
 const missing = () => new HttpError(404, 'This meeting is no longer available.');
 
@@ -97,29 +98,40 @@ export class Meetings {
     this.#idle(bot).disconnect(bot);
   }
 
-  join(agent: Agent, { code, signedIn, replies, useModel }: Start) {
+  /** `news` tells the chat that sent the Bot. A call that the user started in the meeting window stays out of the chat. */
+  join(agent: Agent, { code, signedIn, replies, useModel }: Start, news?: News & { ended(result: Result): void }): string {
     const bot = agent.id;
     const browser = this.#idle(bot);
-    if (!browser.available) throw new HttpError(409, 'Install Chrome or Chromium and restart Skydocked to join a meeting.');
+    if (!browser.available) throw new HttpError(409, 'There is no browser for Bots on this computer yet. Set one up, then join the meeting.');
     if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
     const { db, providers, secrets } = this.#options;
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
     const meeting = new Meeting({
-      bot, browser, secrets, join: { code, name, signedIn, replies },
+      bot, browser, secrets, logger: this.#options.logger, join: { code, name, signedIn, replies },
+      ...(news && { news }),
       model: useModel ? () => providers.resolve(agent.selection) : null,
       checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
     });
     db.prepare('INSERT INTO meet_notes (id, bot, started_at) VALUES (?, ?, ?)').run(meeting.id, bot, meeting.startedAt);
     const done = meeting.run()
-      .then((result) => this.#finish(meeting, result))
+      .then((result) => {
+        this.#finish(meeting, result);
+        return result;
+      })
       .catch(() => {
         this.#errors.set(bot, 'The meeting stopped unexpectedly. Skydocked could not finish the notes.');
         this.#options.logger.error('could not finish Google Meet notes');
         db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE id = ?')
-          .run(new Date().toISOString(), 'The meeting stopped unexpectedly. These notes may be incomplete.', meeting.id);
+          .run(new Date().toISOString(), STOPPED, meeting.id);
+        return { notes: '', notice: STOPPED, summary: false };
       })
-      .finally(() => this.#calls.delete(bot));
+      .then((result) => {
+        this.#calls.delete(bot);
+        // A removed Bot has no chat any more.
+        if (!meeting.isForgotten) news?.ended(result);
+      });
     this.#calls.set(bot, { meeting, done });
+    return meeting.id;
   }
 
   #finish(meeting: Meeting, { notes, notice, summary }: Result) {
@@ -142,7 +154,10 @@ export class Meetings {
   forget(bot: string) {
     const call = this.#calls.get(bot);
     const login = this.#logins.get(bot);
-    call?.meeting.stop();
+    if (call) {
+      call.meeting.isForgotten = true;
+      call.meeting.stop();
+    }
     login?.controller.abort();
     this.#errors.delete(bot);
     this.#options.db.prepare('DELETE FROM meet_notes WHERE bot = ?').run(bot);

@@ -125,13 +125,37 @@ This is intended. The sandbox has no network, so a command cannot reach the inte
 
 ## Bots cannot open web pages
 
-If the Bot says that it has no browser, `agentd` found no Chromium when it started. Its log then has the line `the browser tools are off, because there is no Chromium`.
+If the Bot says that it has no browser, there is no Chromium that `agentd` can use.
 
-1. Install Chromium or Google Chrome from the packages of your system. If it is not on `PATH`, set `browser.path` in `~/.agentd/config.json` to its absolute path.
+On 64-bit x86 Linux, open the **Browser** tab and choose **Set up browser**. Skydocked downloads Chrome for the Bots. You don't need to restart anything.
+
+On other computers, or to use a browser of your own:
+
+1. Install Chromium or Google Chrome from the packages of your system. If it is not on `PATH`, set `browser.path` in `~/.agentd/config.json` to its absolute path. Skydocked then uses only that path.
 2. Restart `agentd`.
-3. Create a new Bot, or wait for the next summary of an open conversation.
+3. If the log has the line `the browser tools are off, because there is no Chromium`, `agentd` still finds none. Otherwise create a new Bot, or wait for the next summary of an open conversation.
 
-If the Bot has the tools but every page fails with a message from Chromium about its sandbox, the system does not let that Chromium create one. This happens on Ubuntu with a Chromium that did not come from a package. Use the packaged one. `agentd` does not start Chromium without its sandbox.
+If the Bot has the tools but every page fails with a message from Chromium about its sandbox, the system does not let that Chromium create one. This happens on Ubuntu with a Chromium that did not come from a package. `agentd` does not start Chromium without its sandbox.
+
+### The browser cannot start its sandbox on Ubuntu
+
+Since version 24.04, Ubuntu lets only programs with an AppArmor profile create the sandbox. Give the browser of the Bots a profile:
+
+```sh
+sudo tee /etc/apparmor.d/skydocked-browser > /dev/null <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+
+profile skydocked-browser $HOME/.agentd/browser/*/chrome flags=(unconfined) {
+  userns,
+}
+EOF
+sudo apparmor_parser --replace /etc/apparmor.d/skydocked-browser
+```
+
+Then choose **Try again** in the setup. The profile lets a program at that path create user namespaces, which Ubuntu otherwise refuses. To undo it, run `sudo apparmor_parser --remove /etc/apparmor.d/skydocked-browser` and delete the file.
+
+You can also install Google Chrome from its own package, which brings a profile. Restart Skydocked afterwards.
 
 If the **Browser** tab says that no page is open, the page was not used for ten minutes, or the Bot has not opened one. Type an address there to open one yourself.
 

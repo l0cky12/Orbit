@@ -20,7 +20,7 @@ export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { rest
 export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
 
 /** Who wrote the text of a turn, when it was not the user. */
-export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
+export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' } | { kind: 'meeting' };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
@@ -112,6 +112,14 @@ function hasValidViewSuffix(events: AgentEvent[]): boolean {
   return rest.every((event) =>
     event.kind === 'segment_started' || ('turnId' in event && event.kind !== 'turn_started' && event.turnId === start.turnId),
   );
+}
+
+/** What the user wrote or picked in this event. Text from teammates, workers and outside events is never theirs. */
+export function wordsOfUser(event: AgentEvent): string[] {
+  if (event.kind !== 'turn_started') return [];
+  // messageOf quotes each model-written question on its own line.
+  if (event.card?.state === 'answered') return [event.text.split('\n').filter((line) => !line.startsWith('You asked: ')).join('\n')];
+  return event.userStarted && !event.from ? [event.text] : [];
 }
 
 export class EventLog {
@@ -232,7 +240,10 @@ export class EventLog {
           (SELECT MAX(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq
             AND kind = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL),
           (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
-            AND kind = 'assistant_message')
+            AND kind = 'assistant_message'),
+          -- One failed step is enough to know that the run was not uneventful.
+          (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'tool_result' AND json_extract(body, '$.status') != 'ok')
         ) ORDER BY seq`)
       .all({ sessionId, seq, completed: Number(status === 'completed') });
     const events = this.#load(rows);
@@ -272,6 +283,11 @@ export class EventLog {
 
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(this.#rows(sessionId, after, limit));
+  }
+
+  /** The start of a turn, in whichever session it ran. */
+  readTurnStart(turnId: string): AgentEvent[] {
+    return this.#load(this.#db.prepare<[string], Row>("SELECT seq, session_id, body, created_at FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = ?").all(turnId));
   }
 
   /**
