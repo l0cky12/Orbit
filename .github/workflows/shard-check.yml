@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, branch, alone, old-storage, await-check]
-        try: [1, 2]
+        variant: [main, branch]
+        try: [1, 2, 3, 4]
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -50,4 +50,25 @@ jobs:
           PATCH
           sed -i 's/\r$//' test/confinement.test.ts src/daemon.ts
           node "$RUNNER_TEMP/patch.cjs"
-      - run: npm test -- ${{ matrix.variant == 'alone' && 'test/confinement.test.ts' || 'test/cli-completions.test.ts test/cli-health.test.ts test/confinement.test.ts test/create-bot.test.ts test/gmail-poll-stale.test.ts test/google-sharing.test.ts test/home-profile.test.ts test/link-preview.test.ts test/multi-agent-crash.test.ts test/obsidian.test.ts test/point-and-chat.test.ts test/providers.test.ts test/room-replies.test.ts test/security-findings.test.ts test/skill-packs.test.ts test/slack.test.ts test/speech.test.ts test/step-reader.test.ts test/streaming.test.ts test/token-use.test.ts test/transcript.test.ts test/web-search.test.ts test/windows-sandbox.test.ts' }}
+      - shell: pwsh
+        run: |
+          $sampler = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', {
+            $last = @{}
+            while ($true) {
+              $now = @{}; $use = @{}; $count = @{}
+              foreach ($p in Get-Process) {
+                $c = $p.TotalProcessorTime.TotalMilliseconds; $k = "$($p.Id)"; $now[$k] = $c
+                $use[$p.Name] += $c - $(if ($last.ContainsKey($k)) { $last[$k] } else { 0 }); $count[$p.Name]++
+              }
+              $last = $now
+              $top = ($use.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 9 | ForEach-Object { "$($_.Key)=$([int]$_.Value)" }) -join ' '
+              "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) node=$($count['node']) helper=$($count['orbit-storage']) powershell=$($count['powershell']) all=$($now.Count) | $top" | Add-Content "$env:RUNNER_TEMP/samples.txt"
+              Start-Sleep 2
+            }
+          }.ToString()
+          npm test -- ${{ matrix.variant == 'alone' && 'test/confinement.test.ts' || 'test/cli-completions.test.ts test/cli-health.test.ts test/confinement.test.ts test/create-bot.test.ts test/gmail-poll-stale.test.ts test/google-sharing.test.ts test/home-profile.test.ts test/link-preview.test.ts test/multi-agent-crash.test.ts test/obsidian.test.ts test/point-and-chat.test.ts test/providers.test.ts test/room-replies.test.ts test/security-findings.test.ts test/skill-packs.test.ts test/slack.test.ts test/speech.test.ts test/step-reader.test.ts test/streaming.test.ts test/token-use.test.ts test/transcript.test.ts test/web-search.test.ts test/windows-sandbox.test.ts' }}
+          $code = $LASTEXITCODE
+          Stop-Process $sampler
+          Get-Process orbit-storage, node -ErrorAction Ignore | ForEach-Object { "LEFT $($_.Name) $($_.Id) $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss'))" }
+          Get-Content "$env:RUNNER_TEMP/samples.txt" | ForEach-Object { "SAMPLE $_" }
+          exit $code
