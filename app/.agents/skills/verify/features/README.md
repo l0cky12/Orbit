@@ -13,7 +13,7 @@ path. Marlow has the sample chat. Sprocket has a pending approval.
 
 These surfaces have specs but no map entry. Pass the spec name to the helper.
 
-- Chat layout, calls and queued messages: `chat-layout`, `voice-call`, `chat-follow-ups`
+- Chat layout, calls, queue and quoted drafts: `chat-layout`, `voice-call`, `chat-follow-ups`, `draft-context`
 - Sidebar, rooms and sections: `sidebar-drag`, `sidebar-avatars`, `rooms`
 - Routines, memory, meetings and Vault: `routines`, `memory`, `meetings`, `vault`
 - App sign-in and blocks for one Bot: `google`, `google-sharing`, `gmail`, `github`, `bot-apps`
