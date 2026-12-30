@@ -39,6 +39,8 @@ export interface Download extends PackSelection {
 }
 
 export interface Market {
+  /** Pinned listings supplied by agentd, also available before remote catalogs refresh. */
+  readonly builtIn?: readonly Catalog[];
   readonly catalogs: readonly Catalog[];
   readonly downloads: readonly Download[];
   readonly problems: readonly { readonly repository: string; readonly message: string }[];
@@ -71,7 +73,7 @@ export interface PackEntry {
 
 export function packEntries(market: Market): PackEntry[] {
   const remaining = new Map(market.downloads.map((saved) => [`${saved.repository}/${saved.pack.id}`, saved]));
-  const entries: PackEntry[] = market.catalogs.flatMap(({ repository, packs }) => packs.map((pack) => {
+  const entries: PackEntry[] = [...(market.builtIn ?? []), ...market.catalogs].flatMap(({ repository, packs }) => packs.map((pack) => {
     const key = `${repository}/${pack.id}`;
     const download = remaining.get(key);
     remaining.delete(key);
@@ -82,6 +84,8 @@ export function packEntries(market: Market): PackEntry[] {
   const priority = (entry: PackEntry) => hasUpdate(entry) ? 0 : entry.download ? 1 : 2;
   return entries.sort((a, b) => priority(a) - priority(b));
 }
+
+export const isDockerPack = ({ repository, pack }: PackEntry) => repository === "docker/skills" && pack.id === "docker";
 
 export function hasUpdate({ download, pack }: PackEntry) {
   return !!download && download.pack.version !== pack.version;

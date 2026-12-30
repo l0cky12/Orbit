@@ -9,6 +9,7 @@ import type { SkillList, SkillSummary } from './skills.js';
 
 type Download = { repository: string; pack: PackInfo; revision: string; skills: string[]; bots: string[] | null };
 type Stored = { repository: string; manifest: string; revision: string; selected: string; bots: string };
+type Contents = { source: string; files: Map<string, string> };
 type PackKey = { repository: string; packId: string };
 
 const unpack = ({ repository, manifest, revision, selected, bots }: Stored): Download => ({
@@ -42,6 +43,10 @@ export class SkillPacks {
       CREATE TABLE IF NOT EXISTS skill_pack_sources (
         slug TEXT PRIMARY KEY, repository TEXT NOT NULL, pack_id TEXT NOT NULL, source TEXT NOT NULL
       ) STRICT, WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS skill_pack_files (
+        slug TEXT NOT NULL REFERENCES skill_pack_sources(slug) ON DELETE CASCADE,
+        name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (slug, name)
+      ) STRICT, WITHOUT ROWID;
     `);
   }
 
@@ -56,8 +61,11 @@ export class SkillPacks {
 
   async preview({ repository, packId, version, skillId }: z.infer<typeof Preview>, signal: AbortSignal) {
     const old = this.#existing({ repository, packId });
-    const pack = old?.pack.version === version && old.skills.includes(skillId) ? old.pack : this.#catalogs.find(repository, packId, version);
-    const source = await this.#source(repository, pack, itemOf(pack, skillId), old, signal);
+    const cached = old?.pack.version === version && old.skills.includes(skillId);
+    const pack = cached ? old.pack : this.#catalogs.find(repository, packId, version);
+    const item = itemOf(pack, skillId);
+    const archive = cached ? undefined : await this.#catalogs.readArchive(repository, [item], signal);
+    const { source } = await this.#source(repository, pack, item, old, signal, archive);
     return { source: this.#secrets.redact(source) };
   }
 
@@ -79,12 +87,13 @@ export class SkillPacks {
     if (!pack) throw stale();
     if (change.kind === 'access' && skills.some((id) => !old?.skills.includes(id))) throw invalid('Review and download new skills before granting access.');
     const items = skills.map((id) => itemOf(pack, id));
-    const sources = new Map<string, string>();
+    const archive = change.kind === 'download' ? await this.#catalogs.readArchive(repository, items, signal) : undefined;
+    const sources = new Map<string, Contents>();
     // Bound parallel GitHub reads. One failed file leaves the entire previous download in place.
     for (let start = 0; start < items.length; start += 4) {
       signal.throwIfAborted();
       await Promise.all(items.slice(start, start + 4).map(async (item) => {
-        sources.set(slugOf(pack, item), await this.#source(repository, pack, item, old, signal));
+        sources.set(slugOf(pack, item), await this.#source(repository, pack, item, old, signal, archive));
       }));
     }
     signal.throwIfAborted();
@@ -94,10 +103,12 @@ export class SkillPacks {
       checkBots();
       this.#remove(change);
       const insert = this.#db.prepare('INSERT INTO skill_pack_sources (slug, repository, pack_id, source) VALUES (?, ?, ?, ?)');
+      const saveFile = this.#db.prepare('INSERT INTO skill_pack_files (slug, name, content) VALUES (?, ?, ?)');
       const occupied = this.#db.prepare('SELECT 1 FROM skill_pack_sources WHERE slug = ?');
-      for (const [slug, source] of sources) {
+      for (const [slug, { source, files }] of sources) {
         if (occupied.get(slug)) throw new SkillError('exists', `Another pack already provides ${slug}. Remove it before switching catalogs.`);
         insert.run(slug, repository, packId, source);
+        for (const [name, content] of files) saveFile.run(slug, name, content);
       }
       this.#db.prepare('INSERT INTO skill_pack_downloads (repository, pack_id, manifest, revision, selected, bots) VALUES (?, ?, ?, ?, ?, ?)')
         .run(repository, packId, JSON.stringify(pack), randomUUID(), JSON.stringify(skills), JSON.stringify(bots));
@@ -135,7 +146,16 @@ export class SkillPacks {
     const item = entry.pack.skills.find((candidate) => slugOf(entry.pack, candidate) === slug);
     if (!item || !entry.skills.includes(item.id)) throw noSuchSkill();
     const source = this.#secrets.redact(row.source);
-    return { skill: { ...this.#summary(entry, item), instructions: this.#secrets.redact(parseSkill(row.source).instructions), files: [] }, source };
+    const files = this.#db.prepare<[string], string>('SELECT name FROM skill_pack_files WHERE slug = ? ORDER BY name').pluck().all(slug);
+    return { skill: { ...this.#summary(entry, item), instructions: this.#secrets.redact(parseSkill(row.source).instructions), files }, source };
+  }
+
+  readFile(slug: string, file: string, limit: number, reader: Scope) {
+    if (!this.has(slug, reader)) throw noSuchSkill();
+    const text = this.#db.prepare<[string, string], string>('SELECT content FROM skill_pack_files WHERE slug = ? AND name = ?').pluck().get(slug, file);
+    if (text === undefined) throw noSuchSkill();
+    const bytes = Buffer.from(text);
+    return { bytes: bytes.subarray(0, limit), truncated: bytes.length > limit, pack: true };
   }
 
   #summary({ repository, pack, bots }: Download, item: CatalogItem): SkillSummary {
@@ -163,12 +183,20 @@ export class SkillPacks {
     this.#db.prepare('DELETE FROM skill_pack_downloads WHERE repository = ? AND pack_id = ?').run(repository, packId);
   }
 
-  async #source(repository: string, pack: PackInfo, item: CatalogItem, old: Download | undefined, signal: AbortSignal) {
-    if (old?.skills.includes(item.id) && itemOf(old.pack, item.id).sha256 === item.sha256) {
-      const row = this.#db.prepare<[string, string], { source: string }>('SELECT source FROM skill_pack_sources WHERE repository = ? AND slug = ?').get(repository, slugOf(pack, item));
-      if (!row) throw stale();
-      return checkedSource(row.source, item);
+  async #source(repository: string, pack: PackInfo, item: CatalogItem, old: Download | undefined, signal: AbortSignal, archive: Map<string, Contents> | undefined): Promise<Contents> {
+    const slug = slugOf(pack, item);
+    if (archive) {
+      const contents = archive.get(slug);
+      if (!contents) throw invalid('Missing skill in download.');
+      checkedSource(contents.source, item);
+      return contents;
     }
-    return this.#catalogs.read(repository, pack, item, signal);
+    if (old?.skills.includes(item.id) && itemOf(old.pack, item.id).sha256 === item.sha256) {
+      const row = this.#db.prepare<[string, string], { source: string }>('SELECT source FROM skill_pack_sources WHERE repository = ? AND slug = ?').get(repository, slug);
+      if (!row) throw stale();
+      const files = this.#db.prepare<[string], { name: string; content: string }>('SELECT name, content FROM skill_pack_files WHERE slug = ?').all(slug);
+      return { source: checkedSource(row.source, item), files: new Map(files.map(({ name, content }) => [name, content])) };
+    }
+    return { source: await this.#catalogs.read(repository, pack, item, signal), files: new Map() };
   }
 }

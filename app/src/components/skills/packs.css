@@ -67,3 +67,89 @@
   .catalog-controls { gap: .4em; }
   .apps-grid .catalog-row .pill { padding-inline: .55em; }
 }
+
+.app-tile.docker-mark { display: block; overflow: hidden; border-radius: 28%; }
+.docker-mark img { display: block; width: 120%; max-width: none; margin: -12% 0 0 -11%; }
+.docker-detail {
+  --muted: var(--text-soft);
+  --line: var(--panel-border);
+  padding: 31px clamp(16px, 3.4vw, 48px) 42px;
+  letter-spacing: .012em;
+  font-size: clamp(15px, 1.45vw, 20px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+[data-theme="dark"] .docker-detail { --muted: #949494; --line: #252525; }
+.apps-detail-page:has(.docker-detail) > header h2 { display: none; }
+.docker-detail > header { min-height: 4.2em; }
+.docker-detail > header > div {
+  display: flex;
+  align-items: center;
+  gap: .9em;
+  padding-inline: 1.05em;
+}
+.docker-detail .docker-mark { width: 4.2em; height: 4.2em; }
+.docker-detail header .is-compact {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: auto;
+  width: fit-content;
+  height: 68px;
+  font-size: 16px;
+  padding: 0;
+}
+.docker-detail .is-compact .docker-mark { width: 2em; height: 2em; }
+.docker-detail .is-compact .pill { min-width: 4.2em; height: 2.25em; padding: 0 .8em; font-size: 1em; }
+@media (max-width: 620px), (max-height: 600px) {
+  .docker-detail header .is-compact { height: 52px; font-size: 14px; }
+}
+@media (max-width: 370px) {
+  .docker-detail .is-compact .docker-mark { display: none; }
+}
+.docker-detail h2 { flex: 1; font-size: 1.3em; font-weight: 500; }
+.docker-detail .pill { min-width: 7.6em; height: 2.57em; border-radius: 99px; font-size: 1.05em; font-weight: 400; }
+.docker-detail > p { margin: .9em 1em 0; font-size: 1.05em; color: var(--secondary); }
+.docker-detail > p.pack-error { color: var(--danger); }
+.docker-detail h3 { padding: 0 1.16em; margin: 2.8em 0 .6em; font-size: .9em; }
+.docker-detail h3 span { margin-inline-start: .2em; }
+.docker-detail section + section h3 { margin-top: 2em; color: var(--muted); }
+.docker-detail ul, .docker-detail dl {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  list-style: none;
+  margin: 0;
+  padding: .55em;
+}
+.docker-detail ul { padding-block: .6em; }
+.docker-detail .pack-skill { border: 0; }
+.docker-detail .pack-skill button {
+  display: flex;
+  width: 100%;
+  min-height: 4.05em;
+  align-items: center;
+  gap: .6em;
+  border-radius: 10px;
+  padding: .6em .5em;
+  text-align: start;
+}
+.docker-detail .pack-skill button:hover { background: var(--menu-hover); }
+.docker-detail .pack-skill svg { flex: none; width: 1.5em; height: 1.5em; }
+.docker-detail .pack-skill span { min-width: 0; }
+.docker-detail .pack-skill b { font-weight: inherit; }
+.docker-detail small { display: block; letter-spacing: .007em; font-size: .9em; line-height: 1.33; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.docker-detail :is(small, svg, dd, h3 span) { color: var(--muted); }
+.docker-detail dl { display: grid; grid-template-columns: auto 1fr; padding: .6em 1.05em; align-items: center; gap: 0 1em; }
+.docker-detail dt, .docker-detail dd { padding-block: .8em; }
+.docker-detail dd { text-align: end; margin: 0 .3em 0 0; }
+.docker-detail dd a { color: inherit; text-decoration: none; }
+.docker-detail dd a:hover { text-decoration: underline; }
+@media (max-width: 680px) {
+  .docker-detail { padding-block: 20px; }
+  .docker-detail > header { min-height: 3em; }
+  .docker-detail > header > div { gap: .65em; padding-inline: .4em; }
+  .docker-detail .docker-mark { width: 3em; height: 3em; }
+  .docker-detail .pill { min-width: 5em; }
+  .docker-detail > p { margin-inline: .4em; }
+  .docker-detail h3 { margin-top: 1.8em; }
+  .docker-detail .pack-skill button { padding-inline: .2em; }
+}

@@ -53,7 +53,7 @@ export class AvailableSkills implements SkillSource {
   async readFile(slug: string, file: string, limit: number, scope: Scope = null) {
     if (await this.#saved.has(slug)) return this.#saved.readFile(slug, file, limit);
     if (await this.#isInBundle(slug, scope)) return obsidian.readFile(slug, file, limit);
-    if (this.#packs.has(slug, scope)) throw noSuchSkill();
+    if (this.#packs.has(slug, scope)) return this.#packs.readFile(slug, file, limit, scope);
     return this.#pulled.readFile(slug, file, limit, scope);
   }
 

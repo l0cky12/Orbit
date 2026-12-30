@@ -4,6 +4,7 @@ import { CatalogRepository } from '../config.js';
 import { guarded, sendWithoutRedirect, withTimeLimit } from '../mcp/fetch.js';
 import { SignInNeeded } from '../mcp/oauth.js';
 import type { GitHubApi } from '../triggers/github.js';
+import { dockerCatalog, downloadDocker } from './docker-skills.js';
 import { parseInstalledSkill, parseSkill, SkillError, SkillSlug } from './skill-file.js';
 
 export const OFFICIAL_CATALOG = 'l0cky12/Orbal-market';
@@ -107,6 +108,7 @@ export class MarketCatalogs {
     this.#fetch = send;
     this.#home = home;
     this.#repositories = [OFFICIAL_CATALOG, ...additional.map((repo) => CatalogRepository.parse(repo))]
+      .filter((repo) => repo.toLowerCase() !== dockerCatalog.repository)
       .filter((repo, index, all) => all.findIndex((other) => other.toLowerCase() === repo.toLowerCase()) === index);
   }
 
@@ -117,7 +119,7 @@ export class MarketCatalogs {
       if (session && !session.current()) problems.push({ repository: catalog.repository, message: changedAccount });
       else catalogs.push(catalog);
     }
-    return { catalogs, problems };
+    return { catalogs, problems, builtIn: [dockerCatalog] };
   }
 
   async refresh(signal: AbortSignal) {
@@ -135,9 +137,16 @@ export class MarketCatalogs {
   }
 
   find(repository: string, packId: string, version: string): PackInfo {
-    const pack = this.snapshot.catalogs.find((entry) => entry.repository === repository)?.packs.find(({ id }) => id === packId);
+    const { builtIn, catalogs } = this.snapshot;
+    const pack = [...builtIn, ...catalogs].find((entry) => entry.repository === repository)?.packs.find(({ id }) => id === packId);
     if (!pack || pack.version !== version) throw new SkillError('exists', 'The catalog changed. Refresh and review the pack again.');
     return pack;
+  }
+
+  /** Some catalogs publish all the source and supporting files in a single archive. */
+  async readArchive(repository: string, items: CatalogItem[], signal: AbortSignal) {
+    if (repository === dockerCatalog.repository) return downloadDocker(this.#fetch, items, signal);
+    return undefined;
   }
 
   async read(repository: string, pack: PackInfo, item: CatalogItem, signal: AbortSignal): Promise<string> {

@@ -343,6 +343,16 @@ When Review update appears, your Bots keep the approved copy until you approve a
 
 For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
 
+#### Docker
+
+Open **Apps → Developer tools → Docker**. Select a skill to read its instructions, or choose **Add** to download all 11 skills for your Bots. You can also find Docker by searching for a skill name such as `docker-compose-patterns`. As you scroll to [Information](images/docker-information.png), **Add** stays in the top bar.
+
+![Docker in Apps](images/docker-install.png)
+
+Skydocked downloads [Docker’s official v0.3.1 collection](https://github.com/docker/skills/tree/8afc2c6ef4e0ec2ea8e4ba024d0b884ea930b926/skills) from GitHub without a sign-in. It verifies the instructions and helper files against the bundled checksums before saving them. The pack works offline after installation. Adding it does not install Docker, start containers or grant command permissions.
+
+In chat, type `/docker-` to choose a skill or ask a question such as “How should my Compose web service wait for PostgreSQL to be ready?” To remove the download, open **Manage Docker** and choose **Uninstall**. Your own skills and Docker projects stay in place.
+
 #### Add another catalog
 
 Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#publish-a-change) to add a skill or template. A merge that includes the generated `catalog.json` makes it available on refresh. Set `category` in a pack or template to group related entries.
@@ -568,7 +578,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files`. Use `?botId=<id>` for packs limited to a Bot. |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
-| `GET /v1/skill-packs` | | `{catalogs, downloads, problems}` using local data only |
+| `GET /v1/skill-packs` | | `{builtIn, catalogs, downloads, problems}` using local data only. `builtIn` lists the pinned catalogs supplied by the daemon. |
 | `POST /v1/skill-packs/refresh` | `{}` | The same overview after reading the configured catalog indexes |
 | `POST /v1/skill-packs/preview` | `{repository, packId, version, skillId}` | `{source}` for one reviewed file |
 | `POST /v1/skill-packs/decision` | `{kind, repository, packId, previous}` plus the fields for the action | Updated overview. Send the previous download’s `revision`, or `null` for a first download. Both `download` and `access` take `skills` and `bots` as lists of IDs. Use `bots: null` for all Bots. Only `download` takes the reviewed `version`. Use `remove` to delete the copy. |

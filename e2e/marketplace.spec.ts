@@ -685,3 +685,38 @@ for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and kee
   await expect(row).toHaveCount(1);
   expect(opened).toHaveLength(1);
 });
+
+test("Docker shows all eleven skills, installs in one click and can be removed", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 980 });
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("combobox");
+  await search.fill("docker-compose-patterns");
+  await dialog.getByRole("option", { name: /Docker/ }).click();
+  const docker = details(page, "Docker");
+  await expect(docker.getByRole("heading", { name: "Skills 11" })).toBeVisible();
+  await expect(docker.locator("[data-pack-skill]")).toHaveCount(11);
+  await expect(docker.locator("[data-pack-skill]").first()).toContainText("docker-agent-config");
+  await expect(docker.locator("[data-pack-skill]").last()).toContainText("docker-sandboxes-network-credentials");
+  await expect(docker.getByText("docker-sandboxes-env", { exact: true })).toBeVisible();
+  await info.attach("Docker", { body: await docker.screenshot(), contentType: "image/png" });
+  await docker.getByText("Availability").scrollIntoViewIfNeeded();
+  await expect(docker.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
+  for (const name of ["Capabilities", "11 skills", "Developer", "Developer tools", "Public"]) {
+    await expect(docker.getByText(name, { exact: true })).toBeInViewport();
+  }
+  await expect(docker.getByRole("link", { name: "docker.com" })).toHaveAttribute("href", "https://docker.com/");
+  await info.attach("Docker information", { body: await docker.screenshot(), contentType: "image/png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => docker.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1600, height: 980 });
+  await docker.getByRole("button", { name: "Read docker-compose-patterns" }).click();
+  await expect(docker.getByRole("region", { name: "Skill instructions" })).toContainText("docker-compose-patterns");
+  await docker.getByRole("button", { name: "Add", exact: true }).click();
+  await closed(page);
+  await dialog.getByRole("button", { name: "Manage Docker" }).click();
+  await expect(docker.getByText("Connected for all Bots.")).toBeVisible();
+  await docker.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await page.getByRole("dialog", { name: "Uninstall Docker?" }).getByRole("button", { name: "Uninstall" }).click();
+  await closed(page);
+  await expect(dialog.locator('[data-pack="docker"]')).toBeVisible();
+});

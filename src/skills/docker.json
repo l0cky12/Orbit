@@ -1,0 +1,181 @@
+{
+  "revision": "8afc2c6ef4e0ec2ea8e4ba024d0b884ea930b926",
+  "catalog": {
+    "repository": "docker/skills",
+    "packs": [
+      {
+        "id": "docker",
+        "name": "Docker",
+        "author": "Docker",
+        "category": "Developer tools",
+        "description": "Skills across Dockerfiles, Compose, Docker Agent, Docker Sandboxes, and safe Docker workflows.",
+        "source": "https://github.com/docker/skills/tree/8afc2c6ef4e0ec2ea8e4ba024d0b884ea930b926",
+        "skills": [
+          {
+            "id": "agent-config",
+            "name": "docker-agent-config",
+            "description": "Use this skill when creating or editing an agent.yaml (or .yml/.hcl) configuration file for Docker Agent (cagent), including defining agents, models/providers, built-in or MCP toolsets, multi-agent teams with sub_agents. Even if the user just says they want to \"build an AI agent with Docker\", \"make a coding agent config\", \"add a tool to my agent\", or \"set up a team of agents\", this skill applies. Covers agent properties (model, instruction, toolsets, sub_agents, fallback), the models/providers sections, built-in toolsets (filesystem, shell, think, todo, memory, fetch), MCP toolset references, and named commands.",
+            "sha256": "1993a9fff5cbfd0e9112df839b7db6559a6cefa6185d33f55386e4d8611740be"
+          },
+          {
+            "id": "agent-deploy",
+            "name": "docker-agent-deploy",
+            "description": "Use this skill when exposing a Docker Agent as a server (MCP, HTTP API, A2A, ACP, or OpenAI-compatible chat), distributing an agent via an OCI registry with `docker agent share`, or measuring agent quality with `docker agent eval`. Even if the user just says they want to \"turn my agent into an MCP server\", \"let Claude Desktop use my agent\", \"publish my agent to Docker Hub\", \"push my agent like an image\", or \"test my agent in CI\", this skill applies. Covers `serve mcp/api/a2a/acp/chat` listen addresses and auth flags, `share push/pull`, eval session JSON format, scoring metrics, and the `--baseline` regression gate.",
+            "sha256": "f52287752b3edb2898afd508417bbbd7bbfe563ce82d5b6c23452ded5c6ea99c"
+          },
+          {
+            "id": "agent-run",
+            "name": "docker-agent-run",
+            "description": "Use this skill when running a Docker Agent with `docker agent run`, choosing a safety/approval mode, using the `--sandbox` isolation flag, setting up aliases, or troubleshooting a run (missing credentials, worktrees). Even if the user just says they want to \"run my agent\", \"make my agent auto-approve tool calls\", \"run this agent safely\", or \"why can't my agent see my API key\", this skill applies. Covers `--safety` (strict/balanced/restricted/autonomous), `--yolo`, `--sandbox` and its network allowlist, `--worktree`, `docker agent alias`, and `docker agent doctor`.",
+            "sha256": "0ad212ab9363160489e3f62fa81eeca7a704df5cb734b502e1226be446387cb1"
+          },
+          {
+            "id": "build-strategies",
+            "name": "docker-build-strategies",
+            "description": "Use this skill when writing, reviewing, or optimizing Dockerfiles, even if the user just says their image is too large, their build is slow, or they need to harden a container for production. Covers multi-stage builds, layer caching, .dockerignore, non-root users, and image size optimization.",
+            "sha256": "7ff24758ebacdf2b3010f75ec3fe4b6692661ca6202e813520b37d3975392b1c"
+          },
+          {
+            "id": "compose-patterns",
+            "name": "docker-compose-patterns",
+            "description": "Use this skill when creating, modifying, or debugging Docker Compose configurations, even if the user just says they need to wire services together, add a database to their stack, or set up a local development environment with multiple containers. Covers service definitions, health checks, dependency ordering, volumes, networks, environment variables, and development overrides.",
+            "sha256": "b43f4d71a18159de5868e0f1a352f0dd091bb81fe3ad29b24d79cffce6adfc4c"
+          },
+          {
+            "id": "destructive-guardrails",
+            "name": "docker-destructive-guardrails",
+            "description": "Use this skill before running, or recommending, any Docker command that deletes, wipes, resets, or otherwise irreversibly changes state — even if the user just says to \"clean up\", \"clear the cache\", \"start fresh\", \"wipe everything\", \"nuke it\", \"reset\", \"force remove\", or \"tear down\" Docker resources. Covers generic Docker CLI destructive operations not owned by a more specific skill — `docker rm`, `docker rm -f`, `docker container prune`, `docker kill`, `docker system prune`, `docker rmi`/`docker image rm`, `docker image prune -a`, `docker network rm`, `docker network prune`, `docker builder prune`, `docker buildx rm`, `docker context rm`, and standalone (non-Compose) `docker volume rm`/`docker volume prune`. Also indexes destructive commands owned by other Docker skills (Compose, sandbox, Desktop). Core rule — state exactly what will be lost and get explicit confirmation first, except narrow, low-friction Tier 1 container cleanup.",
+            "sha256": "d64c2b7a497aff8b48e4e70432e274267cc201be67c3be8e2852f506d02f68de"
+          },
+          {
+            "id": "project-foundations",
+            "name": "docker-project-foundations",
+            "description": "Use this skill when setting up, initializing, or Dockerizing a project, even if the user doesn't explicitly mention Docker but describes a need for containerized local development, adding a database or cache dependency, or running services without host-level installs. Covers Dockerfile, compose.yaml, and .dockerignore creation with Docker best practices.",
+            "sha256": "7868b8c28106f9dab4e6b29c964c684e5797647d71da455cf8e966186cbbc279"
+          },
+          {
+            "id": "sandboxes-env",
+            "name": "docker-sandboxes-env",
+            "description": "Use this skill when authoring, planning, or running a declarative `sbxenv.yaml` file for Docker Sandboxes (`sbx env create/run/plan/exec/rm`), even if the user just says they want to \"check in a sandbox config\", \"make onboarding reproducible for a sandbox\", \"run a setup script before the agent starts\", or \"define arguments for a shared sandbox environment\". Covers the sbxenv.yaml schema (schemaVersion, agent, kits, workspace/additionalWorkspaces, args, env, secrets, registries, bindings, mcp, ports, sandboxOptions), host `lifecycle:` commands (initialize/postCreate/preRemove) and their approval-plan model, multi-file merge (`-f`-style deep merge and the user-level `.sbxenv.yaml` base layer), and file-write-protection (`sandboxOptions.writableEnvFiles`).",
+            "sha256": "82fd5f04eabe66cd7215c646801727b3e00d42191870741d20789b53d44fcc58"
+          },
+          {
+            "id": "sandboxes-kits",
+            "name": "docker-sandboxes-kits",
+            "description": "Use this skill when authoring, validating, packaging, signing, or composing a Docker Sandboxes kit `spec.yaml` (`sbx kit add/inspect/pack/pull/push/sign/validate/verify`), even if the user just says they want to \"add a tool to a sandbox agent\", \"build a reusable sandbox extension\", \"publish a kit to a registry\", or \"give a mixin its own credentials and network access\". Covers the kit-spec v2 grammar (`kind: sandbox` vs `kind: mixin`, the `sandbox:` block, `permissions.network`, `ports`, `credentials` apiKey/oauth, `environment`, `setup` install/startup/files, `volumes`, `args`, `extends`, `mixins`, `requires.agent`), composition via `--kit`/`sbx kit add`, and distribution (pack/push/pull/sign/verify/provenance).",
+            "sha256": "a213f91829ba95acd521c72d73429efbbbcc6f80b681820a7f3b93e199d6b3a1"
+          },
+          {
+            "id": "sandboxes-lifecycle",
+            "name": "docker-sandboxes-lifecycle",
+            "description": "Use this skill when creating, running, reattaching to, listing, stopping, or removing Docker Sandboxes (the standalone `sbx` CLI that runs AI coding agents in isolated microVMs), even if the user just says they want to \"run claude in a sandbox\", \"isolate an agent from my repo\", \"give an agent its own git clone\", or \"clean up old sandboxes\". Covers `sbx run`/`sbx create` (including the built-in agents claude, codex, cursor, devin, docker-agent, gemini, opencode, shell), workspace bind-mount vs `--clone` isolation, additional read-only workspaces, reattaching by `--name`, `sbx ls`/`stop`/`rm`/`prune`, `sbx exec`, `sbx cp`, and `sbx ports`.",
+            "sha256": "60a40b304b18dacba901e0013cca9ae5ad3c00b226373e813abedb5efbd5c492"
+          },
+          {
+            "id": "sandboxes-network-credentials",
+            "name": "docker-sandboxes-network-credentials",
+            "description": "Use this skill when configuring what a Docker Sandboxes (`sbx`) sandbox can reach on the network or which credentials it authenticates with, even if the user just says they want to \"let the agent call an internal API\", \"block all network access\", \"give the agent a GitHub token\", or \"use a private registry image for a sandbox\". Covers `sbx policy init/allow/deny/ls/inspect/log/check/rm network` (global and per-sandbox egress rules, deny-over-allow precedence) and `sbx secret set/set-custom/ls/rm/import` (service secrets, dynamic secrets via --ref/--command, and registry pull credentials with their host-pulls-only-by-default injection scope).",
+            "sha256": "84018e1d691a9c634b06fc485527d3542d09efe4e8455d859094db73e6a1be76"
+          }
+        ],
+        "version": "c55984224300a28c239fa4da842f5429016e722f897a410c87f0c45b90e235bb"
+      }
+    ],
+    "templates": []
+  },
+  "files": {
+    "docker-agent-config": {
+      "agents/openai.yaml": "7f241ddcb91f10f15c8ce9f63daddbc4435f299a8a907613f6e3e4a4e927d44b",
+      "assets/team-agent.yaml": "cad413df7a0363f0f4cf832427938238e5dbb3b6c53f002a482ccad607233e25",
+      "checks/verification.md": "1a49afc18b6096162beb74c361a433df428de306b8d9c73476bcb0217e618079",
+      "references/sources.md": "db1627e4de574169b8b60c4527fe983c91beea92fe88a9db85f1089977ddf1a0",
+      "references/toolsets-and-providers.md": "a5ca662f10f1fea4fff2828b21cc1835ae50758fe622d74413f811761e9a5108",
+      "skill.yaml": "4ecee0b4f50dfbe323e4c2ded50a58e8db069d1164c58bead191d219853d61fe"
+    },
+    "docker-agent-deploy": {
+      "agents/openai.yaml": "5cf06cf791c3863b4aeedd870092bf29adb1fe1e96a62a548cfe42abc8248a8e",
+      "assets/eval-session-example.json": "acefed8806f030308dd962f98d3b5b275fee96d2c31cd6f9e590e2f067682319",
+      "checks/verification.md": "4800d6207351ecdd4826436257ff3866279e15f7010a6f1ab7fb172ce44b3c27",
+      "references/eval-format.md": "347be32d477e37acf9792a0961bff2478c7c12452f778da3ea603cb4c9ba22b1",
+      "references/sources.md": "d7c7809e8daed18d4d0fa060a1a1950fb64a2421093ffaf3f85cb228f7c15f7e",
+      "skill.yaml": "449ccdd1d39f084c60c2303f1c0e5614d5da44d69cea676dd9c42bf2284b7feb"
+    },
+    "docker-agent-run": {
+      "agents/openai.yaml": "a9b4b79ae64d60b610fd331049c8691ea7b4204558183f4079fb4aa1fdac0302",
+      "checks/verification.md": "2c3ffb6a7f927d3ef94f5f29c55c37c4060578605b5c4c97a1806d2b999cfa73",
+      "references/safety-and-sandbox.md": "55af31032fce3047cbf18b9cea42b7d53a7060eefe7ba146cdd2017f60b75861",
+      "references/sources.md": "119220a7b828d45f5b7962ac06dc8c013a3d9b85b75d2da0bb006afb5bc2400e",
+      "skill.yaml": "1ec155f0e9c55b3a934729fbeb5034281641271cfed8a0d4410870cd84dc8131"
+    },
+    "docker-build-strategies": {
+      "agents/openai.yaml": "9fc985ee4a18fefaf4e50e078f3469f80f60713ae87698303a2a9d95f3b91176",
+      "assets/Dockerfile.go": "04a56fd7b3617dbf83cc177532f216e999112c59e5e2f66f7fdde9c219eccdd7",
+      "assets/Dockerfile.nodejs": "0758d34aaba0879fc88fc7e4f1a9716b23af0b7ef0aee7c394498e67871266eb",
+      "assets/Dockerfile.python": "c3f4c4d3f0ee27f6dbe5022db721daf641a569d34ae017d0999b251f00d0a78b",
+      "assets/dockerignore-example": "c6a9a826899d82de2203ae47821bb08eb878b5370ac3cb92013f1ab9259bd500",
+      "checks/verification.md": "71e6e6f55d5754304e8e04281d5e6dec2ad8ba36d0460f716c3c4b4d18457d19",
+      "references/layer-caching.md": "bacaf379622bd018e5aa2c0b20ff9ae94fcf9b8640ff7b75f2b4b8b17b6f25c7",
+      "references/multi-stage-builds.md": "0faf45c4ce1582ab78ce15b5e918ca57d783bb261e9e97d7d807115c5b46a337",
+      "scripts/verify-build.sh": "d52633ba734587b1a0513366a4e13f771edff538492c42df8020d74d2ba7532b",
+      "skill.yaml": "ada7a02bd259603e0b6850e642d258a01f7b6db016c5fa3543a280b2ad6be8ad"
+    },
+    "docker-compose-patterns": {
+      "agents/openai.yaml": "aec9d1df3cb1ce775e36d499da60ee728ad079516e26865a59007af276e1a424",
+      "assets/bad-vs-good.md": "f7de35332fa1c57f141a3df2e30fa82d109858ed00609a566536625b3df9eef8",
+      "assets/compose-dev-override.yaml": "d01ff97e0860e712c981c7100d1ce8f5e0cd18ed4a55b2237bbff604be01c2ad",
+      "assets/compose-web-app.yaml": "b9fa2b9162533724f3295b06377f76f8be5d13a428cb5572865c9d1420ded7e4",
+      "checks/verification.md": "0b41c98fc7f76d878f26187395df50c95ad9882b90d0c0a86536ab3e617956f5",
+      "references/service-dependencies.md": "54f2d8a2b0b84e5639da76c9c0b85a4b5f12f33cff407fd1a44febc7ba8f12bb",
+      "references/volumes-and-networks.md": "b7d077cbb3ddbdf3c1cc3fae0475604477f30ee8a905c4c5feb0ac42ffa66c23",
+      "scripts/verify-compose.sh": "42ba672ba1b933f00c2871c37c1e60067685b5ff58d25b1f1264f171c219ebd2",
+      "skill.yaml": "2f00f4fb618c32a8ace611dc66267572036e5494ec183ae53350107f35f4e342"
+    },
+    "docker-destructive-guardrails": {
+      "agents/openai.yaml": "cc3084947725e24bde5c52dddc4faa544696afb4f6390e1119595d069aa842c6",
+      "checks/verification.md": "5d598d6987b75463e81b7d58fa4ecc979d84e27bf92b4a11d782948c90acb75a",
+      "references/cross-skill-destructive-command-index.md": "9966353cd1d057757ca653b745593cc0b3d6eb3ef192fe0545737a52acf9fbec",
+      "references/docker-cli-destructive-commands.md": "7dd1df8187883d3b73fb7d3a941d590f18650667e25cbf779cba4ccf5eef56ef",
+      "skill.yaml": "8b61688ab0bf60f4540d687f6519619fe2ad9b7e15c290ebeafa82b6cd0366dc"
+    },
+    "docker-project-foundations": {
+      "agents/openai.yaml": "53926c60bab62fff24885d5e86c0210c332273b56f2cdd91de065de1b8e1327b",
+      "assets/Dockerfile.simple": "3aff7f2ce6b7b7a50a876d97dc89db10fa66ba591ee36694431c2d723cf8e60d",
+      "assets/compose-dev.yaml": "ff7265593ccbac9669448a0a1ac81e84ba30ec6b133d39137a42bb42901cdd1e",
+      "assets/dockerignore-example": "7e7794ca86a6ff6e8205fa693cdaa1182d7d6821c10152657be51a1b0be2a9e1",
+      "checks/verification.md": "b7c812a8c9a69436eb3ff42bcbb23300bd4cf79b1324172c23cc2c48e9f22b85",
+      "references/project-structure.md": "bded6f4d097be5dbb622cf4b89a69793063a0ab505dd1c46ad4e01fe2ea66f5a",
+      "scripts/verify-setup.sh": "a27fa1f6f44784957575e7d690e0ca2adf1003d6dcb5e2fd168a8451b4c153f5",
+      "skill.yaml": "52a7ba38eb36dce17c5bfe1760f35affde000da82ab51b3e2ce851486c4cacf7"
+    },
+    "docker-sandboxes-env": {
+      "agents/openai.yaml": "073fd1857e8c766e2e48e0196b34c7748b861238fb615a2e5084ef204d35572c",
+      "assets/sbxenv.yaml": "cca8be5baeed154c2d4beae12e40ef4eb495669fd746a15e388bda923442e27b",
+      "checks/verification.md": "89bfdb91cba19f7b6e857124ff47e0cc190588b657b9c8d9d4f855b462e99816",
+      "references/env-schema-fields.md": "086a7c8be8bb70ca768deb85be8280d20db486de2bfac17ee05e3dab509f5dc3",
+      "references/sources.md": "68367eaf70d16a60ac2721c711d28ffd2b240c55ca90bfa0d1d70546a1993dcd",
+      "skill.yaml": "9a64ad717b24b2c729505d8431588074f4680acd0a82d510bd5114e649beedaf"
+    },
+    "docker-sandboxes-kits": {
+      "agents/openai.yaml": "1ffe3f39733ee351362b0001b302577a919551275277f79808f5095da69e21d6",
+      "assets/spec-mixin.yaml": "04e7ad614646b62d50660451805c4dfd3d0e4bbc16012e941cd1cfc7ae4edc72",
+      "assets/spec-sandbox.yaml": "98699ee671e2560527a8862c505f1c5dfed8edc66c000c6fd21d27bc07664e3a",
+      "checks/verification.md": "e3d6121048b18e459f24b400975ca6d55a89ad2b21b22cf9340e8cf11b77326e",
+      "references/kit-distribution-commands.md": "9f12acf59c6c83550a0fd696462c59ac64b92362718c0268744b0bb31819fb55",
+      "references/sources.md": "ad4973b6b7e10bb012e2af1b848cab1c99f8cb8b7d695172f30434c6f5e8016a",
+      "references/spec-v2-fields.md": "0fc1a30b49b309456f1212316016a03949c401f4fe8b41c4c6df2e1cdb88df21",
+      "skill.yaml": "99fceac3195b14c1e196a3856ad97fdd255fbb6c73e7c81772dc8c503759a6d8"
+    },
+    "docker-sandboxes-lifecycle": {
+      "agents/openai.yaml": "7504f9cb364cf7c7324b3989fa1c28e783b4ac1f2acd36169061ecb83ebac5a6",
+      "checks/verification.md": "6c282b86596db2547bb87f409c161f9b3b805051308b5a957d7e8817ea98cd89",
+      "references/sources.md": "86661d34ce67e15354dfcb34574166d2acb76613badf8677b152e371cc0d9be3",
+      "skill.yaml": "6d2a3666dcb08453b302b3afc3decb778a1f07a6cc7318afc578499548adfb74"
+    },
+    "docker-sandboxes-network-credentials": {
+      "agents/openai.yaml": "3c404432406886ca13675ecbebf886f538ed82918d15df9dcc8d91ead0673527",
+      "checks/verification.md": "92f2e8afbcf6477c49ae74e0de10f0baa5ce616ae660b293c440f654a5535371",
+      "references/sources.md": "dbfa7b31f593804ea438d384e3edf7e9771c3619dc1e585f68a57e48525c7205",
+      "skill.yaml": "6a3dc1f3dac85c8de6a1e42d242e76709ed75c7865fcc54345a4dd37004e7a1d"
+    }
+  }
+}
