@@ -81,7 +81,13 @@ it('reads topics only when needed and shares one lookup across clarification, ra
 
   await send('ambiguous', 'Stop');
   expect(lookup).toHaveBeenCalledTimes(1);
-  expect(await root.events()).toContainEqual(expect.objectContaining({ kind: 'chat_pending', turnId: 'ambiguous', clarify: expect.anything() }));
+  expect(await root.events()).toContainEqual(
+    expect.objectContaining({
+      kind: 'chat_pending',
+      turnId: 'ambiguous',
+      clarify: expect.objectContaining({ prompt: 'Which request should I stop?', labels: [expect.any(String), expect.any(String)] }),
+    }),
+  );
   lookup.mockClear();
   // A question is not a choice, so this also falls through to ranking.
   await send('targeted', 'Stop apples?');
@@ -189,7 +195,7 @@ it('persists provider throttling and frees capacity until the retry', async () =
   expect((await root.events()).filter((e) => e.kind === 'turn_ended').map((e) => e.turnId)).toEqual(['quick', 'limited']);
 });
 
-it('resolves a clarification by name and keeps Stop scoped to the original request and its queue', async () => {
+it.each(['apples', 'B', '2'])('resolves a clarification with %s and keeps Stop scoped to the original request and its queue', async (choice) => {
   const { api } = await startInProcess(makeHome());
   const root = (await enlist(api, 'Ember')).Ember!;
   const { send, done } = client(api, root);
@@ -199,7 +205,7 @@ it('resolves a clarification by name and keeps Stop scoped to the original reque
   const start = (await root.events()).find((e) => e.kind === 'turn_started' && e.turnId === 'first')!;
   await send('later', 'Do more', start.seq);
   await send('stop', 'Stop');
-  await send('choice', 'apples');
+  await send('choice', choice);
   await done('first');
   const events = await root.events();
   expect(events).toContainEqual(expect.objectContaining({ kind: 'chat_cancel', turnId: 'later' }));

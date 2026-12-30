@@ -5,7 +5,8 @@ import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionI
 import type { IconName } from "../../lib/icon-paths";
 import { cx } from "../../lib/cx";
 import { toast } from "../../ui/overlay-state";
-import { core } from "../../ui/session";
+import { chooseRequest } from "../../ui/actions";
+import { core, pendingClarification, useItems } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { Icon } from "../Icon";
@@ -51,6 +52,25 @@ export const Fold = ({ open, children }: { open: boolean; children: ReactNode })
 );
 
 const Chip = ({ at }: { at: number }) => <span className="chip">{LETTERS[at]}</span>;
+
+export function ClarificationCard({ botId, id, prompt, labels }: {
+  botId: string; id: string; prompt: string; labels: readonly string[];
+}) {
+  const open = pendingClarification(useItems(botId)) === id;
+  return (
+    <section className="card question clarification" data-state={open ? "open" : "skipped"} aria-label={prompt}>
+      <h3 className="card-title">{prompt}</h3>
+      <div className="options">
+        {labels.map((label, i) => (
+          <button key={i} className="option" disabled={!open} onClick={() => chooseRequest(botId, id, i)}>
+            <Chip at={i} />
+            <span className="option-label">{label}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function QuestionCard({ botId, item }: CardProps<QuestionItem>) {
   const { title, subtitle, options, multi, other, state, answer = [], otherText = "" } = item;

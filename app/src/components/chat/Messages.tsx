@@ -19,7 +19,7 @@ import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
 import { QuestionCardView } from "../question-card/QuestionCardView";
-import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
+import { ApprovalCard, ClarificationCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
 import { PageCard } from "../pages/PageCard";
 import { closePage } from "../pages/state";
@@ -221,7 +221,7 @@ function MessageActions({ item, botId }: { item: Said; botId: string }) {
 export function Content({ item, botId }: { item: Said; botId: string }) {
   switch (item.kind) {
     case "text":
-      return <Bubble item={item} />;
+      return item.clarification ? <ClarificationCard botId={botId} id={item.id} {...item.clarification} /> : <Bubble item={item} />;
     case "question":
       return item.card ? <QuestionCardView card={item.card} botId={botId} /> : <QuestionCard item={item} botId={botId} />;
     case "tool":

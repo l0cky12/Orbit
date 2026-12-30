@@ -357,6 +357,11 @@ const itemsIn = (world: World, id: string) => {
   const conversation = world.conversations[id];
   return conversation?.phase === "ready" ? conversation.items : NO_ITEMS;
 };
+export function pendingClarification(items: readonly Item[]) {
+  const last = items.findLast(item => item.kind === "text" && (item.from === "user" || item.clarification));
+  return last?.kind === "text" && last.clarification ? last.id : undefined;
+}
+
 export const itemsOf = (id: string) => itemsIn(core.snapshot(), id);
 export const useItems = (id: string) => useWorld((world) => itemsIn(world, id));
 
