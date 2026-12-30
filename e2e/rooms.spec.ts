@@ -32,7 +32,13 @@ test("room sends overlap and a failed send can be retried without losing the nex
   } finally {
     first.resolve();
   }
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await page.locator('[data-room="test-room"]').click();
+  await expect(retry).toBeVisible();
+  expect(posts).toHaveLength(2);
+  await retry.click();
   await expect.poll(() => posts.length).toBe(3);
   expect(posts[2]).toEqual(posts[0]);
   expect(posts[1]?.id).not.toBe(posts[0]?.id);
@@ -112,4 +118,44 @@ test("the room follows a reply that arrives while it still scrolls to the messag
   messages.push(line(32, "note", "Research is done."));
   await expect(page.getByText("Research is done.")).toBeAttached();
   await expect(page.getByText("Research is done.")).not.toBeInViewport();
+});
+
+test("room drafts survive reload, duplicate Bot names have separate mentions and Find searches the open room", async ({ page }) => {
+  const members = ["alpha", "beta"].map((id) => ({ id, name: "Atlas", sessionId: id, status: "idle" }));
+  const rooms = ["morning", "evening"].map((id) => ({ id, title: id, members, lastMessage: null, approvals: [], subagents: [] }));
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms } }));
+  for (const room of rooms) {
+    const messages = [{ id: "one", kind: "user", text: "forecast and forecast" }];
+    await page.route("**/v1/rooms/" + room.id, (route) => route.fulfill({ json: { room: { ...room, messages } } }));
+  }
+  await openApp(page, "/?demo&agentd");
+  const morning = page.locator('[data-room="morning"]');
+  const evening = page.locator('[data-room="evening"]');
+  const input = page.getByRole("textbox", { name: "Message the room" });
+  await morning.click();
+  await input.fill("@Atl");
+  await page.getByRole("option", { name: /Atlas.*beta/ }).click();
+  await expect(input).toHaveValue("@beta ");
+  await evening.click();
+  await input.fill("Rain ☂");
+  await page.reload();
+  await evening.click();
+  await expect(input).toHaveValue("Rain ☂");
+  await morning.click();
+  await expect(input).toHaveValue("@beta ");
+  await input.press("Control+f");
+  const find = page.locator("#find-input");
+  await find.fill("forecast");
+  await expect(page.locator("#find-count")).toHaveText("1/2");
+  await find.press("Enter");
+  await expect(page.locator("#find-count")).toHaveText("2/2");
+  await find.press("Shift+Enter");
+  await expect(page.locator("#find-count")).toHaveText("1/2");
+  await find.fill("unmatched");
+  await expect(page.locator("#find-count")).toHaveText("No matches");
+  await find.press("Escape");
+  await expect(input).toBeFocused();
+  await input.press("Control+f");
+  await evening.click();
+  await expect(find).toBeHidden();
 });

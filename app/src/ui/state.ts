@@ -96,6 +96,8 @@ export interface SavedView {
   readonly tab: Tab;
   readonly sort: Sort;
   readonly drafts: Readonly<Record<string, string>>;
+  readonly roomDrafts?: Readonly<Record<string, string>>;
+  readonly roomOutbox?: readonly { roomId: string; id: string; text: string }[];
   readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
   readonly hiddenSuggestions: readonly string[];
   readonly sidebar?: SidebarLayout;
@@ -116,7 +118,7 @@ export interface View extends SavedView {
   readonly filter: Filter;
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
-  readonly replyTo: string | null;
+  readonly replyTargets: Readonly<Record<string, string>>;
   readonly recording: "simulated" | DictationPhase | "cleaning" | null;
   readonly voiceChat: { readonly botId: string; readonly mode: CallMode; readonly speech: SpeechProvider } | null;
   readonly callStatus: CallStatus | "";
@@ -156,14 +158,18 @@ export const freshChat = {
   filter: "all",
   expandedGroups: {},
   find: null,
-  replyTo: null,
   recording: null,
   reading: null,
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
-}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }) });
+  theme, compact, details, selected, tab, sort, drafts, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+}: View): SavedView => ({
+  theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
+  ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }),
+  ...(roomDrafts && Object.keys(roomDrafts).length && { roomDrafts }),
+  ...(roomOutbox?.length && { roomOutbox }),
+});
 
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
@@ -208,5 +214,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
   appliedChanges: list(text),
+  roomDrafts: record(text),
+  roomOutbox: list(object({ roomId: text, id: text, text }, {})),
   followUpAttempts: record(object({ id: text, sessionId: text, text }, {})),
 });

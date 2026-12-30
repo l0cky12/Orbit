@@ -35,6 +35,19 @@ describe('mentioned', () => {
 });
 
 describe.concurrent('a group room', () => {
+  it('rejects ambiguous names and routes an explicit selection to just that member', async ({ expect }) => {
+    const { api, room, bots } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PUT', '/v1/agents', { agents: Object.entries(bots).map(([name, { id }]) => ({
+      id: `bot-${name.toLowerCase()}`, name: name === 'Quill' ? 'PIP' : name, instructions: 'Respond', sessionId: id,
+    })) });
+    await expect(say(api, room, '@Pip hello')).rejects.toThrow(/More than one Bot/);
+    await expect(say(api, room, 'only @pip respond')).rejects.toThrow(/More than one Bot/);
+    await say(api, room, '@bot-quill hello');
+    const result = await quietRoom(api, room.id);
+    expect(result.messages.map(({ authorId }) => authorId)).toEqual([null, 'bot-quill']);
+    expect(mentioned('@bot-pip @bot-quill', result.members).map(({ id }) => id)).toEqual(['bot-pip', 'bot-quill']);
+  });
+
   it('lists current seats, last messages and request IDs in room order', async ({ expect }) => {
     const secret = 'room-secret-for-test';
     const { api, room, home } = await openRoom(new Cast(() => 'fine'), makeHome({}, { KEY: secret }));

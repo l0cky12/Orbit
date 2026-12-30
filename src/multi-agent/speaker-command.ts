@@ -38,6 +38,7 @@ function tokensOf(sentence: string, bots: readonly Named[]): string[] {
     .filter(({ word }) => word !== '')
     .sort((one, other) => other.word.length - one.word.length);
   const byWord = new Map(named.map(({ id, word }) => [word.toLowerCase(), id]));
+  for (const { id } of bots) byWord.set(id.toLowerCase(), id);
   const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_])@?(${named.map(({ word }) => escaped(word)).join('|')})(?![\p{L}\p{N}_])|[\p{L}\p{N}'_]+`, 'giu');
   return [...sentence.matchAll(pattern)].map(([token, name]) => (name === undefined ? token.toLowerCase() : `@${byWord.get(name.toLowerCase())}`));
 }

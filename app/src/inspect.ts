@@ -23,6 +23,9 @@ for (const key of Object.keys(view.get())) {
     set: (value: unknown) => view.set({ [key]: value }),
   });
 }
+Object.defineProperty(state, "replyTo", {
+  get: () => view.get().replyTargets[view.get().selected] ?? null,
+});
 Object.defineProperty(state, "status", {
   enumerable: true,
   get: () => core.inspect().status,

@@ -31,7 +31,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   assert.deepEqual(JSON.parse(disk.orbit), before);
 
   started = Promise.withResolvers();
-  view.set({ replyTo: "transient" });
+  view.set({ replyTargets: { [id]: "transient" } });
   await new Promise((resolve) => queueMicrotask(resolve));
   assert.equal(writes.length, 1);
 

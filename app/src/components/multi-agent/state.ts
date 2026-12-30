@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { createStore, useStore } from "../../lib/store";
 import { troubleOf } from "../../native/bridge";
+import { view } from "../../ui/session";
 import { toast } from "../../ui/overlay-state";
 import type { NoteItem, TextItem } from "../../core/types";
 import { client, isMissing, type RoomChange, type RoomMember, type RoomMessage, type RoomSummary, type RoomView, type Subagent } from "./client";
@@ -22,7 +23,25 @@ interface Team {
   readonly workers: Readonly<Record<string, readonly Subagent[]>>;
 }
 
-export const team = createStore<Team>({ drafts: new Map(), outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
+export const team = createStore<Team>({
+  drafts: new Map(Object.entries(view.get().roomDrafts ?? {})),
+  outgoing: (view.get().roomOutbox ?? []).map((post) => ({ ...post, error: "Delivery unconfirmed. Retry to check or send." })),
+  supported: client !== null, rooms: [], open: null, room: null, workers: {},
+});
+
+// Keep the original message id for a safe manual retry after a restart.
+let { drafts: previousDrafts, outgoing: previousOutgoing } = team.get();
+team.subscribe(() => {
+  const { drafts, outgoing } = team.get();
+  if (drafts === previousDrafts && outgoing === previousOutgoing) return;
+  previousDrafts = drafts;
+  previousOutgoing = outgoing;
+  view.set({
+    roomDrafts: Object.fromEntries(drafts),
+    roomOutbox: outgoing.map(({ roomId, id, text }) => ({ roomId, id, text })),
+  });
+});
+
 /** False in the simulated page and with an agentd that is older than rooms. */
 export const roomsWork = () => client !== null && team.get().supported;
 export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, select);
@@ -81,10 +100,10 @@ export async function refreshRooms() {
     if (mine === newestRooms && differs(rooms, team.get().rooms)) {
       const drafts = new Map(team.get().drafts);
       const remaining = new Set(rooms.map(({ id }) => id));
-      for (const { id } of team.get().rooms) {
+      for (const id of drafts.keys()) {
         if (!remaining.has(id)) drafts.delete(id);
       }
-      team.set({ rooms, drafts });
+      team.set({ rooms, drafts, outgoing: team.get().outgoing.filter((post) => remaining.has(post.roomId)) });
     }
   } catch (error) {
     if (isMissing(error)) team.set({ supported: false, rooms: [] });
@@ -147,17 +166,23 @@ export async function postMessage(roomId: string, text: string, retryId?: string
     dismissPost(id);
     if (team.get().open === roomId) void refreshRoom();
   } catch (error) {
-    team.set({ outgoing: team.get().outgoing.map((post) => post === sending ? { ...post, error: troubleOf(error) } : post) });
+    if (!team.get().outgoing.includes(sending)) return;
+    const reason = troubleOf(error);
+    team.set({ outgoing: team.get().outgoing.map((post) => post === sending ? { ...post, error: reason } : post) });
+    if (team.get().open === roomId) toast(reason);
   }
 }
 
 export function openRoom(id: string) {
   const { room } = team.get();
+  if (team.get().open !== id && view.get().find) view.set({ find: null });
   team.set({ open: id, room: room?.id === id ? room : null });
 }
 
 export function closeRoom() {
-  if (team.get().open !== null) team.set({ open: null, room: null });
+  if (team.get().open === null) return;
+  if (view.get().find) view.set({ find: null });
+  team.set({ open: null, room: null });
 }
 
 export async function makeRoom(title: string, members: readonly string[]) {

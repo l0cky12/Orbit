@@ -12,6 +12,8 @@ import { useSelection } from "../chat/use-selection";
 import { fitComposer } from "../chat/fit-composer";
 import { useFill } from "../chat/Chat";
 import { Content } from "../chat/Messages";
+import { Find } from "../chat/Find";
+import { useMatches } from "../chat/use-matches";
 import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
 import { openRoomMenu } from "../sidebar/menus";
 import { client, type Approval, type RoomGather, type RoomMember, type RoomView } from "./client";
@@ -249,14 +251,21 @@ function Outbox({ room }: { room: RoomView }) {
   );
 }
 
-function Mentions({ found, chosen, pick }: { found: readonly RoomMember[]; chosen: number; pick: (member: RoomMember) => void }) {
+function mentionName(member: RoomMember, members: readonly RoomMember[]) {
+  const name = member.name.trim();
+  const key = name.toLowerCase();
+  const ambiguous = members.some((other) => other.id !== member.id && (other.name.trim().toLowerCase() === key || other.id.toLowerCase() === key));
+  return ambiguous ? member.id : name;
+}
+
+function Mentions({ members, found, chosen, pick }: { members: readonly RoomMember[]; found: readonly RoomMember[]; chosen: number; pick: (member: RoomMember) => void }) {
   return (
     <div className="menu picker-menu slash-menu" onMouseDown={(event) => event.preventDefault()}>
       <div className="skill-options scrolls" id="mention-options" role="listbox" aria-label="Bots in this room">
         {found.map((member, at) => (
           <button type="button" className="palette-row" role="option" id={`mention-${member.id}`} tabIndex={-1} aria-selected={at === chosen} onClick={() => pick(member)} key={member.id}>
             <i><Face id={member.id} size="24px" /></i>
-            <span><b>{member.name}</b></span>
+            <span><b>{member.name}</b>{mentionName(member, members) === member.id && <small>@{member.id}</small>}</span>
           </button>
         ))}
       </div>
@@ -285,7 +294,7 @@ function RoomComposer({ room }: { room: RoomView }) {
   };
   const pick = (member: RoomMember) => {
     if (!mention) return;
-    const next = withMention(text, mention, member.name);
+    const next = withMention(text, mention, mentionName(member, room.members));
     setText(next.text);
     setMention(null);
     requestAnimationFrame(() => {
@@ -348,7 +357,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         }}
         onKeyDown={onKeyDown}
       />
-      {found.length > 0 && <Mentions found={found} chosen={at} pick={pick} />}
+      {found.length > 0 && <Mentions members={room.members} found={found} chosen={at} pick={pick} />}
       <span className="composer-swap">
         <button type="submit" className="composer-button is-fill send-button" aria-label="Send" disabled={!text.trim()}>
           <Icon name="arrowUp" size={16} />
@@ -372,12 +381,14 @@ export function RoomPane({ bot }: { bot: Bot }) {
       return item.kind === "note" ? { ...item, label: `${item.label} (${excerpt})` } : { ...item, replyTo: excerpt };
     });
   }, [room?.messages]);
+  const matches = useMatches(items);
   const working = room ? workingLine(room.members) : "";
   useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${room?.routing ?? false} ${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0} ${room?.gathers?.length ?? 0}` });
   const fill = useFill(bot);
   return (
     <main className="chat room-pane" id="chat" style={fill}>
       <Head room={room} />
+      <Find matches={matches} />
       <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
         <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Room conversation">
           {room ? <Timeline room={room} items={items} /> : <Loading label="Opening the room" bot={bot} />}
