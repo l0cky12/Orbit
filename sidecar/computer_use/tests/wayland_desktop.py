@@ -135,7 +135,7 @@ def exercise(person, picture=None):
         person("move")
         send(action=dict(kind="type", text="Discard this"))
         last = receive()["history"][-1]
-        assert "User took over" in last, last
+        assert last.startswith(("User took over", "Interrupted")), last
         print("ok   waits after the person moves the mouse", flush=True)
 
         control("reload")
@@ -152,7 +152,7 @@ def exercise(person, picture=None):
         person("x")
         person("ctrl+s")
         note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
-        assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
+        assert note.strip().endswith("x") and 0 < note.count("z") < 250 and "Discard" not in note, note
         print(f"ok   {note.count('z')} of 250 letters, then the person's own keys work", flush=True)
         if HYPRLAND:
             assert "emergency-stop" not in control("binds")

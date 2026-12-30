@@ -133,6 +133,7 @@ the end the person types and saves in the same window, which fails if a key is s
 | --- | --- | --- |
 | Hyprland 0.57.2, Lua configuration | Virtual machine with a virtio GPU | The machine's emulated keyboard and mouse |
 | Hyprland 0.53.3, `hyprland.conf` | Same | Same |
+| Sway 1.11 | Same | Same |
 | Sway 1.11 | Headless, two outputs, also in CI | A second set of virtual devices |
 
 Both Hyprland versions passed with one monitor, and with a second one at a negative position and scale 1.25.

@@ -371,8 +371,9 @@ class SwayStop(StopChannel):
         # Binding the same keys again replaces the binding, so this also repairs a reload.
         # A binding belongs to one mode. "resize" and the like need their own.
         mode = self.ipc.ask(self.ipc.STATE).get("name", "default")
+        # Sway handles most plugged-in keyboards a second time as one group, which it does not list.
         keyboards = {i["identifier"] for i in self.ipc.ask(self.ipc.INPUTS) if i.get("type") == "keyboard"}
-        for keyboard in keyboards:
+        for keyboard in keyboards | {"0:0:wlr_keyboard_group"}:
             self.bound.add((mode, keyboard))
             if not self._each(mode, keyboard, "bindsym --no-repeat --no-warn", f" nop {SHORTCUT_ARG}"):
                 raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
