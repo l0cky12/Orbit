@@ -78,24 +78,21 @@ if __name__ == "__main__":
         subprocess.run(["xdotool", "mousemove", "370", "350"], check=True)
     ui.wait(0.5)
     if ui.hands_free:
-        assert ui.state == "paused"
-        assert ui.status.get_visible_child().get_text() == "Paused"
-        assert ui.pause_button.get_accessible().get_name() == "Pause"
-        assert ui.resume_button.get_accessible().get_name() == "Resume"
-        ui.resume_button.clicked()
-        assert ui.status.get_visible_child().get_text() == "Hands-free"
+        assert ui.touched is None, "Moving the mouse must not interrupt"
+        assert not ui.checkpoint()
+        assert [b.get_accessible().get_name() for b in ui.buttons] == ["Stop"]
         _, left, top = ui.window.get_window().get_origin()
         width, height = ui.window.get_size()
         assert abs(left + width / 2 - 450) <= 1 and 370 < top < 740 - height
-        x, y = ui.pause_button.translate_coordinates(ui.window, 10, 10)
-        subprocess.run(["xdotool", "mousemove", str(left + x), str(top + y)], check=True)
+        subprocess.run(["xdotool", "mousemove", "20", "20", "click", "1"], check=True)
         ui.wait(0.2)
-        assert ui.state == "paused"
-        assert ui.pause_button.translate_coordinates(ui.window, 10, 10) == (x, y)
-        subprocess.run(["xdotool", "click", "1"], check=True)
-        ui.wait(0.2)
-        assert ui.state == "paused"
-        ui.resume_button.clicked()
+        assert ui.touched is not None, "A click must be noticed"
+        assert ui.checkpoint() and not ui.checkpoint()
+        # A long drag: the bot waits for the drop and one quiet second.
+        subprocess.Popen(["xdotool", "mousedown", "1", "sleep", "1.6", "mouseup", "1"])
+        start = time.monotonic()
+        ui.wait(0.3)
+        assert ui.checkpoint() and time.monotonic() - start > 2.4, "The bot resumed during a drag"
     actions = iter([dict(kind="click", x=0.355, y=0.432), dict(kind="key", keys=["space"])])
     def plan(observation):
         if len(observation['history']) == 2:

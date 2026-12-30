@@ -4,6 +4,7 @@ import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actio
 import { useChoice } from "../../ui/models";
 import { build } from "../../ui/build";
 import { openComputerUse } from "../../ui/computer-use";
+import { isNative, isWindows } from "../../native/bridge";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, currentBot, itemsOf, native, patchReply, routineSuggestions, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
@@ -144,15 +145,14 @@ function ComputerUseNote() {
 }
 
 export function openComposerMenu(anchor: HTMLElement, botId: string) {
-  const { notes, openQuickChat } = build;
+  const { notes } = build;
   openMenu(anchor, [
     { label: "Attach files", value: "100 MB", icon: "paperclip", run: () => pickFiles("files") },
-    { label: "Select Office text", icon: "page", run: () => pickFiles("excerpts") },
-    openQuickChat
-      ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
-      : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
-    { label: "Start Computer Use", value: "Full desktop", icon: "pointer", run: () => void openComputerUse("desktop", botId) },
-    { body: <ComputerUseNote /> },
+    // Windows starts Computer Use from a plain chat message. Linux has no such route yet.
+    ...(isNative && !isWindows() ? [
+      { label: "Start Computer Use", value: "Full desktop", icon: "pointer" as const, run: () => void openComputerUse("desktop", botId) },
+      { body: <ComputerUseNote /> },
+    ] : []),
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 284, className: "composer-menu" });

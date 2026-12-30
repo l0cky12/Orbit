@@ -34,6 +34,15 @@ class WindowsChat(unittest.TestCase):
         vars(desktop).update(fields)
         return desktop
 
+    def test_only_escape_from_the_keyboard_of_the_user_stops(self):
+        def packet(key, message=0x100, tag=0):
+            return [1, 40, 0, 0, 0, 0, 1, key << 16, message, tag, 0, 0]
+        self.assertTrue(windows.is_user_escape(packet(27)))
+        self.assertTrue(windows.is_user_escape(packet(27, 0x104)))
+        self.assertFalse(windows.is_user_escape(packet(27, tag=windows.INPUT_TAG)))  # The bot closes a dialog.
+        self.assertFalse(windows.is_user_escape(packet(27, 0x101)))  # Released, from before the session.
+        self.assertFalse(windows.is_user_escape(packet(65)))
+
     def test_existing_window_is_not_launched(self):
         self.assertEqual(self.resolve(lambda: [self.window]), self.window[0])
         self.open.assert_not_called()

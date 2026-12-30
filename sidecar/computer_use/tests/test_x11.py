@@ -26,6 +26,7 @@ from x11 import X11, X11Error, X11Interrupted  # noqa: E402
 pytestmark = pytest.mark.skipif(not S.tools_available(), reason="needs Xvfb, openbox and xdotool")
 
 W, H = 1280, 800
+PURPLE = (138, 66, 255)
 INPUT_EVENTS = ("press", "release", "motion", "key")
 
 
@@ -242,7 +243,7 @@ def test_desktop_outline_preserves_focus_and_pointer_input(stage):
         focus = x.d.get_input_focus().focus
         x.show_desktop_border()
         frame = x.capture()
-        assert all(rgb(frame, point) == (37, 131, 255) for point in points)
+        assert all(rgb(frame, point) == PURPLE for point in points)
         assert x.d.get_input_focus().focus == focus
         assert x.root.query_pointer().child == child
         x.perform({"kind": "click", **norm(gx + 50, gy + 40)})
@@ -263,26 +264,69 @@ def test_outline_passes_edge_clicks_and_follows_resize():
             server.run("xrandr", "--output", "screen", "--off", "--fb", "1024x768", check=True)
             after = x.capture()
             assert before.size == (W, H) and after.size == (1024, 768)
-            assert rgb(after, (1023, 400)) == rgb(after, (500, 767)) == (37, 131, 255)
+            assert rgb(after, (1023, 400)) == rgb(after, (500, 767)) == PURPLE
 
 
 @pytest.mark.skipif(not shutil.which("xcompmgr"), reason="needs an X11 compositor")
-def test_outline_blends_into_live_content_within_24_pixels():
+def test_outline_fades_out_over_live_content():
     with S.Server(wm=False) as server:
         compositor = server.spawn("xcompmgr", "-n")
         with desk(server) as x:
             S.Server._wait(lambda: x.d.get_selection_owner(x.atoms("_NET_WM_CM_S0")))
             server.probe(x=0, y=100)
             x.show_desktop_border()
-            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == (37, 131, 255))
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == PURPLE)
             frame = x.capture()
-            blue = [rgb(frame, (i, 140))[2] for i in range(3, 25)]
-            assert all(a > b for a, b in zip(blue, blue[1:]))
-            assert rgb(frame, (24, 140)) == S.RED
+            blue = [rgb(frame, (i, 140))[2] for i in range(4, 129)]
+            assert all(a >= b for a, b in zip(blue, blue[1:]))
+            assert blue[0] > 100 and 10 < blue[44] < 60
+            assert rgb(frame, (128, 140)) == S.RED
+            x.fade(0.5)
+            S.Server._wait(lambda: 100 < rgb(x.capture(), (0, 140))[2] < 155)
+            x.fade(1)
             compositor.terminate()
             compositor.wait(timeout=3)
-            S.Server._wait(lambda: rgb(x.capture(), (6, 140)) == S.RED)
-            assert rgb(x.capture(), (0, 140)) == (37, 131, 255)
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == PURPLE)
+            assert rgb(x.capture(), (12, 140)) == S.RED
+            x.fade(0)
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == S.RED)
+
+
+def test_chosen_color_reaches_the_outline_and_pointer(stage):
+    with desk(stage) as x:
+        x.color = "#ff3b30"
+        x.show_desktop_border()
+        assert rgb(x.capture(), (0, H // 2)) == (255, 59, 48)
+        x.perform({"kind": "move", **norm(500, 300)})
+        x._pointer.d.xfixes_query_version()
+        assert 0xFFFF3B30 in x._pointer.d.xfixes_get_cursor_image(x._pointer.root).cursor_image
+
+
+def test_hands_free_ignores_mouse_motion_but_not_clicks_or_keys(stage):
+    probe = stage.probe()
+    probe.focus()
+    with desk(stage) as x:
+        x.ignore_motion = True
+        stage.run("xdotool", "mousemove", "300", "300", "mousemove", "340", "360", check=True)
+        time.sleep(0.3)
+        assert x.interrupted() is None
+        for event in (("click", "1"), ("click", "4"), ("key", "a")):
+            stage.run("xdotool", *event, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")
+            time.sleep(0.1)
+            x.reset()
+            assert x.interrupted() is None
+        for down, up in ((("mousedown", "1"), ("mouseup", "1")), (("keydown", "Control_L"), ("keyup", "Control_L"))):
+            stage.run("xdotool", *down, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")
+            x.reset()
+            assert x.interrupted() == "pause", f"{down} is still held"
+            x.reset()
+            stage.run("xdotool", *up, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")  # A drop can change the screen.
+            time.sleep(0.1)
+            x.reset()
+            assert x.interrupted() is None
 
 
 def test_desktop_capture_covers_every_monitor():
@@ -322,9 +366,9 @@ def test_desktop_pointer_actions_reach_the_app(stage):
         x._pointer.d.xfixes_query_version()
         sprite = x._pointer.d.xfixes_get_cursor_image(x._pointer.root)
         assert (sprite.x, sprite.y) == (gx + 50, gy + 40)
-        assert 0xFF8234FF in sprite.cursor_image
+        assert 0xFF8A42FF in sprite.cursor_image
         x.d.xfixes_query_version()
-        assert 0xFF8234FF not in x.d.xfixes_get_cursor_image(x.root).cursor_image
+        assert 0xFF8A42FF not in x.d.xfixes_get_cursor_image(x.root).cursor_image
 
         p.clear()
         x.perform({"kind": "rightClick", **norm(gx + 60, gy + 70)})

@@ -11,6 +11,7 @@ import { isMainWindow } from "../native/documents";
 import { isInterviewing } from "./interview";
 import { currentChoice, findModel, needsProviders, providers } from "./models";
 import { toast } from "./overlay-state";
+import { COMPUTER_USE_COLOR } from "./state";
 import { changingChat, chatChange, core, currentBot, itemsOf, mode, patchReply, view } from "./session";
 
 export const desktopChat = createStore<{ request: DesktopRequest | null }>({ request: null });
@@ -125,7 +126,7 @@ export function offerDesktop(bot: Bot, text: string) {
       if (!session?.sessionId) throw new Error("Could not confirm the original chat. Nothing started.");
       return { selection: selected, sessionId: session.sessionId };
     },
-    start: (selection, sessionId) => shell.startComputerUse(goal, selection, true,
+    start: (selection, sessionId) => shell.startComputerUse(goal, selection, true, view.get().prefs.computerUseColor ?? COMPUTER_USE_COLOR,
       {
         botId, requestId: id, sessionId, ...(route.program && { target: route.program }), ...(route.browser && { browser: route.browser }),
       }),

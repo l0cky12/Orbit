@@ -41,6 +41,7 @@ def run(backend, ui, goal, scope, plan, controls):
     previous = None
     repeats = 0
     unsent = 0
+    ending = None
     try:
         for _ in range(32):
             try:
@@ -63,6 +64,7 @@ def run(backend, ui, goal, scope, plan, controls):
                     ui.wait(1)
                     continue
                 if kind == "stop":
+                    ending = "Stopped"
                     return "Stopped. " + action["message"]
                 if kind == "focus":
                     index = action.get("app")
@@ -71,8 +73,10 @@ def run(backend, ui, goal, scope, plan, controls):
                     target = apps[index - 1]
                     action = dict(kind="focus", app=index, title=target[1][:160])
                 if action == previous and kind in ("type", "key", "click", "doubleClick", "rightClick", "drag"):
+                    ending = "Stopped"
                     return "Stopped before repeating input. Check the application."
                 if action == previous and repeats >= 1:
+                    ending = "Stopped"
                     return "Stopped after two identical actions. Check the application."
                 if kind != "done":
                     ui.approve(action, frame)
@@ -89,9 +93,11 @@ def run(backend, ui, goal, scope, plan, controls):
                 if hasattr(backend, "verify_action"):
                     backend.verify_action(action)
                 if kind == "done":
+                    ending = "Done"
                     return "Model report: " + action["message"]
                 repeats = repeats + 1 if action == previous else 0
                 previous = action
+                ui.announce(action)
                 if kind == "focus":
                     if target not in backend.apps():
                         history.append("The application changed. Nothing was sent.")
@@ -120,10 +126,24 @@ def run(backend, ui, goal, scope, plan, controls):
                 if reason not in ("pause", "stale"):
                     raise
                 history.append("Interrupted. Check what actually happened before continuing.")
+                # Part of a text may have arrived. Typing it again could double it.
+                if previous and previous["kind"] != "type":
+                    previous = None
                 ui.wait(0.25)
+        ending = "Stopped"
         return "Stopped at the 32 step limit. Check the application."
+    except Stopped:
+        ending = "Stopped"
+        raise
     finally:
-        backend.close()
+        # No input follows this point. A failed goodbye must not hide the result.
+        try:
+            if ending:
+                ui.finish(ending)
+        except Exception:
+            pass
+        finally:
+            backend.close()
 
 
 def visible_controls(size):

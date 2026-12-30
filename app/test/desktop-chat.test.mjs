@@ -196,6 +196,7 @@ test("one Enter starts the task without a confirmation, a second one does nothin
   assert.equal(calls[0].chat.botId, botId);
   assert.deepEqual(calls[0].chat.browser, { name: "Helium", url: "https://www.youtube.com/" });
   assert.equal(calls[0].directDesktop, true);
+  assert.equal(calls[0].color, "#8a42ff");
   assert.equal(view.get().drafts[botId], "");
   assert.match(view.get().desktopReports[botId].at(-1).answer, /Model report: Found/);
   assert.deepEqual(sends, []);

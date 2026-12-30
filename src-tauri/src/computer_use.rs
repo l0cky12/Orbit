@@ -52,6 +52,7 @@ pub async fn start(
     selection: Selection,
     direct_desktop: bool,
     chat: Option<ChatTask>,
+    color: String,
 ) -> Result<String, ApiError> {
     let mut used = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     client.require_local_controller()?;
@@ -71,7 +72,7 @@ pub async fn start(
     if direct_desktop || cfg!(windows) {
         window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
-    let result = run(client, draft, selection, direct_desktop, chat, browser).await;
+    let result = run(client, draft, selection, direct_desktop, chat, browser, color).await;
     if direct_desktop || cfg!(windows) {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
@@ -107,6 +108,7 @@ async fn run(
     direct_desktop: bool,
     chat: Option<ChatTask>,
     browser: Option<Browser>,
+    color: String,
 ) -> Result<String, ApiError> {
     if let Some(task) = &chat {
         if !client.box_placement().await?.runs_locally(&task.bot_id) {
@@ -144,7 +146,7 @@ async fn run(
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
     let mut page_url = chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone());
-    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop,
+    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color,
         "chat": chat.is_some(), "target": chat.as_ref().and_then(|task| task.target.as_deref()),
         "browser": browser.as_ref().map(|browser| json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() })) });
     input.write_all(format!("{setup}\n").as_bytes()).await?;
@@ -205,6 +207,7 @@ mod tests {
 
 const SOURCES: &[(&str, &str)] = &[
     ("controller.py", include_str!("../../sidecar/computer_use/controller.py")),
+    ("overlay.py", include_str!("../../sidecar/computer_use/overlay.py")),
     #[cfg(windows)]
     ("windows.py", include_str!("../../sidecar/computer_use/windows.py")),
     #[cfg(windows)]

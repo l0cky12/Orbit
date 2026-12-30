@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -35,12 +35,20 @@ class Surface:
 class Supervisor:
     def __init__(self):
         self.review = []
+        self.announced = []
+        self.ending = None
 
     def checkpoint(self):
         return False
 
     def approve(self, action, frame):
         self.review.append(action)
+
+    def announce(self, action):
+        self.announced.append(action["kind"])
+
+    def finish(self, word):
+        self.ending = word
 
     def wait(self, seconds):
         pass
@@ -122,6 +130,31 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(Image.open(io.BytesIO(base64.b64decode(data))).getpixel((100, 100))[1], 128)
         self.assertEqual(json.loads(self.requests[-1]["history"][0]), self.click)
 
+    def test_ending_is_shown_while_the_controls_still_exist(self):
+        seen = []
+        self.ui.finish = lambda word: seen.append((word, self.surface.closed))
+        for action, word in ((self.done, "Done"), (dict(kind="stop", message="No"), "Stopped")):
+            self.surface.closed = False
+            self.requests.clear()
+            self.play(action)
+            self.assertEqual(seen.pop(), (word, False))
+            self.assertTrue(self.surface.closed)
+
+    def test_failure_is_not_shown_as_done_and_a_failed_goodbye_still_reports(self):
+        self.surface.perform = Mock(side_effect=RuntimeError("Broken"))
+        with self.assertRaisesRegex(RuntimeError, "Broken"):
+            self.play(self.click)
+        self.assertIsNone(self.ui.ending)
+        self.requests.clear()
+        self.ui.finish = Mock(side_effect=RuntimeError("No display"))
+        self.assertIn("Green", self.play(self.done))
+        self.assertTrue(self.surface.closed)
+
+    def test_desktop_announces_only_what_it_performs(self):
+        self.surface.apps = lambda: []
+        self.play(self.click, self.done, scope="desktop")
+        self.assertEqual(self.ui.announced, ["click"])
+
     def test_target_moves_during_approval(self):
         self.ui.approve = lambda *_: self.surface.frame.putpixel((100, 100), (0, 0, 0))
         self.play(self.click, self.done)
@@ -171,6 +204,25 @@ class ControllerTest(unittest.TestCase):
         self.surface.perform = interrupted
         self.assertIn("Green", self.play(self.click, self.done))
         self.assertIn("Interrupted", self.requests[-1]["history"][0])
+
+    def test_after_the_user_interferes_a_click_can_be_repeated_but_a_text_cannot(self):
+        class Interrupted(RuntimeError):
+            reason = "pause"
+
+        def interrupted_once(perform):
+            def attempt(action):
+                self.surface.perform = perform
+                raise Interrupted()
+            return attempt
+
+        self.surface.perform = interrupted_once(self.surface.perform)
+        self.assertIn("Green", self.play(self.click, self.click, self.done))
+        self.assertEqual(self.surface.actions, [self.click])
+        self.requests.clear()
+        self.surface.perform = interrupted_once(self.surface.perform)
+        typing = dict(kind="type", text="hello")
+        self.assertIn("before repeating", self.play(typing, typing))
+        self.assertEqual(self.surface.actions, [self.click])
 
     def test_unrelated_animation_does_not_block_pointer(self):
         before = self.surface.capture()

@@ -64,7 +64,7 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
 In the main window, choose **+** and **Attach files**, or drop files on the chat. You can attach up to ten nonempty files of any type, up to 100 MB each. Skydocked copies each whole file to the Bot's workspace when you attach it. The Bot's tools and model determine which files it can read.
 
-Whole Office files can include hidden sheets, comments, and notes. To share only selected text, choose **+** and **Select Office text**. Pick a DOCX, XLSX, or PPTX, open it above the message field, and choose the excerpts. Select **Apply selection** before sending. The original stays on your device.
+Whole Office files can include hidden sheets, comments, and notes. Attach a cleaned copy when that matters.
 
 ## Use multiple model accounts
 
@@ -76,7 +76,7 @@ Additional API keys are stored in the private, unencrypted `secrets.json` in the
 
 ## Control a local desktop
 
-Choose a vision model, close private content on every monitor and type a task in chat. On Linux X11 and [experimental Windows](docs/windows.md#computer-use), **Start Computer Use** in the composer menu immediately gives the bot hands-free control of the full desktop for one session. Its purple pointer moves independently of yours. Moving your mouse pauses the session. The model receives screenshots of all monitors and open window titles so it can switch between apps. Use **Pause** or **Stop** at any time.
+Choose a vision model, close private content on every monitor and type a task in chat. On [experimental Windows](docs/windows.md#computer-use), send a task such as “open x.com and click Following” and it starts at once in a new browser tab. On Linux X11, **Start Computer Use** in the composer menu immediately gives the bot hands-free control of the full desktop for one session. Its own pointer moves independently of yours, and the session ends when the task is done. If you click or type, the bot waits until you stop and looks at the screen again. A browser task on Windows shares only that browser window. In a full desktop session the model receives screenshots of all monitors and open window titles so it can switch between apps. Press **Stop** at any time, or **Esc** on Windows. Change the color of the border and the pointer in **Settings → Computer Use**.
 
 For per-input review or, on Linux, a single Chrome tab or X11 window, use **Settings → Computer Use → Open Computer Use**. [Setup, privacy and test recording](docs/computer-use/README.md)
 

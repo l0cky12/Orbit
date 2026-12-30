@@ -100,7 +100,7 @@ function DesktopDecision({ botId }: { botId: string }) {
     {phase === "driver" ? <>
       <p>This build cannot invoke $cua-driver. No action was taken.</p>
       <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
-    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Stop with Ctrl+Alt+Escape.` : `Starting Computer Use in ${where}…`}</p>}
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
     {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
   </div>;
 }

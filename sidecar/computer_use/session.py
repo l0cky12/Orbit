@@ -9,9 +9,11 @@ import time
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import GdkPixbuf, GLib, Gtk
+gi.require_version("Pango", "1.0")
+from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 from PIL import ImageDraw
 
+from . import overlay
 from .controller import Stopped, run, visible_controls
 from .tab import Tab, TabInterrupted
 
@@ -94,9 +96,10 @@ def setup(draft, selection, direct_desktop=False):
         elif wayland:
             hint.set_text("On Wayland, desktop control moves your mouse. You approve each input.")
         else:
-            hint.set_text("Skydocked uses a separate purple pointer. With review, you approve each input. "
+            hint.set_text("Skydocked uses its own pointer. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type "
-                          "in any app without asking again this session. Stay nearby. Ctrl+Alt+Escape stops control.")
+                          "in any app without asking again this session. It keeps going when you move your mouse. "
+                          "Stay nearby. Ctrl+Alt+Escape stops control.")
         ready()
 
     goal.connect("changed", ready)
@@ -148,45 +151,47 @@ def describe(action):
 
 
 STRIP_STYLE = b"""
-#controls { background: #141923; border: 1px solid #424b5b; }
-#controls.round { border-radius: 24px; }
-#controls label { color: #f5f7fc; font-weight: 600; }
-#controls #status { margin: 0 6px 0 2px; }
-#controls #light { min-width: 8px; min-height: 8px; margin: 0 6px 0 10px;
-    background: #54acff; border-radius: 50%; box-shadow: 0 0 0 4px #223954; }
-#controls.paused #light { background: #ffbf56; box-shadow: 0 0 0 4px #493926; }
-#controls separator { background: #3a424f; margin: 6px 3px; min-width: 1px; }
-#controls button { background: transparent; border: 0; border-radius: 18px;
-    padding: 0; min-width: 34px; min-height: 34px; color: #f5f7fc; box-shadow: none; }
-#controls button:hover { background: #323c4b; }
-#controls button:disabled { background: transparent; color: #657083; }
-#controls #stop { background: #b92f42; padding: 0 14px 0 11px; margin-left: 4px; }
-#controls #stop:hover { background: #d53b50; }
-#controls #stop label { text-shadow: none; }
+#controls { background: #17181c; border: 1px solid #3a3c43; }
+#controls.round { border-radius: 19px; }
+#controls label { color: #f5f6f8; font: 600 13px "Inter", "Cantarell", "Noto Sans", sans-serif; }
+#controls #status { margin: 0 6px 0 9px; }
+#controls button { background: #3e3f44; border: 0; border-radius: 14px; margin: 0 4px 0 0;
+    padding: 0; min-width: 28px; min-height: 28px; box-shadow: none; }
+#controls button:hover { background: #5b5d65; }
+#controls button:disabled { background: transparent; opacity: 0.4; }
 """
 
 
-def control_button(box, name, icon, action):
-    widget = button(box, name, action)
-    if not Gtk.IconTheme.get_default().has_icon(icon):
-        return widget
-    widget.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+def picture(image):
+    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(image.tobytes()), GdkPixbuf.Colorspace.RGB,
+                                           image.mode == "RGBA", 8, image.width, image.height,
+                                           image.width * len(image.mode))
+
+
+def control_button(box, name, action):
+    widget = Gtk.Button(valign=Gtk.Align.CENTER)
+    widget.connect("clicked", lambda *_: action())
+    widget.set_image(Gtk.Image.new_from_pixbuf(picture(overlay.glyph(name))))
     widget.set_always_show_image(True)
-    if name != "Stop":
-        widget.set_label("")
-        widget.set_tooltip_text(name)
-        widget.get_accessible().set_name(name)
+    widget.set_tooltip_text(name)
+    widget.get_accessible().set_name(name)
+    box.pack_start(widget, False, False, 0)
     return widget
 
 
 class Monitor:
-    def __init__(self, backend, scope, *, hands_free=False):
+    def __init__(self, backend, scope, *, hands_free=False, color=overlay.DEFAULT_COLOR):
         self.backend = backend
         self.hands_free = hands_free and scope == "desktop"
+        self.color = color
         self.parent = os.getppid()
         self.state = "active"
         self.tab_paused = False
+        self.touched = None  # Hands-free: when the user last clicked or typed.
+        if self.hands_free:
+            backend.ignore_motion = True
         if scope == "desktop" and hasattr(backend, "show_desktop_border"):
+            backend.color = color
             backend.show_desktop_border()
         self.window = Gtk.Window(title="Skydocked Computer Use")
         self.window.set_keep_above(True)
@@ -204,22 +209,32 @@ class Monitor:
         Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.window.connect("destroy", lambda *_: Gtk.StyleContext.remove_provider_for_screen(screen, style))
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
-        box = Gtk.Box(spacing=2, border_width=6)
-        box.add(Gtk.Box(name="light", valign=Gtk.Align.CENTER))
+        box = Gtk.Box()
+        self.mark = Gtk.Image.new_from_pixbuf(picture(overlay.mark(color)))
+        self.mark.set_margin_start(12)
+        box.pack_start(self.mark, False, False, 0)
         self.status = Gtk.Stack(name="status")
         target = "Chrome tab" if scope == "tab" else scope.title()
-        self.status.add_named(Gtk.Label(label="Hands-free" if self.hands_free else target), "active")
-        self.status.add_named(Gtk.Label(label="Paused"), "paused")
+        self.label = Gtk.Label(label="Working" if self.hands_free else target, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.status.add_named(self.label, "active")
+        if not self.hands_free:
+            self.status.add_named(Gtk.Label(label="Paused", xalign=0), "paused")
         if scope == "tab":
-            self.status.add_named(Gtk.Label(label="Resume in Chrome"), "tab")
-        box.add(self.status)
-        box.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        # Moving toward Pause can already pause input. Never turn that click into Resume.
-        self.pause_button = control_button(box, "Pause", "media-playback-pause-symbolic", self.pause)
-        self.resume_button = control_button(box, "Resume", "media-playback-start-symbolic", self.resume)
-        self.resume_button.set_sensitive(False)
-        stop = control_button(box, "Stop", "media-playback-stop-symbolic", lambda: self.set_state("stop"))
-        stop.set_name("stop")
+            self.status.add_named(Gtk.Label(label="Resume in Chrome", xalign=0), "tab")
+        box.pack_start(self.status, True, True, 0)
+        self.buttons = []
+        if self.hands_free:
+            # A fixed size keeps Stop in place while the text changes.
+            box.set_size_request(overlay.PILL[0] - 2, overlay.PILL[1] - 2)
+            self.label.set_max_width_chars(1)
+        else:
+            box.set_size_request(-1, overlay.PILL[1] - 2)
+            # Moving toward Pause can already pause input. Never turn that click into Resume.
+            self.pause_button = control_button(box, "Pause", self.pause)
+            self.resume_button = control_button(box, "Resume", self.resume)
+            self.resume_button.set_sensitive(False)
+            self.buttons += [self.pause_button, self.resume_button]
+        self.buttons.append(control_button(box, "Stop", lambda: self.set_state("stop")))
         self.window.add(box)
         box.show_all()
 
@@ -233,6 +248,39 @@ class Monitor:
         handler = screen.connect("monitors-changed", place)
         self.window.connect("destroy", lambda *_: screen.disconnect(handler))
         self.window.show()
+        if scope == "desktop" and hasattr(backend, "stack_border"):
+            backend.controls = self.window.get_window().get_xid()
+            backend.stack_border()
+
+    def announce(self, action):
+        """Say in the pill what the bot does next."""
+        if self.hands_free:
+            title = action["title"] if action["kind"] == "focus" else self.backend.front()
+            self.label.set_text(overlay.caption(action, title))
+
+    def finish(self, word):
+        """Show how the session ended, then leave the screen."""
+        for control in self.buttons:
+            control.set_sensitive(False)
+            control.set_opacity(0)
+        self.mark.set_from_pixbuf(picture(overlay.mark(self.color, done=word == "Done")))
+        self.label.set_text(word)
+        self.status.set_visible_child_name("active")
+        hold = overlay.HOLD_SECONDS[word]
+        animate = Gtk.Settings.get_default().get_property("gtk-enable-animations")
+        start = time.monotonic()
+        faded = False
+        while (passed := time.monotonic() - start) < hold + overlay.FADE_SECONDS:
+            if not faded and hasattr(self.backend, "fade"):
+                left = 1 - overlay.ease(passed / overlay.BORDER_FADE_SECONDS) if animate else 0
+                self.backend.fade(left)
+                faded = left == 0
+            if animate and passed > hold:
+                Gtk.Widget.set_opacity(self.window, 1 - overlay.ease((passed - hold) / overlay.FADE_SECONDS))
+            pump()
+            time.sleep(1 / 60)
+        self.window.hide()
+        pump()
 
     def set_state(self, state):
         self.state = state
@@ -241,7 +289,6 @@ class Monitor:
         if self.state == "active":
             self.state = "paused"
             self.status.set_visible_child_name("paused")
-            self.window.get_style_context().add_class("paused")
             self.pause_button.set_sensitive(False)
             self.resume_button.set_sensitive(True)
 
@@ -250,7 +297,6 @@ class Monitor:
             self.backend.reset()
             self.state = "active"
             self.status.set_visible_child_name("active")
-            self.window.get_style_context().remove_class("paused")
             self.pause_button.set_sensitive(True)
             self.resume_button.set_sensitive(False)
 
@@ -265,12 +311,15 @@ class Monitor:
                 self.tab_paused = True
                 self.pause_button.set_sensitive(False)
                 self.status.set_visible_child_name("tab")
-                self.window.get_style_context().add_class("paused")
             elif self.tab_paused and interrupted is None:
                 self.tab_paused = False
                 self.resume()
         if interrupted == "pause" and self.state == "active":
-            self.pause()
+            if self.hands_free:
+                self.touched = time.monotonic()
+                self.backend.reset()
+            else:
+                self.pause()
         time.sleep(0.02)
 
     def require_visible(self, window):
@@ -278,10 +327,15 @@ class Monitor:
             self.backend.require_visible(window.get_window().get_xid())
 
     def checkpoint(self):
+        """Return True if the user stepped in, so the bot must look at the screen again."""
         self.tick()
-        paused = self.state == "paused"
+        paused = self.state == "paused" or self.touched is not None
         while self.state == "paused":
             self.tick()
+        # Let the user finish a click or a word first. Nothing needs to be pressed.
+        while self.touched is not None and time.monotonic() - self.touched < overlay.QUIET_SECONDS:
+            self.tick()
+        self.touched = None
         self.require_visible(self.window)
         return paused
 
@@ -327,9 +381,7 @@ class Monitor:
             if x in action:
                 center = (action[x] * preview.width, action[y] * preview.height)
                 draw.ellipse((center[0]-9, center[1]-9, center[0]+9, center[1]+9), outline="#f44121", width=3)
-        pixels = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(preview.tobytes()), GdkPixbuf.Colorspace.RGB,
-                                                False, 8, preview.width, preview.height, preview.width * 3)
-        box.add(Gtk.Image.new_from_pixbuf(pixels))
+        box.add(Gtk.Image.new_from_pixbuf(picture(preview)))
         summary = Gtk.Label(label=describe(action), xalign=0, wrap=True, max_width_chars=52)
         box.add(summary)
         button(box, "Allow once", lambda: self.set_state("approved"))
@@ -337,12 +389,14 @@ class Monitor:
         window.add(box)
         window.show_all()
         visible_by = time.monotonic() + 0.2
-        while self.state == "review":
-            self.tick()
-            if self.state == "review" and time.monotonic() >= visible_by:
-                self.require_visible(window)
-                visible_by = time.monotonic() + 0.5
-        window.destroy()
+        try:
+            while self.state == "review":
+                self.tick()
+                if self.state == "review" and time.monotonic() >= visible_by:
+                    self.require_visible(window)
+                    visible_by = time.monotonic() + 0.5
+        finally:
+            window.destroy()
         if self.state == "stop":
             raise Stopped()
         if self.state != "approved":
@@ -366,11 +420,13 @@ def connect(scope, target):
 
 
 def main():
-    goal, scope, target, hands_free = setup(**json.loads(sys.stdin.readline()))
+    options = json.loads(sys.stdin.readline())
+    color = overlay.parse_color(options.pop("color", None))
+    goal, scope, target, hands_free = setup(**options)
     pump()
     backend = connect(scope, target)
     try:
-        ui = Monitor(backend, scope, hands_free=hands_free)
+        ui = Monitor(backend, scope, hands_free=hands_free, color=color)
         ui.wait(0.4)
     except BaseException:
         backend.close()
