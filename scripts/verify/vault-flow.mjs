@@ -91,14 +91,16 @@ async function useTab(tab, { agent, step, folder, other }) {
     await click('.vault-view .is-solid');
     await click('.dialog-settings > .dialog-close');
   });
-  await step('a Bot uses the key, the password and the code with no approval, and reads none of them back', async () => {
+  await step('a Bot puts the key, the password and the code in a file after a card, and reads none of them back', async () => {
     const { id } = await client.call('POST', '/v1/sessions', { title: 'Scout' });
     const permissions = await client.call('GET', '/v1/permissions');
     await client.call('PUT', '/v1/permissions', { ...permissions, mode: 'run' });
     const names = ['STRIPE_SECRET_KEY', 'GITHUB_PASSWORD', 'GITHUB_TOTP'].map((name) => `{{secret:${name}}}`);
     await client.call('POST', `/v1/sessions/${id}/messages`, { text: call('write_file', { path: 'typed.txt', content: names.join('|') }) });
+    const card = await until('the card', async () => (await agent.events(id)).find(({ kind }) => kind === 'waiting_approval'));
+    assert.equal((await agent.results(id)).length, 0);
+    await client.call('POST', `/v1/sessions/${id}/approvals/${card.callId}`, { decision: 'approve', note: '' });
     await until('the call to end', async () => (await agent.results(id)).length === 1);
-    assert.equal((await agent.events(id)).some(({ kind }) => kind === 'waiting_approval'), false);
     const [key, password, code] = readFileSync(join(agent.home, 'workspace/typed.txt'), 'utf8').split('|');
     assert.deepEqual([key, password], [STRIPE_KEY, PASSWORD]);
     assert.match(code, /^\d{6}$/);

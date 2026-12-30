@@ -97,6 +97,8 @@ export interface SavedView {
   readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
   readonly hiddenSuggestions: readonly string[];
   readonly sidebar?: SidebarLayout;
+  /** The changes of Bots that this file already holds, newest last, so a repeated one changes nothing. */
+  readonly appliedChanges?: readonly string[];
   readonly prefs: Prefs;
 }
 
@@ -158,8 +160,8 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, prefs,
-}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(followUpAttempts && { followUpAttempts }) });
+  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }) });
 
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
@@ -202,5 +204,6 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     sections: list(text), collapsed: list(text),
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
+  appliedChanges: list(text),
   followUpAttempts: record(object({ id: text, sessionId: text, text }, {})),
 });

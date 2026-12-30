@@ -228,6 +228,15 @@ check("pinned, archived and unread Bots survive a reload", async (t) => {
   await reload(t);
   equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
+check("a Bot becomes the default Bot from its menu", async (t) => {
+  await botMenu(t, "juno", "Make default bot");
+  await reload(t);
+  await t.until(`document.querySelector('#pinned [data-bot="juno"] .badge-primary')`);
+  equal(await primaryBot(t), ["juno"], "the default Bot");
+  await botMenu(t, "pip", "Make default bot");
+  await reload(t);
+  await t.until(`document.querySelector('#pinned [data-bot="pip"] .badge-primary')`);
+});
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
   await fill(t, "name", "Travel");

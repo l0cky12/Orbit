@@ -522,6 +522,19 @@ The Slack section in `components/connectors/slack/` has the same three clients, 
 
 A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
 The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connect apps dialog. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
+### A Bot on a cloud computer
+
+`src/boxes/moved-bots.ts` moves the chat of a Bot to a box. The table `moved_bots` holds the box, the session there, and the last event that was read.
+
+1. A message is saved here first, as a turn that is marked remote, so the engine of this computer never runs it.
+2. `agentd` sends the permission rules of this computer to the box. If the box does not take them, nothing runs.
+3. It sends the message with the same turn id. The box accepts an id once, so a repeated message starts nothing twice.
+4. It follows the event stream of the box, and saves each event together with its place in the stream. After a lost connection it goes on from that place.
+
+The box runs the turn with its own model, tools and files, so it needs nothing from this computer until the next message. Answers to cards and forms go to the box. Rooms, voice calls and routines of the Bot still run on this computer.
+
+Fly.io stops a machine without connections, so a box with a Bot gets `autostop: off` until its last Bot leaves.
+
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
 A push to `main` that changes the image publishes it to `ghcr.io/l0cky12/orbit-box`. The tag `debian13-<commit>` never changes. The tag `debian13` moves to the newest image from `main`, so an installed app gets it for its next new box without an update. It never moves to an older commit, so to go back, revert the change on `main`.
