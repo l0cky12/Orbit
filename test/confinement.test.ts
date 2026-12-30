@@ -269,6 +269,8 @@ describe.concurrent('commands', () => {
     const nap = uniqueNap();
     await session.post(shell({ ...sleepTwice(nap), sh: `sleep ${nap} & env -i setsid sleep ${nap} & wait` }));
     await session.settled();
+    // The first PowerShell on a machine can take 20 s. Start one now, so the lookup below ends while the command still runs.
+    await sleepers(nap);
     const finished = session.approveAll();
     await until('both children to start', async () => (await sleepers(nap)).length === 2);
     await finished;
