@@ -144,23 +144,25 @@ export type Override = {
   tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
 
+type Release = () => void | Promise<void>;
+
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
   const lock = lockHome(config.home);
-  const releases = [() => void lock.close()];
+  const releases: Release[] = [() => void lock.close()];
   try {
     return await start(config, override, releases);
   } catch (error) {
-    release(releases);
+    await release(releases);
     throw error;
   }
 }
 
-function release(releases: (() => void)[]): void {
-  for (const step of releases.reverse()) step();
+async function release(releases: Release[]): Promise<void> {
+  while (releases.length > 0) await releases.pop()!();
 }
 
-async function start(config: Config, override: Override, releases: (() => void)[]): Promise<Daemon> {
+async function start(config: Config, override: Override, releases: Release[]): Promise<Daemon> {
   let reloadBrowserTrust = () => {};
   releases.push(initializeTrustedCAs(config.home, () => reloadBrowserTrust()));
   const token = loadOrCreateToken(config.home);
@@ -348,6 +350,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
+  releases.push(() => slack.close());
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
@@ -453,10 +456,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.close();
       server.closeAllConnections();
       await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
-      await Promise.all([connectors.close(), google.close(), slack.close()]);
+      await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);
-      release(releases);
+      await release(releases);
       logger.info('daemon stopped');
     },
   };
