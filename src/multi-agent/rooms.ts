@@ -166,11 +166,16 @@ export class Rooms {
         if (!known) throw new Refused('conflict', 'this id belongs to another message');
         return 'duplicate';
       }
+      const roster = text.includes('@') ? db.prepare<[], Pick<Agent, 'id' | 'name'>>('SELECT id, name FROM agents').all() : members;
+      const named = mentioned(text, members, (word, reason) => {
+        if (reason === 'absent') throw new Refused('conflict', `@${word} is not in this room. Choose another Bot from the @ menu.`);
+        throw new Refused('conflict', `More than one Bot is named @${word}. Choose a Bot from the @ menu or use its @id.`);
+      }, roster);
       const command = speakerCommand(text, members);
       // "Everyone respond" is an ordinary message in a room where every Bot replies already.
       const changed = command !== null && this.#setSpeaker(id, command.speaker);
       if (command && command.rest === '' && (changed || command.speaker !== null)) return 'posted';
-      this.#send(id, messageId, text, mentioned(command ? command.rest : text, members), members);
+      this.#send(id, messageId, text, command ? mentioned(command.rest, members) : named, members);
       return 'posted';
     });
   }

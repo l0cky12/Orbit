@@ -21,7 +21,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   await start();
   const id = view.get().selected;
   view.set({ drafts: { [id]: "First" } });
-  view.set({ drafts: { [id]: "Final" } });
+  view.set({ drafts: { [id]: "Final" }, replyTargets: { [id]: "t17" } });
   assert.deepEqual(writes, []);
 
   const first = await started.promise;
@@ -31,7 +31,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   assert.deepEqual(JSON.parse(disk.orbit), before);
 
   started = Promise.withResolvers();
-  view.set({ replyTo: "transient" });
+  view.set({ query: "transient" });
   await new Promise((resolve) => queueMicrotask(resolve));
   assert.equal(writes.length, 1);
 
@@ -43,6 +43,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   second.resolve();
   assert.equal(await retry, true);
   before.value.view.drafts[id] = "Final";
+  before.value.view.replyTargets = { [id]: "t17" };
   before.value.view.selected = "pip"; // The desktop app starts on the default Bot.
   assert.deepEqual(JSON.parse(disk.orbit), before);
 });

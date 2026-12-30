@@ -102,6 +102,10 @@ export class Agent {
     writeFileSync(join(this.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
     this.programs = join(this.home, 'bin');
     this.#env = { PATH: `${this.programs}${delimiter}${process.env.PATH}`, HOME: this.home, AGENTD_HOME: this.home };
+    if (process.platform === 'win32') {
+      // The Windows sandbox needs its AppContainer directory. Keep the test profile separate.
+      Object.assign(this.#env, { LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: join(this.home, 'profile'), ORBIT_AGENTD_PARENT: '1' });
+    }
     if (managedAccountId) this.#env.ORBIT_HOME_ACCOUNT_ID = managedAccountId;
     this.#entry = entry;
     this.#folder = folder;
@@ -113,7 +117,9 @@ export class Agent {
 
   async boot() {
     const { ApiClient } = await import('../../dist/client.js');
-    const { child, closed } = start(this.#entry, [], this.#env);
+    // Windows terminates the process immediately on SIGTERM. Use the desktop parent's EOF signal.
+    const options = process.platform === 'win32' ? { stdio: 'pipe', windowsHide: true } : {};
+    const { child, closed } = start(this.#entry, [], this.#env, options);
     let output = '';
     const file = createWriteStream(join(this.#folder, 'daemon.log'), { flags: 'a' });
     for (const stream of [child.stdout, child.stderr]) {
@@ -140,7 +146,8 @@ export class Agent {
     const { child, closed, written } = this.#daemon;
     this.#daemon = null;
     const force = setTimeout(() => killGroup(child), 10_000);
-    child.kill('SIGTERM');
+    if (child.stdin) child.stdin.end();
+    else child.kill('SIGTERM');
     const [code, signal] = await closed.finally(() => clearTimeout(force));
     const error = await written;
     if (error) throw error;

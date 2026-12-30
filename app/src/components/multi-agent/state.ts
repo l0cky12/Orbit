@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { createStore, useStore } from "../../lib/store";
 import { troubleOf } from "../../native/bridge";
+import { view } from "../../ui/session";
+import type { RoomPick } from "../../ui/state";
 import { toast } from "../../ui/overlay-state";
 import type { NoteItem, TextItem } from "../../core/types";
 import { client, isMissing, type RoomChange, type RoomMember, type RoomMessage, type RoomSummary, type RoomView, type Subagent } from "./client";
@@ -22,7 +24,26 @@ interface Team {
   readonly workers: Readonly<Record<string, readonly Subagent[]>>;
 }
 
-export const team = createStore<Team>({ drafts: new Map(), outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
+export const team = createStore<Team>({
+  drafts: new Map(Object.entries(view.get().roomDrafts ?? {})),
+  outgoing: (view.get().roomOutbox ?? []).map((post) => ({ ...post, error: "Delivery unconfirmed. Retry to check or send." })),
+  supported: client !== null, rooms: [], open: null, room: null, workers: {},
+});
+
+// Keep the original message id for a safe manual retry after a restart.
+let { drafts: previousDrafts, outgoing: previousOutgoing } = team.get();
+team.subscribe(() => {
+  const { drafts, outgoing } = team.get();
+  if (drafts === previousDrafts && outgoing === previousOutgoing) return;
+  previousDrafts = drafts;
+  previousOutgoing = outgoing;
+  view.set({
+    roomDrafts: Object.fromEntries(drafts),
+    roomPicks: Object.fromEntries(Object.entries(view.get().roomPicks ?? {}).filter(([id]) => drafts.has(id))),
+    roomOutbox: outgoing.map(({ roomId, id, text }) => ({ roomId, id, text })),
+  });
+});
+
 /** False in the simulated page and with an agentd that is older than rooms. */
 export const roomsWork = () => client !== null && team.get().supported;
 export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, select);
@@ -72,6 +93,12 @@ export const findMembers = <T extends { readonly name: string }>(members: readon
   return members.filter(({ name }) => name.toLowerCase().split(/\s+/).some((word) => word.startsWith(wanted)) || name.toLowerCase().startsWith(wanted));
 };
 
+export function memberLabel(member: RoomMember, members: readonly RoomMember[]) {
+  const name = member.name.trim().toLowerCase();
+  return members.some((other) => other.id !== member.id && other.name.trim().toLowerCase() === name)
+    ? `${member.name} (@${member.id})` : member.name;
+}
+
 let newestRooms = 0;
 export async function refreshRooms() {
   if (!client) return;
@@ -81,10 +108,10 @@ export async function refreshRooms() {
     if (mine === newestRooms && differs(rooms, team.get().rooms)) {
       const drafts = new Map(team.get().drafts);
       const remaining = new Set(rooms.map(({ id }) => id));
-      for (const { id } of team.get().rooms) {
+      for (const id of drafts.keys()) {
         if (!remaining.has(id)) drafts.delete(id);
       }
-      team.set({ rooms, drafts });
+      team.set({ rooms, drafts, outgoing: team.get().outgoing.filter((post) => remaining.has(post.roomId)) });
     }
   } catch (error) {
     if (isMissing(error)) team.set({ supported: false, rooms: [] });
@@ -123,7 +150,34 @@ function withRoomDraft(roomId: string, text: string) {
   return drafts;
 }
 
-export function writeRoomDraft(roomId: string, text: string) {
+// Shift picks past an edit and drop a binding if the user edits the mention itself.
+function editedPicks(before: string, after: string, picks: readonly RoomPick[]) {
+  let left = 0;
+  while (left < before.length && before[left] === after[left]) left++;
+  let right = before.length;
+  const delta = after.length - before.length;
+  while (right > left && right + delta > left && before[right - 1] === after[right + delta - 1]) right--;
+  return picks.flatMap((pick) => {
+    const start = pick.start >= right ? pick.start + delta : pick.start + pick.token.length <= left ? pick.start : -1;
+    if (start < 0 || /[\p{L}\p{N}_.@]/u.test(after[start - 1] ?? "") || /[\p{L}\p{N}_]/u.test(after[start + pick.token.length] ?? "")) return [];
+    return [{ ...pick, start }];
+  });
+}
+
+export function writeRoomDraft(roomId: string, text: string, picked?: RoomPick) {
+  const roomPicks = { ...view.get().roomPicks };
+  const previous = roomPicks[roomId] ?? [];
+  if (picked || previous.length) {
+    const picks = editedPicks(team.get().drafts.get(roomId) ?? "", text, previous);
+    if (picked) {
+      const index = picks.findIndex((pick) => pick.start === picked.start);
+      if (index < 0) picks.push(picked);
+      else picks[index] = picked;
+    }
+    if (picks.length) roomPicks[roomId] = picks;
+    else delete roomPicks[roomId];
+    view.set({ roomPicks });
+  }
   team.set({ drafts: withRoomDraft(roomId, text) });
 }
 
@@ -137,27 +191,51 @@ export async function postMessage(roomId: string, text: string, retryId?: string
   const id = retryId ?? crypto.randomUUID();
   const { outgoing, drafts } = team.get();
   if (outgoing.some((post) => post.id === id && post.error === undefined)) return;
+  const draft = drafts.get(roomId);
+  const fromDraft = retryId === undefined && draft?.trim() === text;
+  if (fromDraft && draft) {
+    const room = team.get().room;
+    const picks = view.get().roomPicks?.[roomId] ?? [];
+    let addressed = draft;
+    for (const { start, token, id: botId } of [...picks].sort((a, b) => b.start - a.start)) {
+      const member = room?.id === roomId && room.members.find((candidate) => candidate.id === botId);
+      if (!member) {
+        return toast(`${token} is no longer in this room. Remove the mention or choose another Bot.`);
+      }
+      if (!addressed.startsWith(token, start) || (token !== "@" + member.name.trim() && token !== "@" + botId)) {
+        return toast("The mention changed. Choose the Bot again before sending.");
+      }
+      addressed = addressed.slice(0, start) + "@" + botId + addressed.slice(start + token.length);
+    }
+    text = addressed.trim();
+  }
   const sending = { roomId, id, text };
   team.set({
     outgoing: [...outgoing.filter((post) => post.id !== id), sending],
-    ...(retryId === undefined && drafts.get(roomId)?.trim() === text && { drafts: withRoomDraft(roomId, "") }),
+    ...(fromDraft && { drafts: withRoomDraft(roomId, "") }),
   });
   try {
     await client.post(roomId, text, id);
     dismissPost(id);
     if (team.get().open === roomId) void refreshRoom();
   } catch (error) {
-    team.set({ outgoing: team.get().outgoing.map((post) => post === sending ? { ...post, error: troubleOf(error) } : post) });
+    if (!team.get().outgoing.includes(sending)) return;
+    const reason = troubleOf(error);
+    team.set({ outgoing: team.get().outgoing.map((post) => post === sending ? { ...post, error: reason } : post) });
+    if (team.get().open === roomId) toast(reason);
   }
 }
 
 export function openRoom(id: string) {
   const { room } = team.get();
+  if (team.get().open !== id && view.get().find) view.set({ find: null });
   team.set({ open: id, room: room?.id === id ? room : null });
 }
 
 export function closeRoom() {
-  if (team.get().open !== null) team.set({ open: null, room: null });
+  if (team.get().open === null) return;
+  if (view.get().find) view.set({ find: null });
+  team.set({ open: null, room: null });
 }
 
 export async function makeRoom(title: string, members: readonly string[]) {

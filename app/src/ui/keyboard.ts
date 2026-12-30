@@ -13,7 +13,7 @@ import {
 } from "./actions";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, toast, topDialog } from "./overlay-state";
-import { core, currentBot, home, view } from "./session";
+import { core, currentBot, home, patchReply, view } from "./session";
 import { shortcuts, type CommandId } from "./shortcuts";
 
 const listedBots = () => [...document.querySelectorAll<HTMLElement>("#sidebar [data-bot]")].flatMap((row) => row.dataset.bot ?? []);
@@ -69,10 +69,10 @@ const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
 
 function dismiss() {
-  const { find, recording, replyTo, drawer } = view.get();
+  const { find, recording, replyTargets, selected, drawer } = view.get();
   if (find) closeFind();
   else if (recording) cancelDictation();
-  else if (replyTo) view.set({ replyTo: null });
+  else if (!team.get().open && replyTargets[selected]) view.set(patchReply(selected));
   else if (pageIsOpen()) closePage();
   else if (drawer) closePanes();
 }

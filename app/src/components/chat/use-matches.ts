@@ -3,7 +3,7 @@ import type { Item } from "../../core/types";
 import { params } from "../../ui/params";
 import { useView } from "../../ui/session";
 import type { View } from "../../ui/state";
-import { highlight, rangeIn, textNodes } from "./highlight";
+import { highlight, textNodes } from "./highlight";
 import { jumpBy, scroller } from "./scrolling";
 
 const SEARCHED_CLASSES = ["bubble", "card-title", "option-label"];
@@ -15,11 +15,28 @@ const plainI = (text: string) => text.replaceAll("İ", "i");
 
 function search(root: Element, query: string): Range[] {
   const literal = new RegExp(plainI(query).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
-  return textNodes(root).flatMap((node) =>
-    node.parentElement?.closest(SEARCHED)
-      ? Array.from(plainI(node.data).matchAll(literal), (match) => rangeIn(node, match.index, match[0].length))
-      : [],
-  );
+  const ranges: Range[] = [];
+  for (const element of root.querySelectorAll(SEARCHED)) {
+    if (element.parentElement?.closest(SEARCHED)) continue;
+    // Inline markup can split one visible phrase across several text nodes.
+    const nodes = textNodes(element);
+    const text = nodes.map((node) => node.data).join("");
+    let index = 0;
+    let offset = 0;
+    const point = (position: number, end = false): [Text, number] => {
+      while (index + 1 < nodes.length && (end ? position - 1 : position) >= offset + nodes[index]!.length) {
+        offset += nodes[index++]!.length;
+      }
+      return [nodes[index]!, position - offset];
+    };
+    for (const match of plainI(text).matchAll(literal)) {
+      const range = new Range();
+      range.setStart(...point(match.index));
+      range.setEnd(...point(match.index + match[0].length, true));
+      ranges.push(range);
+    }
+  }
+  return ranges;
 }
 
 function changesSearch({ type, target, oldValue, addedNodes, removedNodes }: MutationRecord) {

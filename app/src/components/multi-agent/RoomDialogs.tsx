@@ -6,7 +6,7 @@ import { core, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { ask, Field, FormButtons, SubmitForm, textIn } from "../dialogs/form";
 import type { RoomSummary } from "./client";
-import { changeRoom, makeRoom, openRoom, removeRoom, setSpeaker, team, tell } from "./state";
+import { changeRoom, memberLabel, makeRoom, openRoom, removeRoom, setSpeaker, team, tell } from "./state";
 
 const MEMBERS_LIMIT = 20;
 const TITLE_LIMIT = 200;
@@ -107,9 +107,9 @@ export function whoRepliesEntry(room: RoomSummary): MenuEntry[] {
       { label: "Everyone", checked: speakerId === null && replyMode !== "auto", run: () => void setSpeaker(id, null).catch(tell) },
       {
         label: "Speaker",
-        ...(speaker && { value: speaker.name }),
+        ...(speaker && { value: memberLabel(speaker, members) }),
         disabled: !members.length,
-        sub: members.map((member) => ({ label: member.name, checked: speakerId === member.id, run: () => void setSpeaker(id, member.id).catch(tell) })),
+        sub: members.map((member) => ({ label: memberLabel(member, members), checked: speakerId === member.id, run: () => void setSpeaker(id, member.id).catch(tell) })),
       },
     ],
   }];

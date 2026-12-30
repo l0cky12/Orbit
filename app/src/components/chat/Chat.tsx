@@ -5,7 +5,7 @@ import { paths, type IconName } from "../../lib/icon-paths";
 import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
-import { useStatus, useView, useWorld, view } from "../../ui/session";
+import { patchReply, useStatus, useView, useWorld, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { FollowUpNotice } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
@@ -74,7 +74,7 @@ function BotChat({ bot }: { bot: Bot }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   const status = useStatus(bot.id);
   const mode = useView((v): ComposerMode => (v.recording ? "dictate" : "idle"));
-  const replyId = useView((v) => v.replyTo);
+  const replyId = useView((v) => v.replyTargets[bot.id]);
   const target = items.find(({ id }) => id === replyId);
   const setup = useSetup(bot);
   const { isStage } = useCallPlace();
@@ -111,7 +111,7 @@ function BotChat({ bot }: { bot: Bot }) {
             <>
               <Icon name="reply" size={14} />
               <span>{firstLine(target)}</span>
-              <button data-action="reply-cancel" aria-label="Cancel reply" onClick={() => view.set({ replyTo: null })}>
+              <button data-action="reply-cancel" aria-label="Cancel reply" onClick={() => view.set(patchReply(bot.id))}>
                 <Icon name="close" size={13} />
               </button>
             </>

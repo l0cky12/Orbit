@@ -1,4 +1,5 @@
-import type { Named } from './mentions.js';
+import { matchingBots, type Named } from './mentions.js';
+import { Refused } from './schema.js';
 
 /** `speaker` is the only Bot that replies from now on, or null for every Bot. `rest` is what else the message says. */
 type SpeakerCommand = { speaker: string | null; rest: string };
@@ -31,15 +32,11 @@ const vocabulary = [REPLY, EVERYONE, NOBODY, EXCEPT, STOP, OTHERS, FILLER, NEGAT
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const has = (tokens: readonly string[], set: ReadonlySet<string>) => tokens.some((token) => set.has(token));
 
-/** The words of a sentence in lower case. A Bot becomes `@` and its id, so its name cannot be taken for other words. */
+/** Keep the matched word until we know this is a command. Ordinary conversation can mention a shared name. */
 function tokensOf(sentence: string, bots: readonly Named[]): string[] {
-  const named = bots
-    .flatMap(({ id, name }) => [{ id, word: name.trim() }, { id, word: id }])
-    .filter(({ word }) => word !== '')
-    .sort((one, other) => other.word.length - one.word.length);
-  const byWord = new Map(named.map(({ id, word }) => [word.toLowerCase(), id]));
-  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_])@?(${named.map(({ word }) => escaped(word)).join('|')})(?![\p{L}\p{N}_])|[\p{L}\p{N}'_]+`, 'giu');
-  return [...sentence.matchAll(pattern)].map(([token, name]) => (name === undefined ? token.toLowerCase() : `@${byWord.get(name.toLowerCase())}`));
+  const named = bots.flatMap(({ id, name }) => [name.trim(), id]).filter(Boolean).sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_])@?(${named.map(escaped).join('|')})(?![\p{L}\p{N}_])|[\p{L}\p{N}'_]+`, 'giu');
+  return [...sentence.matchAll(pattern)].map(([token, name]) => (name === undefined ? token.toLowerCase() : `@${name.toLowerCase()}`));
 }
 
 const isKnown = (token: string) => token.startsWith('@') || vocabulary.some((set) => set.has(token));
@@ -98,8 +95,11 @@ export function speakerCommand(text: string, bots: readonly Named[]): SpeakerCom
     const commas = [...sentence.matchAll(/,/g)].map(({ index }) => index);
     // The whole sentence first, and then less and less of its start.
     for (const end of [sentence.length, ...commas.reverse()]) {
-      const speaker = speakerIn(sentence.slice(0, end), bots);
-      if (speaker === undefined) continue;
+      const word = speakerIn(sentence.slice(0, end), bots);
+      if (word === undefined) continue;
+      const choices = word === null ? [] : matchingBots(word, bots);
+      if (choices.length > 1) throw new Refused('conflict', `More than one Bot is named ${word}. Choose a speaker from Who replies or use its @id.`);
+      const speaker = choices[0]?.id ?? null;
       const rest = [...sentences.slice(0, at), sentence.slice(end).replace(/^,/, ''), ...sentences.slice(at + 1)]
         .filter((part) => !tokensOf(part, bots).every(isKnown))
         .join('')

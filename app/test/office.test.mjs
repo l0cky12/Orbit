@@ -26,7 +26,7 @@ test("the composer attaches whole Office files by default and keeps excerpt sele
       enforce: "pre",
       load(id) {
         if (id.endsWith("/ui/actions.ts")) return "export const requests = [], isReady = () => true, sendMessage = text => requests.push(text), focusComposer = () => {}";
-        if (id.endsWith("/ui/session.ts")) return "export const currentBot = () => ({id:'a'}), state = {drafts:{a:'Read'}, replyTo:null}, view = {get: () => state}";
+        if (id.endsWith("/ui/session.ts")) return "export const currentBot = () => ({id:state.selected}), state = {selected:'b', drafts:{a:'Read',b:'Read'}, replyTargets:{}}, view = {get: () => state}";
         if (id.endsWith("/ui/interview.ts")) return "export const isInterviewing = () => false";
         if (id.endsWith("/ui/overlay-state.ts")) return "export const toast = message => {throw Error(message)}";
         if (id.endsWith("/native/documents.ts")) return "export const isMainWindow = true";
@@ -46,6 +46,8 @@ test("the composer attaches whole Office files by default and keeps excerpt sele
   await chat.sendWithFiles("b", "Read");
   assert.deepEqual(saved, [new Uint8Array(before)]);
   assert.match(requests.shift(), /Attached file: attachments\/12345678\/demo.docx/);
+  const { state } = await server.ssrLoadModule("/src/ui/session.ts");
+  state.selected = "a";
   await chat.attachFiles("a", [file], "excerpts");
   const item = pending.get().files.a[0];
   assert.deepEqual(item.office.rows, [{ location: "Paragraph 1", text: "Lighthouse 72" }, { location: "Table 1 row 1", text: "Harbor 46" }]);
@@ -53,14 +55,13 @@ test("the composer attaches whole Office files by default and keeps excerpt sele
   await assert.rejects(chat.sendWithFiles("a", "Read"), /Select text/);
   chat.selectOffice("a", item, [1]);
   assert.deepEqual(requests, []);
-  const { state } = await server.ssrLoadModule("/src/ui/session.ts");
   const files = pending.get().files.a;
   for (const target of ["t2", null]) {
-    state.replyTo = "t1";
+    state.replyTargets.a = "t1";
     const sending = chat.sendWithFiles("a", "Read");
-    state.replyTo = target;
+    state.replyTargets.a = target;
     await assert.rejects(sending, /reply.*send again/i);
-    assert.equal(state.replyTo, target);
+    assert.equal(state.replyTargets.a, target);
     assert.equal(state.drafts.a, "Read");
     assert.equal(pending.get().files.a, files);
     assert.deepEqual(requests, []);

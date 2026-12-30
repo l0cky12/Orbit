@@ -102,6 +102,12 @@ export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
     }),
     apps: core.snapshot().apps,
   }, replaced);
+  // Message IDs belong to the original session, even if its replacement has the same Bot ID.
+  if (replaced.length) {
+    const replyTargets = { ...view.get().replyTargets };
+    for (const id of replaced) delete replyTargets[id];
+    view.set({ replyTargets });
+  }
   const bot = currentBot();
   if (bot) {
     if (bot.id !== view.get().selected || replaced.includes(bot.id)) view.set({ ...freshChat, selected: bot.id });
@@ -137,10 +143,17 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
   return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
 }
 
+export function patchReply(botId: string, itemId?: string): Pick<View, "replyTargets"> {
+  const replyTargets = { ...view.get().replyTargets };
+  if (itemId) replyTargets[botId] = itemId;
+  else delete replyTargets[botId];
+  return { replyTargets };
+}
+
 export function restoreMessage(botId: string, text: string, replyTo?: string | null) {
   view.set({
     ...(text && withTextBack(botId, text)),
-    ...(replyTo && !view.get().replyTo && currentBot()?.id === botId && { replyTo }),
+    ...(replyTo && !view.get().replyTargets[botId] && patchReply(botId, replyTo)),
   });
 }
 
@@ -177,13 +190,13 @@ export const native = isNative
         toast(troubleOf(error));
       },
       onArrived({ botId, text, replyTo }) {
-        const { drafts, replyTo: current } = view.get();
+        const { drafts, replyTargets } = view.get();
         const draft = drafts[botId] ?? "";
         const rest = withoutMessage(draft, text);
         if (rest === draft) return;
         view.set({
           drafts: { ...drafts, [botId]: rest },
-          ...(replyTo && replyTo === current && { replyTo: null }),
+          ...(replyTo && replyTo === replyTargets[botId] && patchReply(botId)),
         });
       },
       onTrouble: (error) => toast(troubleOf(error)),
@@ -214,6 +227,7 @@ export const view = createStore<View>({
   ...savedView,
   ...freshChat,
   ...NO_CALL,
+  replyTargets: savedView.replyTargets ?? {},
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
   // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
   selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),

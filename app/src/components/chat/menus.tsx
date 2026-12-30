@@ -4,7 +4,7 @@ import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actio
 import { build } from "../../ui/build";
 import { openComputerUse } from "../../ui/computer-use";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
-import { core, itemsOf, native, routineSuggestions, useItems, view } from "../../ui/session";
+import { core, currentBot, itemsOf, native, patchReply, routineSuggestions, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { enabled as remindersEnabled } from "../reminders/client";
 import { openReminder } from "../reminders/Editor";
@@ -26,7 +26,8 @@ export function toggleReaction(botId: string, itemId: string, emoji: string) {
 }
 
 export function replyTo(itemId: string) {
-  view.set({ replyTo: itemId });
+  const bot = currentBot();
+  if (bot) view.set(patchReply(bot.id, itemId));
   focusComposer();
 }
 

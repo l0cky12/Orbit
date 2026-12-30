@@ -132,7 +132,7 @@ check("every Bot keeps its own unsent message", async (t) => {
   await t.select_bot("pip");
   equal(await composer(t), "For Pip", "message to Pip");
 });
-check("canceling a reply skips an unchanged draft and retries a failed save", async (t) => {
+check("canceling a reply saves the target change and retries a failed draft save", async (t) => {
   await t.evaluate(`{
     window.orbitWrites = 0;
     window.refuseOrbitWrite = false;
@@ -149,13 +149,18 @@ check("canceling a reply skips an unchanged draft and retries a failed save", as
     await t.click('.msg[data-kind="text"]', "right");
     await t.pick("Reply");
   };
-  await reply();
-  await t.act("reply-cancel");
+  await t.key("f", { ctrl: true });
+  await t.until('document.querySelector("#find-input")');
+  await t.key("Escape");
+  await t.gone("#find-input");
   equal(await t.evaluate("orbitWrites"), 0, "writes with an unchanged draft");
 
   await reply();
   const before = await stored(t, "orbit");
-  await t.evaluate("refuseOrbitWrite = true");
+  const { selected, replyTargets } = JSON.parse(before).value.view;
+  equal(replyTargets[selected], await t.evaluate(`document.querySelector('.msg[data-kind="text"]').dataset.id`), "saved reply target");
+  equal(await t.evaluate("orbitWrites"), 1, "writes after choosing a reply");
+  await t.evaluate("orbitWrites = 0; refuseOrbitWrite = true");
   await t.click("#composer-input");
   await t.type("Keep this draft");
   await seesToast(t, UNSAVED);
@@ -167,6 +172,7 @@ check("canceling a reply skips an unchanged draft and retries a failed save", as
   equal(await t.evaluate("orbitWrites"), 2, "writes after the retry");
   await reload(t);
   equal(await composer(t), "Keep this draft", "draft after reload");
+  equal(JSON.parse(await stored(t, "orbit")).value.view.replyTargets?.[selected], undefined, "cancelled reply after reload");
 });
 check("typing saves changes to a Bot that the inspector already handed out", async (t) => {
   await t.click('.msg[data-kind="text"]', "right");
@@ -6578,7 +6584,8 @@ function junoWorks() {
     { seq: 3, at, kind: "tool_result", callId: "c", status: "ok", output: JSON.stringify(page) },
     { seq: 4, at, kind: "turn_ended", status: "completed", reason: "" },
   ];
-  const room = { id: "r1", title: "Plan", members: ["juno", "pip"], lastMessage: null };
+  const members = ["Juno", "Pip"].map((name) => ({ id: name.toLowerCase(), name, sessionId: name.toLowerCase(), status: "idle" }));
+  const room = { id: "r1", title: "Plan", members, lastMessage: null };
   const answers = {
     load_documents: async () => ({ orbit: localStorage.getItem("test:orbit") ?? (await invoke("load_documents")).orbit }),
     follow: async (args) => {

@@ -68,7 +68,7 @@ test('helper readiness releases listeners and supports a graceful stop', async (
 });
 
 test('a previous Pip reply cannot satisfy a new mention', () => {
-  const request = { id: 'new', kind: 'user', text: '@Pip what do you think?' };
+  const request = { id: 'new', kind: 'user', text: '@pip what do you think?' };
   const pip = { id: 'answer', requestId: 'new', kind: 'agent', authorId: 'pip' };
   const history = [{ ...request, id: 'old' }, { ...pip, id: 'prior', requestId: 'old' }];
   const previous = new Set(history.map(message => message.id));
@@ -95,11 +95,13 @@ test('shutdown waits for delayed log writes and reports the last line or write f
   writeFileSync(entry, `
     import { writeFileSync } from 'node:fs';
     writeFileSync(process.env.AGENTD_HOME + '/endpoint.json', '{}');
-    process.on('SIGTERM', () => {
+    const stop = () => {
       console.error(JSON.stringify({ level: 'error', message: 'late failure' }));
       process.exitCode = 0;
       clearInterval(handle);
-    });
+    };
+    process.on('SIGTERM', stop);
+    if (process.env.ORBIT_AGENTD_PARENT === '1') process.stdin.once('end', stop).resume();
     const handle = setInterval(() => {}, 1000);
     console.log('"daemon started"');`);
   const { daemonFlow, runFlow: run } = await import(pathToFileURL(harness));

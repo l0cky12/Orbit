@@ -11,7 +11,7 @@ import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
 import { ask } from "../components/dialogs/form";
-import { closeRoom } from "../components/multi-agent/state";
+import { closeRoom, team } from "../components/multi-agent/state";
 import { voiceForNewBot } from "./bot-voices";
 import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
@@ -19,7 +19,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, restoreMessage, startView, view, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, NO_CALL, type View } from "./state";
 import { Visits } from "./visits";
@@ -126,7 +126,7 @@ export function deleteBot(botId: string) {
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
-    view.set({ ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+    view.set({ ...patchReply(botId), ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
   });
 }
 
@@ -136,7 +136,8 @@ export function startOver() {
   return changeChats("reset", () => core.reset(), () => {
     visits.clear();
     cancelDictation();
-    view.set({ ...startView, ...freshChat, followUpAttempts: {} });
+    team.set({ drafts: new Map(), outgoing: [] });
+    view.set({ ...startView, ...freshChat, replyTargets: {}, followUpAttempts: {} });
     dropPending();
     core.open(startView.selected);
     interview.clear();
@@ -200,11 +201,15 @@ export function sendMessage(text: string, attached?: {
   if (isInterviewing(bot.id)) return void interview.answer(text);
   if (changingChat(bot.id)) return toast(checkingChats);
   if (attached && !attached.isUnchanged()) return;
-  const { replyTo } = view.get();
+  const replyTo = view.get().replyTargets[bot.id];
+  if (replyTo && !itemsOf(bot.id).some((item) => item.id === replyTo && !(item.kind === "text" && item.replyable === false))) {
+    view.set(patchReply(bot.id));
+    return toast("The original message is no longer available. Review your draft before sending.");
+  }
   const skill = pickedSkills.get(bot.id);
   const deliver = () => send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(skill && skill === skillIn(text) && { skill }) });
   pickedSkills.delete(bot.id);
-  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+  view.set({ ...patchDrafts(bot.id, ""), ...patchReply(bot.id) });
   attached?.onSent();
   if (!needsProviders(ownModelOf(bot.id))) return deliver();
   const pending = loadingSends.get(bot.id) ?? new Set<() => void>();
@@ -257,7 +262,10 @@ export function openFind(query?: string) {
   else if (input instanceof HTMLInputElement) input.select();
   else view.set({ find: { query: "", index: 0 } });
 }
-export const closeFind = () => view.set({ find: null });
+export function closeFind() {
+  view.set({ find: null });
+  focusComposer();
+}
 export function stepFind(by: 1 | -1) {
   const { find } = view.get();
   if (find) view.set({ find: { ...find, index: find.index + by, moved: true } });

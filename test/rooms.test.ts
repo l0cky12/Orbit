@@ -35,6 +35,39 @@ describe('mentioned', () => {
 });
 
 describe.concurrent('a group room', () => {
+  it('rejects ambiguous names and routes an explicit selection to just that member', async ({ expect }) => {
+    const { api, room, bots } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PUT', '/v1/agents', { agents: Object.entries(bots).map(([name, { id }]) => ({
+      id: `bot-${name.toLowerCase()}`, name: name === 'Quill' ? 'PIP' : name, instructions: 'Respond', sessionId: id,
+    })) });
+    await expect(say(api, room, '@Pip hello')).rejects.toThrow(/More than one Bot/);
+    await expect(say(api, room, 'only @pip respond')).rejects.toThrow(/More than one Bot/);
+    await expect(say(api, room, 'Only Pip respond')).rejects.toThrow(/More than one Bot/);
+    await say(api, room, '@bot-quill hello');
+    const result = await quietRoom(api, room.id);
+    expect(result.messages.map(({ authorId }) => authorId)).toEqual([null, 'bot-quill']);
+    expect(mentioned('@bot-pip @bot-quill', result.members).map(({ id }) => id)).toEqual(['bot-pip', 'bot-quill']);
+  });
+
+  it('refuses a removed recipient instead of asking everyone left in the room', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-quill', 'bot-marlow'], replyMode: 'everyone' });
+    const before = await readRoom(api, room.id);
+    for (const text of ['@Pip please review', '@bot-pip hello', '@Quill and @Pip please review', '@bot-00000000-0000-4000-8000-000000000001 hello']) {
+      await expect(say(api, room, text)).rejects.toThrow(/not in this room/);
+    }
+    expect((await readRoom(api, room.id)).messages).toEqual(before.messages);
+  });
+
+  it('keeps the selected ID when the next word completes another name', async ({ expect }) => {
+    const { api, room, bots } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PUT', '/v1/agents', { agents: Object.entries(bots).map(([name, { id }]) => ({
+      id: `bot-${name.toLowerCase()}`, name: name === 'Quill' ? 'Pip May' : name, instructions: 'Respond', sessionId: id,
+    })) });
+    await say(api, room, '@bot-pip May I get the report?');
+    expect((await quietRoom(api, room.id)).messages.map(({ authorId }) => authorId)).toEqual([null, 'bot-pip']);
+  });
+
   it('lists current seats, last messages and request IDs in room order', async ({ expect }) => {
     const secret = 'room-secret-for-test';
     const { api, room, home } = await openRoom(new Cast(() => 'fine'), makeHome({}, { KEY: secret }));

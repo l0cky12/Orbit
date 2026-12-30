@@ -5,7 +5,13 @@ import { load } from "./vite.mjs";
 
 await openUsedWindow("");
 Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({}), querySelector: () => null });
-answers.follow = ({ updates }) => channel(updates)({ kind: "opening", lastSeq: 0 });
+answers.follow = ({ updates }) => {
+  const update = channel(updates);
+  update({ kind: "opening", lastSeq: 23 });
+  update({ kind: "events", events: [17, 23].map((seq) => ({
+    seq, at: new Date().toISOString(), kind: "assistant_message", content: [{ type: "text", text: "Question" }],
+  })) });
+};
 answers.save_document = () => {};
 
 const { core, start, view } = await load("/src/ui/session.ts");
@@ -19,7 +25,7 @@ await start();
 function setup() {
   const id = core.createBot({ name: "Ray", color: "blue", shape: "crest" });
   selectBot(id);
-  view.set({ prefs: { ...view.get().prefs, picksModel: true }, replyTo: "t17" });
+  view.set({ prefs: { ...view.get().prefs, picksModel: true }, replyTargets: { [id]: "t17" } });
   writeMessage(id, "Answer");
   providers.set({ overview: null, configured: null });
   const lookup = Promise.withResolvers();
@@ -57,7 +63,7 @@ for (const reset of [false, true]) {
           await settled();
         }
         assert.deepEqual(sent.map(({ botId, text, replyTo }) => [botId, text, replyTo]),
-          accepted ? [] : [[id, "Answer", "t17"], [id, "Second", undefined]]);
+          accepted ? [] : [[id, "> Question\n\nAnswer", "t17"], [id, "Second", undefined]]);
         assert.ok(!view.get().drafts[id]);
       });
     }
@@ -79,13 +85,13 @@ test("after refused deletion a missing provider restores the attachment and repl
   await changing;
   assert.deepEqual(sent, []);
   assert.equal(view.get().drafts[id], "Answer");
-  assert.equal(view.get().replyTo, "t17");
+  assert.equal(view.get().replyTargets[id], "t17");
   assert.deepEqual(pending.get().files[id], [file]);
   providers.set({ overview: sampleOverview });
   await sendWithFiles(id, view.get().drafts[id]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].replyTo, "t17");
-  assert.match(sent[0].text, /^Answer\n\nAttached file: attachments\/a.txt/);
+  assert.match(sent[0].text, /^> Question\n\nAnswer\n\nAttached file: attachments\/a.txt/);
 });
 
 for (const newer of [null, "t23"]) {
@@ -93,14 +99,24 @@ for (const newer of [null, "t23"]) {
     const { id, lookup, sent } = setup();
     sendMessage("Answer");
     const loaded = providers.load();
-    if (newer) view.set({ replyTo: newer });
+    if (newer) view.set({ replyTargets: { [id]: newer } });
     lookup.resolve(signedOutOverview);
     await loaded;
     await settled();
     assert.equal(view.get().drafts[id], "Answer");
-    assert.equal(view.get().replyTo, newer ?? "t17");
+    assert.equal(view.get().replyTargets[id], newer ?? "t17");
     providers.set({ overview: sampleOverview });
     sendMessage(view.get().drafts[id]);
     assert.deepEqual(sent.map(({ replyTo }) => replyTo), [newer ?? "t17"]);
   });
 }
+
+test("a reply to a missing message needs review before the draft can be sent", () => {
+  const { id, sent } = setup();
+  providers.set({ overview: sampleOverview });
+  view.set({ replyTargets: { [id]: "t9999" } });
+  sendMessage("Answer");
+  assert.deepEqual(sent, []);
+  assert.equal(view.get().replyTargets[id], undefined);
+  assert.equal(view.get().drafts[id], "Answer");
+});
