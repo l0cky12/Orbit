@@ -307,7 +307,11 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
     });
 
     it('requires a trusted absolute Electron path alongside the manual browser', ({ expect }) => {
-      expect(() => readConfigFile(makeHome({ browser: { meetGuestWindow: '/usr/bin/chrome', meetGuestEntry: 'integrated' } }).path)).toThrow('meetGuestElectron');
+      for (const meetGuestEntry of ['integrated', 'integratedAssisted']) {
+        const browser = { meetGuestWindow: '/usr/bin/chrome', meetGuestEntry };
+        expect(() => readConfigFile(makeHome({ browser }).path)).toThrow('meetGuestElectron');
+        expect(readConfigFile(makeHome({ browser: { ...browser, meetGuestElectron: '/usr/bin/electron' } }).path).browser).toMatchObject(browser);
+      }
       for (const browser of [{ meetGuestElectron: '/usr/bin/electron' }, { meetGuestWindow: '/usr/bin/chrome', meetGuestElectron: 'electron' }]) {
         expect(() => readConfigFile(makeHome({ browser }).path)).toThrow('meetGuestElectron');
       }
@@ -353,6 +357,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await expect(decide(offer, { mode, entry: 'assisted' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'automatic' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'automaticChrome' })).rejects.toThrow('manual entry');
+      await expect(decide(offer, { mode, entry: 'integratedAssisted' })).rejects.toThrow('manual entry');
       await expect(decide(offer, { mode, entry: 'integrated' })).rejects.toThrow('manual entry');
       await decide(offer, { mode });
       await expect(decide(offer, { mode })).rejects.toThrow();
@@ -425,6 +430,26 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       await leave(next.active!.id);
       await finish();
       expect(model.scenes).toEqual([]);
+    });
+
+    it('requires an integrated browser and the owner’s click for assisted private entry', async ({ expect }) => {
+      const { bots, room, view, decide, leave, finish } = await setup();
+      room.guestWindow = true;
+      room.rest = { state: 'guest_window', prompt: 'ready' };
+      await bots.Sam!.post(link);
+      const offer = (await view()).offer!;
+      const entry = 'integratedAssisted';
+      await expect(decide(offer, { entry })).rejects.toThrow('needs Electron');
+      expect(room.opened).toHaveLength(0);
+      room.guestElectron = true;
+      room.privateTab = { visible: true, control: async () => ({ visible: true }) };
+      expect(await view()).toMatchObject({ integratedAssisted: true, guestEntry: 'integrated' });
+      await decide(offer, { entry });
+      await until('prepared', async () => (await view()).active?.guestPrompt === 'ready');
+      expect((await view()).active).toMatchObject({ status: 'guest_window', integrated: true, tabVisible: true, assisted: true });
+      expect(room.opened).toEqual([{ name: 'Sam', code: 'abc-defg-hij', signedIn: false, replies: false, entry }]);
+      await leave(offer.id);
+      await finish();
     });
 
     it('scopes browser controls to the approved integrated tab and keeps pixels out of meeting state', async ({ expect }) => {

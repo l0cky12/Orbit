@@ -249,12 +249,14 @@ const automaticProgress = {
   ready: "Guest name ready",
 };
 
-function GuestSteps({ name, guestPrompt, assisted, avatarVideo }: LiveMeeting) {
+function GuestSteps({ name, guestPrompt, assisted, avatarVideo, integrated, tabVisible }: LiveMeeting) {
+  const browser = integrated ? "the private tab" : "Chrome";
   if (assisted) return <>
     <p role="status">
-      {guestPrompt === "ready" ? <>Check <b>{guestName(name)}</b> in Chrome. </> :
+      {integrated && tabVisible === false && <>Choose <b>Pop out tab</b> to finish joining. </>}
+      {guestPrompt === "ready" ? <>Check <b>{guestName(name)}</b> in {browser}. </> :
         guestPrompt === "name" ? <>Paste <b>{guestName(name)}</b> into <b>Your name</b>. </> :
-        <>Keep Chrome open. I’ll prepare the guest form. </>}
+        <>Keep {browser} open. I’ll prepare the guest form. </>}
       Choose <b>Ask to join</b> or <b>Join now</b> yourself within five minutes.
     </p>
     {guestPrompt === "name" && <button className="pill" onClick={() => void copyText(guestName(name), "Copied guest name")}>Copy guest name</button>}
@@ -497,6 +499,7 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
   const canChoose = data.guestWindow && data.guestEntry !== "manual";
   const methods: [GuestEntry, string][] = [];
   if (data.integrated) methods.push(["integrated", "Integrated private browser (Electron)"]);
+  if (data.integratedAssisted) methods.push(["integratedAssisted", "Assisted in the private tab"]);
   // Older daemons have a single automatic mode and do not report the browser.
   if (data.guestElectron === undefined) methods.push(["automatic", "Automatic (experimental)"]);
   else {
@@ -525,6 +528,8 @@ function Invitation({ botId, offer, data, tracker, busy }: { botId: string; offe
           ? "You’ll finish joining in a guest window. Keep it open during the call."
           : entry === "integrated"
             ? "I’ll request entry once in a private tab. The host may need to admit me."
+          : entry === "integratedAssisted"
+            ? <>I’ll pop out the private tab and fill in my name. You click <b>Ask to join</b> or <b>Join now</b>. You can dock the tab again after that.</>
           : entry === "assisted"
             ? <>I’ll fill in my name in Chrome. You click <b>Ask to join</b> or <b>Join now</b>. Keep Chrome open during the call.</>
             : <>I’ll click <b>Ask to join</b> or <b>Join now</b> automatically, once. Keep the guest window open. The host may need to admit me.</>}</p>}

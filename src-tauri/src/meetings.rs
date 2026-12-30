@@ -68,6 +68,7 @@ pub enum GuestEntry {
     Automatic,
     AutomaticChrome,
     Integrated,
+    IntegratedAssisted,
 }
 
 #[derive(Deserialize, Serialize)]

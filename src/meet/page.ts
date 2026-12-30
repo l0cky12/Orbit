@@ -16,7 +16,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   let timing;
   function observeLookup(entries) {
     for (const item of entries) {
-      if (!item.name.includes('ResolveMeetingSpace')) continue;
+      if (lookup?.status === 403 || !item.name.includes('ResolveMeetingSpace') ||
+          !['fetch', 'xmlhttprequest'].includes(item.initiatorType)) continue;
       const url = URL.parse(item.name);
       if (!url || !['https://meet.google.com','https://meetings.googleapis.com','https://meetings.clients6.google.com'].includes(url.origin) ||
           !/[./]MeetingSpaceService[./]ResolveMeetingSpace$/.test(url.pathname)) continue;
@@ -25,7 +26,10 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     }
   }
   if (!panel && !signedIn && typeof PerformanceObserver !== 'undefined') {
-    timing = new PerformanceObserver(list => observeLookup(list.getEntries()));
+    timing = new PerformanceObserver(list => {
+      observeLookup(list.getEntries());
+      if (lookup?.status === 403) denyLookup();
+    });
     timing.observe({ type: 'resource', buffered: true });
   }
   async function noGuestEntry() {
@@ -164,6 +168,18 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const mediaLabel = /^(?:continue|join) without (?:a )?(?:microphone|camera|audio|video)(?: (?:and|or) (?:microphone|camera|audio|video))?$/i;
   // A refusal ends the attempt, even if Meet leaves other controls visible.
   let refusalScreen;
+  // Electron can report a denial before resource timing has the body.
+  // A later lookup must never reclassify an existing request.
+  function denyLookup() {
+    if (!asked && !admitted && !signedIn && !panel) refusalScreen ??= noGuestEntry();
+  }
+  // Drain completed requests before acting even if the observer callback
+  // has not run yet. A hidden cross-origin status is not a denial.
+  function checkLookup() {
+    if (!timing || asked || refusalScreen) return;
+    observeLookup(timing.takeRecords());
+    if (lookup?.status === 403) denyLookup();
+  }
   function rejection(text) {
     const stopped = refusal(text);
     if (!stopped) return;
@@ -192,6 +208,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       if (userSubmits && !asked && event.type === 'click' && active(control) && matches(control, mediaLabel)) mediaClick ??= performance.now();
       if (event.type === 'keydown' ? event.target !== field
           : !active(control) || !matches(control, joinLabel)) return;
+      checkLookup();
       // Pressing Enter while Meet still has the submit button disabled is
       // not a request. Keep the form available for the actual gesture.
       if (!refusalScreen && userSubmits && available(field) && field.value === guestName &&
@@ -600,6 +617,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     canChat,
     onTurn(send) { onTurn = send; },
     hasMotion() { return !!onTurn; },
+    denyLookup,
     canListen() {
       return admitted && canChat() && !isHeld(lobbyText()) && !captionRegion() &&
         !button(/^turn off captions\b/i);
@@ -608,6 +626,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     /** With the chat in a frame, elsewhere is true and this page has none to open. */
     step(elsewhere) {
       if (!here()) return { state: 'redirect' };
+      checkLookup();
       if (refusalScreen) return refusalScreen;
       if (nameChanged) return { state: 'wrong_guest' };
       const interrupted = interruption();

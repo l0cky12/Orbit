@@ -23,7 +23,8 @@ label[hidden]+button{margin-left:auto}
 
 /** A fresh Electron process owns one private tab. Only the main
  * process talks to the daemon. Neither document exposes an IPC bridge. */
-export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean, avatarVideo: boolean, integrated: boolean) {
+export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean, avatarVideo: boolean,
+  { integrated, assisted }: { integrated: boolean; assisted: boolean }) {
   const main = join(profile, 'main.cjs');
   const preload = join(profile, 'reader.cjs');
   const header = join(profile, 'header.cjs');
@@ -62,6 +63,7 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       };
       ${speech ? GUEST_AUDIO : ''}
       ${reader}
+      ipcRenderer.on('lookup-denied', () => reader.denyLookup());
       ipcRenderer.send('ready');
     }
   `);
@@ -82,8 +84,9 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
         sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
         devTools: false, disableDialogs: true, backgroundThrottling: false,
       };
+      const title = ${JSON.stringify(assisted ? 'Skydocked assisted guest' : 'Skydocked automatic guest')};
       const window = new BrowserWindow({
-        width: 1280, height: 968, minWidth: 760, minHeight: 480, title: 'Skydocked automatic guest',
+        width: 1280, height: 968, minWidth: 760, minHeight: 480, title,
         backgroundColor: '#151b26', show: false,
         webPreferences: { ...isolated, partition: 'header', preload: ${JSON.stringify(header)} },
       });
@@ -94,17 +97,31 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       bar.on('will-navigate', event => event.preventDefault());
       bar.setWindowOpenHandler(() => ({ action: 'deny' }));
       await bar.loadURL(${JSON.stringify('data:text/html;charset=utf-8,' + encodeURIComponent(HEADER))});
-      const guest = session.fromPartition('guest', { cache: false });
+      // Only the integrated browser reuses cacheable resources within
+      // this meeting. A fresh, non-persistent partition dies with the process.
+      const integrated = ${integrated};
+      const guest = session.fromPartition('guest', { cache: integrated });
+      if (guest.isPersistent()) return app.exit(1);
+      // The session can still use DIRECT while its network context starts.
+      // Resolve routes locally, with no HTTP request, before loading any page.
+      const proxyRules = app.commandLine.getSwitchValue('proxy-server');
+      const proxy = new URL(proxyRules);
+      if (proxy.hostname !== '127.0.0.1' || !proxy.port) return app.exit(1);
+      await guest.setProxy({ mode: 'fixed_servers', proxyRules, proxyBypassRules: '<-loopback>' });
+      const expected = 'PROXY ' + proxy.host;
+      for (const address of [pages[0], 'https://meetings.googleapis.com/', 'https://meetings.clients6.google.com/', 'http://127.0.0.1/']) {
+        if (await guest.resolveProxy(address) !== expected) return app.exit(1);
+      }
       guest.setUserAgent(guest.getUserAgent() + ' SkydockedMeetBot/1.0');
       guest.setDisplayMediaRequestHandler((_request, decide) => decide({}));
       guest.on('will-download', event => event.preventDefault());
-      const integrated = ${integrated};
       // A WebContentsView defaults to no initial paint. Give the tab its
       // own rendered surface even while the native window stays hidden.
       const view = new WebContentsView({
         webPreferences: { ...isolated, show: integrated, session: guest, preload: ${JSON.stringify(preload)} },
       });
       const tab = view.webContents;
+      if (tab.session !== guest) return app.exit(1);
       // Only the selected meeting in this isolated process may use the file
       // camera. Deny mixed audio/video requests, subframes and other origins.
       const canUseAvatar = (contents, permission) =>
@@ -135,7 +152,7 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       bar.ipc.on('dock', event => {
         if (integrated && event.senderFrame === bar.mainFrame) window.hide();
       });
-      tab.on('page-title-updated', (_event, title) => window.setTitle('Skydocked automatic guest · ' + title));
+      tab.on('page-title-updated', (_event, pageTitle) => window.setTitle(title + ' · ' + pageTitle));
       tab.setAudioMuted(true);
       tab.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
       tab.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -145,22 +162,37 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       let terminal;
       let consent = false;
       let lookupStatus;
-      let observedDocument = false;
       let speechFailed = false;
-      // Only retain the numeric status of Meet's own lookup. Browser timing
-      // sometimes withholds cross-origin status. Never repeat the request.
-      guest.webRequest.onCompleted(details => {
-        if (details.webContentsId !== tab.id || details.statusCode < 100 || details.statusCode >= 600) return;
+      // Observe response headers before a streaming body completes. Never
+      // collect the URL, headers or body. Ignore subframes and preflights.
+      const observed = new Set();
+      function stageOf(details) {
+        if (details.webContentsId !== tab.id) return;
+        if (details.resourceType === 'mainFrame' && allowed(details.url)) return 'document';
+        if (details.frame !== tab.mainFrame || details.resourceType !== 'xhr' || !['GET', 'POST'].includes(details.method)) return;
         const url = URL.parse(details.url);
-        if (!observedDocument && details.resourceType === 'mainFrame' && allowed(details.url)) {
-          observedDocument = true;
-          process.send({ network: 'document', status: details.statusCode });
-        }
         if (url && ['https://meet.google.com','https://meetings.googleapis.com','https://meetings.clients6.google.com'].includes(url.origin) &&
-            /[./]MeetingSpaceService[./]ResolveMeetingSpace$/.test(url.pathname)) {
-          if (!lookupStatus) process.send({ network: 'lookup', status: details.statusCode });
-          lookupStatus = details.statusCode;
+            /[./]MeetingSpaceService[./]ResolveMeetingSpace$/.test(url.pathname)) return 'lookup';
+      }
+      guest.webRequest.onResponseStarted(details => {
+        const network = stageOf(details);
+        const status = details.statusCode;
+        if (!network || !Number.isInteger(status) || status < 100 || status >= 600) return;
+        if (!observed.has(network) || (network === 'lookup' && status === 403 && lookupStatus !== 403)) {
+          observed.add(network);
+          process.send({ network, status });
         }
+        if (network !== 'lookup' || lookupStatus === 403) return;
+        lookupStatus = status;
+        if (ready && status === 403) tab.send('lookup-denied');
+      });
+      guest.webRequest.onErrorOccurred(details => {
+        const network = stageOf(details);
+        if (!network || observed.has(network) || details.error === 'net::ERR_ABORTED') return;
+        observed.add(network);
+        const failure = /PROXY|TUNNEL/.test(details.error) ? 'proxy'
+          : /CERT|SSL/.test(details.error) ? 'tls' : 'connection';
+        process.send({ network, failure });
       });
       bar.ipc.on('consent', (event, value) => {
         if (!${speech} || event.senderFrame !== bar.mainFrame || terminal) return;
@@ -188,6 +220,7 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       tab.ipc.on('ready', event => {
         if (!fromGuest(event) || ready) return stop();
         ready = true;
+        if (lookupStatus === 403) tab.send('lookup-denied');
         if (consent) tab.send('speech-consent', true);
       });
       tab.ipc.on('answer', (event, message) => {
@@ -205,11 +238,12 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
           delete result.pcm;
           delete result.listening;
         }
-        if (result?.state === 'no_guest_entry' && lookupStatus) result.lookupStatus ??= lookupStatus;
+        if (result?.state === 'no_guest_entry' && lookupStatus) result.lookupStatus = lookupStatus;
         if (result?.state) {
           const status = result.state === 'waiting' ? 'Waiting for host'
             : result.state === 'requesting' ? 'Requesting admission'
             : result.state === 'live' ? (result.enabled ? 'Meet captions' : speechFailed ? 'Local speech failed · Turn on CC' : result.listening ? 'Local speech' : 'Waiting for captions or audio')
+            : result.state === 'guest_window' ? (result.prompt === 'ready' ? 'Check the name and click to join' : 'Preparing guest form')
             : result.state === 'opening' ? 'Opening Meet' : 'Stopped';
           bar.send('status', status);
         }
@@ -251,17 +285,8 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
         else process.send({ id: message.id, result: message.action === 'read'
           ? { state: terminal ?? 'opening' } : false });
       });
-      // The session can still use DIRECT while its network context starts.
-      // Resolve routes locally, with no HTTP request, before loading any page.
-      const proxyRules = app.commandLine.getSwitchValue('proxy-server');
-      const proxy = new URL(proxyRules);
-      if (proxy.hostname !== '127.0.0.1' || !proxy.port || tab.session !== guest) return app.exit(1);
-      await guest.setProxy({ mode: 'fixed_servers', proxyRules, proxyBypassRules: '<-loopback>' });
-      const expected = 'PROXY ' + proxy.host;
-      for (const address of [pages[0], 'http://127.0.0.1/']) {
-        if (await guest.resolveProxy(address) !== expected) return app.exit(1);
-      }
       process.send({ electron: process.versions.electron });
+      if (${assisted}) popOut();
       await tab.loadURL(pages[0] + '?hl=en').catch(() => finish('window_closed'));
     }).catch(() => app.exit(1));
   `);
