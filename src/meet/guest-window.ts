@@ -11,7 +11,7 @@ import { browserFlags, desktopEnvironment, installCAs, type ChromiumOptions } fr
 import { startPublicProxy } from '../browser/proxy.js';
 import { kill, ownerEnv } from '../process.js';
 import { trustedCAs } from '../trusted-ca.js';
-import { avatarBrowser } from './avatar-video.js';
+import { avatarBrowser, type AvatarCamera } from './avatar-video.js';
 import { installElectronGuest } from './electron-guest.js';
 import { LocalSpeech, transcribeLocal, type AudioChunk, type SpeechConfig } from './local-speech.js';
 import { MAX_TEXT } from './notes.js';
@@ -206,8 +206,10 @@ export async function guestWindow(options: GuestOptions, guests: string, request
   let server: ReturnType<typeof createServer> | undefined;
   let connection: Socket | undefined;
   let proxy: Awaited<ReturnType<typeof startPublicProxy>> | undefined;
+  let camera: AvatarCamera | undefined;
   let stop: (() => Promise<void>) | undefined;
   const close = async () => {
+    camera?.close();
     connection?.destroy();
     server?.close();
     proxy?.disconnect();
@@ -244,8 +246,9 @@ export async function guestWindow(options: GuestOptions, guests: string, request
         '--disable-extensions-except=' + extension, '--load-extension=' + extension];
     }
     signal.throwIfAborted();
-    const launch = request.avatarFrame ? await avatarBrowser(profile, electron || options.program, args, request.avatarFrame)
-      : { program: electron || options.program, args, env: {} };
+    const launch = request.avatarFrame ? await avatarBrowser(profile, electron || options.program, args, request.avatarFrame, options.logger)
+      : { program: electron || options.program, args, env: {}, camera: undefined };
+    camera = launch.camera;
     signal.throwIfAborted();
     launch.args.push(main ?? 'about:blank');
     const child = spawn(launch.program, launch.args, {
@@ -300,7 +303,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
         child.send({ speechFailed: true }, () => {});
       }
       return view;
-    });
+    }, camera);
     let refused = false;
     return {
       async holdRefusal() {

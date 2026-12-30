@@ -15,7 +15,7 @@ pub struct Eyes {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AvatarPose {
-    x: u8,
+    x: u16,
     y: u8,
     gaze_x: i8,
     gaze_y: i8,
@@ -26,6 +26,19 @@ pub struct AvatarPose {
 #[serde(untagged, deny_unknown_fields)]
 pub enum AvatarFrame {
     Still(String),
+    HdStill {
+        hd: bool,
+        still: String,
+    },
+    HdAnimated {
+        hd: bool,
+        background: String,
+        body: String,
+        poses: Vec<AvatarPose>,
+        reaction: Vec<AvatarPose>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        eyes: Option<Eyes>,
+    },
     Animated {
         background: String,
         body: String,

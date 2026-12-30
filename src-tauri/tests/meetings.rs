@@ -14,7 +14,14 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
     let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted","avatarFrame":"pixels"});
     let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic","avatarFrame":{"background":"scene","body":"bot","poses":[{"x":210,"y":38,"gazeX":-7,"gazeY":2,"eyeRows":60}],"eyes":{"pixels":"eyes","x":38,"y":75}}});
+    let mut hd = automatic.clone();
+    hd["avatarFrame"] = json!({"hd":true, "background":"base","body":"bot","poses":[],
+        "reaction":[{"x":477,"y":38,"gazeX":27,"gazeY":-16,"eyeRows":120}]});
+    let mut still = join.clone();
+    still["avatarFrame"] = json!({"hd":true,"still":"pixels"});
     for (action, expected, body) in [
+        (json!({"kind":"join","options":still}), "POST /v1/meetings/bots/a%2Fb/join", still),
+        (json!({"kind":"decide","id":"c/d","choice":hd}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", hd),
         (json!({"kind":"overview"}), "GET /v1/meetings/bots/a%2Fb", json!(null)),
         (json!({"kind":"signIn"}), "POST /v1/meetings/bots/a%2Fb/sign-in", json!({})),
         (json!({"kind":"disconnect"}), "DELETE /v1/meetings/bots/a%2Fb/profile", json!(null)),

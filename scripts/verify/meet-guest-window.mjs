@@ -11,6 +11,7 @@ import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
 if (!process.env.ORBIT_CHROMIUM) throw new Error('Set ORBIT_CHROMIUM to a browser with unpacked extension support');
 if (process.argv[2] !== '--virtual') {
@@ -236,6 +237,72 @@ try {
   assert.equal(events.filter(event => event === '/toggle').length, 1);
   await close();
   console.info('Isolated avatar bounce, gaze and denied microphone verified');
+  // Test the read-only mount after its temporary pathname is removed.
+  // A static idle pose makes movement impossible without fresh captions.
+  const pack = value => deflateSync(Buffer.from(value, 'base64')).toString('base64');
+  const rest = { x: 420, y: 76, gazeX: 0, gazeY: 0, eyeRows: 120 };
+  const hd = {
+    hd: true, background: pack(Buffer.alloc(1280 * 720 * 3 / 2, 128).fill(16, 0, 1280 * 720)),
+    body: pack(layer(440 * 440, 81, 90, 240)),
+    eyes: { x: 76, y: 160, pixels: pack(layer(288 * 120, 235, 128, 128)) },
+    poses: Array(180).fill(rest), reaction: Array(60).fill({ ...rest, x: 470, y: 30, gazeX: 24 }),
+  };
+  await open(`
+    <main><input placeholder="Your name"><button>Ask to join</button></main>
+    <video muted autoplay></video>
+    <script>
+      const main = document.querySelector('main');
+      main.querySelector('button').onclick = () => {
+        main.innerHTML = '<button>Leave call</button><button>Turn off captions</button>' +
+          '<div role="region" aria-label="Captions"></div>';
+      };
+      function speak(name) {
+        main.querySelector('[role=region]').insertAdjacentHTML('beforeend',
+          '<div data-caption-id><b data-speaker>' + name + '</b><span data-caption-text>Hello ' + name + '</span></div>');
+      }
+      (async () => {
+        const mic = await navigator.permissions.query({name: 'microphone'});
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}},
+        });
+        const video = document.querySelector('video');
+        video.srcObject = stream;
+        await video.play();
+        const {frameRate} = stream.getVideoTracks()[0].getSettings();
+        await fetch('/hd-' + [video.videoWidth,video.videoHeight,frameRate,mic.state,stream.getAudioTracks().length].join('-'));
+        const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+        ctx.canvas.width = 1280;
+        ctx.canvas.height = 720;
+        const red = (x,y) => ctx.getImageData(x,y,1,1).data[0] > 200;
+        const white = x => ctx.getImageData(x,220,1,1).data[1] > 200;
+        let stage = 0;
+        while (stage < 3) {
+          await new Promise(resolve => video.requestVideoFrameCallback(resolve));
+          ctx.drawImage(video,0,0);
+          if (stage === 0 && main.querySelector('[role=region]') && red(440,400) && !red(890,90)) {
+            speak('Jo');
+            stage++;
+          } else if (stage === 1 && red(890,90) && white(580) && !white(550)) {
+            await fetch('/hd-right');
+            speak('Ana');
+            stage++;
+          } else if (stage === 2 && red(380,90) && white(430)) {
+            await fetch('/hd-left');
+            stage++;
+          }
+        }
+        stream.getTracks().forEach(track => track.stop());
+      })().catch(error => fetch('/hd-error-' + error.name));
+    </script>`, false, 'automatic', hd);
+  const speakers = [];
+  for (let i = 0; i < 60 && !events.includes('/hd-left'); i++) {
+    speakers.push(...(await wait('live')).captions.map(caption => caption.speaker));
+    await delay(100);
+  }
+  assert.deepEqual(events.filter(url => url.startsWith('/hd-')), ['/hd-1280-720-30-denied-0', '/hd-right', '/hd-left']);
+  assert.deepEqual(speakers, ['Jo', 'Ana']);
+  await close();
+  console.info('Isolated HD camera and turns toward two caption speakers verified');
   // A user can interact with a visible automatic window between two reads.
   // Neither that nor a second press on an unchanged form may send a second knock.
   for (const submit of ['auto', 'click', 'enter', 'enter-again', 'disabled']) {
@@ -704,7 +771,7 @@ try {
     assert.deepEqual(events.filter(url => url.startsWith('/reply')), replies ? ['/reply-hello'] : []);
     assert(!events.includes('/unsafe'));
   }
-  await verifyInvitations(browser, animation, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
+  await verifyInvitations(browser, hd, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
     const win = focusWindow();
     x('mousemove', '--window', win, '180', '450', 'click', '1');
     x('type', '--delay', '5', 'Pip (AI Bot) - transcribing');

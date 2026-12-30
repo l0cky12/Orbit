@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { openApp } from "./helpers";
 
@@ -11,7 +12,7 @@ const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasN
 
 async function setup(page: Page) {
   const data = {
-    available: true, guestWindow: false, supportsAvatarVideo: false, supportsAvatarMotion: false, canSignIn: true, signingIn: false, hasProfile: false, error: "",
+    available: true, guestWindow: false, supportsAvatarVideo: false, supportsAvatarMotion: false, supportsAvatarHD: false, canSignIn: true, signingIn: false, hasProfile: false, error: "",
     active: null as typeof call | null, history: [] as typeof saved[],
   };
   const joins: unknown[] = [];
@@ -144,7 +145,7 @@ test("changing the Bot’s avatar preserves the guest form and keeps the photo o
 
 test("Add meeting shares the updated photo by default for a background guest", async ({ page }) => {
   const { panel, open, data, field, consent, join, joins } = await setup(page);
-  data.supportsAvatarMotion = data.supportsAvatarVideo = data.hasProfile = true;
+  data.supportsAvatarHD = data.supportsAvatarMotion = data.supportsAvatarVideo = data.hasProfile = true;
   await open.click();
   await field.fill(link);
   const share = panel.getByRole("checkbox", { name: "Share avatar as video in Meet" });
@@ -177,12 +178,12 @@ test("Add meeting shares the updated photo by default for a background guest", a
   expect(joins).toHaveLength(1);
   const source = (joins[0] as { avatarFrame: { body: string; eyes?: unknown; poses: unknown[] } }).avatarFrame;
   expect(source.eyes).toBeUndefined();
-  expect(source.poses).toHaveLength(120);
-  const frame = Buffer.from(source.body, "base64");
-  const area = 220 * 220;
+  expect(source.poses).toHaveLength(180);
+  const frame = inflateSync(Buffer.from(source.body, "base64"));
+  const area = 440 * 440;
   expect(frame.length).toBe(area * 3);
-  const center = 55 * 110 + 55;
-  expect(frame[110 * 220 + 110]).toBeCloseTo(81, -1);
+  const center = 110 * 220 + 110;
+  expect(frame[220 * 440 + 220]).toBeCloseTo(81, -1);
   expect(frame[area + center]).toBeCloseTo(90, -1);
   expect(frame[area * 5 / 4 + center]).toBeCloseTo(240, -1);
 });
@@ -203,6 +204,34 @@ test("reduced motion starts with a still and animation can be switched off indep
   await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
   expect((joins[0] as { avatarFrame: string }).avatarFrame.length).toBe(460800);
 });
+
+for (const still of [true, false]) {
+  test(still ? "HD respects reduced motion" : "turning dance off keeps a gentle speech response", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: still ? "reduce" : "no-preference" });
+    const { panel, open, data, field, consent, join, joins } = await setup(page);
+    data.supportsAvatarHD = data.supportsAvatarMotion = data.supportsAvatarVideo = true;
+    await open.click();
+    await field.fill(link);
+    const dance = panel.getByRole("checkbox", { name: "Dance when people speak" });
+    if (still) await expect(dance).toHaveCount(0);
+    else {
+      await dance.uncheck();
+      await expect(panel).toContainText("a gentle nod");
+    }
+    await consent.check();
+    await join.click();
+    await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+    const { avatarFrame } = joins[0] as { avatarFrame: { hd: boolean; still?: string; reaction?: { x: number }[] } };
+    expect(avatarFrame.hd).toBe(true);
+    if (still) {
+      expect(avatarFrame.reaction).toBeUndefined();
+      expect(inflateSync(Buffer.from(avatarFrame.still!, "base64")).length).toBe(1280 * 720 * 3 / 2);
+    } else {
+      const steps = avatarFrame.reaction!.map(p => p.x);
+      expect(Math.max(...steps) - Math.min(...steps)).toBe(10);
+    }
+  });
+}
 
 test("avatar opt-out survives a failed join and link edits, then resets for the next meeting", async ({ page }) => {
   const { panel, open, data, field, consent, join, joins } = await setup(page);
@@ -441,7 +470,7 @@ async function openDesktop(page: Page, system: string, guestWindow = false, gues
           emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
         }
         if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
-        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
+        return { available: true, supportsAvatarVideo: guestWindow, supportsAvatarMotion: guestWindow, supportsAvatarHD: guestWindow, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -642,10 +671,15 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   await expect(preview).toBeVisible();
   const motion = card.getByRole("checkbox", { name: "Animate avatar" });
   await expect(motion).toBeChecked();
+  const dance = card.getByRole("checkbox", { name: "Dance when people speak" });
+  await expect(dance).toBeChecked();
+  await expect(preview).toHaveAttribute("width", "1280");
+  await expect(preview).toHaveAttribute("height", "720");
   const pixels = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   const first = await pixels();
   await expect.poll(async () => (await pixels()) !== first).toBe(true);
   await motion.uncheck();
+  await expect(dance).toHaveCount(0);
   const before = await pixels();
   await card.getByRole("radio", { name: /Automatic/ }).check();
   await expect(share).toBeChecked();
@@ -665,12 +699,18 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   const choice = await page.evaluate(() => Reflect.get(window, "decision").choice);
   expect(choice.entry).toBe("assisted");
   const { background, body, eyes, poses } = choice.avatarFrame;
-  expect(background.length).toBe(460800);
-  expect(Buffer.from(body, "base64")[110 * 220 + 110]).toBeGreaterThan(80);
-  expect(eyes.pixels.length).toBe(144 * 60 * 4);
-  expect(poses).toHaveLength(120);
-  expect(Math.min(...poses.map((p: { y: number }) => p.y))).toBeLessThan(25);
-  expect(poses.some((p: { eyeRows: number }) => p.eyeRows < 15)).toBe(true);
+  expect(inflateSync(Buffer.from(background, "base64")).length).toBe(1280 * 720 * 3 / 2);
+  expect(inflateSync(Buffer.from(body, "base64"))[220 * 440 + 220]).toBeGreaterThan(80);
+  expect(inflateSync(Buffer.from(eyes.pixels, "base64")).length).toBe(288 * 120 * 3);
+  expect(choice.avatarFrame.hd).toBe(true);
+  expect(poses).toHaveLength(180);
+  const repeats = poses.filter((pose: unknown, index: number) => JSON.stringify(pose) === JSON.stringify(poses[(index + 1) % poses.length]));
+  expect(repeats.length).toBeLessThan(5);
+  const steps = choice.avatarFrame.reaction.map((pose: { x: number }) => pose.x);
+  expect(steps).toHaveLength(60);
+  expect(Math.max(...steps) - Math.min(...steps)).toBeGreaterThan(85);
+  expect(Math.min(...poses.map((p: { y: number }) => p.y))).toBeLessThan(50);
+  expect(poses.some((p: { eyeRows: number }) => p.eyeRows < 25)).toBe(true);
   expect(poses.some((p: { gazeX: number }) => p.gazeX > 8)).toBe(true);
   expect(poses.some((p: { gazeX: number }) => p.gazeX < -8)).toBe(true);
   expect(JSON.stringify(choice).length).toBeLessThan(1048576);
@@ -753,7 +793,7 @@ test("the local guest window submits a chat invitation without an account or man
   await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
   await expect(card).toContainText("Preparing meeting controls");
   await expect(card).toContainText("Avatar video is selected");
-  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.poses.length)).toBe(120);
+  expect(await page.evaluate(() => Reflect.get(window, "decision").choice.avatarFrame?.poses.length)).toBe(180);
   await expect(card).not.toContainText(/Waiting for the host|Ask to join|Taking notes/);
   await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));
   await expect(card).toContainText("Entering the guest name");

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { untilAborted } from '../abort.js';
 import type { Chromium } from '../browser/chromium.js';
-import type { AvatarSource } from './avatar-video.js';
+import type { AvatarCamera, AvatarSource } from './avatar-video.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
@@ -43,14 +43,16 @@ const framesIn = ({ frame, childFrames = [] }: FrameTree): FrameTree['frame'][] 
 
 /** Each page step drains its caption queue. A late result belongs to the next
  * read, or must precede the last corrections if the owner leaves meanwhile. */
-export function screenReader(step: () => Promise<Screen>) {
+export function screenReader(step: () => Promise<Screen>, camera?: AvatarCamera) {
   let pending: Promise<Screen> | undefined;
   return {
     async read(stop: AbortSignal) {
       stop.throwIfAborted();
       pending ??= step();
       try {
-        return await untilAborted(stop, pending);
+        const screen = await untilAborted(stop, pending);
+        camera?.update(screen);
+        return screen;
       } finally {
         if (!stop.aborted) pending = undefined;
       }
@@ -71,7 +73,7 @@ export function screenReader(step: () => Promise<Screen>) {
   };
 }
 
-export async function openTab(browser: Chromium & { avatarVideo?: boolean }, join: Join, signal: AbortSignal): Promise<MeetTab> {
+export async function openTab(browser: Chromium & { avatarVideo?: boolean; camera?: AvatarCamera | undefined }, join: Join, signal: AbortSignal): Promise<MeetTab> {
   const { code, name, signedIn, replies } = join;
   const location = ORIGIN + '/' + code;
   const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true });
@@ -190,7 +192,7 @@ export async function openTab(browser: Chromium & { avatarVideo?: boolean }, joi
       throw error;
     }
   };
-  const reader = screenReader(step);
+  const reader = screenReader(step, browser.camera);
   return {
     read: reader.read,
     async reply(text, stop) {

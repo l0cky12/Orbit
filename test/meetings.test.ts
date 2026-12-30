@@ -374,7 +374,7 @@ describe.skipIf(WINDOWS)('Google Meet controls in a local daemon', () => {
       }
       await expect(join({ avatarFrame })).rejects.toThrow('signed-out');
       room.supportsAvatarVideo = true;
-      expect(await view()).toMatchObject({ supportsAvatarVideo: true, supportsAvatarMotion: true });
+      expect(await view()).toMatchObject({ supportsAvatarVideo: true, supportsAvatarMotion: true, supportsAvatarHD: true });
       room.guestWindow = true;
       room.profiles.add('bot-sam');
       room.rest = { state: 'guest_window', prompt: 'name' };

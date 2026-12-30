@@ -8,7 +8,7 @@ import { startPublicProxy } from '../browser/proxy.js';
 import { isProgram } from '../cli-runner.js';
 import { meetFolder } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
-import { avatarBrowser, bubblewrap, type AvatarSource } from './avatar-video.js';
+import { avatarBrowser, bubblewrap, type AvatarCamera, type AvatarSource } from './avatar-video.js';
 import { guestWindow, type GuestOptions } from './guest-window.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
@@ -33,11 +33,20 @@ export async function launchForMeet(options: ChromiumOptions, profile: string, k
   // A disposable guest has no Google login. Do not ask the desktop to create a
   // keyring for it. Headless Chrome cannot open a new tab in guest mode.
   if (!keep && isOrdinary) flags.push('--guest', '--password-store=basic');
+  let camera: AvatarCamera | undefined;
   const browser = await launchChromium(options, {
     profile, keep, isOrdinary, flags,
-    ...(avatarFrame && { isolate: () => avatarBrowser(profile, options.program, options.args, avatarFrame) }),
+    ...(avatarFrame && { isolate: async () => {
+      const launch = await avatarBrowser(profile, options.program, options.args, avatarFrame, options.logger);
+      camera = launch.camera;
+      return launch;
+    } }),
+  }).catch(error => {
+    camera?.close();
+    throw error;
   });
-  return { ...browser, avatarVideo: !!avatarFrame };
+  if (camera) void browser.exited.then(() => camera?.close());
+  return { ...browser, avatarVideo: !!avatarFrame, camera };
 }
 
 /** `program` is asked each time, because a browser can be installed or updated between two calls. */

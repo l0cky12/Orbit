@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { deflateSync } from 'node:zlib';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
-import { avatarBrowser, AvatarFrame, bubblewrap } from '../src/meet/avatar-video.js';
+import { avatarBrowser, AvatarFrame, AvatarMotion, bubblewrap } from '../src/meet/avatar-video.js';
 import { launchForMeet } from '../src/meet/browser.js';
 import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
@@ -197,6 +198,72 @@ it('composes a bounded six-second avatar loop with a fixed background, moving bo
     expect(pixel(260, 130)).toBe(255);
     expect(pixel(260, 132)).toBe(i === 1 ? 90 : 255);
   }
+});
+
+const idlePose = { x: 420, y: 76, gazeX: 0, gazeY: 0, eyeRows: 120 };
+const hdPoses = {
+  poses: Array.from({ length: 180 }, () => idlePose),
+  reaction: Array.from({ length: 60 }, (_, i) => ({ ...idlePose, x: 430 + i, gazeX: 22 })),
+};
+
+it('reacts only to live words, eases between speakers and keeps floating during a long turn', ({ expect }) => {
+  const motion = new AvatarMotion();
+  const at = (time: number) => motion.pose(hdPoses, time);
+  const hear = (time: number, speaker: string, text = 'Hello') => motion.update({
+    state: 'live', enabled: true, captions: [{ id: 1, speaker, text }], chat: false,
+    messages: [], overflow: false, shortcut: false, people: 3,
+  }, time);
+  hear(0, 'Jo', ' ');
+  expect(at(300)).toEqual(idlePose);
+  hear(500, 'Jo');
+  expect(at(1000)).toMatchObject({ x: 445, gazeX: 22 });
+  hear(1000, 'Jo', 'Hello again');
+  expect(at(1500)).toMatchObject({ x: 460, gazeX: 22 });
+  hear(1500, 'Ana');
+  expect(at(1500)).toMatchObject({ x: 460, gazeX: 22 });
+  expect(at(2000)).toMatchObject({ x: 395, gazeX: -22 });
+  hear(2600, 'Ana');
+  expect(at(3600)).toMatchObject({ x: 420, gazeX: -22 });
+  expect(at(4200)).toEqual(idlePose);
+  hear(4900, 'Ana');
+  expect(at(5400)).toMatchObject({ x: 445, gazeX: 22 });
+  motion.update({ state: 'waiting' }, 5500);
+  expect(at(5500)).toEqual(idlePose);
+});
+
+it.runIf(process.platform === 'linux')('bounds compressed HD layers and exposes one private, disposable camera frame', async ({ expect }) => {
+  const folder = makeHome().path;
+  const size = 1280 * 720 * 3 / 2;
+  const pack = (bytes: number, value = 16) => deflateSync(Buffer.alloc(bytes, value)).toString('base64');
+  const source = { ...hdPoses, hd: true as const, background: pack(size), body: pack(440 * 440 * 3, 255) };
+  for (const invalid of [
+    { hd: false }, { file: '/tmp/other' }, { reaction: source.reaction.slice(1) },
+    { poses: source.poses.slice(1) }, { body: 'broken' },
+    { reaction: [{ ...idlePose, x: 491 }, ...source.reaction.slice(1)] },
+  ]) expect(AvatarFrame.safeParse({ ...source, ...invalid }).success).toBe(false);
+  for (const body of [pack(25), pack(440 * 440 * 3 + 1), 'AAAA']) {
+    await expect(avatarBrowser(folder, 'chrome', [], { ...source, body })).rejects.toThrow();
+  }
+  const header = 'YUV4MPEG2 W1280 H720 F30:1 Ip A1:1 C420jpeg\nFRAME\n';
+  const { camera } = await avatarBrowser(folder, 'chrome', [], source);
+  try {
+    expect(statSync(camera!.file).mode & 0o777).toBe(0o600);
+    const data = readFileSync(camera!.file);
+    expect(data.length).toBe(header.length + size);
+    expect(data.subarray(0, header.length).toString()).toBe(header);
+    expect(data[header.length + 1280 * 200 + 640]).toBe(255);
+    expect(data[header.length + 1280 * 610 + 640]).toBe(16);
+    camera!.update({ state: 'opening' });
+    expect(existsSync(camera!.file)).toBe(false);
+  } finally {
+    camera!.close();
+  }
+  const early = await avatarBrowser(folder, 'chrome', [], source);
+  early.camera!.close();
+  expect(existsSync(early.camera!.file)).toBe(false);
+  const still = await avatarBrowser(folder, 'chrome', [], { hd: true, still: source.background });
+  expect(still.camera).toBeUndefined();
+  expect(statSync(join(folder, 'avatar.y4m')).size).toBe(header.length + size);
 });
 
 it.runIf(process.platform === 'linux')('cleans up the frame when the avatar browser cannot start', async ({ expect }) => {

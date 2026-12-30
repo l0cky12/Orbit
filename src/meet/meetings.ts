@@ -56,7 +56,7 @@ export class Meetings {
     return {
       available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
       ...(browser.guestWindow && { guestEntry }),
-      ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true, supportsAvatarMotion: true }),
+      ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true, supportsAvatarMotion: true, supportsAvatarHD: true }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
     };
